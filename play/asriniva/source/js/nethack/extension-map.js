@@ -29,7 +29,7 @@ function checkPosition(x, y) {
 }
 
 export function extensionMap(env,levelState) {
-    const G = env.globals, level = G.svl.level, hero = G.u, vision = G.gv;
+    const globals = env.globals, level = globals.svl.level, hero = globals.u, vision = globals.gv;
     const call = env.invoke;
     const visibility = (x, y) => nativeStateFor(env).visibilityState.read(y, x);
     const heroAt = (x, y) => hero.ux === x && hero.uy === y;
@@ -90,7 +90,7 @@ export function extensionMap(env,levelState) {
     function isLit(x, y) {
         const cell = currentVision(x, y);
         if (level.locations[x][y].lit || (cell & TEMP_LIT)) return true;
-        const lights = G.gl.light_base;
+        const lights = globals.gl.light_base;
         if (!lights || !env.extensionHeroSenses().blind) return false;
 
         // Blind vision computes COULD_SEE but skips the native light pass.
@@ -124,7 +124,7 @@ export function extensionMap(env,levelState) {
                 if (obj) call('map_object', obj, 1);
             }
         }
-        for (let trap = G.gf.ftrap; trap; trap = trap.ntrap) {
+        for (let trap = globals.gf.ftrap; trap; trap = trap.ntrap) {
             if (trap.tx < x1 || trap.tx > x2 || trap.ty < y1 || trap.ty > y2) continue;
             trap.tseen = 1;
             call('map_trap', Number(trap), 1);

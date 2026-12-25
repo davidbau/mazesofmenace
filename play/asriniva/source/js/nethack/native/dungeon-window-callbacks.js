@@ -8,6 +8,18 @@ export const dungeonWindowFields = Object.freeze(["win_clear_nhwindow", "win_cli
     "win_putstr", "win_putstr", "win_create_nhwindow", "win_start_menu", "win_end_menu",
     "win_destroy_nhwindow"
 ]);
+// The Sokoban replacement declares its floors in entry-to-summit order.
+export function extensionFloor(environment, depth) {
+    const installed = environment.extensions?.installed;
+    if (!installed) return;
+    for (const [id, def] of installed.definitions) {
+        if (def.nativeRole !== 'sokoban') continue;
+        const floor = def.levels[def.levels.length - depth];
+        if (floor) return { get label() { return floor.displayName && environment.services.literal(floor.displayName); },
+            solved: installed.readState(id, floor.completionState) === true };
+    }
+}
+
 export function connectNativeDungeonWindows(environment, services, schema) {
     services.extensionPrototype = pointer => {
         const prototypes=environment.extensions?.installed?.levelPrototypes;
@@ -31,16 +43,6 @@ export function connectNativeDungeonWindows(environment, services, schema) {
         }
         return pointer;
     };
-    // The Sokoban replacement declares its floors in entry-to-summit order.
-    services.extensionFloor = depth => {
-        const installed = environment.extensions?.installed;
-        if (!installed) return;
-        for (const [id, def] of installed.definitions) {
-            if (def.nativeRole !== 'sokoban') continue;
-            const floor = def.levels[def.levels.length - depth];
-            if (floor) return { label: floor.displayName && environment.services.literal(floor.displayName),
-                solved: installed.readState(id, floor.completionState) === true };
-        }
-    };
+    services.extensionFloor = depth => extensionFloor(environment, depth);
     return connectNativeDisplayWindows(environment, services, schema, dungeonWindowFields, 'dungeon');
 }

@@ -7,10 +7,10 @@ import {
 // Native bytes in the order of the version-1 disclosure choices.
 const disclosures=defs.disclosurePolicy.required;
 const policyKeys='-+yn#?', policies=defs.disclosurePolicy.properties.inventory.enum;
-function transferDisclosure(bytes,policy,writing) {
-    disclosures.forEach((key,n)=>{
-        const i=writing ? policies.indexOf(policy[key]) : policyKeys.indexOf(String.fromCharCode(bytes[n]));
-        if(writing)bytes[n]=policyKeys.charCodeAt(i);
+function transferDisclosure(bytes,policy,importing) {
+    disclosures.forEach((key,index)=>{
+        const i=importing ? policies.indexOf(policy[key]) : policyKeys.indexOf(String.fromCharCode(bytes[index]));
+        if(importing)bytes[index]=policyKeys.charCodeAt(i);
         else policy[key]=policies[i];
     });
 }
@@ -29,13 +29,6 @@ export const directionBinding=byte=>byte===176 || byte!==32 && backupKey(byte);
 const orderedKey=(keys,key,cmd)=>cmd || key===32 || emptyDirection(keys,key);
 const choices=defs.gameplayFlags.properties;
 const [vi,swappedVi,...layouts]=choices.directionKeyLayout.enum;
-const crashTextOptions = ['crash_email','crash_name'];
-
-export function readCrashOptions(env) {
-    const gc=env.globals.gc, state={crash_urlmax:gc.crash_urlmax};
-    for (const key of crashTextOptions) state[key]=gc[key] ? env.memory.readString(Number(gc[key])) : null;
-    return state;
-}
 
 // Recall is oldest first. A pending confirmation can outlive the repeat command.
 export function menuToggles(env,{commandContext,history}) {
@@ -43,11 +36,12 @@ export function menuToggles(env,{commandContext,history}) {
     const repeat=commandContext.repeatCommand;
     // A bare #toggle fails. Visible confirmations below already identify the option.
     const toggle=repeat?.[0]?.command==='toggle' && !/Use #optionsfull to set any option instead| option toggled /.test(history.pendingMessage?.text);
-    let toggles = env.menuChanges?.(entries,history.oldestAtNextWrite,toggle), messages = env.configuredOptionMessages, parsed=!!toggles?.scores, ambiguous, scoreAccepted;
+    let toggles = env.menuChanges?.(entries,history.oldestAtNextWrite,toggle), messages = env.configuredOptionMessages;
+    let parsed=!!toggles?.scores, ambiguous, scoreAccepted;
     // Even an invalid score list clears the old values before parsing.
     if (parsed) {
-        const f=env.globals.flags;
-        if (!f.end_top && !f.end_around && !f.end_own) delete toggles.scores;
+        const flags=env.globals.flags;
+        if (!flags.end_top && !flags.end_around && !flags.end_own) delete toggles.scores;
     }
     const display={};
     for (const [index,entry] of entries.entries()) {
@@ -122,7 +116,7 @@ function booleanOptions(flags,fields) {
     return Object.fromEntries(Object.entries(fields).map(([name,field]) => [name,Boolean(flags[field])]));
 }
 export function readMapOptionState(env) {
-    const G=env.globals, options=G.go, flags=G.iflags;
+    const globals=env.globals, options=globals.go, flags=globals.iflags;
     return {...booleanOptions(flags,mapOptionFields),
         pendingRedraw:Boolean(options.opt_need_redraw), pendingGlyphReset:Boolean(options.opt_need_glyph_reset)};
 }
@@ -131,7 +125,6 @@ export const wizardOptionFields = {
     menu_tab_sep:'menu_tab_sep', monpolycontrol:'mon_polycontrol', montelecontrol:'mon_telecontrol',
     sanity_check:'sanity_check', travel_debug:'trav_debug', wizmgender:'wizmgender', wizweight:'wizweight'
 };
-export const readWizardOptions = env => booleanOptions(env.globals.iflags,wizardOptionFields);
 
 export function optionLines(env,counter,writer,prefix) {
     if(!env.resolve(counter)())return [];
@@ -167,8 +160,8 @@ function* commandTable(env) {
 }
 
 export function commandName(env, at) {
-    const p = at && commandAt(env, at).ef_txt;
-    return p ? env.memory.readString(p) : null;
+    const pointer = at && commandAt(env, at).ef_txt;
+    return pointer ? env.memory.readString(pointer) : null;
 }
 
 // Read one native node per key in list order. Empty slots and explicit
@@ -206,20 +199,20 @@ export function coveredSlot(env, byte, allowShared=false) {
 }
 
 function classes(env,field) {
-    return Array.from(env.memory.readString(field.address),c=>enumKey('objectClass',c.charCodeAt(0)));
+    return Array.from(env.memory.readString(field.address),ch=>enumKey('objectClass',ch.charCodeAt(0)));
 }
 
 export function readOptions(env) {
-    const G=env.globals, f=G.flags, i=G.iflags;
-    const out={suppressAlertsBefore:f.suppress_alert?
-        [24n,16n,8n].map(n=>String(f.suppress_alert>>n&255n)).join('.'):'',
-        inventoryClassOrder:classes(env,f.inv_order),disclosurePolicy:{}};
-    transferOptions(G,f,i,out,false);
-    if(i.num_pad)out.directionKeyLayout=layouts[i.num_pad_mode&3];
-    else if(i.num_pad_mode&1)out.directionKeyLayout=swappedVi;
-    if(!f.nopick_dropped)out.pickupDropped=true;
-    if(f.pickup_types[0])out.pickupClasses=classes(env,f.pickup_types);
-    transferRules(env,G,out);
+    const globals=env.globals, flags=globals.flags, iflags=globals.iflags;
+    const out={suppressAlertsBefore:flags.suppress_alert?
+        [24n,16n,8n].map(shift=>String(flags.suppress_alert>>shift&255n)).join('.'):'',
+        inventoryClassOrder:classes(env,flags.inv_order),disclosurePolicy:{}};
+    transferOptions(globals,flags,iflags,out,false);
+    if(iflags.num_pad)out.directionKeyLayout=layouts[iflags.num_pad_mode&3];
+    else if(iflags.num_pad_mode&1)out.directionKeyLayout=swappedVi;
+    if(!flags.nopick_dropped)out.pickupDropped=true;
+    if(flags.pickup_types[0])out.pickupClasses=classes(env,flags.pickup_types);
+    transferRules(env,globals,out);
     const {alternateCommandBindings:alternates,commandBindingChanges:edits,commandBindingLayout:layoutFor}=env;
     if(alternates?.size || edits?.size || env.invoke('count_bind_keys'))env.transport.scoped(()=>{
         const buf=env.transport.stackAlloc(128);
@@ -228,7 +221,7 @@ export function readOptions(env) {
         // Keep the first visible command for each byte in native traversal order.
         const bindings=new Map();
         const active=new Map(), present=new Uint8Array(256);
-        const directions=movementKeys(env), inactive=i.num_pad ? viDirections : keypadDirections;
+        const directions=movementKeys(env), inactive=iflags.num_pad ? viDirections : keypadDirections;
         // Keep parameters intact, including embedded newlines. The native menu
         // prints a missing parameter as "(null)" but a later command still needs null.
         const text=(cmd,param)=>nameOf(cmd)+(param===undefined?'':'('+(param??'(null)')+')');
@@ -264,11 +257,11 @@ export function readOptions(env) {
             // A swapped direction can hide the explicit removal of its original command.
             if(slot && pointer(slot)===change.command && node
                 && (change.command || byte===32 || alternates?.has(coveredByte)
-                    || (i.num_pad && change.original && keypadDirections.includes(byte))
-                    || (!i.num_pad && change.original && (paired || viDirections.includes(byte) && change.layout==='keypad'
+                    || (iflags.num_pad && change.original && keypadDirections.includes(byte))
+                    || (!iflags.num_pad && change.original && (paired || viDirections.includes(byte) && change.layout==='keypad'
                         && node.command!==change.original)))
                 && (node.command!==change.command || change.layout!==layout)
-                && (byte!==32 || f.rest_on_space))
+                && (byte!==32 || flags.rest_on_space))
                 coveredKeys.add(coveredByte);
         }
         // Rebinding a movement key changes its visible command, leaving its backup intact.
@@ -294,8 +287,8 @@ export function readOptions(env) {
             if(bindings.has(byte))continue;
             const {command:cmd,assigned,argument}=active.get(byte)??{};
             if(!cmd){
-                if(zKeys.includes(byte) || alternates?.has(byte) || byte===32 && f.rest_on_space
-                    || directions.includes(byte) || byte===176 && i.num_pad && (i.num_pad_mode&1))
+                if(zKeys.includes(byte) || alternates?.has(byte) || byte===32 && flags.rest_on_space
+                    || directions.includes(byte) || byte===176 && iflags.num_pad && (iflags.num_pad_mode&1))
                     bindings.set(byte,'nothing');
                 continue;
             }
@@ -303,7 +296,7 @@ export function readOptions(env) {
             if(assigned ? zKeys.includes(byte) && layoutFor(byte)==='vi'
                 : cmd!==change.command || coveredKeys.has(byte))continue;
             if(cmd===change.original && !(change.moved && !assigned && cmd!==alternates?.get(byte)
-                && inactive.includes(byte) && change.layout===(i.num_pad?'keypad':'vi')))continue;
+                && inactive.includes(byte) && change.layout===(iflags.num_pad?'keypad':'vi')))continue;
             if(argument!==null)bindings.set(byte,text(cmd,argument));
         }
         if(bindings.size)out.commandBindings=Array.from(bindings,([byte,text])=>({
@@ -317,11 +310,11 @@ export function readOptions(env) {
 }
 
 // Choices use schema order unless the native option stores a byte or a sparse code.
-export function transferChoices(writing,properties,row,fields) {
+export function transferChoices(importing,properties,row,fields) {
     for(const [owner,key,field,encoding] of fields) {
-        const codes=typeof encoding==='string' ? Array.from(encoding,c=>c.charCodeAt(0)) : encoding;
+        const codes=typeof encoding==='string' ? Array.from(encoding,ch=>ch.charCodeAt(0)) : encoding;
         const spec=properties[key], values=spec.enum??defs['enum_'+key].enum;
-        if(writing) {
+        if(importing) {
             const index=values.indexOf(row[key]??spec.default);
             owner[field]=codes?.[index]??index;
         } else {
@@ -363,16 +356,16 @@ const optionFields = {
             announceMonsterMovement:'mon_movement', announceMapChanges:'glyph_updates'}}
 };
 
-function transferOptions(G,f,i,out,writing) {
-    transferDisclosure(f.end_disclose,out.disclosurePolicy,writing);
-    transferChoices(writing,choices,out,[
-        [f,'vanquishedSort','vanq_sortmode'],[f,'lootLetterStyle','lootabc'],
-        [f,'discoverySort','discosort','osca'],[f,'lootSort','sortloot','nlf'],
-        [i,'menuInvertBehavior','menuinvertmode'],[i,'previousMessageDisplay','prevmsg_window','scfr']
+function transferOptions(globals,flags,iflags,out,importing) {
+    transferDisclosure(flags.end_disclose,out.disclosurePolicy,importing);
+    transferChoices(importing,choices,out,[
+        [flags,'vanquishedSort','vanq_sortmode'],[flags,'lootLetterStyle','lootabc'],
+        [flags,'discoverySort','discosort','osca'],[flags,'lootSort','sortloot','nlf'],
+        [iflags,'menuInvertBehavior','menuinvertmode'],[iflags,'previousMessageDisplay','prevmsg_window','scfr']
     ]);
-    record(f,out,optionFields.main,writing);
-    record(i,out,optionFields.i,writing);
-    record(G.a11y,out,optionFields.a,writing);
+    record(flags,out,optionFields.main,importing);
+    record(iflags,out,optionFields.i,importing);
+    record(globals.a11y,out,optionFields.a,importing);
 }
 
 
@@ -396,23 +389,23 @@ function restoreBindingOrder(env,bytes) {
 }
 
 export function writeOptions(env,saved) {
-    const G=env.globals, f=G.flags, i=G.iflags;
-    const oldPad=i.num_pad, oldMode=i.num_pad_mode, oldRest=f.rest_on_space;
-    transferOptions(G,f,i,saved,true);
-    f.suppress_alert=0n;
+    const globals=env.globals, flags=globals.flags, iflags=globals.iflags;
+    const oldPad=iflags.num_pad, oldMode=iflags.num_pad_mode, oldRest=flags.rest_on_space;
+    transferOptions(globals,flags,iflags,saved,true);
+    flags.suppress_alert=0n;
     if(saved.suppressAlertsBefore){
         const parts=saved.suppressAlertsBefore.split('.');
-        f.suppress_alert=parts.reduce((v,n,j)=>v|(BigInt(n)<<BigInt(24-j*8)),0n);
+        flags.suppress_alert=parts.reduce((mask,part,j)=>mask|(BigInt(part)<<BigInt(24-j*8)),0n);
     }
     // packorder fills omitted classes at option entry. A snapshot carries the full order.
     const {inventoryClassOrder:pack,directionKeyLayout,commandBindings:bindings=[],commandAutocompletions:completions}=saved;
-    for(const [field,keys] of [[f.inv_order,pack],[f.pickup_types,saved.pickupClasses??[]]])
+    for(const [field,keys] of [[flags.inv_order,pack],[flags.pickup_types,saved.pickupClasses??[]]])
         env.memory.writeString(field.address,Uint8Array.from(keys,key=>enumIndex('objectClass',key)));
     const layout=layouts.indexOf(directionKeyLayout);
-    i.num_pad=Number(layout>=0);i.num_pad_mode=layout>=0?layout:Number(directionKeyLayout===swappedVi);
-    f.nopick_dropped=Number(!saved.pickupDropped);
+    iflags.num_pad=Number(layout>=0);iflags.num_pad_mode=layout>=0?layout:Number(directionKeyLayout===swappedVi);
+    flags.nopick_dropped=Number(!saved.pickupDropped);
     const call=env.invoke, {literal}=env.services;
-    if (oldPad!==i.num_pad || oldMode!==i.num_pad_mode || oldRest!==f.rest_on_space || env.configuredViReset)
+    if (oldPad!==iflags.num_pad || oldMode!==iflags.num_pad_mode || oldRest!==flags.rest_on_space || env.configuredViReset)
         call('reset_commands',0);
     // One lazy scan for the whole import. Only BIND excludes internal commands.
     const commands=new Map(), table=commandTable(env);
@@ -436,8 +429,8 @@ export function writeOptions(env,saved) {
             bytes.set(byte,command);
         }
         // A layout reset puts the empty Space slot or the option's Wait before new aliases.
-        const head=G.gc.Cmd.cmdbinds, space=boundCommand(env,32);
-        if(!bytes.has(32) && space===(f.rest_on_space?'wait':null) && head.key!==32){
+        const head=globals.gc.Cmd.cmdbinds, space=boundCommand(env,32);
+        if(!bytes.has(32) && space===(flags.rest_on_space?'wait':null) && head.key!==32){
             call('cmdbind_add',32,0,0);
             call('update_rest_on_space');
         }
@@ -446,15 +439,16 @@ export function writeOptions(env,saved) {
     // parseautocomplete accepts internal commands that bind_key excludes.
     for(const {command,enabled} of completions??[])
         call('parseautocomplete',literal(command),Number(!!enabled));
-    transferRules(env,G,saved,call);
+    transferRules(env,globals,saved,call);
     return lookup;
 }
 
 // Import rebuilds the native lists in saved order.
-function transferRules(env,G,options,call) {
+function transferRules(env,globals,options,call) {
     for(const [name,owner,field,type,release,action,actions] of [
-        ['autopickupExceptions',G.ga,'apelist','struct autopickup_exception','free_autopickup_exceptions','grab',['never pick up','always pick up']],
-        ['messageRules',G.gp,'plinemsg_types','struct plinemsg_type','msgtype_free','msgtype',['show','suppress repeats','hide','stop for acknowledgement']]
+        ['autopickupExceptions',globals.ga,'apelist','struct autopickup_exception','free_autopickup_exceptions','grab',['never pick up','always pick up']],
+        ['messageRules',globals.gp,'plinemsg_types','struct plinemsg_type','msgtype_free','msgtype',
+            ['show','suppress repeats','hide','stop for acknowledgement']]
     ]){
         if(call && owner[field])call(release);
         transferList(env,call,owner,field,type,options,name,(node,entry)=>{

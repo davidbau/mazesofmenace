@@ -4,24 +4,24 @@ import {
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
-import { readCurrentLevel } from './livesnap-level.js';
+import { exportLevel } from './livesnap-level.js';
 import { levelAddress, readEntities } from './livesnap-entities.js';
 import { ruleset, refId, entityLink, snap, readRng } from './livesnap-state.js';
 import { registeredExtensions } from './livesnap-extensions.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
-import { collectTimers, readQueues } from './livesnap-queues.js';
+import { collectTimers, exportQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
 import { menuToggles, readMapOptionState, readOptions } from './livesnap-options.js';
-import { readHistory, readPresentation } from './livesnap-presentation.js';
+import { readHistory, exportPresentation } from './livesnap-presentation.js';
 
 const partRef=(id,format=id)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly) {
     const {dnum,dlevel}=env.globals.u.uz;
     const identity=levelAddress(env,dnum,dlevel), {levelId}=identity;
-    const level=readCurrentLevel(env,env.livesnapRuleset??ruleset.ruleset,identity,levelOnly);
+    const level=exportLevel(env,env.livesnapRuleset??ruleset.ruleset,identity,levelOnly);
     const data=readEntities(env,levelId,{levelOnly,levelEntities:level.entities,levelOrdering:level.ordering});
-    const queues=readQueues(env,level,data,levelOnly);
+    const queues=exportQueues(env,level,data,levelOnly);
     if(levelOnly){
         queues.billObjects=data.globalOrdering.billObjects??[];
         queues.billRecords=data.globalEntities.objects??{};
@@ -51,7 +51,7 @@ export function exportLivesnap(program,config,options) {
 }
 
 export function serializeLivesnap(program,config,{inputSequence=0,screen,share}={}) {
-    const env=program.environment,G=env.globals, f=G.flags;
+    const env=program.environment,globals=env.globals, flags=globals.flags;
     const extensions={};
     const {level,data,queues}=collectLevel(env,false),{levelId,ruleset}=level, world=transferWorld(env);
     const parts=new Map(env.livesnapLevels).set(levelId,{level,queues});
@@ -62,15 +62,15 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         if(memory && part.entities.cemetery?.length && memory.finalRestingPlaces==null)
             memory.finalRestingPlaces=structuredClone(part.entities.cemetery);
     }
-    const hero=transferHero(env,undefined,data),moves=String(G.svm.moves);
-    const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G.svc.context.ident);
+    const hero=transferHero(env,undefined,data),moves=String(globals.svm.moves);
+    const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(globals.svc.context.ident);
     // Restoring a game file resets the pinned launch clock but retains the character's birthday.
-    const ubirthday=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G.urealtime;
+    const ubirthday=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=globals.urealtime;
     const instant=seconds=>new Date(Number(seconds)*1000).toISOString().replace('.000Z','Z');
     const history=readHistory(env,program.commandState.turn);
-    const player=transferPlayer(env,G);
+    const player=transferPlayer(env,globals);
     player.gameSeed=String(config.seed);
-    const presentation=readPresentation(env,history,screen);
+    const presentation=exportPresentation(env,history,screen);
     const {globalEntities:entities,globalOrdering:ordering}=data;
     const commandContext=readContext(env,entities);
     const {toggles,display}=menuToggles(env,{commandContext,history});
@@ -79,19 +79,19 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(clock.realtime),
             birthDatetime:instant(ubirthday)},
-        identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G.svt.timer_id),
-            nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G.gh.hero_seq)}};
+        identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(globals.svt.timer_id),
+            nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(globals.gh.hero_seq)}};
     // Only the terminal consumes these settings. Menu confirmations can expire.
-    if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
-        (presentation.extensions??={})[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
+    if (env.configuredNullPadding !== undefined && Boolean(flags.null) !== (toggles?.null ?? env.configuredNullPadding))
+        (presentation.extensions??={})[snap.ttyOptions] = {nullPadding:Boolean(flags.null)};
     const configuredMap=env.configuredMapOptions, mapOptions=configuredMap && readMapOptionState(env);
     if (mapOptions && Object.entries(mapOptions).some(([name,value])=>value!==(display?.[name] ?? configuredMap[name])))
         (presentation.extensions??={})[snap.mapOptions]=mapOptions;
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
-    const batches=[queues,...levels.filter(p=>p!==level)
-        .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>parts.get(p.levelId).queues)];
+    const batches=[queues,...levels.filter(other=>other!==level)
+        .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(other=>parts.get(other.levelId).queues)];
     collectTimers(global,batches);
     for(const batch of batches){
         if(batch.billObjects?.length){
@@ -127,7 +127,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
                 const ref=row.leashedMonster ?? row.attachment?.monster;
                 const id=refId(ref) ?? (leash && 'monster:'+(raw>>>0));
                 if(id){
-                    const owner=all.find(p=>p.entities.monsters?.[id]);
+                    const owner=all.find(candidate=>candidate.entities.monsters?.[id]);
                     const monster=owner && entityLink('monsters',id,owner===part?'':owner.partId);
                     // The monster may have moved independently of a cached level.
                     if(monster?.$ref!==ref?.$ref){

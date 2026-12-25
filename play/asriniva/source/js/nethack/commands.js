@@ -6,9 +6,10 @@ import publicFunctions from './public-functions.json' with { type: 'json' };
 import cmd from '../ported/cmd.js';
 import { createNativeCommandWindowDispatch } from './native/command-window-callbacks.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { callCmd } from './bindings/cmd.js';
+import { callCmd, addBuyUndoRedoCommands } from './bindings/cmd.js';
 import { enableAddressPort } from './address-ports.js';
 import { forgetMapDescriptions } from './map-descriptions.js';
+addBuyUndoRedoCommands(abi.schema);
 export function enableCommands(environment, layouts) {
     const { ctypes } = environment;
     environment.register('history-commands', Object.fromEntries(['undo', 'redo'].map(action => [

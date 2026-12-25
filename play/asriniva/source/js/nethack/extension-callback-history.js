@@ -1,8 +1,11 @@
 // These monster actions bind only the owner's namespace before the supplied arguments.
 export const monsterEffects = ['name','anger','flee','take','stow','remove'];
 
-export const recordedAsyncActions = ['step', 'shove', 'hurtle', 'moveObject', 'transfer', 'sendObject', 'consume', 'createObject', 'setLock', 'teleport', 'pline', 'yn', 'passage', 'map.reflect', 'map.unreflect',
-    'map.canSee', 'map.setDescription', 'map.setStructure', 'map.setTerrain', 'map.reveal', 'des.trap', 'monster.transfer', 'monster.create',
+export const recordedAsyncActions = [
+    'step', 'shove', 'hurtle', 'moveObject', 'transfer', 'sendObject', 'consume', 'createObject',
+    'setLock', 'teleport', 'pline', 'yn', 'passage',
+    'map.reflect', 'map.unreflect', 'map.canSee', 'map.setDescription', 'map.setStructure',
+    'map.setTerrain', 'map.reveal', 'des.trap', 'monster.transfer', 'monster.create',
     ...monsterEffects.map(name => 'monster.' + name)];
 
 const replayable = new Set(['stateWrite','rn2','displayRn2','permuteRectangles','markPrize','trap','map_description',
@@ -67,7 +70,7 @@ export function callbackArguments(args, depth) {
     return encode(args, depth + 1);
 }
 
-const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const sameCalls = (a, b) => a.length === b.length && a.every((slot, i) => slot === b[i]);
 const copyTile = view => ({...view, flags:{...view.flags}});
 
 // Hero fields are scalars except for the array of flat item views.
@@ -88,11 +91,11 @@ export function createCallbackHistory() {
         discard();
     }
     function shareScan({key, callback}) {
-        const {calls} = callback, n = calls.length;
-        if (n < 16 || typeof key !== 'string') return n * 8;
+        const {calls} = callback, count = calls.length;
+        if (count < 16 || typeof key !== 'string') return count * 8;
         const scans = samples[key] ??= [];
         nextScan: for (const {sample, variants} of scans) {
-            if (same(calls, sample)) {
+            if (sameCalls(calls, sample)) {
                 callback.calls = sample;
                 return 0;
             }
@@ -102,23 +105,23 @@ export function createCallbackHistory() {
             // and an offset copy a run from the shared scan.
             const changes = [];
             let offset = 0;
-            for (let i = 0; i < n;) {
+            for (let i = 0; i < count;) {
                 const call = calls[i], at = pool[call].position;
                 if (call !== sample[i + offset] && sample[at] === call)
                     offset = at - i;
                 const start = i;
-                while (i < n && calls[i] === sample[i + offset]) i++;
+                while (i < count && calls[i] === sample[i + offset]) i++;
                 // A single matching query costs less than a shifted run.
                 if (i <= start + 1) {
                     changes.push(call);
                     i = start + 1;
                 }
                 else changes.push(-i, offset);
-                if (changes.length > n / 2) continue nextScan;
+                if (changes.length > count / 2) continue nextScan;
             }
             callback.shared = sample;
             // Offsets are relative to this sample. Never share them across samples.
-            const prior = variants.find(v => same(changes, v));
+            const prior = variants.find(variant => sameCalls(changes, variant));
             callback.calls = prior ?? Int32Array.from(changes);
             if (prior) return 40;
             // Bound lookup time even for scans that change every turn. An evicted
@@ -210,8 +213,9 @@ export function createCallbackHistory() {
                     const pack = !inventory ? 0 : bucket.size ? 256
                         : inventory.length * 2 + (1 + value.inventory.length) * 256;
                     // A scan bucket shares the owner, method and answer across coordinates.
-                    if (!charge(pack + (bucket.size ? 120 : tile ? 832 : 320)
-                        + 2 * ((key.length ?? 0) + (scan && bucket.size ? 0 : id.length + method.length + (text?.length ?? 0))))) return;
+                    const entryBytes = bucket.size ? 120 : tile ? 832 : 320;
+                    const sharedText = scan && bucket.size ? 0 : id.length + method.length + (text?.length ?? 0);
+                    if (!charge(pack + entryBytes + 2 * ((key.length ?? 0) + sharedText))) return;
                     if (scan) text = bucket.answer ??= tile ? copyTile(value) : text;
                     if (inventory) text = {...value, inventory:bucket.inventory ??= copyHero(value).inventory};
                     bucket.set(index, slot = pool.length);
@@ -232,7 +236,10 @@ export function callbackPlayback() {
     };
     return {
         unsupported,
-        start(entry) { ({calls, shared, pool} = entry.callback); index = cursor = 0; },
+        start(entry) {
+            ({calls, shared, pool} = entry.callback);
+            index = cursor = 0;
+        },
         consume(id, method, key, value) {
             let slot = calls[cursor];
             if (slot < 0) {

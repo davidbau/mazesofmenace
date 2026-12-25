@@ -113,7 +113,9 @@ export function enableLuaSandbox(environment, layouts) {
         },
         setjmpBooleanScope: (buffer, continuation) => {
             const at = environment.address(buffer);
-            if (jumps.has(at)) return continuation(0);
+            // nhl_pcall sets the step-limit jump only for its outermost call.
+            const nestedPcall = jumps.has(at);
+            if (nestedPcall) return continuation(0);
             const result = functions.withJumpScope(scope => {
                 jumps.set(at, scope);
                 try {

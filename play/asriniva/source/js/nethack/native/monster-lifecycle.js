@@ -1332,7 +1332,7 @@ function m_consume_obj(mtmp,otmp)
     } else if (C.samePtr(otmp, C.uchain)) {
         C.unpunish(); /* frees uchain */
     } else {
-        const pyroEgg = otmp.otyp === C.EGG && otmp.corpsenm === C.PM_PYROLISK;
+        const pyroliskEgg = otmp.otyp === C.EGG && otmp.corpsenm === C.PM_PYROLISK;
         let deadmimic, slimer;
         let poly, grow, heal, eyes, mstone, vis = C.int(C.canseemon(mtmp));
         let corpsenm = (C.int(((otmp.otyp == C.CORPSE) ? otmp.corpsenm : C.NON_PM)));
@@ -1370,7 +1370,7 @@ function m_consume_obj(mtmp,otmp)
             C.mcureblindness(mtmp, C.canseemon(mtmp));
         if (((ispet && deadmimic) ? 1 : 0))
             C.quickmimic(mtmp);
-        if (pyroEgg)
+        if (pyroliskEgg)
             C.explode(mtmp.mx, mtmp.my, -11, C.d(3, 6, 1449, "m_consume_obj"), 0, C.EXPL_FIERY);
         if ((corpsenm != C.NON_PM))
             mon_givit(mtmp, C.mons[corpsenm]);
@@ -1518,7 +1518,7 @@ function meatobj(mtmp)
 
         /* lastly, edible items; yum! */
         } else {
-            const pyroEgg = otmp.otyp === C.EGG && otmp.corpsenm === C.PM_PYROLISK;
+            const pyroliskEgg = otmp.otyp === C.EGG && otmp.corpsenm === C.PM_PYROLISK;
             ++count;
             if (C.cansee(mtmp.mx, mtmp.my)) {
                 /* (see above; distant_name() sometimes has side-effects */
@@ -1539,7 +1539,7 @@ function meatobj(mtmp)
             (ptr = mtmp.data);
             if (!C.samePtr(ptr, original_ptr))
                 return ((!ptr ? 2 : 1)|0);
-            if (pyroEgg) otmp2 = 0;
+            if (pyroliskEgg) otmp2 = 0;
         }
 
         /* Engulf & devour is instant, so don't set meating */

@@ -31,7 +31,8 @@ export function initializeExtensionDungeon(environment) {
     const initialize = environment.resolve('init_dungeons');
     if (!replacement) return initialize();
     const { levels } = replacement, count = levels.length;
-    const list = levels.map(({ id }, index) => `{ name = "${environment.extensions.installed.levelPrototypes.get(id) ?? id}", base = ${count - index} }`);
+    const prototypes = environment.extensions.installed.levelPrototypes;
+    const list = levels.map(({ id }, index) => `{ name = "${prototypes.get(id) ?? id}", base = ${count - index} }`);
     const patch = `
 for _, branch in ipairs(dungeon) do
     if branch.name == "Sokoban" then

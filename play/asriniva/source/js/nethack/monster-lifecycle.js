@@ -26,7 +26,7 @@ export function enableMonsterLifecycle(environment, layouts) {
     const nativeState = nativeStateFor(environment),
         local = Object.create(null),
         wrappers = new Map();
-    for (const key of nativeMonMembers) Object.defineProperty(local, key, {
+    for (const key of [...nativeMonMembers, 'nativeState', 'queueMonsterTerrain'].sort()) Object.defineProperty(local, key, {
         configurable: true,
         enumerable: true,
         get() {

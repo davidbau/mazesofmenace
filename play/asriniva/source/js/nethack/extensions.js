@@ -56,8 +56,9 @@ function routeMethods(api, current, scope, id, prefix = '') {
             if (!callback) return result;
             if (waits && result instanceof Promise) result = await result;
             if (history.recording === callback) {
-                if (creates || typeof result === 'boolean' || result === undefined || name === 'yn' && typeof result === 'string')
-                    history.note(id,method,key,result);
+                const recordable = creates || typeof result === 'boolean' || result === undefined
+                    || (name === 'yn' && typeof result === 'string');
+                if (recordable) history.note(id,method,key,result);
                 else history.discard();
             }
             return result;
@@ -91,17 +92,19 @@ function routeMethods(api, current, scope, id, prefix = '') {
 
 function installSessionScope(scope, selected, namespaces) {
     const apiFor = id => routeMethods(scope.hosts.get(id), () => scope.hosts.get(id), scope, id);
-    const store = scope.installed = installExtensions(selected,namespaces,apiFor,(...args) => scope.recordStateWrite?.(...args),
-        (id, method, key, value) => {
-            if (!scope.installed) return;
-            // A second listener keeps the native event boundary. Replay its registration in order.
-            if (method === 'on' && !(scope.installed.hasListeners(key) && (scope.playback || scope.history?.recording))) {
-                scope.dynamicRegistration = true;
-                if (scope.playback) scope.playback.unsupported();
-                scope.history?.discard();
-            } else if (scope.playback) scope.playback.consume(id, method, key, value);
-            else scope.history?.note(id, method, key, value);
-        });
+    const recordStateWrite = (...args) => scope.recordStateWrite?.(...args);
+    function recordRegistration(id, method, key, value) {
+        if (!scope.installed) return;
+        // A second listener keeps the native event boundary. Replay its registration in order.
+        const replayable = scope.installed.hasListeners(key) && (scope.playback || scope.history?.recording);
+        if (method === 'on' && !replayable) {
+            scope.dynamicRegistration = true;
+            if (scope.playback) scope.playback.unsupported();
+            scope.history?.discard();
+        } else if (scope.playback) scope.playback.consume(id, method, key, value);
+        else scope.history?.note(id, method, key, value);
+    }
+    const store = scope.installed = installExtensions(selected, namespaces, apiFor, recordStateWrite, recordRegistration);
     scope.playback?.finish();
     scope.reset = store.captureCommand();
     return store;

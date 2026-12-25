@@ -102,7 +102,7 @@ export function captureCommand(program) {
         field(timers.siege, 'value'),
         field(timers.cannibal, 'value'),
         field(env.libc, 'errno'),
-        ...['engravingStylusAllocation', 'viewClouds', 'savedMealHunger', 'customGlyphPreferences'].map(key => field(env, key)),
+        ...['engravingStylusAllocation', 'savedMealHunger', 'customGlyphPreferences'].map(key => field(env, key)),
         env.captureRegexHandles(), env.captureGetpos(), env.captureHiliteMenu(),
         restoreExtension && captureMapDescriptions(env), restoreExtension
     );

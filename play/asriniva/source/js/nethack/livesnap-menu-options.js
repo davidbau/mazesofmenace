@@ -15,11 +15,11 @@ function canonicalNames(rows,field) {
 export const colors=canonicalNames(colornames,'color');
 export const attrs=canonicalNames(attrnames,'attr');
 
-export function transferMenuOptions(env, display, writing) {
-    const G=env.globals, flags=G.iflags;
-    const menu=G.gm;
+export function transferMenuOptions(env, display, importing) {
+    const globals=env.globals, flags=globals.iflags;
+    const menu=globals.gm;
     const call=env.invoke;
-    if(!writing){
+    if(!importing){
         const rules=[];
         for(let rule=menu.menu_colorings;rule;rule=rule.next){
             const attr=rule.attr?'&'+attrs[rule.attr]:'';

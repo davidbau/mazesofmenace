@@ -4,24 +4,24 @@ import { transferVitality, transferDiscoveries } from './livesnap-world.js';
 import { entityLink, ruleset, invalid } from './livesnap-state.js';
 
 export function transferTutorialSuspension(env, saved, actors) {
-    const G=env.globals, gg=G.gg, V=env.views;
-    const writing=saved!==undefined;
-    if (!writing && !gg.gmst_stored) return null;
+    const globals=env.globals, gg=globals.gg, views=env.views;
+    const importing=saved!==undefined;
+    if (!importing && !gg.gmst_stored) return null;
     const wire=saved??{moves:String(gg.gmst_moves),objectDiscoveries:[],eggKnowledge:{},monsterVitality:{}};
-    const count=G.svd.disco.length, species=env.vitalityCount;
-    if (writing) {
+    const count=globals.svd.disco.length, species=env.vitalityCount;
+    if (importing) {
         gg.gmst_stored=1;
         gg.gmst_moves=BigInt(wire.moves);
         gg.gmst_ubak=env.memory.calloc(1,env.ctypes.size('struct you'));
         gg.gmst_disco=env.memory.calloc(count,env.ctypes.size('short'));
         gg.gmst_mvitals=env.memory.calloc(species,env.ctypes.size('struct mvitals'));
     }
-    const disco=V.array('short',env.address(gg.gmst_disco),count);
-    transferDiscoveries(wire.objectDiscoveries,disco,writing);
-    const vitals=V.array('struct mvitals',env.address(gg.gmst_mvitals),species);
-    transferVitality(env,vitals,wire,wire,writing);
+    const disco=views.array('short',env.address(gg.gmst_disco),count);
+    transferDiscoveries(wire.objectDiscoveries,disco,importing);
+    const vitals=views.array('struct mvitals',env.address(gg.gmst_mvitals),species);
+    transferVitality(env,vitals,wire,wire,importing);
     const hero=transferHero(env,saved?.hero,actors,gg);
-    if (!writing) {
+    if (!importing) {
         hero.inventory=actors.suspendedInventory;
         hero.equipment=equipmentFor(hero.inventory,actors.globalEntities.objects);
         wire.hero=hero;
@@ -54,8 +54,8 @@ function equipmentFor(inventory,objects) {
 }
 
 export function transferTutorialWarning(env, completed) {
-    const L = env.globals.gl.luacore;
-    const turn = env.peekLuaGlobal(L, 'tutorial_turn');
+    const lua = env.globals.gl.luacore;
+    const turn = env.peekLuaGlobal(lua, 'tutorial_turn');
     const index = turn?.prototype?.upvalues?.findIndex(slot => slot.name === 'tutorial_events');
     const events = turn?.upvalues?.[index]?.value;
     if (!events?.rawset) throw Error('Missing NetHack tutorial events');
@@ -73,9 +73,9 @@ const callbacks=[
 ];
 
 export function transferCallbacks(env,saved) {
-    const L=env.globals.gl.luacore, literal=env.services.literal;
-    const call=(name,...args)=>env.resolve(name)(L,...args);
-    const vars=env.peekLuaGlobal(L,'nh_lua_variables');
+    const lua=env.globals.gl.luacore, literal=env.services.literal;
+    const call=(name,...args)=>env.resolve(name)(lua,...args);
+    const vars=env.peekLuaGlobal(lua,'nh_lua_variables');
     if(!vars?.rawget || vars.metatable)throw Error('Expected NetHack Lua variables');
     const counts=env.requireGlobal('nhcb_counts');
     // hack.h: the consecutive NHCORE_ENTER_TUTORIAL and NHCORE_LEAVE_TUTORIAL slots.

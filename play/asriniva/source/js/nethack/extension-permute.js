@@ -57,8 +57,8 @@ export function permuteRectangles(env, rectangles, order, options = {}) {
     validatePermutation(rectangles, order);
     const {width, height, images, imageAt} = indexRectangles(rectangles, order);
     const {weights, step} = readAnimationOptions(options);
-    const G = env.globals, V = env.views, call = env.invoke;
-    const level = G.svl.level, u = G.u;
+    const globals = env.globals, views = env.views, call = env.invoke;
+    const level = globals.svl.level, u = globals.u;
     const squareBytes = env.ctypes.size('struct rm');
     // Only moving rectangles contribute frames or overwrite map cells.
     const moving = images.filter((image, index) => image.destination !== index);
@@ -114,9 +114,9 @@ export function permuteRectangles(env, rectangles, order, options = {}) {
         plannedBoundUpdates.push(() => boundFields.forEach((field, i) => { rect[prefix + field] = edges[i]; }));
         return true;
     }
-    for (const index of roomIndices(G))
-        if (!planShiftedArea(G.svr.rooms[index])) return failure('split_room');
-    for (const region of [G.svu.updest, G.svd.dndest])
+    for (const index of roomIndices(globals))
+        if (!planShiftedArea(globals.svr.rooms[index])) return failure('split_room');
+    for (const region of [globals.svu.updest, globals.svd.dndest])
         if (!planShiftedArea(region) || !planShiftedArea(region, 'n')) return failure('split_arrival');
 
     const wormMoves = [];
@@ -136,7 +136,7 @@ export function permuteRectangles(env, rectangles, order, options = {}) {
         if (!connected) return failure('split_worm');
     }
 
-    for (let trap = G.gf.ftrap; trap; trap = trap.ntrap) {
+    for (let trap = globals.gf.ftrap; trap; trap = trap.ntrap) {
         const {tx, ty} = trap;
         const [newX, newY] = shift(tx, ty);
         const staysWithTrap = (x, y) => {
@@ -178,7 +178,7 @@ export function permuteRectangles(env, rectangles, order, options = {}) {
     }
 
     const exclusionRuns = [];
-    for (let zone = G.sve.exclusion_zones; zone; zone = zone.next) {
+    for (let zone = globals.sve.exclusion_zones; zone; zone = zone.next) {
         // Keep each zone in list order, splitting its destination into horizontal runs.
         let run;
         const rowMajor = shiftedSquares(zone).sort(([ax, ay], [bx, by]) => ay - by || ax - bx);
@@ -208,23 +208,23 @@ export function permuteRectangles(env, rectangles, order, options = {}) {
     for (const applyBounds of plannedBoundUpdates) applyBounds();
     if (exclusionRuns.length) {
         call('free_exclusions');
-        G.sve.exclusion_zones = writeList(V, 'struct exclusion_zone', exclusionRuns, (zone, row) => Object.assign(zone, row));
+        globals.sve.exclusion_zones = writeList(views, 'struct exclusion_zone', exclusionRuns, (zone, row) => Object.assign(zone, row));
     }
     for (let obj = level.objlist; obj; obj = obj.nobj) moveCoordinates(obj, 'ox', 'oy');
     for (let obj = level.buriedobjlist; obj; obj = obj.nobj) moveCoordinates(obj, 'ox', 'oy');
     for (let mon = level.monlist; mon; mon = mon.nmon) moveCoordinates(mon, 'mx', 'my');
-    for (let trap = G.gf.ftrap; trap; trap = trap.ntrap) {
+    for (let trap = globals.gf.ftrap; trap; trap = trap.ntrap) {
         moveCoordinates(trap, 'tx', 'ty');
         const type = enumKey('trap', trap.ttyp);
         if (type === 'teleportation trap' || type === 'rolling boulder trap') moveCoordinates(trap.launch, 'x', 'y');
         if (type === 'rolling boulder trap') moveCoordinates(trap.vl.v_launch2, 'x', 'y');
     }
-    for (let stairs = G.gs.stairs; stairs; stairs = stairs.next) moveCoordinates(stairs, 'sx', 'sy');
-    const firstEngraving = V.record('struct engr', env.transport.pointer(env.requireGlobal('head_engr')));
+    for (let stairs = globals.gs.stairs; stairs; stairs = stairs.next) moveCoordinates(stairs, 'sx', 'sy');
+    const firstEngraving = views.record('struct engr', env.transport.pointer(env.requireGlobal('head_engr')));
     for (let engraving = firstEngraving; engraving; engraving = engraving.nxt_engr)
         moveCoordinates(engraving, 'engr_x', 'engr_y');
     for (const doorRecord of levelDoors(env)) moveCoordinates(doorRecord, 'x', 'y');
-    for (let timer = G.gt.timer_base; timer; timer = timer.next) {
+    for (let timer = globals.gt.timer_base; timer; timer = timer.next) {
         if (enumKey('timerKind', timer.kind) !== 'level') continue;
         // Level timers pack their square as (x << 16) | y.
         const packed = timer.arg.a_long;

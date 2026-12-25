@@ -1,6 +1,6 @@
 import { createNativeMessageFilter } from './native/message-filter.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { yzKeys, zKeys, directionBinding, conditionRows, autocompletions, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
+import { yzKeys, zKeys, directionBinding, conditionRows, autocompletions, readMapOptionState } from './livesnap-options.js';
 // Unchanged OPTIONS adapter owns its initializer tables and option policies.
 import abi from './options-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
@@ -81,7 +81,7 @@ export function enableOptions(environment, layouts) {
     environment.promptKey = () => layout() === promptPad ? 35
         : environment.resolve('cmd_from_func')(environment.functionPointer('doextcmd', 'i')) & 255;
     local.bind_key = (key, command, user) => {
-        if (user && environment.phase2 && !environment.changedConfigOptions && (key === 35 || memory.readString(command) === '#'))
+        if (user && environment.phase2 && !environment.configCaptured && (key === 35 || memory.readString(command) === '#'))
             rebound = true;
         return environment.restoringConfig && user ? 1 : environment.resolve('bind_key')(key, command, user);
     };
@@ -90,7 +90,7 @@ export function enableOptions(environment, layouts) {
         if (!environment.restoringConfig) return environment.resolve('reset_glyphmap')(trigger);
     };
     local.reset_commands = initial => {
-        if (!initial && !environment.changedConfigOptions) {
+        if (!initial && !environment.configCaptured) {
             pad = layout();
             environment.configuredViReset = !pad;
             // Even a reset to the same layout picks up earlier prompt bindings.
@@ -241,7 +241,6 @@ export function enableOptions(environment, layouts) {
     }
 
     function captureConfig(env) {
-        env.configuredWizardOptions = readWizardOptions(env);
         const marks = env.requireGlobal('options.opt_set_in_config');
         const initial = memory.HEAPU8.slice(marks, marks + L.OPTCOUNT);
         if (context.deferredDecor===true) initial[L.opt_mention_decor]=1;
@@ -308,10 +307,7 @@ export function enableOptions(environment, layouts) {
                 || autocompletions(env).join() !== configuredCompletions.join())) return {};
             return changes;
         };
-        // all_options_strbuf skips OthrOpt marks and writes their contents separately.
-        env.changedConfigOptions = repeated => optionNames.filter((name,i) =>
-            ((!initial[i] && !tutorialOption(name)) || name===repeated) && memory.HEAPU8[marks+i]
-            && i!==L.pfx_cond_ && option(i,'opttyp')!==L.OthrOpt);
+        env.configCaptured = true;
         const go = G.go;
         const initiallyFromFile = go.opt_from_file;
         const usesParser = i => i === L.opt_pickup_types || !option(i,'has_handler');
@@ -334,13 +330,9 @@ export function enableOptions(environment, layouts) {
             }
             if (selected.size) throw TypeError('Unknown Livesnap configured option');
         };
-        env.configuredCrashOptions = readCrashOptions(env);
         env.configuredOptionMessages = Boolean(memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]);
-        env.configuredSounds = Boolean(flags.sounds);
         env.configuredNullPadding = Boolean(f.null);
         env.configuredMapOptions = readMapOptionState(env);
-        const fruit = G.gf.ffruit;
-        if (fruit) env.configuredFruit = {id:'fruit:'+fruit.fid, bytes:memory.readString(fruit.fname.address)};
     }
     environment.register('options', exports);
     return {

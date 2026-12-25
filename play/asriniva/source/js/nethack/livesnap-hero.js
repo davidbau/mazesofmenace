@@ -60,48 +60,48 @@ const ROOMOFFSET = 3;
 
 // `suspended` is a tutorial suspension: the saved `u` copy in gmst_ubak.
 export function transferHero(env, saved, entities, suspended) {
-    const {views, globals:G} = env;
-    const u = suspended ? views.record('struct you', env.address(suspended.gmst_ubak)) : G.u;
-    const writing = saved !== undefined;
+    const {views, globals} = env;
+    const u = suspended ? views.record('struct you', env.address(suspended.gmst_ubak)) : globals.u;
+    const importing = saved !== undefined;
     const hero = saved ?? (suspended ? {} : entities.hero);
     const species = (field, row, key, optional = false) => {
-        if (writing) u[field] = row[key] ? typeIndex(env, 'monster', row[key]) : -1;
+        if (importing) u[field] = row[key] ? typeIndex(env, 'monster', row[key]) : -1;
         else if (!optional || u[field] >= 0) row[key] = typeKey(env, 'monster', u[field]);
     };
-    const level = (location, key) => transferLevel(env, location, hero, key, writing);
+    const level = (location, key) => transferLevel(env, location, hero, key, importing);
 
-    coord(writing, u, hero, 'position', 'ux', 'uy');
-    coord(writing, u, hero, 'previousPosition', 'ux0', 'uy0');
+    coord(importing, u, hero, 'position', 'ux', 'uy');
+    coord(importing, u, hero, 'previousPosition', 'ux0', 'uy0');
     level(u.uz, 'level');
     level(u.uz0, 'previousLevel');
     level(u.ucamefrom, 'cameFromLevel');
-    if (writing ? hero.destinationLevel : u.utotype) level(u.utolev, 'destinationLevel');
-    if (!suspended && (writing ? hero.travelTarget : G.svc.context.travel)) coord(writing, u, hero, 'travelTarget', 'tx', 'ty');
+    if (importing ? hero.destinationLevel : u.utotype) level(u.utolev, 'destinationLevel');
+    if (!suspended && (importing ? hero.travelTarget : globals.svc.context.travel)) coord(importing, u, hero, 'travelTarget', 'tx', 'ty');
     // utotype: arrival mechanism in the low bits, then UTOTYPE_RMPORTAL and UTOTYPE_DEFERRED.
     const transition = hero.destinationType ??= {};
-    const totype = bits(writing, transition, writing ? enumIndex('arrivalMask', transition.mechanism) : u.utotype, 16, 'removePortal', 'deferred');
-    if (writing) u.utotype = totype;
+    const totype = bits(importing, transition, importing ? enumIndex('arrivalMask', transition.mechanism) : u.utotype, 16, 'removePortal', 'deferred');
+    if (importing) u.utotype = totype;
     else transition.mechanism = enumKey('arrivalMask', totype & 15);
 
-    record(u, hero, heroFields, writing);
-    for (const [key, group] of Object.entries(heroGroups)) record(group.in ? u[group.in] : u, hero[key] ??= {}, group, writing);
+    record(u, hero, heroFields, importing);
+    for (const [key, group] of Object.entries(heroGroups)) record(group.in ? u[group.in] : u, hero[key] ??= {}, group, importing);
     const {experience, alignment, polymorph, skills, trap, punishment} = hero;
     for (const [key, array] of [['levelHpGains', u.uhpinc], ['levelEnergyGains', u.ueninc]]) {
-        if (writing) experience[key].forEach((value, i) => store(array, i, value));
+        if (importing) experience[key].forEach((value, i) => store(array, i, value));
         else experience[key] = Array.from({length:array.length}, (_, i) => Number(array[i]));
     }
-    choice(writing, u, 'uhs', hero.hunger, 'category', hungerCategories);
+    choice(importing, u, 'uhs', hero.hunger, 'category', hungerCategories);
     for (const [i, key] of ['baseCurrent', 'baseOriginal'].entries()) {
-        if (writing) u.ualignbase[i] = enumIndex('alignment', alignment[key]);
+        if (importing) u.ualignbase[i] = enumIndex('alignment', alignment[key]);
         else alignment[key] = enumKey('alignment', u.ualignbase[i]);
     }
-    choice(writing, u, 'uhandedness', hero, 'handedness', ['right-handed', 'left-handed']);
+    choice(importing, u, 'uhandedness', hero, 'handedness', ['right-handed', 'left-handed']);
     species('umonster', polymorph, 'baseSpecies');
     species('umonnum', polymorph, 'currentSpecies');
     species('mcham', polymorph, 'chameleonBaseSpecies', true);
     species('ulycn', hero, 'lycanthropeSpecies', true);
     species('ugrave_arise', hero, 'graveAriseSpecies', true);
-    choice(writing, u, 'mfemale', polymorph, 'savedHumanGender', ['male', 'female']);
+    choice(importing, u, 'mfemale', polymorph, 'savedHumanGender', ['male', 'female']);
 
     // The saved human attributes transpose the wire keys but use the same native arrays.
     hero.attributes ??= {};
@@ -111,51 +111,51 @@ export function transferHero(env, saved, entities, suspended) {
         const cells = [...Object.entries(attributeArrays).map(([name, field]) => [values, name, field]),
             ...Object.entries(human).map(([field, row]) => [row, key, field])];
         for (const [row, name, field] of cells) {
-            if (writing) u[field].a[i] = row[name];
+            if (importing) u[field].a[i] = row[name];
             else row[name] = u[field].a[i];
         }
     }
     for (const {key, cIndex} of enums.property)
-        record(u.uprops[cIndex], (hero.properties ??= {})[key] ??= {}, {int64: {intrinsic:'intrinsic', extrinsic:'extrinsic', blocked:'blocked'}}, writing);
+        record(u.uprops[cIndex], (hero.properties ??= {})[key] ??= {}, {int64: {intrinsic:'intrinsic', extrinsic:'extrinsic', blocked:'blocked'}}, importing);
     for (const {key, cIndex} of enums.skill)
-        record(u.weapon_skills[cIndex], (skills.skills ??= {})[key] ??= {}, {numbers: {current:'skill', maximum:'max_skill', advance:'advance'}}, writing);
-    if (writing) (skills.advancementHistory ?? []).forEach((key, i) => u.skill_record[i] = enumIndex('skill', key));
+        record(u.weapon_skills[cIndex], (skills.skills ??= {})[key] ??= {}, {numbers: {current:'skill', maximum:'max_skill', advance:'advance'}}, importing);
+    if (importing) (skills.advancementHistory ?? []).forEach((key, i) => u.skill_record[i] = enumIndex('skill', key));
     else if (u.skills_advanced) skills.advancementHistory = Array.from({length:u.skills_advanced}, (_, i) => enumKey('skill', u.skill_record[i]));
-    if (!writing && !u.utrap) trap.kind = 'none';
-    else choice(writing, u, 'utraptype', trap, 'kind', trapKinds);
+    if (!importing && !u.utrap) trap.kind = 'none';
+    else choice(importing, u, 'utraptype', trap, 'kind', trapKinds);
 
     hero.rooms ??= {};
     for (const [key, field] of Object.entries(roomMemberships))
-        slots(writing, u[field], hero.rooms, key, id => Number(id.slice(5)) + ROOMOFFSET, n => 'room:' + (n - ROOMOFFSET));
-    transferSpells(suspended?.gmst_spl_book ?? G.svs.spl_book, hero, writing);
+        slots(importing, u[field], hero.rooms, key, id => Number(id.slice(5)) + ROOMOFFSET, index => 'room:' + (index - ROOMOFFSET));
+    transferSpells(suspended?.gmst_spl_book ?? globals.svs.spl_book, hero, importing);
     if (suspended) {
-        if (!writing) polymorph.appearance = {kind:'self', value:null};
-    } else transferAppearance(env, G.gy.youmonst, polymorph.appearance ??= {}, writing);
+        if (!importing) polymorph.appearance = {kind:'self', value:null};
+    } else transferAppearance(env, globals.gy.youmonst, polymorph.appearance ??= {}, importing);
     for (const [key, field] of [['ballUnderlyingGlyph', 'bglyph'], ['chainUnderlyingGlyph', 'cglyph']]) {
-        if (writing) u[field] = glyphNumber(punishment[key]);
+        if (importing) u[field] = glyphNumber(punishment[key]);
         else punishment[key] = glyphRecord(u[field]);
     }
-    if (writing) u.usick_type = (hero.sicknessKinds ?? []).reduce((mask, key) => mask | 1 << ailments.indexOf(key), 0);
+    if (importing) u.usick_type = (hero.sicknessKinds ?? []).reduce((mask, key) => mask | 1 << ailments.indexOf(key), 0);
     else if (u.usick_type) hero.sicknessKinds = ailments.filter((_, i) => u.usick_type & 1 << i);
     // u.uachieved: achievement indexes, negated for a female rank title.
-    slots(writing, u.uachieved, hero, 'achievements',
+    slots(importing, u.uachieved, hero, 'achievements',
         ({achievement, gender}) => enumIndex('achievement', achievement) * (gender === 'female' ? -1 : 1),
         signed => {
             const achievement = enumKey('achievement', Math.abs(signed));
             return achievement.startsWith('attained rank ') ? {achievement, gender:signed < 0 ? 'female' : 'male'} : {achievement};
         });
     for (const [target, key, field] of [[hero.riding, 'steed', 'usteed'], [hero.swallowing, 'stuckTo', 'ustuck']]) {
-        if (writing) u[field] = target[key] ? lookup(entities.monsters, refId(target[key])) : 0;
+        if (importing) u[field] = target[key] ? lookup(entities.monsters, refId(target[key])) : 0;
         else if (u[field]) {
             const id = 'monster:' + u[field].m_id;
             target[key] = entityLink('monsters', id, entities.owner('monsters', id));
         }
     }
-    if (writing) {
+    if (importing) {
         // setworn tracks rings without a named property in uprops[0], outside the save table.
         for (const key of ['leftRing', 'rightRing']) {
             const ring = hero.equipment[key] && lookup(entities.objects, refId(hero.equipment[key]));
-            if (ring && !views.advance(G.objects, ring.otyp).oc_oprop) u.uprops[0].extrinsic |= ring.owornmask;
+            if (ring && !views.advance(globals.objects, ring.otyp).oc_oprop) u.uprops[0].extrinsic |= ring.owornmask;
         }
         // bc_order: BCPOS_DIFFER 0, BCPOS_CHAIN 1 (chain on top), BCPOS_BALL 2.
         if (!suspended) u.bc_order = 1 + (punishment.displayOrder ?? []).indexOf('ball');
@@ -163,11 +163,11 @@ export function transferHero(env, saved, entities, suspended) {
     return hero;
 }
 
-export function transferSpells(book, hero, writing) {
-    if (!writing) hero.spells = [];
+export function transferSpells(book, hero, importing) {
+    if (!importing) hero.spells = [];
     for (let i = 0; i < book.length; i++) {
         const slot = book[i];
-        if (writing) {
+        if (importing) {
             const spell = hero.spells[i];
             slot.sp_id = spell ? enumIndex('object', spell.spell) : 0;
             slot.sp_lev = spell?.level ?? 0;

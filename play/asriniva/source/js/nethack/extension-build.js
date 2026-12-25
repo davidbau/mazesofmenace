@@ -6,7 +6,9 @@ const entityMethod = name => name === 'object' || name === 'monster';
 // Gameplay installs the three callback methods after the simple des operations.
 // Trap and map descriptions have their own runtime actions.
 const placements = ['object','monster','region'];
-const runtimeNames = desNames.filter(name => name !== 'trap' && name !== 'map_description' && !placements.includes(name)).concat(placements);
+const runtimeNames = desNames
+    .filter(name => name !== 'trap' && name !== 'map_description' && !placements.includes(name))
+    .concat(placements);
 const selections = new WeakMap();
 const MAP_COLUMNS = 80, MAP_ROWS = 21;
 const LEVEL_ENTRY_PREFIX = 'level:';
@@ -48,9 +50,9 @@ function executeLua(env,L,source,label,op) {
 }
 
 function roomView(env,ptr,getTypeName) {
-    const r = env.views.record('struct mkroom',ptr);
-    return {width:r.hx-r.lx+1, height:r.hy-r.ly+1, region:{x1:r.lx,y1:r.ly,x2:r.hx,y2:r.hy},
-        lit:!!r.rlit, irregular:!!r.irregular, needjoining:!!r.needjoining, type:env.memory.readString(getTypeName())};
+    const room = env.views.record('struct mkroom',ptr);
+    return {width:room.hx-room.lx+1, height:room.hy-room.ly+1, region:{x1:room.lx,y1:room.ly,x2:room.hx,y2:room.hy},
+        lit:!!room.rlit, irregular:!!room.irregular, needjoining:!!room.needjoining, type:env.memory.readString(getTypeName())};
 }
 
 function prepareContents(installed,name,values,label = name) {
@@ -80,25 +82,29 @@ function placeWithContents(env,L,op,label,onClose) {
         return true;
     };
     try { executeLua(env,L,op.source,label,op); }
-    finally { env.builderInventoryMerge = priorMerge; env.builderEntity = priorEntity; env.deferBuilderClose = priorClose; }
+    finally {
+        env.builderInventoryMerge = priorMerge;
+        env.builderEntity = priorEntity;
+        env.deferBuilderClose = priorClose;
+    }
     if (op.hasContents) onClose(close);
     if (op.name === 'region') return room;
     if (!created) return null;
     return env.builderEntityView(op.name,created === mergedFrom ? mergedInto : created);
 }
 
-export function runtimeDes(env,G,op) {
+export function runtimeDes(env,globals,op) {
     if (op.name === 'finishEntity') {
         env.resolve(op.kind === 'monster' ? 'spo_end_moninvent' : 'spo_pop_container')();
         return;
     }
     if (op.name === 'finishRegion') {
-        env.invoke('add_doors_to_room', Number(G.svr.rooms[op.index]));
+        env.invoke('add_doors_to_room', Number(globals.svr.rooms[op.index]));
         return;
     }
-    const L = Number(G.gl.luacore);
+    const L = Number(globals.gl.luacore);
     if (!L) throw Error('No runtime Lua state for '+op.name);
-    const gx = G.gx, gy = G.gy, gc = G.gc;
+    const gx = globals.gx, gy = globals.gy, gc = globals.gc;
     const saved = [Number(gc.coder),gx.xstart,gx.xsize,gy.ystart,gy.ysize];
     return env.transport.scoped(() => {
         const size = env.ctypes.size('struct sp_coder'), coder = env.transport.stackAlloc(size);
@@ -112,7 +118,7 @@ export function runtimeDes(env,G,op) {
             let close;
             const entity = placeWithContents(env,L,op,op.name,release => {
                 if (release) close = op.name === 'region'
-                    ? {name:'finishRegion',index:G.svn.nroom-1} : {name:'finishEntity',kind:op.name};
+                    ? {name:'finishRegion',index:globals.svn.nroom-1} : {name:'finishEntity',kind:op.name};
             });
             return {entity,close};
         } finally {
@@ -152,15 +158,15 @@ export function runtimeMapBuilderApi(apply,env) {
     return {des,area:(...bounds)=>makeArea(bounds,apply)};
 }
 
-export function runtimeTrap(env,G,...args) {
+export function runtimeTrap(env,globals,...args) {
     const call = env.invoke;
     const [spec,x,y] = args;
     const pos = Array.isArray(x) ? x : spec?.coord ?? (spec && typeof spec === 'object' ? [spec.x,spec.y] : [x,y]);
     const trapsBefore = new Map();
-    for (let trap = G.gf.ftrap; trap; trap = trap.ntrap) trapsBefore.set(Number(trap), [trap.ttyp, trap.tseen]);
-    runtimeDes(env,G,desOperation('trap',args));
+    for (let trap = globals.gf.ftrap; trap; trap = trap.ntrap) trapsBefore.set(Number(trap), [trap.ttyp, trap.tseen]);
+    runtimeDes(env,globals,desOperation('trap',args));
     // Redraw every new or changed trap, and the requested square.
-    for (let trap = G.gf.ftrap; trap; trap = trap.ntrap) {
+    for (let trap = globals.gf.ftrap; trap; trap = trap.ntrap) {
         const previous = trapsBefore.get(Number(trap));
         const changed = !previous || trap.ttyp !== previous[0] || trap.tseen !== previous[1];
         if (changed || (trap.tx === pos[0] && trap.ty === pos[1])) call('newsym', trap.tx, trap.ty);
@@ -168,15 +174,15 @@ export function runtimeTrap(env,G,...args) {
 }
 
 export function buildExtensionLevel(env, L, filename, installed, moduleId, level) {
-    const G = env.globals;
+    const globals = env.globals;
     const closeContents = [];
     function apply(op) {
         if (op.name === 'endContents') return closeContents.pop()?.();
         if (op.name === 'rn2') return env.services.rn2(op.bound);
         if (op.name === 'map_description') {
             const { x, y, ...rest } = op.spec;
-            const room = G.gc.coder?.croom;
-            setMapDescription(env,{x:x + (room?.lx ?? G.gx.xstart), y:y + (room?.ly ?? G.gy.ystart), ...rest});
+            const room = globals.gc.coder?.croom;
+            setMapDescription(env,{x:x + (room?.lx ?? globals.gx.xstart), y:y + (room?.ly ?? globals.gy.ystart), ...rest});
             return;
         }
         if (!entityMethod(op.name) && !op.hasContents) return executeLua(env,L,op.source,filename,op);
@@ -236,7 +242,8 @@ function runBuilder(filename, installed, moduleId, level, record) {
 
 function canRecordBuilderOp(op) {
     if (op.name === 'rn2') return Number.isSafeInteger(op.bound);
-    return !op.spec || Object.values(op.spec).every(v => v == null || typeof v === 'string' || Number.isSafeInteger(v));
+    return !op.spec || Object.values(op.spec)
+        .every(value => value == null || typeof value === 'string' || Number.isSafeInteger(value));
 }
 
 export async function replayBuilder(installed, entry, playback) {

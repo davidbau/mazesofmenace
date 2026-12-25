@@ -10,7 +10,7 @@ export function collectTimers(global,batches) {
         let id=timer.id;
         if(Object.hasOwn(directory,id)){
             // Reserve even the native IDs on floors that have not been written yet.
-            reserved??=new Set(batches.flatMap(batch=>batch.timers.map(t=>t.id)));
+            reserved??=new Set(batches.flatMap(batch=>batch.timers.map(timer=>timer.id)));
             do { id='timer:'+candidate--; } while(reserved.has(id));
         }
         directory[id]=id===timer.id?timer:{...timer,id};
@@ -57,56 +57,59 @@ export function queueBatches(parts, levels, currentLevel) {
     return batches;
 }
 
-export function readQueues(env,{levelId,entities,ordering},data,levelOnly) {
-    const G=env.globals,V=env.views,timers=[],lights=[];
-    const objectId=ptr=>'object:'+V.record('struct obj',env.address(ptr)).o_id;
-    for(let p=G.gt.timer_base;p;p=p.next){
-        const kind=enumKey('timerKind',p.kind), id='timer:'+p.tid;
+export function exportQueues(env,{levelId,entities,ordering},data,levelOnly) {
+    const globals=env.globals,views=env.views,timers=[],lights=[];
+    const objectId=ptr=>'object:'+views.record('struct obj',env.address(ptr)).o_id;
+    for(let timer=globals.gt.timer_base;timer;timer=timer.next){
+        const kind=enumKey('timerKind',timer.kind), id='timer:'+timer.tid;
         let target;
         if(kind==='level'){
-            const packed=p.arg.a_long;
+            const packed=timer.arg.a_long;
             target={level:levelId,position:[Number((packed>>16n)&65535n),Number(packed&65535n)]};
         } else {
-            const oid=objectId(p.arg.a_void),part=data.owner('objects',oid);
+            const oid=objectId(timer.arg.a_void),part=data.owner('objects',oid);
             if(levelOnly&&!part)continue;
             target=entityLink('objects',oid,part);
         }
-        timers.push({id,kind,deadline:String(p.timeout),action:enumKey('timerAction',p.func_index),target});
+        timers.push({id,kind,deadline:String(timer.timeout),action:enumKey('timerAction',timer.func_index),target});
     }
-    for(let p=G.gl.light_base;p;p=p.next){
+    for(let light=globals.gl.light_base;light;light=light.next){
         let kind,actor;
-        if(p.type===1){
+        if(light.type===1){
             kind='objects';
-            actor=objectId(p.id.a_void);
-        } else if(p.type===2){
-            const mon=V.record('struct monst',env.address(p.id.a_void));
+            actor=objectId(light.id.a_void);
+        } else if(light.type===2){
+            const mon=views.record('struct monst',env.address(light.id.a_void));
             kind='monsters';
-            if(mon.address!==G.gy.youmonst.address)actor='monster:'+mon.m_id;
-        } else throw Error('Unsupported persistent light kind '+p.type);
+            if(mon.address!==globals.gy.youmonst.address)actor='monster:'+mon.m_id;
+        } else throw Error('Unsupported persistent light kind '+light.type);
         const part=actor?data.owner(kind,actor):'',id='light:'+(actor??'hero');
         if(levelOnly&&!part)continue;
         const pool=part?entities:data.globalEntities;
-        (pool.lightSources??={})[id]={id,radius:p.range,...actor?{target:entityLink(kind,actor)}:{heroAttached:true}};
+        (pool.lightSources??={})[id]={id,radius:light.range,...actor?{target:entityLink(kind,actor)}:{heroAttached:true}};
         if(part)(ordering.lightSources??=[]).push(id);
         lights.push(entityLink('lightSources',id,part));
     }
     return {timers,lights};
 }
 
-export function installQueues(env,actors,{timers,sources}) {
-    const G=env.globals,views=env.views;
-    G.gt.timer_base=writeList(views,'struct fe',timers,(p,t)=>{
-        p.tid=BigInt(t.id.slice(6));p.timeout=BigInt(t.deadline);p.kind=enumIndex('timerKind',t.kind);p.func_index=enumIndex('timerAction',t.action);
-        if(t.kind==='level')p.arg.a_long=(BigInt(t.target.position[0])<<16n)|BigInt(t.target.position[1]);
+export function importQueues(env,actors,{timers,sources}) {
+    const globals=env.globals,views=env.views;
+    globals.gt.timer_base=writeList(views,'struct fe',timers,(node,timer)=>{
+        node.tid=BigInt(timer.id.slice(6));
+        node.timeout=BigInt(timer.deadline);
+        node.kind=enumIndex('timerKind',timer.kind);
+        node.func_index=enumIndex('timerAction',timer.action);
+        if(timer.kind==='level')node.arg.a_long=(BigInt(timer.target.position[0])<<16n)|BigInt(timer.target.position[1]);
         else {
-            p.arg.a_void=lookup(actors.objects,refId(t.target)).address;
+            node.arg.a_void=lookup(actors.objects,refId(timer.target)).address;
         }
     });
-    G.gl.light_base=writeList(views,'struct ls_t',sources,(p,light)=>{
+    globals.gl.light_base=writeList(views,'struct ls_t',sources,(node,light)=>{
         const mon=light.heroAttached||light.target.$ref.includes('/monsters/');
-        const actor=light.heroAttached?G.gy.youmonst:lookup(mon?actors.monsters:actors.objects,refId(light.target));
-        p.type=mon?2:1;p.id.a_void=actor.address;p.range=light.radius;
-        const coord=name=>env.ctypes.fieldAddress('struct ls_t',p.address,name);
+        const actor=light.heroAttached?globals.gy.youmonst:lookup(mon?actors.monsters:actors.objects,refId(light.target));
+        node.type=mon?2:1;node.id.a_void=actor.address;node.range=light.radius;
+        const coord=name=>env.ctypes.fieldAddress('struct ls_t',node.address,name);
         env.resolve(mon?'get_mon_location':'get_obj_location')(actor.address,coord('x'),coord('y'),0);
     });
 }

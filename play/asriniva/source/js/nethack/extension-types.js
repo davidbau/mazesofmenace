@@ -79,15 +79,75 @@ function modifyMonster(mon, spec) {
         }
     }
 }
+function validObjectPrototype(prototype) {
+    if (prototype.class === 'spellbook') return prototype.key === 'novel';
+    return !['coin', 'iron ball', 'chain', 'venom'].includes(prototype.class);
+}
+function validFixedMessage(fixed) {
+    return typeof fixed === 'string' && fixed.length > 0 && fixed.length <= MAX_FIXED_MESSAGE_LENGTH
+        && !/[^ -~]/.test(fixed);
+}
 export function installNativeTypes(env) {
     const installed=env.extensions?.installed, state=installed?.identities;
     if(!state?.modules.length || env.extensionTypes)return;
-    const views=env.views, G=env.globals;
+    const views=env.views, globals=env.globals;
     const groups={object:[],monster:[],artifact:[]}, names={}, types={};
     function record(global,kind,index){
         const base=env.requireGlobal(global), width=env.ctypes.size(kind);
-        if(!env.extensionTableLengths.has(base) || index>=env.extensionTableLengths.get(base).length)throw Error('Extension table capacity ' + global);
+        const capacity = env.extensionTableLengths.get(base)?.length;
+        if (capacity === undefined || index >= capacity) throw Error('Extension table capacity ' + global);
         return views.record(kind,base+index*width);
+    }
+    // Start a module row as a copy of its prototype's native record.
+    function copyPrototype(global, kind, prototype, cIndex) {
+        const copy = record(global, kind, cIndex);
+        env.memory.memcpy(copy.address, record(global, kind, prototype.cIndex).address, env.ctypes.size(kind));
+        return copy;
+    }
+    function installMonster(spec, prototype, cIndex, namePointer) {
+        const mon = copyPrototype('mons', 'struct permonst', prototype, cIndex);
+        mon.pmidx=cIndex;
+        for(let i=0;i<mon.pmnames.length;i++)mon.pmnames[i]=namePointer;
+        modifyMonster(mon,spec);
+        if(spec.color!==undefined){
+            const color=namedMapColor(spec.color)?.cIndex;
+            if (color == null || color === NO_COLOR) throw Error('Invalid monster color ' + spec.color);
+            mon.mcolor=color;
+        }
+        mon.difficulty=env.invoke('mstrength', mon.address);
+        globals.svm.mvitals[cIndex].mvflags = mon.geno & G_NOCORPSE;
+    }
+    function installObject(spec, prototype, cIndex, namePointer) {
+        if (!validObjectPrototype(prototype)) throw Error('Invalid object prototype ' + spec.like);
+        if(spec.holds === false && !['large box','chest'].includes(prototype.key))
+            throw Error('Only a box can declare holds: false');
+        if (spec.fixed !== undefined && !validFixedMessage(spec.fixed)) throw Error('Invalid fixed object message');
+        const obj = copyPrototype('objects', 'struct objclass', prototype, cIndex);
+        Object.assign(obj, {
+            oc_name_idx: cIndex, oc_descr_idx: cIndex, oc_uname: 0,
+            oc_name_known: 1, oc_encountered: 1, oc_prob: 0, oc_unique: 0,
+        });
+        if (spec.weight !== undefined) obj.oc_weight = number(spec.weight, 0, MAX_TYPE_WEIGHT);
+        if (spec.cost !== undefined) obj.oc_cost = number(spec.cost, 0, MAX_TYPE_COST);
+        if (spec.material !== undefined) obj.oc_material = enumIndex('material', spec.material);
+        if (prototype.class === 'wand') obj.oc_dir = NODIR;
+        Object.assign(record('obj_descr','struct objdescr',cIndex),{oc_name:namePointer,oc_descr:0});
+    }
+    function installArtifact(spec, cIndex, namePointer) {
+        const object=types.object.get('mod:'+spec.object);
+        if(!object || spec.object.split(':')[0] !== spec.id.split(':')[0])throw Error('Unknown artifact object '+spec.object);
+        const objectClass = record('objects', 'struct objclass', object.cIndex);
+        const artifact = record('artilist', 'struct artifact', cIndex);
+        const cost = number(spec.cost === undefined ? objectClass.oc_cost : spec.cost, 0, MAX_ARTIFACT_COST);
+        Object.assign(artifact, {
+            otyp: object.cIndex,
+            name: namePointer,
+            spfx: SPFX_NOGEN | SPFX_RESTR,
+            alignment: A_NONE,
+            role: -1,
+            race: -1,
+            cost: BigInt(cost),
+        });
     }
     const declaredGroups = [['object', state.objectTypes], ['monster', state.monsterTypes], ['artifact', state.artifactTypes]];
     for (const [group, identities] of declaredGroups) {
@@ -100,80 +160,43 @@ export function installNativeTypes(env) {
             let name=entry.key;
             if(group==='object')name=env.memory.readString(record('obj_descr','struct objdescr',entry.cIndex).oc_name);
             if(group==='monster'){
-                const names=record('mons','struct permonst',entry.cIndex).pmnames;
-                const primary=names[0] || names[2];
+                const pmnames=record('mons','struct permonst',entry.cIndex).pmnames;
+                const primary=pmnames[0] || pmnames[2];
                 name=env.memory.readString(primary);
-                for(const pointer of names)
+                for(const pointer of pmnames)
                     if(pointer && pointer!==primary)genderNames.add(env.memory.readString(pointer).toLowerCase());
             }
             const lower=name.toLowerCase();
             if(!nativeNames.has(lower))nativeNames.set(lower,entry);
         }
+        const nameTaken = lower => names[group].has(lower) || nativeNames.has(lower) || genderNames.has(lower);
         for(const identity of identities){
             const {key}=identity;
             const spec=installed.type(group,key), cIndex=first+groups[group].length;
             const name=group!=='artifact' && spec.name===undefined ? spec.id.split(':')[1].replaceAll('_',' ') : spec.name;
-            if(!validName(name)||names[group].has(name.toLowerCase())||nativeNames.has(name.toLowerCase())||genderNames.has(name.toLowerCase()))throw Error('Invalid extension name '+name);
+            if (!validName(name) || nameTaken(name.toLowerCase())) throw Error('Invalid extension name ' + name);
             spec.name=name;
-            const ptr=env.services.literal(name);
+            const namePointer=env.services.literal(name);
             const prototype=group!=='artifact' && ((group==='monster' && nativeNames.get(spec.like.toLowerCase()))
                 || enums[group].find(item=>item.key.toLowerCase()===spec.like.toLowerCase()));
             if(group!=='artifact'&&!prototype)throw Error('Unknown '+group+' prototype '+spec.like);
             if(prototype)spec.like=identity.like=prototype.key;
-            if(group==='monster'){
-                const mon=record('mons','struct permonst',cIndex);
-                env.memory.memcpy(mon.address,record('mons','struct permonst',prototype.cIndex).address,env.ctypes.size('struct permonst'));
-                mon.pmidx=cIndex;
-                for(let i=0;i<mon.pmnames.length;i++)mon.pmnames[i]=ptr;
-                modifyMonster(mon,spec);
-                if(spec.color!==undefined){
-                    const color=namedMapColor(spec.color)?.cIndex;
-                    if (color == null || color === NO_COLOR) throw Error('Invalid monster color ' + spec.color);
-                    mon.mcolor=color;
-                }
-                mon.difficulty=env.invoke('mstrength', mon.address);
-                G.svm.mvitals[cIndex].mvflags = mon.geno & G_NOCORPSE;
-            }else if(group==='object'){
-                if((prototype.class==='spellbook'&&prototype.key!=='novel')||['coin','iron ball','chain','venom'].includes(prototype.class))throw Error('Invalid object prototype '+spec.like);
-                if(spec.holds === false && !['large box','chest'].includes(prototype.key))
-                    throw Error('Only a box can declare holds: false');
-                if(spec.fixed !== undefined && (typeof spec.fixed !== 'string' || !spec.fixed.length ||
-                    spec.fixed.length > MAX_FIXED_MESSAGE_LENGTH || /[^ -~]/.test(spec.fixed))) throw Error('Invalid fixed object message');
-                const obj=record('objects','struct objclass',cIndex);
-                env.memory.memcpy(obj.address,record('objects','struct objclass',prototype.cIndex).address,env.ctypes.size('struct objclass'));
-                Object.assign(obj,{oc_name_idx:cIndex,oc_descr_idx:cIndex,oc_uname:0,oc_name_known:1,oc_encountered:1,oc_prob:0,oc_unique:0});
-                if (spec.weight !== undefined) obj.oc_weight = number(spec.weight, 0, MAX_TYPE_WEIGHT);
-                if (spec.cost !== undefined) obj.oc_cost = number(spec.cost, 0, MAX_TYPE_COST);
-                if (spec.material !== undefined) obj.oc_material = enumIndex('material', spec.material);
-                if (prototype.class === 'wand') obj.oc_dir = NODIR;
-                Object.assign(record('obj_descr','struct objdescr',cIndex),{oc_name:ptr,oc_descr:0});
-            }else{
-                const object=types.object.get('mod:'+spec.object);
-                if(!object || spec.object.split(':')[0] !== spec.id.split(':')[0])throw Error('Unknown artifact object '+spec.object);
-                const cls=record('objects','struct objclass',object.cIndex);
-                const artifact = record('artilist', 'struct artifact', cIndex);
-                const cost = number(spec.cost === undefined ? cls.oc_cost : spec.cost, 0, MAX_ARTIFACT_COST);
-                Object.assign(artifact, {
-                    otyp: object.cIndex,
-                    name: ptr,
-                    spfx: SPFX_NOGEN | SPFX_RESTR,
-                    alignment: A_NONE,
-                    role: -1,
-                    race: -1,
-                    cost: BigInt(cost),
-                });
-            }
+            if (group === 'monster') installMonster(spec, prototype, cIndex, namePointer);
+            else if (group === 'object') installObject(spec, prototype, cIndex, namePointer);
+            else installArtifact(spec, cIndex, namePointer);
             const row={...prototype,key,cIndex,baseIndex:prototype?.cIndex,name};
-            groups[group].push(row); types[group].set(key,row).set(cIndex,row); names[group].set(name.toLowerCase(),row);
+            groups[group].push(row);
+            types[group].set(key,row).set(cIndex,row);
+            names[group].set(name.toLowerCase(),row);
         }
     }
     function monsterColor(x,y,glyphIndex){
         if (x < 1 || x >= MAP_COLUMNS || y < 0 || y >= MAP_ROWS) return;
-        const m=G.svl.level.monsters[x][y];
-        const row=m&&types.monster.get(m.mnum);
+        const mon=globals.svl.level.monsters[x][y];
+        const row=mon&&types.monster.get(mon.mnum);
         if(!row||row.baseIndex!==glyphIndex||installed.type('monster',row.key).color===undefined ||
             env.extensionHeroSenses?.().hallucinating)return;
-        return m.data.mcolor;
+        return mon.data.mcolor;
     }
     env.extensionTypes={groups,monsterColor, find:(group,key)=>types[group]?.get(key),
         byName:(group,name)=>names[group].get(name.toLowerCase())};

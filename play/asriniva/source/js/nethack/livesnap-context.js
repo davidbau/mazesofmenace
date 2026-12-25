@@ -31,14 +31,14 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
     const pending=history.pendingMessage, travel=repeat?.[0]?.command==='travel';
     const question='Where do you want to travel to?', answer='You are already here.';
     const hidden=text=>env.invoke('msgtype_type', env.services.literal(text),0)===2;
-    const G=env.globals, u=G.u;
+    const globals=env.globals, u=globals.u;
     const line=presentation?.messageWindow.currentMessages?.at(-1)?.trimEnd();
     const sameSquare=()=>u.ux===u.ux0 && u.uy===u.uy0;
     // A blocked step can reset the previous position but retains a direction.
     const stationary=()=>!u.dx && !u.dy && sameSquare();
     if (travel && hidden(answer) && hidden(question)) {
         // Moving the cursor replaces the top line even if an earlier trip cleared the pending message.
-        if (G.iflags.autodescribe) {
+        if (globals.iflags.autodescribe) {
             if (!presentation) return !!pending;
             // Escape clears the visible toggle message but leaves it pending.
             if (!line) return !/^Automatic description (of features under cursor )?is on\.$/.test(pending?.text);
@@ -50,7 +50,7 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
             // screen coordinates alone can also match after a successful step.
             if (!pending && stationary() && !line.endsWith(' (no travel path)')) return true;
             // self_lookat appends mounting, concealment and trap descriptions.
-            const name=' called '+env.memory.readString(G.svp.plname.address);
+            const name=' called '+env.memory.readString(globals.svp.plname.address);
             const label=line.replace(/ (?:<\d+,\d+>|\[\d+,\d+\])$/, '');
             return label.endsWith(name) || label.includes(name+', ');
         }
@@ -58,7 +58,7 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
     }
     // Ctrl-A restores the travel command on Escape. The prompt clears even
     // when a hidden question leaves the previous confirmation in history.
-    if (travel && presentation && !line && (G.iflags.autodescribe || !hidden(answer))) return false;
+    if (travel && presentation && !line && (globals.iflags.autodescribe || !hidden(answer))) return false;
     let confirmation;
     for (let i=messages.length; i>=0; --i) {
         const message=i===messages.length ? pending : messages[i];
@@ -91,14 +91,14 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
 
 // Native mazes and Rogue bypass des.level_init. Returning to the
 // starting floor also leaves the last builder's flags in effect.
-function writeTerrain(env,G,dungeon,level) {
+function writeTerrain(env,globals,dungeon,level) {
     const {rogueLevel,oracle,sokobanEnd}=dungeon.levelAnchors;
     const branchOf=key=>dungeon.generatedLevels[key].address.dungeon;
     const specials=Object.values(dungeon.specialLevels??{});
-    const at=key=>specials.find(s=>s.level===key);
+    const at=key=>specials.find(special=>special.level===key);
     const inherited=(key,maze)=>key==='level:1' || key===rogueLevel ||
         (maze && branchOf(key)===dungeon.mainDungeon && !at(key));
-    let {is_maze_lev:maze,is_cavernous_lev:cavern}=G.svl.level.flags;
+    let {is_maze_lev:maze,is_cavernous_lev:cavern}=globals.svl.level.flags;
     if(inherited(level,maze)){
         // Same-turn travel can tie departure times. Use the newest entity
         // as a hint, retaining an explicit override whenever this is wrong.
@@ -121,7 +121,7 @@ function writeTerrain(env,G,dungeon,level) {
     const initialized=special?.flags?.town || (quest && !special) ? !!(maze || cavern)
         : special ? level!==oracle && !(level===sokobanEnd && env.extensions?.installed?.definitions.size)
         : !!dungeon.dungeons[branch].fillLevel;
-    const icedPools=quest && enumKey('role',G.flags.initrole)==='valkyrie';
+    const icedPools=quest && enumKey('role',globals.flags.initrole)==='valkyrie';
     const memory=env.memory.HEAPU8, init=env.requireGlobal('sp_lev.splev_init_present'), ice=env.requireGlobal('sp_lev.icedpools');
     memory[init]=+initialized;
     memory[ice]=+icedPools;
@@ -146,87 +146,87 @@ const {main:contextFields, ...contextGlobals} = {
     iflags: {flags: {deferredDecorPending:'defer_decor'}},
     gd: {flags: {lastMonsterCorpseDestroyed:'disintegested'}}
 };
-function transferContextFields(env,G,c,s,writing) {
-    for(const [global,fields] of Object.entries(contextGlobals)) record(G[global],s,fields,writing);
+function transferContextFields(env,globals,context,wire,importing) {
+    for(const [global,fields] of Object.entries(contextGlobals)) record(globals[global],wire,fields,importing);
     const at=env.requireGlobal('shk.pick_pick.pickmovetime');
-    const pickMove=writing ? BigInt(s.lastShopkeeperPickComplaintMove??0) : env.ctypes.load('long',at);
+    const pickMove=importing ? BigInt(wire.lastShopkeeperPickComplaintMove??0) : env.ctypes.load('long',at);
     if(pickMove){
-        if(writing){
+        if(importing){
             // SHK initializes its statics on first use. A room lookup does no gameplay work.
-            env.invoke('inside_shop',G.u.ux,G.u.uy);
+            env.invoke('inside_shop',globals.u.ux,globals.u.uy);
             env.ctypes.store('long',at,pickMove);
-        }else s.lastShopkeeperPickComplaintMove=String(pickMove);
+        }else wire.lastShopkeeperPickComplaintMove=String(pickMove);
     }
-    const b=G.gb;
-    transferLevel(env,c.digging.level,s.digging,'level',writing);
-    coord(writing,c.digging.pos,s.digging,'position');
-    coord(writing,c.engraving.pos,s.engraving,'position');
-    if(writing && !s.lastHitPosition)b.bhitpos.x=b.bhitpos.y=0;
-    else coord(writing,b.bhitpos,s,'lastHitPosition');
+    const gb=globals.gb;
+    transferLevel(env,context.digging.level,wire.digging,'level',importing);
+    coord(importing,context.digging.pos,wire.digging,'position');
+    coord(importing,context.engraving.pos,wire.engraving,'position');
+    if(importing && !wire.lastHitPosition)gb.bhitpos.x=gb.bhitpos.y=0;
+    else coord(importing,gb.bhitpos,wire,'lastHitPosition');
     for(const [node,field,row,key] of [
-        [c.objsplit,'parent_oid',s.splitObjects,'parent'],
-        [c.objsplit,'child_oid',s.splitObjects,'child'],
-        [c.novel,'id',s.novel,'object'],
-        [b,'bldrpush_oid',s,'lastPushedBoulder']]){
-        if(writing)store(node,field,id(row[key]));
+        [context.objsplit,'parent_oid',wire.splitObjects,'parent'],
+        [context.objsplit,'child_oid',wire.splitObjects,'child'],
+        [context.novel,'id',wire.novel,'object'],
+        [gb,'bldrpush_oid',wire,'lastPushedBoulder']]){
+        if(importing)store(node,field,id(row[key]));
         else if(node[field])row[key]='object:'+node[field];
     }
-    record(c,s,{choices: {runMode:['run', 'commandRunMode']}},writing,true);
-    record(G.go,s,{choices: {lastReportedBurden:['oldcap', 'burden']}},writing,true);
-    record(G.gd,s,{numbers: {unsafeWaitWarningCount:'did_nothing_flag'}},writing,true);
-    record(G.ga,s,{numbers: {unsafeSearchWarningCount:'already_found_flag'}},writing,true);
-    const a=c.achieveo, tracking=s.achievementTracking;
-    record(a,tracking,{flags: {minetownReached:'minetn_reached'}},writing);
+    record(context,wire,{choices: {runMode:['run', 'commandRunMode']}},importing,true);
+    record(globals.go,wire,{choices: {lastReportedBurden:['oldcap', 'burden']}},importing,true);
+    record(globals.gd,wire,{numbers: {unsafeWaitWarningCount:'did_nothing_flag'}},importing,true);
+    record(globals.ga,wire,{numbers: {unsafeSearchWarningCount:'already_found_flag'}},importing,true);
+    const achieve=context.achieveo, tracking=wire.achievementTracking;
+    record(achieve,tracking,{flags: {minetownReached:'minetn_reached'}},importing);
     for(const [key,field,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],
             ['castle','castle_prize_old','castle_prize_otyp']]){
         const prize=key+'Prize',kind=prize+'Type';
-        if(writing){
-            a[field]=id(tracking[prize]);
-            a[type]=a[field]?typeIndex(env,'object',tracking[kind]):0;
-        }else if(a[field]){
-            tracking[prize]='object:'+a[field];
-            tracking[kind]=typeKey(env,'object',a[type]);
+        if(importing){
+            achieve[field]=id(tracking[prize]);
+            achieve[type]=achieve[field]?typeIndex(env,'object',tracking[kind]):0;
+        }else if(achieve[field]){
+            tracking[prize]='object:'+achieve[field];
+            tracking[kind]=typeKey(env,'object',achieve[type]);
         }
     }
     for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
-        if(writing)c.warntype[field]=BigInt(enumMask('migrationTrait',s.warningTarget[key]));
+        if(importing)context.warntype[field]=BigInt(enumMask('migrationTrait',wire.warningTarget[key]));
         else {
-            const traits=maskKeys('migrationTrait',Number(BigInt.asUintN(32,c.warntype[field])));
-            if(traits.length)s.warningTarget[key]=traits;
+            const traits=maskKeys('migrationTrait',Number(BigInt.asUintN(32,context.warntype[field])));
+            if(traits.length)wire.warningTarget[key]=traits;
         }
     }
-    record(c,s,contextFields,writing);
-    for(const [key,field,mapping] of commandRecords) record(c[field],s[key],mapping,writing);
+    record(context,wire,contextFields,importing);
+    for(const [key,field,mapping] of commandRecords) record(context[field],wire[key],mapping,importing);
 }
 
 // A command can retain an ID while its target is on another level.
 // A lock always points at a live box or current map cell when set.
-function transferTargets(env,G,c,s,level,entities,writing) {
-    const lock=G.gx.xlock;
-    if(!writing && (lock.box || lock.door || lock.usedtime)){
-        s.lockAttempt={method:lock.picktyp<=1
+function transferTargets(env,globals,context,wire,level,entities,importing) {
+    const lock=globals.gx.xlock;
+    if(!importing && (lock.box || lock.door || lock.usedtime)){
+        wire.lockAttempt={method:lock.picktyp<=1
             ? {kind:'forcing',force:lock.picktyp?'blade':'blunt'}
             : {kind:'picking',tool:typeKey(env,'object',lock.picktyp)}};
         if(lock.door){
-            const tiles=G.svl.level.locations, base=tiles[0][0].address;
+            const tiles=globals.svl.level.locations, base=tiles[0][0].address;
             const offset=lock.door.address-base, stride=tiles[1][0].address-base;
-            s.lockAttempt.door=[Math.floor(offset/stride),offset%stride/env.ctypes.size('struct rm')];
+            wire.lockAttempt.door=[Math.floor(offset/stride),offset%stride/env.ctypes.size('struct rm')];
         }
     }
-    const attempt=s.lockAttempt, legacy=attempt?.target;
-    if(writing){
+    const attempt=wire.lockAttempt, legacy=attempt?.target;
+    if(importing){
         const door=attempt?.door??legacy?.position;
-        lock.door=door?G.svl.level.locations[door[0]][door[1]]:0;
+        lock.door=door?globals.svl.level.locations[door[0]][door[1]]:0;
         lock.picktyp=attempt?.method.kind==='picking'?typeIndex(env,'object',attempt.method.tool):
             Number(attempt?.method.force==='blade');
     }
     record(lock,attempt??{},{numbers: {usedTurns:'usedtime', successChance:'chance'},
-        flags: {magicKey:'magic_key'}},writing);
+        flags: {magicKey:'magic_key'}},importing);
     for(const [owner,field,row,key='object',kind='object'] of [
-        [c.tin,'tin',s.tin],[c.spbook,'book',s.spellbook],[c.victual,'piece',s.meal],
-        [lock,'box',attempt,'box'],[c.polearm,'hitmon',s.polearm,'lastTarget','monster']]){
+        [context.tin,'tin',wire.tin],[context.spbook,'book',wire.spellbook],[context.victual,'piece',wire.meal],
+        [lock,'box',attempt,'box'],[context.polearm,'hitmon',wire.polearm,'lastTarget','monster']]){
         const group=kind+'s', monster=kind==='monster', identity=monster?'m_id':'o_id';
-        if(writing){
+        if(importing){
             const ref=owner===lock ? attempt?.box??legacy?.object : row[key];
             const scope=ref?.$ref.split('#')[0];
             const remote=owner!==lock && scope && scope!==level && scope!=='global';
@@ -238,100 +238,100 @@ function transferTargets(env,G,c,s,level,entities,writing) {
             if(!number)continue;
             const name=kind+':'+number;
             const scope=node ? (entities?.[group]?.[name]?'':level)
-                : env.livesnapLevels?.values().find(({level:l})=>l.levelId!==level && l.entities?.[group]?.[name])?.level.levelId;
+                : env.livesnapLevels?.values().find(({level:other})=>other.levelId!==level && other.entities?.[group]?.[name])?.level.levelId;
             if(scope!=null)row[key]=entityLink(group,name,scope);
         }
     }
 }
 
 export function readContext(env, globalEntities) {
-    const G=env.globals;
-    const c=G.svc.context, text=p=>env.memory.readString(Number(p.address??p));
-    const engr=c.engraving;
+    const globals=env.globals;
+    const context=globals.svc.context, text=pointer=>env.memory.readString(Number(pointer.address??pointer));
+    const engr=context.engraving;
     const activeLevel=levelId(env);
     const engravingText = text(engr.text);
-    const out={jingle:text(c.jingle),heroMovesThisCycle:true,
-        digging:{},tin:{},spellbook:{},meal:{},takeoff:{verb:text(c.takeoff.disrobing)},
+    const out={jingle:text(context.jingle),heroMovesThisCycle:true,
+        digging:{},tin:{},spellbook:{},meal:{},takeoff:{verb:text(context.takeoff.disrobing)},
         engraving:{text:decodeNativeText(engravingText),type:engravingTypes[engr.type],
             nextCharacterIndex:engr.nextc?Number(engr.nextc)-engr.text.address:0},
-        warningTarget:{},polearm:{},splitObjects:{},tribute:{},novel:{passageCount:c.novel.count},achievementTracking:{},
+        warningTarget:{},polearm:{},splitObjects:{},tribute:{},novel:{passageCount:context.novel.count},achievementTracking:{},
         lifeLists:{},
-        inventoryLetterCursor:G.gl.lastinvnr};
-    transferContextFields(env,G,c,out,false);
-    const iFlags=G.iflags;
+        inventoryLetterCursor:globals.gl.lastinvnr};
+    transferContextFields(env,globals,context,out,false);
+    const iFlags=globals.iflags;
     if(iFlags.travelcc.x)coord(false,iFlags.travelcc,out,'rememberedTravelTarget');
     const selection=env.start('monster-selection').environment;
     const cached=selection.oldmoves;
-    if(cached>0n && cached===G.svm.moves){
+    if(cached>0n && cached===globals.svm.moves){
         out.monsterAlignmentCacheMove=String(cached);
         if(selection.lev)out.monsterAlignmentCacheSpecialLevel=levelId(env,selection.lev.dlevel);
     }
     if(env.savedMealHunger!==null)out.savedMealHungerCategory=hungerCategories[env.savedMealHunger];
-    if(c.current_fruit)out.currentFruit='fruit:'+c.current_fruit;
-    if(c.startingpet_mid){
-        out.startingPet='monster:'+c.startingpet_mid;
-        out.startingPetSpecies=typeKey(env,'monster',c.startingpet_typ);
+    if(context.current_fruit)out.currentFruit='fruit:'+context.current_fruit;
+    if(context.startingpet_mid){
+        out.startingPet='monster:'+context.startingpet_mid;
+        out.startingPetSpecies=typeKey(env,'monster',context.startingpet_typ);
     }
-    transferTargets(env,G,c,out,activeLevel,globalEntities,false);
-    if(c.warntype.species)out.warningTarget.species=typeKey(env,'monster',c.warntype.speciesidx);
-    if(c.novel.count)out.novel.passageIndices=Array.from(c.novel.pasg).slice(0,c.novel.count);
+    transferTargets(env,globals,context,out,activeLevel,globalEntities,false);
+    if(context.warntype.species)out.warningTarget.species=typeKey(env,'monster',context.warntype.speciesidx);
+    if(context.novel.count)out.novel.passageIndices=Array.from(context.novel.pasg).slice(0,context.novel.count);
     let queue=env.repeatCommandEntries();
     // Peeking materializes the entire queue as native nodes until cmdq_clear.
     if(!queue){
         queue=[];
-        for(let p=G.gc.command_queue[1];p;p=p.next)queue.push(p);
+        for(let node=globals.gc.command_queue[1];node;node=node.next)queue.push(node);
     }
     if(queue.length)out.repeatCommand=queue.map(entry=>repeatEntry(env,entry));
     return out;
 }
 
 export function writeContext(env, global, entities, presentation, command) {
-    const {commandContext:s,history}=global;
-    const G=env.globals,c=G.svc.context;
-    G.gc.Cmd.extcmd_char=env.promptKey();
-    transferContextFields(env,G,c,s,true);
-    env.savedMealHunger=s.savedMealHungerCategory==null?null:hungerCategories.indexOf(s.savedMealHungerCategory);
+    const {commandContext:wire,history}=global;
+    const globals=env.globals,context=globals.svc.context;
+    globals.gc.Cmd.extcmd_char=env.promptKey();
+    transferContextFields(env,globals,context,wire,true);
+    env.savedMealHunger=wire.savedMealHungerCategory==null?null:hungerCategories.indexOf(wire.savedMealHungerCategory);
     const selection=env.start('monster-selection').environment;
-    const cachedMove=BigInt(s.monsterAlignmentCacheMove??0);
-    selection.oldmoves=cachedMove===G.svm.moves ? cachedMove : 0n;
+    const cachedMove=BigInt(wire.monsterAlignmentCacheMove??0);
+    selection.oldmoves=cachedMove===globals.svm.moves ? cachedMove : 0n;
     selection.lev=0;
-    if(selection.oldmoves && s.monsterAlignmentCacheSpecialLevel){
-        let level=G.svs.sp_levchn;
-        while(level && levelId(env,level.dlevel)!==s.monsterAlignmentCacheSpecialLevel)level=level.next;
+    if(selection.oldmoves && wire.monsterAlignmentCacheSpecialLevel){
+        let level=globals.svs.sp_levchn;
+        while(level && levelId(env,level.dlevel)!==wire.monsterAlignmentCacheSpecialLevel)level=level.next;
         selection.lev=level;
     }
-    transferTargets(env,G,c,s,global.hero.level,entities,true);
-    c.move=1;
-    c.current_fruit=id(s.currentFruit);
-    writeCString(env.memory,c.jingle,s.jingle,'jingle');
-    writeCString(env.memory,c.takeoff.disrobing,s.takeoff.verb);
-    const engr=c.engraving, e=s.engraving;
-    const bytes=encodeNativeText(e.text);
+    transferTargets(env,globals,context,wire,global.hero.level,entities,true);
+    context.move=1;
+    context.current_fruit=id(wire.currentFruit);
+    writeCString(env.memory,context.jingle,wire.jingle,'jingle');
+    writeCString(env.memory,context.takeoff.disrobing,wire.takeoff.verb);
+    const engr=context.engraving, engraving=wire.engraving;
+    const bytes=encodeNativeText(engraving.text);
     writeCString(env.memory,engr.text,bytes,'engraving text or cursor');
-    engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
-    engr.stylus=e.stylus ? lookup(entities.objects,refId(e.stylus)) : e.text ? env.requireGlobal('hands_obj') : 0;
+    engr.nextc=engraving.text?engr.text.address+engraving.nextCharacterIndex:0;
+    engr.stylus=engraving.stylus ? lookup(entities.objects,refId(engraving.stylus)) : engraving.text ? env.requireGlobal('hands_obj') : 0;
     env.engravingStylusAllocation=env.memory.live.get(engr.stylus?.address);
-    engr.type=engravingTypes.indexOf(e.type);
-    if(s.warningTarget.species){
-        c.warntype.speciesidx=typeIndex(env,'monster',s.warningTarget.species);
-        c.warntype.species=env.speciesAddress(c.warntype.speciesidx);
-    }else{c.warntype.species=0;c.warntype.speciesidx=-1;}
-    const passages=s.novel.passageIndices??[];
-    c.novel.count=passages.length;
-    passages.forEach((value,i)=>{ c.novel.pasg[i]=value; });
-    G.gl.lastinvnr=s.inventoryLetterCursor??51;
-    const iFlags=G.iflags;
-    writeTerrain(env,G,global.dungeon,global.hero.level);
-    iFlags.getloc_travelmode=Number(travelCursorFromHistory(s,history,env,global.time.moves,presentation));
-    [iFlags.travelcc.x,iFlags.travelcc.y]=s.rememberedTravelTarget??[0,0];
+    engr.type=engravingTypes.indexOf(engraving.type);
+    if(wire.warningTarget.species){
+        context.warntype.speciesidx=typeIndex(env,'monster',wire.warningTarget.species);
+        context.warntype.species=env.speciesAddress(context.warntype.speciesidx);
+    }else{context.warntype.species=0;context.warntype.speciesidx=-1;}
+    const passages=wire.novel.passageIndices??[];
+    context.novel.count=passages.length;
+    passages.forEach((value,i)=>{ context.novel.pasg[i]=value; });
+    globals.gl.lastinvnr=wire.inventoryLetterCursor??51;
+    const iFlags=globals.iflags;
+    writeTerrain(env,globals,global.dungeon,global.hero.level);
+    iFlags.getloc_travelmode=Number(travelCursorFromHistory(wire,history,env,global.time.moves,presentation));
+    [iFlags.travelcc.x,iFlags.travelcc.y]=wire.rememberedTravelTarget??[0,0];
     // #retravel checks travelcc but pathfinds with the hero's target.
-    if(!s.travel && s.rememberedTravelTarget){
-        const hero=G.u;
-        [hero.tx,hero.ty]=s.rememberedTravelTarget;
+    if(!wire.travel && wire.rememberedTravelTarget){
+        const hero=globals.u;
+        [hero.tx,hero.ty]=wire.rememberedTravelTarget;
     }
     env.invoke('cmdq_clear', 1);
     const queue=env.repeatCommandEntries();
-    for(const entry of s.repeatCommand??[])queue.push(repeatEntry(env,entry,command));
+    for(const entry of wire.repeatCommand??[])queue.push(repeatEntry(env,entry,command));
 }
 
 // Native CMDQ order. A lookup converts validated wire entries to the command

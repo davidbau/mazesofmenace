@@ -4,6 +4,7 @@
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { transferCemetery } from './livesnap-level.js';
 import { record, slots } from './livesnap-codec.js';
+import { extensionFloor } from './native/dungeon-window-callbacks.js';
 import {
     transferList, writeList, entityNumber, defs, nativeSpelling, enums, objectTypes, enumKey,
     enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel
@@ -60,8 +61,8 @@ function appearancePhrase(slot) {
 }
 
 // svd.disco lists discovered types in class blocks, each in discovery order.
-export function transferDiscoveries(keys = [], disco, writing) {
-    if (!writing) {
+export function transferDiscoveries(keys = [], disco, importing) {
+    if (!importing) {
         for (const id of disco) if (id) keys.push(enumKey('object', id));
         return;
     }
@@ -74,13 +75,13 @@ export function transferDiscoveries(keys = [], disco, writing) {
 }
 
 // mvflags: G_EXTINCT 1, G_GENOD 2 (with G_GENO 16 when genocided), MV_KNOWS_EGG 8.
-export function transferVitality(env, vitals, progress, knowledge, writing) {
+export function transferVitality(env, vitals, progress, knowledge, importing) {
     const types = env.extensionTypes?.groups;
     for (const species of types ? [...enums.monster, ...types.monster] : enums.monster) {
         const vital = vitals[species.cIndex];
-        const entry = writing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key] = {});
-        record(vital, entry, {numbers: {born:'born', died:'died'}, flags: {seenClose:'seen_close', photographed:'photographed'}}, writing);
-        if (writing) {
+        const entry = importing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key] = {});
+        record(vital, entry, {numbers: {born:'born', died:'died'}, flags: {seenClose:'seen_close', photographed:'photographed'}}, importing);
+        if (importing) {
             const geno = env.ctypes.getField('struct permonst', env.speciesAddress(species.cIndex), 'geno', 'unsigned short');
             vital.mvflags = (geno & 16) | (entry.extinct ? 1 : 0) | (entry.genocided ? 18 : 0) | (knowledge.eggKnowledge?.[species.key] ? 8 : 0);
         } else {
@@ -93,7 +94,7 @@ export function transferVitality(env, vitals, progress, knowledge, writing) {
 
 export function transferWorld(env, saved) {
     const {ctypes, memory, requireGlobal, views, globals:global} = env;
-    const writing = saved !== undefined;
+    const importing = saved !== undefined;
     const world = saved ?? {
         knowledge: {objectTypeKnowledge:{}, objectDiscoveries:[], eggKnowledge:{}, levelOverview:{}},
         progress: {artifacts:{}, monsterVitality:{}, quest:{}},
@@ -102,14 +103,14 @@ export function transferWorld(env, saved) {
             generatedLevels:{}, levelAnchors:{}}
     };
     const {knowledge, progress, staticOverlays:overlays, dungeon} = world;
-    const text = p => p ? memory.readString(Number(p.address ?? p)) : '';
+    const text = pointer => pointer ? memory.readString(Number(pointer.address ?? pointer)) : '';
     const storeText = (buffer, value) => memory.writeString(buffer.address, encodeNativeText(value));
     // An empty C string still has an address. Only null means no name.
     function transferName(item, field, row, key) {
-        if (writing) item[field] = row[key] == null ? 0 : memory.cstring(encodeNativeText(row[key]));
+        if (importing) item[field] = row[key] == null ? 0 : memory.cstring(encodeNativeText(row[key]));
         else if (item[field]) row[key] = decodeNativeText(text(item[field]));
     }
-    const readChar = n => n ? String.fromCharCode(n & 255) : '';
+    const readChar = byte => byte ? String.fromCharCode(byte & 255) : '';
     const row = (type, base, index) => views.record(type, base + ctypes.size(type) * index);
     const {svd, svm} = global;
     const objects = requireGlobal('objects');
@@ -124,10 +125,10 @@ export function transferWorld(env, saved) {
         const spell = slot.class === 'wand' || slot.class === 'spellbook';
         const weapon = ['weapon', 'iron ball', 'chain'].includes(slot.class) || (slot.class === 'tool' && obj.oc_skill !== 0);
         const directions = spell ? spellDirections : weapon ? weaponDirections : ['none'];
-        if (writing) {
+        if (importing) {
             const source = overlay.descriptionSource;
             obj.oc_name_idx = slot.cIndex;
-            obj.oc_descr_idx = (source != null ? objectTypes.byKey.get(source) ?? allObjects.find(o => o.key === source) : slot).cIndex;
+            obj.oc_descr_idx = (source != null ? objectTypes.byKey.get(source) ?? allObjects.find(entry => entry.key === source) : slot).cIndex;
             if (named) {
                 obj.oc_prob = overlay.generationProbability;
                 // Early v1 used "none" for both zero and NODIR.
@@ -145,16 +146,16 @@ export function transferWorld(env, saved) {
                 overlay.directionBehavior = directions[obj.oc_dir];
             }
         }
-        record(obj, overlay, objectClassFields, writing);
+        record(obj, overlay, objectClassFields, importing);
         if (!named) continue;
         const known = knowledge.objectTypeKnowledge[slot.key] ??= {};
-        record(obj, known, objectKnowledgeFields, writing);
+        record(obj, known, objectKnowledgeFields, importing);
         transferName(obj, 'oc_uname', known, 'userName');
         // Seen price bounds start empty (minimum above maximum).
         for (const kind of ['buy', 'sell']) {
             const min = 'oc_' + kind + '_minseen', max = 'oc_' + kind + '_maxseen';
             const low = kind + 'PriceMinimumSeen', high = kind + 'PriceMaximumSeen';
-            if (writing) {
+            if (importing) {
                 obj[min] = BigInt(known[low] ?? '18446744073709551615');
                 obj[max] = BigInt(known[high] ?? 0);
             } else if (obj[min] <= obj[max]) {
@@ -163,33 +164,33 @@ export function transferWorld(env, saved) {
             }
         }
     }
-    if (writing) {
+    if (importing) {
         const starts = global.svb.bases;
         for (let i = 0; i < bases.length; i++) starts[i] = bases[i];
         env.invoke('init_oclass_probs');
     }
-    transferDiscoveries(knowledge.objectDiscoveries, svd.disco, writing);
-    transferVitality(env, svm.mvitals, progress, knowledge, writing);
+    transferDiscoveries(knowledge.objectDiscoveries, svd.disco, importing);
+    transferVitality(env, svm.mvitals, progress, knowledge, importing);
 
     const artifacts = types ? [...enums.artifact, ...types.artifact] : enums.artifact;
     const artiexist = requireGlobal('artiexist');
     for (const art of artifacts)
-        record(row('struct arti_info', artiexist, art.cIndex), progress.artifacts[art.key] ??= {}, artifactFields, writing);
-    slots(writing, views.array('short', requireGlobal('artidisco'), artifacts.length), progress, 'artifactDiscoveryOrder',
+        record(row('struct arti_info', artiexist, art.cIndex), progress.artifacts[art.key] ??= {}, artifactFields, importing);
+    slots(importing, views.array('short', requireGlobal('artidisco'), artifacts.length), progress, 'artifactDiscoveryOrder',
         key => typeIndex(env, 'artifact', key), id => typeKey(env, 'artifact', id));
 
     // svk.killer: the immediate killer, then the delayed killers by property.
     const killer = global.svk.killer, formats = defs.delayedKiller.properties.format.enum;
     function transferKiller(raw, entry) {
-        if (writing) {
+        if (importing) {
             memory.writeString(raw.name.address, encodeNativeText(entry?.name ?? ''));
             raw.format = formats.indexOf(entry?.format ?? formats[0]);
         } else return {name:decodeNativeText(text(raw.name)), format:formats[raw.format]};
     }
-    if (writing) transferKiller(killer, progress.immediateKiller);
+    if (importing) transferKiller(killer, progress.immediateKiller);
     else if (killer.name[0]) progress.immediateKiller = transferKiller(killer);
-    transferList(env, writing, killer, 'next', 'struct kinfo', progress, 'delayedKillers', (raw, entry) => {
-        if (writing) {
+    transferList(env, importing, killer, 'next', 'struct kinfo', progress, 'delayedKillers', (raw, entry) => {
+        if (importing) {
             transferKiller(raw, entry);
             raw.id = enumIndex('property', entry.property);
         } else Object.assign(entry, transferKiller(raw), {property:enumKey('property', raw.id)});
@@ -197,56 +198,56 @@ export function transferWorld(env, saved) {
 
     // Remaining oracle consultations: offsets into dat/oracles, named by position.
     const oracles = global.svo, oracleState = global.go;
-    const oracleCount = writing ? (progress.remainingOracles?.length ?? 0) : Number(oracles.oracle_cnt);
-    if (oracleCount && (writing || oracleState.oracle_flg >= 0)) {
+    const oracleCount = importing ? (progress.remainingOracles?.length ?? 0) : Number(oracles.oracle_cnt);
+    if (oracleCount && (importing || oracleState.oracle_flg >= 0)) {
         const lines = new TextDecoder().decode(env.filesystem.readFile('/nethack/oracles')).split('\n');
         const offsets = lines.slice(2, 2 + Number(lines[1])).map(line => BigInt(parseInt(line, 16)));
         const keys = offsets.map((_, i) => i ? 'oracle ' + i : 'scornful oracle');
-        if (writing) {
+        if (importing) {
             oracles.oracle_loc = memory.calloc(oracleCount, 8);
             oracles.oracle_cnt = oracleCount;
             oracleState.oracle_flg = 1;
         }
-        slots(writing, views.array('unsigned long', Number(oracles.oracle_loc), oracleCount), progress, 'remainingOracles',
+        slots(importing, views.array('unsigned long', Number(oracles.oracle_loc), oracleCount), progress, 'remainingOracles',
             key => offsets[keys.indexOf(key)], offset => keys[offsets.indexOf(offset)]);
-    } else if (writing) oracles.oracle_loc = oracles.oracle_cnt = oracleState.oracle_flg = 0;
+    } else if (importing) oracles.oracle_loc = oracles.oracle_cnt = oracleState.oracle_flg = 0;
 
     const quest = global.svq.quest_status;
-    record(quest, progress.quest, questFields, writing);
-    if (writing) quest.leader_m_id = Number(progress.quest.leader?.split(':')[1] ?? 0);
+    record(quest, progress.quest, questFields, importing);
+    if (importing) quest.leader_m_id = Number(progress.quest.leader?.split(':')[1] ?? 0);
     else if (quest.leader_m_id) progress.quest.leader = 'monster:' + quest.leader_m_id;
-    if (writing) storeText(global.svt.tune, progress.castleTune);
+    if (importing) storeText(global.svt.tune, progress.castleTune);
     else progress.castleTune = text(global.svt.tune);
 
     // A fruit named at launch keeps its option bytes, even when they are truncated UTF-8.
     const gf = global.gf, preferred = text(global.svp.pl_fruit), launchNames = new Map();
-    if (writing) for (let p = gf.ffruit; p; p = p.nextf) launchNames.set(p.fid, text(p.fname));
-    transferList(env, writing, gf, 'ffruit', 'struct fruit', overlays, 'fruits', (p, fruit) => {
-        if (writing) {
-            p.fid = Number(fruit.id.slice(6));
-            const original = fruit.id === saved.commandContext.currentFruit ? preferred : launchNames.get(p.fid);
-            memory.writeString(p.fname.address, nativeSpelling(fruit.name, original));
+    if (importing) for (let node = gf.ffruit; node; node = node.nextf) launchNames.set(node.fid, text(node.fname));
+    transferList(env, importing, gf, 'ffruit', 'struct fruit', overlays, 'fruits', (node, fruit) => {
+        if (importing) {
+            node.fid = Number(fruit.id.slice(6));
+            const original = fruit.id === saved.commandContext.currentFruit ? preferred : launchNames.get(node.fid);
+            memory.writeString(node.fname.address, nativeSpelling(fruit.name, original));
         } else {
-            fruit.id = 'fruit:' + p.fid;
-            fruit.name = decodeNativeText(text(p.fname));
+            fruit.id = 'fruit:' + node.fid;
+            fruit.name = decodeNativeText(text(node.fname));
         }
     }, 'nextf');
 
     // svd.dungeons, keyed on the wire by dungeon name.
     const topology = svd.dungeon_topology, count = global.svn;
     const names = env.dungeonKeys ?? [];
-    if (writing) count.n_dgns = names.length;
+    if (importing) count.n_dgns = names.length;
     for (let i = 0; i < count.n_dgns; i++) {
-        const d = svd.dungeons[i], wire = writing ? dungeon.dungeons[names[i]] : {};
-        record(d, wire, dungeonFields, writing);
-        record(d.flags, wire, {flags:levelFlags, ...alignmentMask}, writing);
+        const native = svd.dungeons[i], wire = importing ? dungeon.dungeons[names[i]] : {};
+        record(native, wire, dungeonFields, importing);
+        record(native.flags, wire, {flags:levelFlags, ...alignmentMask}, importing);
         for (const [key, field] of [['displayName', 'dname'], ['prototype', 'proto'], ['fillLevel', 'fill_lvl'], ['themedRooms', 'themerms']]) {
-            if (writing) storeText(d[field], wire[key]);
-            else wire[key] = decodeNativeText(text(d[field]));
+            if (importing) storeText(native[field], wire[key]);
+            else wire[key] = decodeNativeText(text(native[field]));
         }
-        if (writing) d.boneid = wire.bonesKey.charCodeAt(0) || 0;
+        if (importing) native.boneid = wire.bonesKey.charCodeAt(0) || 0;
         else {
-            wire.bonesKey = readChar(d.boneid);
+            wire.bonesKey = readChar(native.boneid);
             if (!env.dungeonKeys) names.push(wire.displayName);
             dungeon.dungeons[names[i]] = wire;
         }
@@ -255,26 +256,26 @@ export function transferWorld(env, saved) {
         if (themes) {
             const align = env.peekLuaGlobal(themes, 'align');
             const words = {law:'lawful', neutral:'neutral', chaos:'chaotic'};
-            if (writing) wire.themedRoomsAlignmentOrder.forEach((name, k) =>
-                align.rawset(BigInt(k + 1), Object.keys(words).find(word => words[word] === name)));
+            if (importing) wire.themedRoomsAlignmentOrder.forEach((name, index) =>
+                align.rawset(BigInt(index + 1), Object.keys(words).find(word => words[word] === name)));
             else wire.themedRoomsAlignmentOrder = [1n, 2n, 3n].map(index => words[align.values.get(index)]);
         }
     }
     // level_info flags: LFILE_EXISTS 4, VISITED 1. Imports need addresses before
     // assigning anchors. Exports need the complete overview.
     function transferLedgers() {
-        const current = writing ? world.hero.level : levelId(env);
+        const current = importing ? world.hero.level : levelId(env);
         const generated = dungeon.generatedLevels, info = global.svl.level_info;
         for (const [i, name] of names.entries()) {
             const {ledgerStart, levelCount, depthStart} = dungeon.dungeons[name];
-            for (let n = 1; n <= levelCount; n++) {
-                const ledger = ledgerStart + n, id = 'level:' + ledger, item = info[ledger];
-                if (writing) {
+            for (let dlevel = 1; dlevel <= levelCount; dlevel++) {
+                const ledger = ledgerStart + dlevel, id = 'level:' + ledger, item = info[ledger];
+                if (importing) {
                     const level = generated[id];
-                    env.levelAddresses.set(id, [i, n]);
+                    env.levelAddresses.set(id, [i, dlevel]);
                     item.flags = (level?.visited ? 1 : 0) | (level?.partExists && id !== current ? 4 : 0);
                 } else if (item.flags & 5 || id === current || knowledge.levelOverview[id]) {
-                    const wire = generated[id] = {level:id, address:{levelId:id, ledger, dungeon:name, depth:depthStart + n - 1}};
+                    const wire = generated[id] = {level:id, address:{levelId:id, ledger, dungeon:name, depth:depthStart + dlevel - 1}};
                     if (item.flags & 1) wire.visited = true;
                     if (item.flags & 4 || id === current) wire.partExists = true;
                     const note = knowledge.levelOverview[id]?.customName;
@@ -283,28 +284,28 @@ export function transferWorld(env, saved) {
             }
         }
     }
-    if (writing) {
+    if (importing) {
         env.levelAddresses = new Map();
         transferLedgers();
     } else dungeon.mainDungeon = names[0];
     for (const name of ['tower', 'mines', 'sokoban', 'quest', 'tutorial']) {
-        if (writing) topology['d_' + name + '_dnum'] = names.indexOf(dungeon[name + 'Dungeon']);
+        if (importing) topology['d_' + name + '_dnum'] = names.indexOf(dungeon[name + 'Dungeon']);
         else dungeon[name + 'Dungeon'] = names[topology['d_' + name + '_dnum']];
     }
     for (const [key, field] of Object.entries(levelAnchors))
-        transferLevel(env, topology['d_' + field + '_level'], dungeon.levelAnchors, key, writing);
+        transferLevel(env, topology['d_' + field + '_level'], dungeon.levelAnchors, key, importing);
     const inv = global.svi.inv_pos;
-    if (writing) [inv.x, inv.y] = dungeon.invocationPosition ?? [0, 0];
+    if (importing) [inv.x, inv.y] = dungeon.invocationPosition ?? [0, 0];
     else if (inv.x || inv.y) dungeon.invocationPosition = [inv.x, inv.y];
     // Initialize mkmaze's file statics before installing the saved traversal bit.
-    if (writing) env.invoke('is_exclusion_zone', 0, -1, -1);
+    if (importing) env.invoke('is_exclusion_zone', 0, -1, -1);
     const bubble = requireGlobal('mkmaze.up');
-    if (writing) memory.HEAPU8[bubble] = Number(dungeon.planeBubbleTraversal === 'forward');
+    if (importing) memory.HEAPU8[bubble] = Number(dungeon.planeBubbleTraversal === 'forward');
     else dungeon.planeBubbleTraversal = memory.HEAPU8[bubble] ? 'forward' : 'reverse';
 
     // Native linked lists in wire order. Export numbers the items from one.
     function chain(group, field, type, ids, transfer) {
-        if (writing) group[field] = writeList(views, type, ids, transfer);
+        if (importing) group[field] = writeList(views, type, ids, transfer);
         else {
             let index = 0;
             for (let item = group[field]; item; item = item.next) transfer(item, ++index);
@@ -312,20 +313,20 @@ export function transferWorld(env, saved) {
     }
     const branchTypes = defs.branchRecord.properties.type.enum;
     const branchPointers = new Map();
-    chain(global.svb, 'branches', 'struct branch', dungeon.branchOrder, (b, index) => {
-        const id = writing ? index : 'branch:' + b.id;
-        branchPointers.set(id, b);
-        const wire = writing ? dungeon.branches[id] : {id};
-        if (writing) {
-            b.id = Number(id.slice(7));
-            b.type = branchTypes.indexOf(wire.type);
-            b.end1_up = Number(wire.endOrientation === 'endpoint A upward');
+    chain(global.svb, 'branches', 'struct branch', dungeon.branchOrder, (branch, index) => {
+        const id = importing ? index : 'branch:' + branch.id;
+        branchPointers.set(id, branch);
+        const wire = importing ? dungeon.branches[id] : {id};
+        if (importing) {
+            branch.id = Number(id.slice(7));
+            branch.type = branchTypes.indexOf(wire.type);
+            branch.end1_up = Number(wire.endOrientation === 'endpoint A upward');
         } else {
-            wire.type = branchTypes[b.type];
-            wire.endOrientation = b.end1_up ? 'endpoint A upward' : 'endpoint B upward';
+            wire.type = branchTypes[branch.type];
+            wire.endOrientation = branch.end1_up ? 'endpoint A upward' : 'endpoint B upward';
         }
-        for (const [key, loc] of [['endpointA', b.end1], ['endpointB', b.end2]]) {
-            if (!writing) wire[key] = loc.dnum >= names.length ? {kind:'unplaced'} : {kind:'level', level:levelId(env, loc)};
+        for (const [key, loc] of [['endpointA', branch.end1], ['endpointB', branch.end2]]) {
+            if (!importing) wire[key] = loc.dnum >= names.length ? {kind:'unplaced'} : {kind:'level', level:levelId(env, loc)};
             else if (wire[key].kind !== 'unplaced') transferLevel(env, loc, wire[key], 'level', true);
             else {
                 loc.dnum = names.length;
@@ -337,17 +338,17 @@ export function transferWorld(env, saved) {
                 }
             }
         }
-        if (!writing) {
+        if (!importing) {
             dungeon.branches[id] = wire;
             dungeon.branchOrder.push(id);
         }
     });
     const installed = env.extensions?.installed;
     chain(global.svs, 'sp_levchn', 'struct s_level', dungeon.specialLevelOrder, (level, index) => {
-        const id = writing ? index : 'special:' + index;
-        const wire = writing ? dungeon.specialLevels[id] : {flags:{}};
-        transferLevel(env, level.dlevel, wire, 'level', writing);
-        if (writing) {
+        const id = importing ? index : 'special:' + index;
+        const wire = importing ? dungeon.specialLevels[id] : {flags:{}};
+        transferLevel(env, level.dlevel, wire, 'level', importing);
+        if (importing) {
             let key = wire.key;
             if (key.length === 15 && level.dlevel.dnum === topology.d_sokoban_dnum && installed?.levelPrototypes.size) {
                 // Older exports truncated long IDs at 15 bytes. The branch depth disambiguates shared prefixes.
@@ -365,9 +366,9 @@ export function transferWorld(env, saved) {
             wire.bonesKey = readChar(level.boneid);
             wire.variantCount = level.rndlevs;
         }
-        record(level.flags, wire.flags, {flags: {town:'town', ...levelFlags}}, writing);
-        record(level.flags, wire, alignmentMask, writing);
-        if (!writing) {
+        record(level.flags, wire.flags, {flags: {town:'town', ...levelFlags}}, importing);
+        record(level.flags, wire, alignmentMask, importing);
+        if (!importing) {
             dungeon.specialLevels[id] = wire;
             dungeon.specialLevelOrder.push(id);
         }
@@ -377,18 +378,24 @@ export function transferWorld(env, saved) {
     const overviewOrder = Object.keys(knowledge.levelOverview ?? {}).sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)));
     const altarAlignments = [null, 'chaotic', 'neutral', 'lawful'];
     chain(svm, 'mapseenchn', 'struct mapseen', overviewOrder, (item, index) => {
-        const id = writing ? index : levelId(env, item.lev);
-        const wire = writing ? knowledge.levelOverview[id] : {level:id, features:{}, flags:{}};
-        record(item.feat, wire.features, overviewFields, writing);
-        record(item.flags, wire.flags, memoryFlags, writing);
-        transferCemetery(env, writing, item, 'final_resting_place', wire, 'finalRestingPlaces', saved?.extensions ?? {}, id);
-        if (writing) {
+        const id = importing ? index : levelId(env, item.lev);
+        const wire = importing ? knowledge.levelOverview[id] : {level:id, features:{}, flags:{}};
+        record(item.feat, wire.features, overviewFields, importing);
+        record(item.flags, wire.flags, memoryFlags, importing);
+        // A replacement floor is solved when its module completion state says so (extensions/API.md),
+        // which is what #overview shows; native sokosolved only tracks the Sokoban boulder rules.
+        const floor = !importing && item.lev.dnum === global.svd.dungeon_topology.d_sokoban_dnum
+            && extensionFloor(env, item.lev.dlevel);
+        if (floor?.solved) wire.flags.sokobanSolved = true;
+        else if (floor) delete wire.flags.sokobanSolved;
+        transferCemetery(env, importing, item, 'final_resting_place', wire, 'finalRestingPlaces', saved?.extensions ?? {}, id);
+        if (importing) {
             transferLevel(env, item.lev, wire, 'level', true);
             item.br = branchPointers.get(wire.knownBranch) ?? 0;
         } else if (item.br) wire.knownBranch = 'branch:' + item.br.id;
         transferName(item, 'custom', wire, 'customName');
         // shoptype 13 is an untended shop.
-        if (writing) {
+        if (importing) {
             item.custom_lth = item.custom ? memory.strlen(Number(item.custom)) : 0;
             item.feat.msalign = altarAlignments.indexOf(wire.features.altarAlignment ?? null);
             item.feat.shoptype = wire.features.shopType === 'untended' ? 13 : wire.features.shopType ? enumIndex('roomType', wire.features.shopType) : 0;
@@ -404,7 +411,7 @@ export function transferWorld(env, saved) {
             knowledge.levelOverview[id] = wire;
         }
     });
-    if (!writing) transferLedgers();
+    if (!importing) transferLedgers();
     return world;
 }
 
@@ -412,42 +419,42 @@ export function transferWorld(env, saved) {
 // signed alignment values on the hero.
 const pets = new Map([['kitten', 'c'], ['little dog', 'd'], ['pony', 'h']]);
 const playerFields = {choices: {role:['initrole', 'role'], race:['initrace', 'race'], gender:['female', 'gender'], initialGender:['initgend', 'gender']}};
-export function transferPlayer(env, G, saved) {
-    const flags = G.flags, ident = G.svp, pet = G.gp, p = saved?.player ?? {};
-    record(flags, p, playerFields, saved);
+export function transferPlayer(env, globals, saved) {
+    const flags = globals.flags, ident = globals.svp, pet = globals.gp, player = saved?.player ?? {};
+    record(flags, player, playerFields, saved);
     if (saved) {
-        flags.initalign = enums.alignment.find(a => a.key === p.alignment).cIndex;
+        flags.initalign = enums.alignment.find(entry => entry.key === player.alignment).cIndex;
         flags.pantheon = enumIndex('pantheon', saved.gameplayFlags.selectedPantheon);
         flags.moonphase = env.invoke('phase_of_the_moon');
         flags.friday13 = env.invoke('friday_13th');
-    } else p.alignment = enums.alignment.find(a => a.cIndex === flags.initalign).key;
+    } else player.alignment = enums.alignment.find(entry => entry.cIndex === flags.initalign).key;
     // Startup bytes survive when they decode to the saved name, even as truncated UTF-8.
     function name(key, target) {
         const original = env.memory.readString(target.address);
-        if (!saved) p[key] = decodeNativeText(original);
+        if (!saved) player[key] = decodeNativeText(original);
         else {
-            const bytes = nativeSpelling(p[key], original);
+            const bytes = nativeSpelling(player[key], original);
             if (bytes !== original) env.memory.writeString(target.address, bytes);
         }
     }
     name('name', ident.plname);
     name('fruitName', ident.pl_fruit);
-    name('dogName', G.gd.dogname);
-    name('catName', G.gc.catname);
-    name('horseName', G.gh.horsename);
+    name('dogName', globals.gd.dogname);
+    name('catName', globals.gc.catname);
+    name('horseName', globals.gh.horsename);
     if (saved) {
         // Monster names on every level can refer back to the starting pet.
         const {startingPet, startingPetSpecies} = saved.commandContext;
-        G.svc.context.startingpet_mid = entityNumber(startingPet, 'monster');
-        G.svc.context.startingpet_typ = startingPetSpecies ? typeIndex(env, 'monster', startingPetSpecies) : -1;
+        globals.svc.context.startingpet_mid = entityNumber(startingPet, 'monster');
+        globals.svc.context.startingpet_typ = startingPetSpecies ? typeIndex(env, 'monster', startingPetSpecies) : -1;
         const {leaderGender, nemesisGender} = saved.progress.quest;
         env.invoke('role_init', {leader:enumIndex('gender', leaderGender), nemesis:enumIndex('gender', nemesisGender)});
         env.invoke('hack_artifacts');
     }
     name('characterCode', ident.pl_character);
     if (!saved) {
-        for (const [key, code] of pets) if (code.charCodeAt(0) === pet.preferred_pet) p.preferredPet = key;
-    } else if (p.preferredPet) pet.preferred_pet = pets.get(p.preferredPet).charCodeAt(0);
+        for (const [key, code] of pets) if (code.charCodeAt(0) === pet.preferred_pet) player.preferredPet = key;
+    } else if (player.preferredPet) pet.preferred_pet = pets.get(player.preferredPet).charCodeAt(0);
     else if (pet.preferred_pet !== 'n'.charCodeAt(0)) pet.preferred_pet = 0;
-    return p;
+    return player;
 }

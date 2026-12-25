@@ -31,9 +31,9 @@ export function refId(ref) {
 // A floor pile lists the top first. Punishment display order starts at the bottom.
 export function punishmentOrder({ball,chain}, piles) {
     if (!ball || !chain) return;
-    const a=refId(ball), b=refId(chain);
+    const ballId=refId(ball), chainId=refId(chain);
     for (const {objects=[]} of piles ?? []) {
-        const i=objects.indexOf(a), j=objects.indexOf(b);
+        const i=objects.indexOf(ballId), j=objects.indexOf(chainId);
         if (i>=0 && j>=0) return i<j ? ['chain','ball'] : ['ball','chain'];
     }
 }
@@ -52,8 +52,8 @@ export function lookup(registry, id) {
 // remnant ID is handled separately by the attached-monster reader.
 export function entityNumber(id, kind) {
     if (typeof id !== 'string') return 0;
-    const n = Number(id.slice(kind.length + 1));
-    return Number.isInteger(n) && n > 0 && n <= 0xffffffff && id === kind + ':' + n ? n : 0;
+    const number = Number(id.slice(kind.length + 1));
+    return Number.isInteger(number) && number > 0 && number <= 0xffffffff && id === kind + ':' + number ? number : 0;
 }
 
 // A wire room ID 'room:N' names native room index N.
@@ -68,12 +68,12 @@ export function invalidState(reason) {
 }
 
 // Portable rulesets and glyphs are JSON records. Object key order is immaterial.
-export function sameJson(a, b) {
-    if (Object.is(a, b)) return true;
-    if (!a || !b || typeof a !== 'object' || typeof b !== 'object'
-        || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
-    const keys = Object.keys(a);
-    return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && sameJson(a[k], b[k]));
+export function sameJson(left, right) {
+    if (Object.is(left, right)) return true;
+    if (!left || !right || typeof left !== 'object' || typeof right !== 'object'
+        || Object.getPrototypeOf(left) !== Object.getPrototypeOf(right)) return false;
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && sameJson(left[key], right[key]));
 }
 
 // The version-1 schema also supplies choices whose order matches native indices.
@@ -100,7 +100,7 @@ export function enumMask(group, keys = []) {
     return keys.reduce((mask,key)=>mask|enumIndex(group,key),0);
 }
 export function maskKeys(group, mask) {
-    return enums[group].filter(t=>mask&t.cValue).map(t=>t.key);
+    return enums[group].filter(entry=>mask&entry.cValue).map(entry=>entry.key);
 }
 
 const utf8Decoder = new TextDecoder('utf-8', {ignoreBOM:true});
@@ -118,8 +118,8 @@ export function levelId(env, {dnum,dlevel} = env.globals.u.uz) {
 }
 
 // Both zero and the invalidated digging sentinel (-1) mean no remembered level.
-export function transferLevel(env, location, row, key, writing) {
-    if (writing) [location.dnum,location.dlevel] = row[key] == null ? [0,0] : nativeLevel(env,row[key]);
+export function transferLevel(env, location, row, key, importing) {
+    if (importing) [location.dnum,location.dlevel] = row[key] == null ? [0,0] : nativeLevel(env,row[key]);
     else {
         const id = levelId(env,location);
         if (id) row[key] = id;
@@ -128,16 +128,19 @@ export function transferLevel(env, location, row, key, writing) {
 
 export function decodeNativeText(bytes) {
     if (!/[^\x00-\x7f]/.test(bytes)) return bytes;
-    return utf8Decoder.decode(Uint8Array.from(bytes, c => c.charCodeAt(0)));
+    return utf8Decoder.decode(Uint8Array.from(bytes, ch => ch.charCodeAt(0)));
 }
 
 export function encodeNativeText(text) {
     if (!/[^\x00-\x7f]/.test(text)) return text;
-    return Array.from(utf8Encoder.encode(text), b => String.fromCharCode(b)).join('');
+    return Array.from(utf8Encoder.encode(text), byte => String.fromCharCode(byte)).join('');
 }
 
 // The input already contains native bytes, including any truncated launch UTF-8 sequence.
+// Each U+FFFD decoded from an invalid byte was at least one native byte, so a
+// text too long in UTF-8 still fits when each U+FFFD becomes the invalid byte 0xFF.
 export function writeCString(memory, field, bytes, label = 'native string') {
+    if (bytes.length >= field.length) bytes = bytes.replaceAll('\xef\xbf\xbd', '\xff');
     if (bytes.includes('\0') || bytes.length >= field.length) invalidState(label);
     memory.writeString(field.address, bytes);
 }
@@ -215,11 +218,11 @@ export function gameGlobals(env) {
 
 // Native lists and wire arrays both start at the head. Use the wire index
 // even on reverse allocation so byte overrides stay attached to their row.
-export function transferList(env,writing,owner,field,type,rows,key,transfer,link='next'){
-    if(writing)owner[field]=writeList(env.views,type,rows[key],transfer,link);
-    else for(let p=owner[field];p;p=p[link]){
+export function transferList(env,importing,owner,field,type,rows,key,transfer,link='next'){
+    if(importing)owner[field]=writeList(env.views,type,rows[key],transfer,link);
+    else for(let node=owner[field];node;node=node[link]){
         const entries=rows[key]??=[], row={};
-        transfer(p,row,entries.length);
+        transfer(node,row,entries.length);
         entries.push(row);
     }
 }

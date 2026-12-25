@@ -98,7 +98,7 @@ async function compileTree(record, parsed, entryNames) {
             const match = /\bexport\s+((?:async\s+)?function\s+|const\s+)$/.exec(source.slice(0, nameStart));
             if (!match || !identifier.test(exportedName) || exportedName === 'then') return;
             edits.push([match.index, nameStart, match[1]]);
-            if (match[1].includes('function')) declarations.push({s: nameStart, e: nameEnd, n: exportedName});
+            if (match[1].includes('function')) declarations.push({start: nameStart, end: nameEnd, name: exportedName});
         }
         function rewrite(changes) {
             let result = source;
@@ -112,8 +112,8 @@ async function compileTree(record, parsed, entryNames) {
         // declarations legal. Other unsupported forms use the original ESM path.
         let proof = '';
         if (declarations.length) {
-            const renames = declarations.map(({s, e}, i) => [s, e, '__declaration' + i]);
-            const used = new RegExp('\\b(?:' + declarations.map(d => d.n).join('|') + ')\\b', 'g');
+            const renames = declarations.map(({start, end}, i) => [start, end, '__declaration' + i]);
+            const used = new RegExp('\\b(?:' + declarations.map(declaration => declaration.name).join('|') + ')\\b', 'g');
             proof = '(function(){' + rewrite([...edits, ...renames]).replace(used, 'eval') + '\n});';
         }
         files.set(path, {index:files.size, bindings, body:rewrite(edits), proof, names:new Set()});
@@ -151,8 +151,8 @@ async function compileTree(record, parsed, entryNames) {
 
 export async function buildExtensionImports(records) {
     // Snapshot the entire configuration before yielding to the first import.
-    const current = Array.from(records, r => previousTrees.find(t => sameModule(r, t))
-        ?? {id:r.id, entry:r.entry, files:{...r.files}});
+    const current = Array.from(records, record => previousTrees.find(tree => sameModule(record, tree))
+        ?? {id:record.id, entry:record.entry, files:{...record.files}});
     previousTrees = [...new Set([...current, ...previousTrees])].slice(0, Math.max(8, current.length));
     const result = new Map();
     for (const tree of current) {

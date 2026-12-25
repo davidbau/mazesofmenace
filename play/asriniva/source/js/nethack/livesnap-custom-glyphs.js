@@ -81,8 +81,8 @@ function activate(env,slot,name,base,pending){
 // group is selected, its overrides follow the native set's normal lifetime.
 export function loadedGlyphSet(env,slot){
     if(!env.phase2)return;
-    const p=env.globals.gs.symset[slot].name;
-    if(p)activate(env,slot,env.memory.readString(p),nativeValues(env,slot),
+    const namePointer=env.globals.gs.symset[slot].name;
+    if(namePointer)activate(env,slot,env.memory.readString(namePointer),nativeValues(env,slot),
         env.customGlyphPreferences?.[slot]?.pending??new Map());
 }
 
@@ -136,20 +136,20 @@ export function loadSymbolSet(env,slot,name){
     if(!env.invoke('load_symset', env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
 }
 
-export function transferCustomGlyphs(env,display,writing){
+export function transferCustomGlyphs(env,display,importing){
     const gs=env.globals.gs;
     let changed=false;
     for(const [slot,field] of fields.entries()){
-        const state=env.customGlyphPreferences?.[slot],p=gs.symset[slot].name;
-        const name=p?env.memory.readString(p):null;
+        const state=env.customGlyphPreferences?.[slot],namePointer=gs.symset[slot].name;
+        const name=namePointer?env.memory.readString(namePointer):null;
         const current=changes(env,slot,name===state?.name?state:null);
-        if(!writing){
+        if(!importing){
             const out=[...(state?.pending?.values()??[])].flat();
             const active=[...current];
             if(active.length)withGlyphNames(env,cache=>{
-                for(const [n,rule] of active){
-                    const glyph=cache.entries[cache.byGlyph.get(n)]?.text;
-                    if(!glyph)throw Error('Custom glyph has no name '+n);
+                for(const [glyphIndex,rule] of active){
+                    const glyph=cache.entries[cache.byGlyph.get(glyphIndex)]?.text;
+                    if(!glyph)throw Error('Custom glyph has no name '+glyphIndex);
                     out.push({symbolSet:name,glyph,...rule});
                 }
             });

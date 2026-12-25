@@ -3,17 +3,17 @@ import { closed, sameModule, isObject as object } from './extension-loader.js';
 import {
     transferTutorialSuspension, transferTutorialWarning, transferCallbacks
 } from './livesnap-tutorial.js';
-import { rect, writeBubbles, writeRegions } from './livesnap-regions.js';
+import { rect, importBubbles, importRegions } from './livesnap-regions.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
 import { tty, defs, snap, invalid, writeRng, nativeLevel } from './livesnap-state.js';
 import { transferFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { initialThreeLineClip, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
+import { initialThreeLineClip, transferDisplayFlags, importPresentation } from './livesnap-presentation.js';
 import { menuToggles, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
-import { installQueues, queueBatches } from './livesnap-queues.js';
+import { importQueues, queueBatches } from './livesnap-queues.js';
 import { writeEntities } from './livesnap-entities.js';
 
 function check(test, message) {
@@ -84,14 +84,14 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
 function initializeRuntime(env, saved) {
     const {displayOptions,extensions}=saved.presentation??{};
     const {messageHistoryLimit}=saved.global.gameplayFlags;
-    const {services,transport} = env, G=env.globals;
+    const {services,transport} = env, globals=env.globals;
     transport.scoped(() => {
         const argv = transport.stackAlloc(16), argc = transport.stackAlloc(4);
         transport.storePointer(argv,services.literal('nethack'));
         transport.storePointer(argv+8,0);
         transport.storeInt(argc,1);
         env.invoke('early_init', 1,argv);
-        G.gh.hname=transport.pointer(argv);
+        globals.gh.hname=transport.pointer(argv);
         env.invoke('choose_windows', services.literal('tty'));
         env.restoringConfig = true;
         try { env.invoke('initoptions'); } finally {
@@ -99,7 +99,7 @@ function initializeRuntime(env, saved) {
         }
         env.invoke('rng_log_init');
         // The tty windows and level glyph map initialize before presentation restore.
-        const flags=G.iflags;
+        const flags=globals.iflags;
         flags.msg_history=messageHistoryLimit;
         const statusLines=displayOptions?.statusLines==='three'?3:2;
         // Selecting three lines during play clips the 80x24 tty to 20 map rows.
@@ -117,13 +117,13 @@ function initializeRuntime(env, saved) {
     env.invoke('init_sound_disp_gamewindows');
 }
 
-function installLevel(env, wire, actors) {
-    const G = env.globals;
-    writeBubbles(env,wire);
-    writeRegions(env,wire);
+function importLevel(env, wire, actors) {
+    const globals = env.globals;
+    importBubbles(env,wire);
+    importRegions(env,wire);
     transferMap(env,wire.map);
     transferFeatures(env,wire,actors);
-    for (const [target,source] of [[G.svu.updest,wire.arrival.upDestination],[G.svd.dndest,wire.arrival.downDestination]]) {
+    for (const [target,source] of [[globals.svu.updest,wire.arrival.upDestination],[globals.svd.dndest,wire.arrival.downDestination]]) {
         rect(target,'',source?.area??{}); rect(target,'n',source?.exclusionArea??{});
         if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
     }
@@ -145,15 +145,15 @@ function installScripts(env, {global,levels,dungeonKeys}) {
             check(env.invoke('load_questtext', 0),'quest text unavailable');
         env.dungeonKeys=dungeonKeys;
         dungeonKeys.forEach((key,i)=>{
-            const d=global.dungeon.dungeons[key];
-            if (!d.themedRoomsAlignmentOrder) return;
+            const dungeon=global.dungeon.dungeons[key];
+            if (!dungeon.themedRoomsAlignmentOrder) return;
             transport.scoped(()=>{
                 const sbi=transport.stackAlloc(16);
-                for (const [n,value] of [0x80000000,1048576,0,1048576].entries())
-                    env.memory.view.setUint32(sbi+n*4,value,true);
-                const L=env.invoke('nhl_init', sbi);
-                check(L && env.invoke('nhl_loadlua', L,services.literal(d.themedRooms)),'themed rooms '+d.themedRooms);
-                globals.gl.luathemes[i]=L;
+                for (const [index,value] of [0x80000000,1048576,0,1048576].entries())
+                    env.memory.view.setUint32(sbi+index*4,value,true);
+                const lua=env.invoke('nhl_init', sbi);
+                check(lua && env.invoke('nhl_loadlua', lua,services.literal(dungeon.themedRooms)),'themed rooms '+dungeon.themedRooms);
+                globals.gl.luathemes[i]=lua;
                 // makerooms exits Lua. The opening pager runs after the first level.
                 globals.iflags.in_lua=questTextLoaded && levels.length===1 ? 1 : 0;
             });
@@ -162,38 +162,38 @@ function installScripts(env, {global,levels,dungeonKeys}) {
 }
 
 function installInactiveLevels(env,saved) {
-    const G=env.globals,u=G.u,V=env.views;
+    const globals=env.globals,u=globals.u,views=env.views;
     env.importedArrivalDefaults=new Map();
     env.livesnapLevels=new Map();
     for (const level of saved.levels) {
         if (level===saved.currentLevel) continue;
         const ledger=level.identity.ledger;
         [u.uz.dnum,u.uz.dlevel]=nativeLevel(env,level.levelId);
-        G.svm.moves=BigInt(level.lastActiveMove);
+        globals.svm.moves=BigInt(level.lastActiveMove);
         const actors=writeEntities(env,saved,level);
         const batch=saved.queues.get(level.levelId);
-        installQueues(env,actors,batch);
-        installLevel(env,level,actors);
+        importQueues(env,actors,batch);
+        importLevel(env,level,actors);
         const file=env.invoke('create_levelfile', ledger,0);
         check(file,'cannot create inactive level file '+level.levelId);
-        const nhfp=V.record('struct nh_file',env.address(file));
+        const nhfp=views.record('struct nh_file',env.address(file));
         try {
             env.invoke('bufon', nhfp.fd);
             nhfp.mode=6; // WRITING | FREEING, as in a level change
             // Preserve the imported VISITED bit while savelev stages the file.
-            const info=G.svl.level_info[ledger], flags=info.flags;
+            const info=globals.svl.level_info[ledger], flags=info.flags;
             env.invoke('savelev', file,ledger);
             info.flags=flags;
         } finally { env.invoke('close_nhfile', file); }
         const {rememberedGlyph,lastSeenTerrain:seen} = level.map.memory;
-        const memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
+        const memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(terrain => terrain ?? 'stone') : seen};
         const regions = structuredClone(level.entities.regions);
         for (const row of Object.values(regions ?? {})) row.monsterRosterCapacity = row.monstersInside?.length ?? 0;
         const cached = {...level, map:{...level.map,memory}, entities:{...level.entities,regions},
             regionAllocationCapacity:level.ordering.regions?.length ?? 0};
         env.livesnapLevels.set(level.levelId,{level:cached,queues:batch});
     }
-    G.svm.moves=BigInt(saved.global.time.moves);
+    globals.svm.moves=BigInt(saved.global.time.moves);
 }
 
 function applyOptions(flags,fields,values,fallback) {
@@ -221,37 +221,37 @@ function installLivesnapCore(program, saved, resumeModuleLoad = false) {
         installNativeTypes(env);
         env.extensions.restoreState(moduleState);
     }
-    const G=env.globals;
-    transferPlayer(env,G,global);
+    const globals=env.globals;
+    transferPlayer(env,globals,global);
     env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse(global.time.birthDatetime)/1000),true);
-    G.svm.moves = BigInt(global.time.moves);
-    G.svc.context.ident = Number(global.identity.nextEntity);
-    G.svh.hackpid=env.services.getpid();
-    G.gl.locknum=global.gameplayFlags.debugMode?0:G.sysopt.maxplayers;
+    globals.svm.moves = BigInt(global.time.moves);
+    globals.svc.context.ident = Number(global.identity.nextEntity);
+    globals.svh.hackpid=env.services.getpid();
+    globals.gl.locknum=global.gameplayFlags.debugMode?0:globals.sysopt.maxplayers;
     env.invoke('getlock');
     env.invoke('set_savefile_name', 1);
     installScripts(env,saved);
     transferWorld(env,global);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,saved,currentLevel);
-    installLevel(env,currentLevel,actors);
+    importLevel(env,currentLevel,actors);
     transferHero(env,global.hero,actors);
-    installQueues(env,actors,saved.queues.get(currentLevel.levelId));
+    importQueues(env,actors,saved.queues.get(currentLevel.levelId));
     if(global.tutorial?.suspension)transferTutorialSuspension(env,global.tutorial.suspension,actors);
-    const hero=G.u;
+    const hero=globals.u;
     env.invoke('adj_erinys', hero.ualign.abuse);
-    const state=G.program_state;
-    G.iflags.tux_penalty=Number(Boolean(
-        global.hero.equipment.armor && global.player.role==='monk' && G.gu.urole.spelarmr));
-    const clock=G.urealtime;
+    const state=globals.program_state;
+    globals.iflags.tux_penalty=Number(Boolean(
+        global.hero.equipment.armor && global.player.role==='monk' && globals.gu.urole.spelarmr));
+    const clock=globals.urealtime;
     clock.realtime=BigInt(global.time.realTimeSeconds);
     clock.start_timing=env.invoke('getnow');
     // level_finalize_topology clears script coordinate offsets for regular play.
-    G.gx.xstart=G.gy.ystart=0;
-    G.gh.hero_seq=BigInt(global.identity.heroSequence);
-    G.svt.timer_id=BigInt(global.identity.nextTimer);
+    globals.gx.xstart=globals.gy.ystart=0;
+    globals.gh.hero_seq=BigInt(global.identity.heroSequence);
+    globals.svt.timer_id=BigInt(global.identity.nextTimer);
     // A live change of form would recalculate properties already supplied by the save.
-    const monster=G.gy.youmonst;
+    const monster=globals.gy.youmonst;
     monster.m_id=1;
     monster.mnum=hero.umonnum;
     monster.data=env.speciesAddress(hero.umonnum);
@@ -261,7 +261,7 @@ function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     // Rebuild the last view, then install later blockers without redrawing it.
     env.invoke('vision_reset');
     // Derive line of sight without revealing terrain, actors or engravings.
-    const notices=G.a11y;
+    const notices=globals.a11y;
     state.restoring=1;
     notices.mon_notices_blocked++;
     try { env.invoke('vision_recalc', 0); }
@@ -279,9 +279,9 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const actors=installLivesnapCore(program,saved,resumeModuleLoad);
     env.livesnapRuleset=structuredClone(record.game.manifest.ruleset);
     if(saved.mapClip)Object.assign(tty(env),{clipping:1},saved.mapClip);
-    const {global,presentation}=saved, {gameplayFlags}=global, G=env.globals;
+    const {global,presentation}=saved, {gameplayFlags}=global, globals=env.globals;
     const command=writeOptions(env,gameplayFlags);
-    const flags=G.iflags;
+    const flags=globals.iflags;
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     transferDisplayFlags(env,flags,presentation,true);
     const {toggles,messages,parsed,display}=menuToggles(env,global);
@@ -289,25 +289,25 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const map=visual[snap.mapOptions];
     applyOptions(flags,mapOptionFields,map,display);
     if (toggles || map) {
-        G.go.opt_need_redraw=Number(!!map?.pendingRedraw);
-        G.go.opt_need_glyph_reset=Number(!!map?.pendingGlyphReset);
+        globals.go.opt_need_redraw=Number(!!map?.pendingRedraw);
+        globals.go.opt_need_glyph_reset=Number(!!map?.pendingGlyphReset);
     }
     if(toggles?.sounds!=null)flags.sounds=Number(toggles.sounds);
     if(gameplayFlags.debugMode)applyOptions(flags,wizardOptionFields,undefined,toggles);
     const padding=visual[snap.ttyOptions]?.nullPadding ?? toggles?.null;
-    if(padding!=null)G.flags.null=Number(padding);
+    if(padding!=null)globals.flags.null=Number(padding);
     writeContext(env,global,actors,presentation,command);
     delete env.levelAddresses;
-    const notices=G.a11y;
+    const notices=globals.a11y;
     const {[snap.displayedPower]:power,[snap.displayedGold]:gold}=presentation?.extensions??{};
     if (gold!==undefined) env.restoringStatusGold=BigInt(gold.current);
     notices.mon_notices_blocked++;
     try {
-        if (power) G.u.uen=power.current;
-        writePresentation(env,presentation,global,program.commandState.turn);
+        if (power) globals.u.uen=power.current;
+        importPresentation(env,presentation,global,program.commandState.turn);
     } finally {
         delete env.restoringStatusGold;
-        if (power) G.u.uen=global.hero.energy.current;
+        if (power) globals.u.uen=global.hero.energy.current;
         notices.mon_notices_blocked--;
     }
     if (presentation?.drawnGlyphs == null) {

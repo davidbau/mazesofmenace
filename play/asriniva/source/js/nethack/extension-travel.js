@@ -11,8 +11,8 @@ export function resolveBranchLevel(env, owner, id) {
 export function resolvePlace(env, owner, id) {
     const place = typeof id === 'string' && /^dungeon:(\d+):(\d+)$/.exec(id);
     const dest = place ? {dnum: Number(place[1]), dlevel: Number(place[2])} : resolveBranchLevel(env, owner, id);
-    const G=env.globals;
-    if (dest.dnum >= G.svn.n_dgns || dest.dlevel < 1 || dest.dlevel > G.svd.dungeons[dest.dnum].num_dunlevs)
+    const globals=env.globals;
+    if (dest.dnum >= globals.svn.n_dgns || dest.dlevel < 1 || dest.dlevel > globals.svd.dungeons[dest.dnum].num_dunlevs)
         throw TypeError('Unknown dungeon place ' + id);
     return dest;
 }
@@ -32,7 +32,7 @@ export function readPendingTransfer(env) {
 
 export function installPendingTransfer(env, saved) {
     const {place, at, message} = saved;
-    const G = env.globals, {uz, utolev} = G.u;
+    const globals = env.globals, {uz, utolev} = globals.u;
     if (!env.extensions?.installed || place !== `dungeon:${utolev.dnum}:${utolev.dlevel}` || sameLevel(uz, utolev)
         || (message !== undefined && (typeof message !== 'string' || message.includes('\0')))
         || Object.keys(saved).some(key => !['place', 'at', 'message'].includes(key)))
@@ -40,12 +40,12 @@ export function installPendingTransfer(env, saved) {
     checkLanding(at);
     env.pendingExtensionTransfer = {...resolvePlace(env, undefined, place), at: at?.slice()};
     if (message !== undefined)
-        G.gd.dfr_post_msg = env.invoke('dupstr', env.services.literal(encodeNativeText(message)));
+        globals.gd.dfr_post_msg = env.invoke('dupstr', env.services.literal(encodeNativeText(message)));
 }
 
 export function extensionTransfer(env) {
-    const G = env.globals, views = env.views;
-    const hero = G.u;
+    const globals = env.globals, views = env.views;
+    const hero = globals.u;
     const call = env.invoke;
     function transfer(owner, id, message, at) {
         const dest = resolvePlace(env,owner,id);
@@ -55,9 +55,9 @@ export function extensionTransfer(env) {
         checkLanding(at);
         if (env.pendingExtensionTransfer) return false;
         env.transport.scoped(() => {
-            const z = views.record('struct d_level', env.transport.stackAlloc(env.ctypes.size('struct d_level')));
-            Object.assign(z, dest);
-            call('schedule_goto', Number(z), 0, 0, message ? env.services.literal(encodeNativeText(message)) : 0);
+            const destination = views.record('struct d_level', env.transport.stackAlloc(env.ctypes.size('struct d_level')));
+            Object.assign(destination, dest);
+            call('schedule_goto', Number(destination), 0, 0, message ? env.services.literal(encodeNativeText(message)) : 0);
         });
         env.pendingExtensionTransfer = {...dest, at: at?.slice()};
         return true;

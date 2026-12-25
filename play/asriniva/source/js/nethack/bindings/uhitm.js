@@ -1,3 +1,4 @@
+import portableUhitm from '../native-bound/uhitm.js';
 import {CombatDamage} from '../../ported/actor-fields.js';
 import {createNativeUhitm} from '../native/uhitm.js';
 import {installNativeIntegerCasts} from '../native/execution.js';
@@ -6,7 +7,7 @@ import * as CAdapter from '../../c-runtime/adapter-factories.js';
 import {applyRecordAliases,createFieldAliases,applyPrototypeAliases} from '../header-aliases.js';
 import * as Crt from '../../c-runtime/adapter-memory.js';
 // UHITM typed native storage/dependencies/header transport; source algorithms stay in uhitm.js.
-import core from '../native-bound/uhitm.js';
+import * as core from '../../ported/uhitm.js';
 import {withCEnvironment} from '../../c-runtime/context.js';
 const fieldAliases=createFieldAliases('uhitm');
 const recordSizeKeys={"struct instance_globals_y":"R0_size","struct monst":"R1_size","struct instance_globals_v":"R2_size","struct instance_globals_m":"R3_size","struct you":"R4_size","struct context_info":"R5_size","struct instance_globals_saved_c":"R6_size","struct nhcoord":"R7_size","struct instance_globals_b":"R8_size","struct prop":"R9_size","struct permonst":"R10_size","struct c_common_strings":"R11_size","struct dlevel_t":"R12_size","struct instance_globals_saved_l":"R13_size","struct flag":"R14_size","struct instance_globals_o":"R15_size","struct align":"R16_size","struct Role":"R17_size","struct instance_globals_u":"R18_size","struct Race":"R19_size","struct rm":"R20_size","struct instance_globals_saved_r":"R21_size","struct instance_globals_n":"R22_size","struct obj":"R23_size","struct objclass":"R24_size","struct u_conduct":"R25_size","struct attack":"R26_size","struct skills":"R27_size","struct instance_globals_t":"R28_size","struct u_roleplay":"R29_size","struct _hitmon_data":"R30_size","struct mvitals":"R31_size","struct instance_globals_saved_m":"R32_size","struct multishot":"R33_size","struct oextra":"R34_size","struct Gender":"R35_size","struct mhitm_data":"R36_size","struct instance_globals_i":"R37_size","struct instance_globals_s":"R38_size","struct d_level":"R39_size","struct dgn_topology":"R40_size","struct instance_globals_saved_d":"R41_size","struct kinfo":"R42_size","struct instance_globals_saved_k":"R43_size","struct display_hints":"R44_size","struct edog":"R45_size","struct mextra":"R46_size","struct sysopt_s":"R47_size","struct window_procs":"R48_size","struct instance_globals_c":"R49_size","struct instance_globals_a":"R50_size","struct symdef":"R51_size","struct c_color_names":"R52_size","struct mkroom":"R53_size"};
@@ -337,7 +338,7 @@ env.weirdnonliving=(ptr)=>((Number(Boolean(env.is_golem(ptr) || (ptr).mlet == en
 env.what_mon=(mon,rng)=>((env.Hallucination ? env.random_monster(rng) : mon));
  // Header expressions are JavaScript; only true foreign calls use the native services.
  const callbackTargets = new Set(CALLBACK_NAMES);
- const callback=fn=>{for(const name of callbackTargets)if(fn===core[name]||fn===env.nativeNamespace?.[name]||fn===services[name])return services.callback(name);if(typeof fn==='number'||typeof fn==='bigint'||fn===null)return fn??0;throw Error('Review UHITM callback identity');};
+ const callback=fn=>{for(const name of callbackTargets)if(fn===portableUhitm[name]||fn===env.nativeNamespace?.[name]||fn===services[name])return services.callback(name);if(typeof fn==='number'||typeof fn==='bigint'||fn===null)return fn??0;throw Error('Review UHITM callback identity');};
  env.callbackAddress=callback;
  const pcall=(name,...args)=>services[name](...args.map(v=>typeof v==='function'?callback(v):v));
  for(const[name,type]of Object.entries(returnRecords))if(services[name])env[name]=(...args)=>record(type,pcall(name,...args));
@@ -387,7 +388,7 @@ export function callUhitm(services,layout,name,...args){
    try { result=env.nativeNamespace[name](...args); }
    finally { state.leave(); }
   } else {
-   result=withCEnvironment(env,()=>core[name](...args));
+   result=withCEnvironment(env,()=>portableUhitm[name](...args));
   }
   return typeof result==='string'?services.literal(result):result?.address??result;
  }finally{services.stackRestore(saved);}

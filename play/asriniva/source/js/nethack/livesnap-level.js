@@ -1,5 +1,5 @@
 import { readMapDescriptions } from './map-descriptions.js';
-import { rect, readBubbles, readRegions } from './livesnap-regions.js';
+import { rect, exportBubbles, exportRegions } from './livesnap-regions.js';
 import { record, coord } from './livesnap-codec.js';
 import {
     sameJson, roomIndex, refId, transferList, writeCString, engravingTypes, defs, decodeNativeText,
@@ -75,9 +75,9 @@ function readTerrainFlags(typ,flags,column){
     const {fields,required,used}=formats[typ];
     // At zero only required fields can differ from the column defaults.
     for(const [key,{mask,group,optional}] of flags?fields:required){
-        const n=flags&mask;
-        if(group===undefined)column(key,!!n,false);
-        else if(n||!optional)column(key,group?enumKey(group,n):n,null);
+        const value=flags&mask;
+        if(group===undefined)column(key,!!value,false);
+        else if(value||!optional)column(key,group?enumKey(group,value):value,null);
     }
     if(flags)column('terrainTransitionResidue',flags&~used,0);
 }
@@ -112,15 +112,15 @@ const packedMaps=new WeakMap();
 export function transferMap(env,map) {
     const width=80,height=21,count=width*height;
     const {level:{locations:tiles},lastseentyp:seen}=env.globals.svl;
-    const heap=env.memory, a=tiles.address, b=seen.address;
+    const heap=env.memory, tilesAt=tiles.address, seenAt=seen.address;
     const packed=packedMaps.get(map??env);
     if(packed){
         if(map){
-            heap.HEAPU8.set(packed.tiles,a);
-            heap.HEAPU8.set(packed.seen,b);
+            heap.HEAPU8.set(packed.tiles,tilesAt);
+            heap.HEAPU8.set(packed.seen,seenAt);
             return;
         }
-        if(heap.matches(a,packed.tiles)&&heap.matches(b,packed.seen))return packed.wire;
+        if(heap.matches(tilesAt,packed.tiles)&&heap.matches(seenAt,packed.seen))return packed.wire;
     }
     const wire=map??{width,height,cellOrder:'row-major-yx',columns:{},memory:{}};
     const {columns,memory}=wire;
@@ -156,7 +156,7 @@ export function transferMap(env,map) {
             const room=tile.roomno;
             if(room>=3)column('room','room:'+(room-3),null);
             else if(room)column('roomMembershipSearch',enumKey('roomMembershipSearch',room),null);
-            const last=heap.HEAP8[b+x*height+y];
+            const last=heap.HEAP8[seenAt+x*height+y];
             column('lastSeenTerrain',last<0?'stone':enumKey('terrain',last),'stone',memory);
             column('rememberedGlyph',glyphRecord(tile.glyph),unexplored,memory);
             continue;
@@ -167,7 +167,7 @@ export function transferMap(env,map) {
         tile.flags=writeTerrainFlags(typ,val,keys);
         const room=val('room'),search=val('roomMembershipSearch');
         tile.roomno=room?roomIndex(room)+3:search?enumIndex('roomMembershipSearch',search):0;
-        heap.HEAP8[b+x*height+y]=enumIndex('terrain',memory.lastSeenTerrain?.[i]??'stone');
+        heap.HEAP8[seenAt+x*height+y]=enumIndex('terrain',memory.lastSeenTerrain?.[i]??'stone');
         // Preserve aliases and explicit defaults on inactive levels. Public exports
         // parse fresh copies of the immutable descriptors shared here.
         const glyphs=memory.rememberedGlyph, cell=glyphs?.[i];
@@ -179,7 +179,7 @@ export function transferMap(env,map) {
         }
     }
     const copy=(at,size=1)=>heap.HEAPU8.slice(at,at+count*size);
-    packedMaps.set(map??env,{wire,tiles:copy(a,env.ctypes.size('struct rm')),seen:copy(b)});
+    packedMaps.set(map??env,{wire,tiles:copy(tilesAt,env.ctypes.size('struct rm')),seen:copy(seenAt)});
     return wire;
 }
 
@@ -212,18 +212,18 @@ export function* levelDoors(env,doors) {
     for(let i=0;i<gd.doorindex;i++)
         yield env.views.record('struct nhcoord',svd.doors.address+i*size);
 }
-const dest=c=>({area:rect(c),exclusionArea:rect(c,'n')});
+const dest=region=>({area:rect(region),exclusionArea:rect(region,'n')});
 
 const exclusionTypes=defs.exclusionZone.properties.type.enum;
 
-export function transferCemetery(env,writing,owner,field,rows,key){
-    transferList(env,writing,owner,field,'struct cemetery',rows,key,(p,row)=>{
-        for(const [buf,name] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
-            if(writing)writeCString(env.memory,buf,encodeNativeText(row[name]),'cemetery text');
+export function transferCemetery(env,importing,owner,field,rows,key){
+    transferList(env,importing,owner,field,'struct cemetery',rows,key,(entry,row)=>{
+        for(const [buf,name] of [[entry.who,'who'],[entry.how,'deathReason'],[entry.when,'deathDatetime']]){
+            if(importing)writeCString(env.memory,buf,encodeNativeText(row[name]),'cemetery text');
             else row[name]=decodeNativeText(env.memory.readString(buf.address));
         }
-        coord(writing,p,row,'position','frpx','frpy');
-        record(p,row,{flags: {known:'bonesknown'}},writing);
+        coord(importing,entry,row,'position','frpx','frpy');
+        record(entry,row,{flags: {known:'bonesknown'}},importing);
     });
 }
 
@@ -234,31 +234,31 @@ export function* roomIndices({svn,gn}){
 }
 
 function transferRooms(env,wire,actors){
-    const {svr:{rooms:r},svn,gn}=env.globals;
+    const {svr:{rooms:nativeRooms},svn,gn}=env.globals;
     const {rooms={},roomOrder=[]}=wire;
     if(actors){
         const first=roomOrder.indexOf('room:41');
         svn.nroom=first<0?roomOrder.length:first;
         gn.nsubroom=roomOrder.length-svn.nroom;
-        r[svn.nroom].hx=r[41+gn.nsubroom].hx=-1;
+        nativeRooms[svn.nroom].hx=nativeRooms[41+gn.nsubroom].hx=-1;
     }
     for(const index of roomIndices(env.globals)){
-        const c=r[index],id='room:'+index;
-        const room=actors?rooms[id]:rooms[id]={id,bounds:rect(c)};
+        const native=nativeRooms[index],id='room:'+index;
+        const room=actors?rooms[id]:rooms[id]={id,bounds:rect(native)};
         if(actors){
-            rect(c,'',room.bounds);
-            if(room.resident)c.resident=actors.monsters.get(refId(room.resident));
-            c.nsubrooms=room.subrooms?.length??0;
-            room.subrooms?.forEach((child,n)=>{c.sbrooms[n]=r[Number(child.slice(5))];});
+            rect(native,'',room.bounds);
+            if(room.resident)native.resident=actors.monsters.get(refId(room.resident));
+            native.nsubrooms=room.subrooms?.length??0;
+            room.subrooms?.forEach((child,slot)=>{native.sbrooms[slot]=nativeRooms[Number(child.slice(5))];});
         }else{
             roomOrder.push(id);
-            if(c.needfill===2)room.fillingMode='level flags only';
-            if(c.nsubrooms)room.subrooms=Array.from({length:c.nsubrooms},(_,n)=>
-                'room:'+((c.sbrooms[n].address-r.address)/env.ctypes.size('struct mkroom')));
-            if(c.resident)room.resident={$ref:'#/entities/monsters/monster:'+c.resident.m_id};
+            if(native.needfill===2)room.fillingMode='level flags only';
+            if(native.nsubrooms)room.subrooms=Array.from({length:native.nsubrooms},(_,slot)=>
+                'room:'+((native.sbrooms[slot].address-nativeRooms.address)/env.ctypes.size('struct mkroom')));
+            if(native.resident)room.resident={$ref:'#/entities/monsters/monster:'+native.resident.m_id};
         }
-        record(c,room,roomFields,!!actors);
-        if(actors&&room.fillingMode)c.needfill=2;
+        record(native,room,roomFields,!!actors);
+        if(actors&&room.fillingMode)native.needfill=2;
     }
     if(!actors && roomOrder.length)Object.assign(wire,{rooms,roomOrder});
 }
@@ -266,129 +266,129 @@ function transferRooms(env,wire,actors){
 // The wire arrays and native chains both start at the head. Import in reverse
 // so that prepending a node keeps the saved traversal order.
 export function transferFeatures(env,wire,actors){
-    const {levelId,entities,ordering,flags}=wire,writing=!!actors;
-    const {globals:G,views,memory}=env,level=G.svl.level;
-    record(level.flags,flags,levelFields,writing);
-    transferList(env,writing,level,'damagelist','struct damage',entities,'shopDamage',(p,row)=>{
-        record(p,row,{int64: {createdMove:'when', repairCost:'cost'}},writing);
-        coord(writing,p.place,row,'position');
-        if(writing)[p.typ,p.flags]=writeSavedTerrain(row.originalTerrain);
-        else row.originalTerrain=readSavedTerrain(p.typ,p.flags);
+    const {levelId,entities,ordering,flags}=wire,importing=!!actors;
+    const {globals,views,memory}=env,level=globals.svl.level;
+    record(level.flags,flags,levelFields,importing);
+    transferList(env,importing,level,'damagelist','struct damage',entities,'shopDamage',(damage,row)=>{
+        record(damage,row,{int64: {createdMove:'when', repairCost:'cost'}},importing);
+        coord(importing,damage.place,row,'position');
+        if(importing)[damage.typ,damage.flags]=writeSavedTerrain(row.originalTerrain);
+        else row.originalTerrain=readSavedTerrain(damage.typ,damage.flags);
     });
-    transferCemetery(env,writing,level,'bonesinfo',entities,'cemetery');
-    transferList(env,writing,G.sve,'exclusion_zones','struct exclusion_zone',wire,'exclusions',(p,row)=>{
-        if(writing){
-            p.zonetype=exclusionTypes.indexOf(row.type);
-            rect(p,'',row.rectangle);
+    transferCemetery(env,importing,level,'bonesinfo',entities,'cemetery');
+    transferList(env,importing,globals.sve,'exclusion_zones','struct exclusion_zone',wire,'exclusions',(zone,row)=>{
+        if(importing){
+            zone.zonetype=exclusionTypes.indexOf(row.type);
+            rect(zone,'',row.rectangle);
         }else{
-            row.type=exclusionTypes[p.zonetype];
-            row.rectangle=rect(p);
+            row.type=exclusionTypes[zone.zonetype];
+            row.rectangle=rect(zone);
         }
     });
     // Engravings allocate their own variable-size node after encoding all three strings.
     function chain(kind,type,head,link,x,y,transfer){
         const list=kind+'s';
-        if(writing)return ordering[list]?.reduceRight((next,id)=>{
+        if(importing)return ordering[list]?.reduceRight((next,id)=>{
             const row=entities[list][id];
             const node=transfer(type && views.allocate(type),row);
             [node[x],node[y]]=row.position;
             node[link]=next;
             return node;
         },0)??0;
-        for(let p=head;p;p=p[link]){
-            const position=[p[x],p[y]],id=kind+':'+position.join(':');
+        for(let node=head;node;node=node[link]){
+            const position=[node[x],node[y]],id=kind+':'+position.join(':');
             const row={id,position};
             (entities[list]??={})[id]=row;
             (ordering[list]??=[]).push(id);
-            transfer(p,row);
+            transfer(node,row);
         }
     }
-    const traps=chain('trap','struct trap',G.gf.ftrap,'ntrap','tx','ty',(p,row)=>{
+    const traps=chain('trap','struct trap',globals.gf.ftrap,'ntrap','tx','ty',(trap,row)=>{
         // The launch union depends on the trap type.
-        record(p,row,trapFields,writing);
+        record(trap,row,trapFields,importing);
         const {type}=row;
         if(type==='teleportation trap'){
-            if(writing && !row.destinationPosition)p.launch.x=p.launch.y=-1;
-            else if(writing || p.launch.x>=0)coord(writing,p.launch,row,'destinationPosition');
+            if(importing && !row.destinationPosition)trap.launch.x=trap.launch.y=-1;
+            else if(importing || trap.launch.x>=0)coord(importing,trap.launch,row,'destinationPosition');
         } else if(type==='rolling boulder trap'){
-            coord(writing,p.launch,row,'launchPosition');
-            coord(writing,p.vl.v_launch2,row,'secondaryLaunchPosition');
-        } else if(type==='pit'||type==='spiked pit')record(p.vl,row,{numbers: {adjacentPitMask:'v_conjoined'}},writing,true);
-        else if(type==='squeaky board')record(p.vl,row,{numbers: {noteIndex:'v_tnote'}},writing,true);
+            coord(importing,trap.launch,row,'launchPosition');
+            coord(importing,trap.vl.v_launch2,row,'secondaryLaunchPosition');
+        } else if(type==='pit'||type==='spiked pit')record(trap.vl,row,{numbers: {adjacentPitMask:'v_conjoined'}},importing,true);
+        else if(type==='squeaky board')record(trap.vl,row,{numbers: {noteIndex:'v_tnote'}},importing,true);
         if(destinationTraps.includes(type))
-            transferLevel(env,p.dst,row,'destinationLevel',writing);
-        if(writing && type==='magic portal' && !row.destinationLevel){
+            transferLevel(env,trap.dst,row,'destinationLevel',importing);
+        if(importing && type==='magic portal' && !row.destinationLevel){
             // Floating branches retain their original depth for monster migration.
-            const [d,n]=nativeLevel(env,levelId);
-            for(let b=G.svb.branches;b;b=b.next)
-                if(b.end1.dnum===G.svn.n_dgns && b.end2.dnum===d && b.end2.dlevel===n)
-                    [p.dst.dnum,p.dst.dlevel]=[b.end1.dnum,b.end1.dlevel];
+            const [dnum,dlevel]=nativeLevel(env,levelId);
+            for(let branch=globals.svb.branches;branch;branch=branch.next)
+                if(branch.end1.dnum===globals.svn.n_dgns && branch.end2.dnum===dnum && branch.end2.dlevel===dlevel)
+                    [trap.dst.dnum,trap.dst.dlevel]=[branch.end1.dnum,branch.end1.dlevel];
         }
-        return p;
+        return trap;
     });
     const slot=env.requireGlobal('head_engr'),type='struct engr';
-    const head=chain('engraving',null,!writing && views.record(type,Number(memory.view.getBigUint64(slot,true))),
-        'nxt_engr','engr_x','engr_y',(p,row)=>{
-        const lines=writing && engravingLines(row);
-        if(writing){
+    const head=chain('engraving',null,!importing && views.record(type,Number(memory.view.getBigUint64(slot,true))),
+        'nxt_engr','engr_x','engr_y',(engr,row)=>{
+        const lines=importing && engravingLines(row);
+        if(importing){
             // read_engr_at copies the visible text at the remembered cursor.
             // A later level load advances both cursors past leading ASCII spaces.
             const [actual,memoryLine,original]=lines;
             const spaces=line=>/^ */.exec(line.text)[0].length;
             const size=1+Math.max(original.text.length,memoryLine.text.length,
                 actual.text.length+Math.max(0,memoryLine.offset-actual.offset,spaces(memoryLine)-spaces(actual)));
-            p=views.allocate(type,3*size);
-            p.engr_alloc=3*size;p.engr_szeach=size;
-            p.engr_type=engravingTypes.indexOf(row.type);
-        }else row.type=engravingTypes[p.engr_type];
-        record(p,row,engravingFields,writing);
-        const base=p.address+env.ctypes.size(type);
+            engr=views.allocate(type,3*size);
+            engr.engr_alloc=3*size;engr.engr_szeach=size;
+            engr.engr_type=engravingTypes.indexOf(row.type);
+        }else row.type=engravingTypes[engr.engr_type];
+        record(engr,row,engravingFields,importing);
+        const base=engr.address+env.ctypes.size(type);
         for(const [i,[key,full]] of engravingFieldsByLine.entries()){
-            const at=base+i*p.engr_szeach;
-            if(writing){
+            const at=base+i*engr.engr_szeach;
+            if(importing){
                 memory.writeString(at,lines[i].text);
-                p.engr_txt[i]=at+lines[i].offset;
+                engr.engr_txt[i]=at+lines[i].offset;
             }else{
-                const raw=memory.readString(p.engr_txt[i]);
+                const raw=memory.readString(engr.engr_txt[i]);
                 row[key]=decodeNativeText(raw);
-                if(full && at!==p.engr_txt[i]){
+                if(full && at!==engr.engr_txt[i]){
                     const whole=memory.readString(at);
                     if(whole!==raw)row[full]=decodeNativeText(whole);
                 }
             }
         }
-        return p;
+        return engr;
     });
-    if(writing){
-        G.gf.ftrap=traps;
+    if(importing){
+        globals.gf.ftrap=traps;
         env.transport.storePointer(slot,env.address(head));
-    }else if(G.gd.doorindex)wire.doors=[];
+    }else if(globals.gd.doorindex)wire.doors=[];
     let i=0;
-    for(const door of levelDoors(env,writing?wire.doors??[]:null))coord(writing,door,wire.doors,i++);
+    for(const door of levelDoors(env,importing?wire.doors??[]:null))coord(importing,door,wire.doors,i++);
     transferRooms(env,wire,actors);
     const track=env.state('track'),capacity=track.utrack.length-1;
-    if(!writing)wire.heroTrack={capacity,slots:[]};
-    record(track,wire.heroTrack,{numbers: {count:'utcnt', nextIndex:'utpnt'}},writing);
-    for(let j=0;j<capacity;j++)coord(writing,track.utrack[j],wire.heroTrack.slots,j);
-    const stairs=chain('stair','struct stairway',G.gs.stairs,'next','sx','sy',(p,row)=>{
-        record(p,row,stairFields,writing);
-        transferLevel(env,p.tolev,row,'destinationLevel',writing);
-        return p;
+    if(!importing)wire.heroTrack={capacity,slots:[]};
+    record(track,wire.heroTrack,{numbers: {count:'utcnt', nextIndex:'utpnt'}},importing);
+    for(let j=0;j<capacity;j++)coord(importing,track.utrack[j],wire.heroTrack.slots,j);
+    const stairs=chain('stair','struct stairway',globals.gs.stairs,'next','sx','sy',(stair,row)=>{
+        record(stair,row,stairFields,importing);
+        transferLevel(env,stair.tolev,row,'destinationLevel',importing);
+        return stair;
     });
-    if(writing)G.gs.stairs=stairs;
+    if(importing)globals.gs.stairs=stairs;
 }
 
-export function readCurrentLevel(env, ruleset, identity, inactive = false) {
-    const G=env.globals;
+export function exportLevel(env, ruleset, identity, inactive = false) {
+    const globals=env.globals;
     const {levelId}=identity,extensions=readMapDescriptions(env,levelId)??{};
     const wire={levelId,flags:{},entities:{},ordering:{},extensions};
-    readRegions(env,wire.entities,wire.ordering,inactive);
+    exportRegions(env,wire.entities,wire.ordering,inactive);
     transferFeatures(env,wire);
     // rest_rooms clears every room resident when a level file is read back.
     if(inactive)for(const room of Object.values(wire.rooms??{}))delete room.resident;
     if(!Object.keys(extensions).length)delete wire.extensions;
-    const waterLevel = readBubbles(env,inactive);
-    const arrival = {upDestination:dest(G.svu.updest),downDestination:dest(G.svd.dndest)};
+    const waterLevel = exportBubbles(env,inactive);
+    const arrival = {upDestination:dest(globals.svu.updest),downDestination:dest(globals.svd.dndest)};
     const defaults = env.importedArrivalDefaults?.get(levelId);
     if (defaults) for (const [key,{area,exclusionArea}] of Object.entries(arrival)) {
         if (defaults[key] != null || Object.values(area).some(Boolean) || Object.values(exclusionArea).some(Boolean)) continue;
@@ -396,6 +396,6 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         else delete arrival[key];
     }
     return {...wire,...waterLevel&&{waterLevel},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,partId:levelId,
-        lastActiveMove:String(G.svm.moves),regionAllocationCapacity:inactive?G.svn.n_regions:G.gm.max_regions,
+        lastActiveMove:String(globals.svm.moves),regionAllocationCapacity:inactive?globals.svn.n_regions:globals.gm.max_regions,
         arrival,map:transferMap(env),specialState:{kind:'none',data:{}}};
 }

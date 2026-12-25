@@ -7,14 +7,14 @@ const firstBox = enumIndex('object','large box'), lastBox = enumIndex('object','
 function* declarations(env, requireId = true) {
     const installed = env.extensions?.installed;
     if (!installed) return;
-    const g = env.globals;
+    const globals = env.globals;
     for (const [owner, definition] of installed.definitions) {
         for (const level of definition.levels ?? []) {
             if (!level.stashState) continue;
             const id = installed.readState(owner, level.stashState);
             if (requireId && (!Number.isSafeInteger(id) || id < 1)) continue;
             const dest = resolveBranchLevel(env,owner,level.id);
-            const ledger = g.svd.dungeons[dest.dnum].ledger_start + dest.dlevel;
+            const ledger = globals.svd.dungeons[dest.dnum].ledger_start + dest.dlevel;
             yield {id,dest,levelId:'level:'+ledger};
         }
     }
@@ -37,12 +37,12 @@ export function captureStashes(env, ledger) {
     (env.departedStashes ??= new Map()).set(levelId, levelEntities.objects ?? {});
 }
 function resolveStashes(env, forDisclosure = false) {
-    const G=env.globals, u=G.u, level=G.svl.level;
-    const includeRetained = forDisclosure && u.uz.dnum === G.svd.dungeon_topology.d_astral_level.dnum;
+    const globals=env.globals, u=globals.u, level=globals.svl.level;
+    const includeRetained = forDisclosure && u.uz.dnum === globals.svd.dungeon_topology.d_astral_level.dnum;
     const result=[];
     for (const stash of declarations(env)) {
         const {id,dest,levelId}=stash;
-        let box=includeRetained && find(env,G.gm.migrating_objs,id);
+        let box=includeRetained && find(env,globals.gm.migrating_objs,id);
         if (box && box.ox===dest.dnum && box.oy===dest.dlevel) {
             result.push({box});
             continue;

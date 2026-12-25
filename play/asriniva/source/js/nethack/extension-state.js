@@ -168,7 +168,9 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             }
             const stateKeys = {floatState:new Set(), reflectionState:new Set(), stashState:new Set()};
             for (const level of levels) {
-                if (!fieldsOnly(level, ['id','displayName','completionState','waterNames','stashState','floatState','reflectionState','build'])
+                const levelFields = ['id','displayName','completionState','waterNames','stashState','floatState',
+                    'reflectionState','build'];
+                if (!fieldsOnly(level, levelFields)
                     || !branchId(level.id)
                     || (level.displayName !== undefined && !printable(level.displayName))
                     || ids.has(level.id) || nativeLevels.has(level.id) || typeof level.build !== 'function')
