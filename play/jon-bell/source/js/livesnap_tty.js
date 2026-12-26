@@ -189,6 +189,7 @@ export function presentationDocument(level, topline, history, ctx) {
             ...game._r1wipe && { r1wipe: convertRowOneWipe(game._r1wipe) },
             ...game._topl_move != null && resumableCommandWork(game) && { pendingToplineMove: game._topl_move },
             ...(game._dfr_pre_msg || game._dfr_post_msg) && { gotoMessages: [game._dfr_pre_msg ?? null, game._dfr_post_msg ?? null] },
+            ...game.ext?.transfer && { transferLanding: game.ext.transfer },
         }) },
     };
 }

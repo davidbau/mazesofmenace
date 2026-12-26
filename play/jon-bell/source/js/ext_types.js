@@ -211,7 +211,9 @@ export function ext_build_types(loaded) {
                 } else create({ ...spec, mods: new Set([mod.id]), specText: text });
             }
         };
-        addAll(objects, (id) => types.objects[id], (s) => { types.objects[s.id] = object_type(s); });
+        addAll(objects, (id) => types.objects[id], (s) => {
+            types.objects[s.id] = { ...object_type(s), otyp: MKOBJ_OC_CLASS.length + Object.keys(types.objects).length };
+        });
         addAll(monsters, monster_named, (s) => {
             const mndx = MONS.length, type = { ...monster_type(s), mndx };
             for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);

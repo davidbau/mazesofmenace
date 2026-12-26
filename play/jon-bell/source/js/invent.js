@@ -1302,7 +1302,7 @@ export async function dolook() {
 export function sobj_at(otyp, x, y) {
     let otmp = game.level?.levelObjects?.[x]?.[y] ?? null;
     while (otmp) {
-        if (otmp.otyp === otyp)
+        if (otmp.otyp === otyp && !otmp.mod_id)
             break;
         otmp = otmp.nexthere ?? null;
     }
@@ -1318,7 +1318,7 @@ export function nxtobj(otmp, otyp, by_nexthere) {
         next = by_nexthere ? next?.nexthere : next?.nobj;
         if (!next)
             break;
-    } while ((next.otyp | 0) !== (otyp | 0));
+    } while ((next.otyp | 0) !== (otyp | 0) || next.mod_id);
     return next || null;
 }
 
@@ -3198,7 +3198,7 @@ export function obj_here(obj, x, y) {
 export function carrying(type) {
     const g = game;
     for (let otmp = g.invent; otmp; otmp = otmp.nobj) {
-        if (otmp.otyp === type)
+        if (otmp.otyp === type && !otmp.mod_id)
             return otmp;
     }
     return null;

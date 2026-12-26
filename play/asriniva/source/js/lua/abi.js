@@ -720,6 +720,8 @@ export function createLuaAbi(options = {}) {
         // collection keeps work lists in closures. Later calls in the same
         // command need no undo records of their own.
         saveState(undo, handle, operation, a, b) {
+            // A checkpoint cannot reopen a closed state.
+            if (operation === 'lua_close') return false;
             const record = states.get(Number(handle));
             if (record && undo.savedStates?.has(record)) return true;
             if (this.saveLookup(undo, handle, operation, a, b)) return true;

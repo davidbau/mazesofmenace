@@ -416,6 +416,7 @@ const SPBOOK_OC_DIR = {
 };
 // objects[otyp].oc_dir lookup (defaults to NODIR for unmapped otyps).
 function oc_dir_of(otyp) {
+    if (game._objDirections?.[otyp] !== undefined) return game._objDirections[otyp];
     // C o_init.c:234 randomizes this direction; zap.c:2644,3437,3453 read it.
     if (otyp === WAN_NOTHING) return isWanNothingNodir() ? NODIR : IMMEDIATE;
     if (Object.prototype.hasOwnProperty.call(WAND_OC_DIR, otyp)) return WAND_OC_DIR[otyp];

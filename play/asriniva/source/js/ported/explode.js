@@ -297,11 +297,12 @@ export function explode(x, y, type, dam, olet, expltype)
            so retain a copy of the current value for this explosion */
         str = C.strcpy(killr_buf, C.svk.killer.name);
         if ('strstr' in C) {
-            const an = C.strstr(str, "morphed into an ");
-            const a = !an && C.strstr(str, "morphed into a ");
-            if (an || a) {
+            for (const prefix of ["morphed into an ", "morphed into a "]) {
+                const at = C.strstr(str, prefix);
+                if (!at) continue;
                 formExplosion = C.stackAlloc(C.BUFSZ);
-                C.Sprintf(formExplosion, "%s explosion", C.s_suffix(an ? an + 16 : a + 15));
+                C.Sprintf(formExplosion, "%s explosion", C.s_suffix(at + prefix.length));
+                break;
             }
         }
         do_hallu = (C.Hallucination

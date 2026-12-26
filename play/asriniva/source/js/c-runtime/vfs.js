@@ -276,9 +276,9 @@ export class CVFS {
             requestedName: name
         };
     }
-    _changed(node, created) {
+    _changed(node, entry) {
         node.mtime = node.ctime = this._now();
-        this.onChange?.(this._path(node), node, created);
+        this.onChange?.(this._path(node), node, entry);
     }
     _permissions(node, requested) {
         if (this.ignorePermissions) return;
@@ -422,7 +422,7 @@ export class CVFS {
         this._permissions(parent, 'wx');
         if (node.type === 'dir') fail('EISDIR', path);
         parent.children.delete(name);
-        this._changed(parent);
+        this._changed(parent, node);
     }
     rename(source, destination) {
         const from = this._parent(source),

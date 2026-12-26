@@ -3,7 +3,7 @@
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
 import { record, coord, bits, store } from './livesnap-codec.js';
 import {
-    punishmentOrder, refId, entityLink, snap, nativeSpelling, decodeNativeText, entityNumber, enums,
+    refId, entityLink, snap, nativeSpelling, decodeNativeText, entityNumber, enums,
     enumMask, maskKeys, objectTypes, enumIndex, enumKey, nativeLevel, transferLevel
 } from './livesnap-state.js';
 
@@ -639,8 +639,10 @@ export function readEntities(env, levelId, {stashFilter, levelOnly = !!stashFilt
     function owner(kind, id) {
         return levelEntities[kind]?.[id] ? levelId : '';
     }
-    const order = punishmentOrder(punishment, levelOrdering.piles);
-    if (order) punishment.displayOrder = order;
+    // u.bc_order (BCPOS_DIFFER 0, BCPOS_CHAIN 1, BCPOS_BALL 2) keeps its value after a sighted drag
+    // separates the pieces, and a later blind drag still reads it.
+    const order = [, ['ball','chain'], ['chain','ball']][globals.u.bc_order];
+    if (order && punishment.ball && punishment.chain) punishment.displayOrder = order;
     return {owner, hero:{inventory, equipment, punishment}, suspendedInventory, globalEntities, globalOrdering, engravingStylus};
 }
 

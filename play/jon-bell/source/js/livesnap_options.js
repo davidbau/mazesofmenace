@@ -13,7 +13,10 @@ import { def_oc_syms_chars } from './drawing.js';
 export const IDENTITY = C.fields({
     nextEntity: ["context.ident", C.int64],
     nextTimer: ["svt.timer_id", C.withDefault(C.int64, 1)],
-    nextLightSource: ["context.ident", { ...C.int64, dec: (wire, ctx, state) => Math.max(state.context.ident, C.int64.dec(wire)) }],
+    nextLightSource: ["_livesnapNextLightSource", {
+        enc: (next, ctx, state) => C.int64.enc(Math.max(next ?? 0, state.context.ident)),
+        dec: C.int64.dec,
+    }],
     nextDungeonBranch: ["context.branch_id", {
         enc: (allocated, ctx, state) => String(allocated ?? state._dungeon_branches.length),
         dec: C.int64.dec,

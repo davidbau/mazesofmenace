@@ -71,7 +71,8 @@ const symbolOverrides = (field, init) => orderedSet({
     },
 }, `_livesnapSymbolOverrideOrder.${field}`, row => row.symbol);
 const DEF_WARN = [48, 49, 50, 51, 52, 53];
-const menuAttribute = withDefault(choice(["none","bold","dim","italic","underline","blink","inverse"], [0, 1, 2, 3, 4, 5, 7]), 7);
+export const menuColor = withDefault(choice(["black","red","green","brown","blue","magenta","cyan","gray","orange","light green","yellow","light blue","light magenta","light cyan","white","no color"], [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 8]), 8);
+export const menuAttribute = withDefault(choice(["none","bold","dim","italic","underline","blink","inverse"], [0, 1, 2, 3, 4, 5, 7]), 7);
 // 14 DisplayOptionsPresentation — helper codecs:
 //   - `portableSymbolSet(0/1)`: `gs.symset[slot].name` (`load_symset` or `clear_symsetentry` + `init_*_symbols` when changed).
 //   - `boulderCodePoint`: `ov_primary_syms[BOULDER_IDX] || 96` (init both tables); `symbolOverrides`: skips BOULDER_IDX on primary.
@@ -121,7 +122,7 @@ export const DISPLAY_OPTIONS = [
     ...fieldsOf(bool, {
         persistentInventory: "perm_invent",
         persistentInventoryMode: ["perminv_mode", choice(["none","all except gold","full including gold","all except gold with unused letters","full including gold with unused letters","items in use"], [0, 1, 2, 5, 6, 8]), "none"],
-        menuHeadingColor: ["menu_headings.color", withDefault(choice(["black","red","green","brown","blue","magenta","cyan","gray","orange","light green","yellow","light blue","light magenta","light cyan","white","no color"], [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 8]), 8), "no color"],
+        menuHeadingColor: ["menu_headings.color", menuColor, "no color"],
         menuHeadingAttribute: ["menu_headings.attr", menuAttribute, "inverse"],
         menuObjectSymbols: ["menuobjsyms", withDefault(choice(["none","headers","entries","headers and entries","entries without headers","headers or entries"]), 4), "entries without headers"],
         menuOverlay: ["menu_overlay", trueByDefault, true],

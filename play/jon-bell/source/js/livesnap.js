@@ -10,7 +10,7 @@ import {
 } from './livesnap_map_levels.js';
 import { GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME } from './livesnap_options.js';
 import { COMMAND_CONTEXT, resumableCommandWork } from './livesnap_command_context.js';
-import { DISPLAY_OPTIONS, MAP_WINDOW, symbolNames } from './livesnap_presentation.js';
+import { DISPLAY_OPTIONS, MAP_WINDOW, menuColor, menuAttribute, symbolNames } from './livesnap_presentation.js';
 import { MODULES, allDefaultColumnsPresentInImport, bundleDefaults, columnDefault } from './livesnap_defaults.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
 import * as Tty from './livesnap_tty.js';
@@ -275,11 +275,12 @@ export async function importPortableSave(record) {
 
     restoreMessageHistory(history, messageWindow, savedTty?.checkpointDisplaced);
     const repeat = commands.repeatCommand[0]?.command;
-    // dotravel_target returns early on the hero's square, before clearing
-    // getloc_travelmode. An older message alone cannot establish that latch.
-    if (!savedTty && repeat === 'travel'
-        && !commands.rememberedTravelTarget && history.pendingMessage?.text === 'You are already here.'
-        && messageWindow?.requiresAcknowledgement)
+    // Self-travel leaves inspection in travel mode until another picker
+    // clears it. Use the last recorded travel exchange when no target remains.
+    if (!savedTty && !commands.rememberedTravelTarget
+        && [...history.messages, history.pendingMessage].findLast(m =>
+            m?.text === 'You are already here.' || m?.text.startsWith('Where do you want to travel to?')
+        )?.text === 'You are already here.')
         game.iflags.getloc_travelmode = true;
     // A queued clicklook used getdir's displacement unless the here menu
     // could offer Look at map symbol too. No turn passed before this prompt.
@@ -287,10 +288,11 @@ export async function importPortableSave(record) {
     if (repeat === 'clicklook'
         && !NH.Upolyd(game.u) && Display.glyph_matches_hero_at(ux, uy))
         game.clicklook_cc = { x: ux + dx, y: uy + dy };
-    const { pendingToplineMove = null, gotoMessages = [] } = savedTty ?? {};
+    const { pendingToplineMove = null, gotoMessages = [], transferLanding } = savedTty ?? {};
     // A standing message's move is not the resumable action's fallback clock.
     if (resumableCommandWork(game)) game._topl_move = pendingToplineMove;
     [game._dfr_pre_msg, game._dfr_post_msg] = gotoMessages;
+    if (transferLanding) game.ext.transfer = structuredClone(transferLanding);
     // Input housekeeping can file the standing message and draw again.
     // Wait for it before setting recall offsets, RNG streams and tty paint.
     // Undo can revisit this boundary, so each call needs fresh mutable data.
@@ -581,13 +583,15 @@ function overviewEntry(seen, ctx) {
     const flags = { ...seen.flags, oracle: feat.oracle };
     for (const [flag, table] of OVERVIEW_FLAGS)
         flags[flag] = game[table]?.[key] ?? seen.flags?.[flag];
-    return [`level:${ledger}`, encode(LEVEL_MEMORY, {
+    const memory = encode(LEVEL_MEMORY, {
         // The mapseen entry already has the dnum and dlevel needed by the level codec.
         ...seen, lev: seen, feat, flags,
         custom: game._level_custom?.[key], msrooms: game._level_msrooms?.[key],
         // FIELDS 11.2: recalc_mapseen has not necessarily cloned this cemetery yet.
         final_resting_place: seen.final_resting_place ?? ctx.views.get(ledger)?.level?.bonesinfo,
-    }, ctx)];
+    }, ctx);
+    memory.rooms.push(...seen.anonymousRoomMemory ?? []);
+    return [`level:${ledger}`, memory];
 }
 function exportKnowledgeState(ctx) {
     return {
@@ -600,7 +604,7 @@ function exportKnowledgeState(ctx) {
                 return [key, { ...objectTypeKnowledge.enc(key), encountered: true, nameKnown: true }];
             }),
         ]),
-        levelOverview: mapEntries(game._mapseen_entries ?? [], seen => overviewEntry(seen, ctx)),
+        levelOverview: mapEntries((game._mapseen_entries ?? []).filter(seen => !seen.duplicate), seen => overviewEntry(seen, ctx)),
         eggKnowledge: eggKnowledge(game.mvitals),
     };
 }
@@ -681,11 +685,11 @@ const WAN_NOTHING = C.objectKey.dec('wand of nothing'), ZAP_CLASSES = ['wand', '
 function objectDefinition({ cIndex, class: oclass }) {
     const shown = game._objDescrIdx?.[cIndex] ?? cIndex;
     return {
-        unidentifiedDescription: OC_DESCR[shown] ?? null,
+        unidentifiedDescription: Object.hasOwn(game._objDescriptions ?? {}, cIndex) ? game._objDescriptions[cIndex] : OC_DESCR[shown] ?? null,
         color: colorKey.enc(game._objColors?.[cIndex] ?? MKOBJ_OC_COLOR[cIndex]),
         material: materialKey.enc(materials[cIndex]),
         tough: Objects.object_tough(cIndex), generationProbability: probabilities[cIndex],
-        directionBehavior: objectDirection.enc(cIndex === WAN_NOTHING && Objects.isWanNothingNodir() ? 1 : OC_DIR[cIndex], ZAP_CLASSES.includes(oclass)),
+        directionBehavior: objectDirection.enc(game._objDirections?.[cIndex] ?? (cIndex === WAN_NOTHING && Objects.isWanNothingNodir() ? 1 : OC_DIR[cIndex]), ZAP_CLASSES.includes(oclass)),
         descriptionSource: shown === cIndex ? null : C.objectSlot.enc(shown),
     };
 }
@@ -899,17 +903,21 @@ function restoreDungeonMetadata(ctx) {
     game.level_info = mapEntries(genLevels, l => [l.address.ledger, { flags: (l.visited && NH.VISITED) | (l.partExists && NH.LFILE_EXISTS) }]);
     game._mapseen_features = {};
     game._level_msrooms = {};
+    game._level_custom = {};
     for (const [, table] of OVERVIEW_FLAGS) game[table] = {};
     game._mapseen_entries = values(knowledge.levelOverview).map(mem => {
-        const seen = decode(LEVEL_MEMORY, { feat: {}, flags: {} }, mem, ctx);
+        const seen = decode(LEVEL_MEMORY, { feat: {}, flags: {} }, { ...mem, rooms: mem.rooms.filter(room => room.room !== null) }, ctx);
+        seen.anonymousRoomMemory = mem.rooms.filter(room => room.room === null);
         if (seen.br) seen.br = game._dungeon_branches.find(entry => entry.id === seen.br.id);
         const key = levelKey(seen.lev);
         game._mapseen_features[key] = { ...seen.feat, ...C.pick(seen.flags, ['oracle', 'castle', 'castletune', 'ludios']) };
         game._level_msrooms[key] = seen.msrooms;
+        if (seen.custom != null) game._level_custom[key] = seen.custom;
         for (const [flag, table] of OVERVIEW_FLAGS) game[table][key] = seen.flags[flag];
         return assign(seen, seen.lev);
     });
-    game._level_custom = mapEntries(genLevels.filter(l => l.annotation != null), l => [levelKey(C.ledgerLevel(l.address.ledger)), nativeText.dec(l.annotation)]);
+    for (const l of genLevels) if (l.annotation != null)
+        game._level_custom[levelKey(C.ledgerLevel(l.address.ledger))] = nativeText.dec(l.annotation);
 }
 
 function restoreEntityRecords(part, ctx, parts) {
@@ -1089,19 +1097,23 @@ function importKnowledge(ctx) {
 
 /** 11.4: the shuffled appearances, materials and probabilities of the object table. */
 function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceDefinitions }) {
+    game._objDirections = {};
     for (const { key, cIndex } of [...C.enums.object, ...C.enums.objectAppearance]) {
         const slot = objectDefinitions[key] ?? appearanceDefinitions[key];
         const shown = slot.descriptionSource ? C.objectSlot.dec(slot.descriptionSource) : cIndex;
         materials[cIndex] = materialKey.dec(slot.material);
         probabilities[cIndex] = slot.generationProbability ?? 0;
-        // the port keeps appearance columns only for the ranges o_init.c shuffles
-        if (cIndex in game._objDescrIdx) {
-            game._objDescrIdx[cIndex] = shown;
-            game._objDescriptions[cIndex] = OC_DESCR[shown];
-            game._objColors[cIndex] = colorKey.dec(slot.color);
+        game._objDescrIdx[cIndex] = shown;
+        game._objDescriptions[cIndex] = slot.unidentifiedDescription;
+        game._objColors[cIndex] = colorKey.dec(slot.color);
+        game._objMaterials[cIndex] = materials[cIndex];
+        game._objTough[cIndex] = slot.tough;
+        if (slot.directionBehavior !== undefined) {
+            const zaps = ZAP_CLASSES.includes(C.objectType(cIndex).class);
+            const direction = zaps ? (slot.directionBehavior === 'none' ? OC_DIR[cIndex] : ZAP_DIRECTIONS.indexOf(slot.directionBehavior))
+                : Math.max(0, C.vocabulary.directionBehavior.keys.indexOf(slot.directionBehavior) - 4);
+            if (direction >= 0 && direction !== OC_DIR[cIndex]) game._objDirections[cIndex] = direction;
         }
-        if (cIndex in game._objMaterials) game._objMaterials[cIndex] = materials[cIndex];
-        if (cIndex in game._objTough) game._objTough[cIndex] = slot.tough;
     }
     classTotals.fill(0);
     probabilities.forEach((prob, otyp) => { classTotals[MKOBJ_OC_CLASS[otyp]] += prob; });
@@ -1111,6 +1123,11 @@ function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceD
 
 // FIELDS.md 747-754, 3073-3079: compile saved rules before publishing a game.
 function validateRulesAndSymbols(flags, { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] }) {
+    for (const { colorSpec } of menuColorRules ?? []) {
+        const [color, attribute = 'none'] = colorSpec.split(/&(.*)/s);
+        menuColor.dec(color);
+        menuAttribute.dec(attribute);
+    }
     for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
         for (const { pattern } of rules ?? []) regcomp(C.nativeText.dec(pattern));
     for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);

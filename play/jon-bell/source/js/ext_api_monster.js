@@ -83,7 +83,7 @@ export function buildMonsterApi(mod) {
             const found = findNested(game.invent, oid) ?? findNested(game.fobj, oid);
             if (!found || found.obj.owornmask) return false;
             const { ox, oy, where } = found.obj;
-            extractObject(found);
+            await extractObject(found);
             await mpickobj(mon, found.obj);
             if (where === NH.OBJ_FLOOR) newsym(ox, oy);
             return true;

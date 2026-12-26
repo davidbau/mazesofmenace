@@ -1,4 +1,5 @@
 import { C, bindAddress } from '../c-runtime/context.js';
+import { DISP_END } from '../const.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/dothrow.js';
 /* NetHack 5.0	dothrow.c	$NHDT-Date: 1737343372 2025/01/19 19:22:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.300 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -1647,7 +1648,7 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
     /* reset potentially stale value */
     const releaseTether = () => {
         C.variadic(51, C.literal("The tether comes off your %s."), C.body_part(C.ARM));
-        C.tmp_at(-7, 0); // DISP_END
+        C.tmp_at(DISP_END, 0);
     };
     if (Number(!!(Number(!!((Number(!!(C.i32(C.field(obj.value, "obj", "cursed").value)
         || C.i32(C.field(obj.value, "obj", "greased").value))))
@@ -1882,29 +1883,25 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
                         restoreSlot();
                         redrawTarget();
                     }
-                    if (!hit) {
-                        if (tethered_weapon) {
-                            armMessage("Your tethered %s snaps back but the tether slips from your %s.");
-                        } else {
-                            C.variadic(52, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("%s lands %s your %s.") : C.literal("%s back to you, landing %s your %s.")), ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.field(C.c_common_strings, "c_common_strings", "c_Something").value : C.Tobjnam(obj.value, C.literal("return"))), ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("beneath") : C.literal("at")), C.makeplural(C.body_part(C.FOOT)));
-                        }
+                    if (tethered_weapon && !hit) {
+                        armMessage("Your tethered %s snaps back but the tether slips from your %s.");
+                    } else if (Number(!(dmg.value))) {
+                        C.variadic(52, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("%s lands %s your %s.") : C.literal("%s back to you, landing %s your %s.")), ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.field(C.c_common_strings, "c_common_strings", "c_Something").value : C.Tobjnam(obj.value, C.literal("return"))), ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("beneath") : C.literal("at")), C.makeplural(C.body_part(C.FOOT)));
                     } else {
                         (dmg.value = C.i32(dmg.value + ((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("dothrow.c"), 1739, (C.literal("throwit"))), C.rnd(3))) : C.rnd(3)))));
-                        if (tethered_weapon) {
-                            armMessage("Your tethered %s returns and hits your %s!");
-                        } else {
-                            C.variadic(53, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("%s your %s!") : C.literal("%s back toward you, hitting your %s!")), C.Tobjnam(obj.value, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("hit") : C.literal("fly"))), C.body_part(C.ARM));
-                        }
+                        if (tethered_weapon) armMessage("Your tethered %s returns and hits your %s!");
+                        else
+                        C.variadic(53, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("%s your %s!") : C.literal("%s back toward you, hitting your %s!")), C.Tobjnam(obj.value, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("hit") : C.literal("fly"))), C.body_part(C.ARM));
                         if (C.field(obj.value, "obj", "oartifact").value) C.artifact_hit(0, C.field(C.gy, "instance_globals_y", "youmonst").address, obj.value, dmg.address, 0);
                         C.losehp(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALF_PHDAM) * C.sizes["struct prop"]), "prop", "intrinsic").value
                             || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALF_PHDAM) * C.sizes["struct prop"]), "prop", "extrinsic").value)))) ? (C.i32(Math.trunc(((C.i32(((dmg.value) + 1))) / 2)))) : (dmg.value))), C.killer_xname(obj.value), C.i8(1));
@@ -1912,13 +1909,14 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
                     if (tethered_weapon) {
                         if (hit)
                             armMessage("The %s tether comes off your %s.", C.s_suffix(C.simpleonames(obj.value)));
-                    } else {
-                        if (C.field(C.u, "you", "uswallow").value) {
-                            swallowit(obj.value);
-                            return;
-                        }
-                        if (Number(!(C.ship_object(obj.value, C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, (C.i8(0)))))) C.dropy(obj.value);
+                        throwit_return((C.i8(1)));
+                        return;
                     }
+                    if (C.field(C.u, "you", "uswallow").value) {
+                        swallowit(obj.value);
+                        return;
+                    }
+                    if (Number(!(C.ship_object(obj.value, C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, (C.i8(0)))))) C.dropy(obj.value);
                 }
                 throwit_return((C.i8(1)));
                 return;

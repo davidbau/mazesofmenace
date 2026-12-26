@@ -19,8 +19,20 @@ import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.
 // hundreds of MiB of garbage and freed V8 pages resident until a much later
 // collection, and the judge runs sessions one after another in one process,
 // so close collects and returns them.
-if (globalThis.process?.versions?.node) (await import('node:v8')).setFlagsFromString('--semi-space-growth-factor=1 --expose-gc');
-const releaseMemory = globalThis.process?.versions?.node && (await import('node:vm')).runInNewContext('globalThis.gc');
+const v8 = globalThis.process?.versions?.node && await import('node:v8');
+v8?.setFlagsFromString('--semi-space-growth-factor=1 --expose-gc');
+const releaseMemory = v8 && (await import('node:vm')).runInNewContext('globalThis.gc');
+
+// That collection also shrinks the young generation to its minimum, which
+// growth factor 1 never undoes, so every later session would scavenge far
+// more often. One scavenge at a larger factor restores the launch size.
+function regrowYoungGeneration() {
+    v8.setFlagsFromString('--semi-space-growth-factor=8');
+    let survivors = [];
+    for (let i = 0; i < 40000; i++) survivors.push({i, s: 'x' + i});
+    survivors = undefined;
+    v8.setFlagsFromString('--semi-space-growth-factor=1');
+}
 
 // initoptions runs before any saved or module types are installed. Only
 // pointer-free built-in glyph names survive the runtime that computed them.
@@ -53,6 +65,7 @@ function sessionHandle(game) {
             game.close();
             game = undefined;
             releaseMemory?.({type: 'major', execution: 'sync', flavor: 'last-resort'});
+            if (v8) regrowYoungGeneration();
         }
     };
 }
@@ -706,11 +719,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 env.restoreLevels = restore;
             };
         };
-        fs.onChange = (path,node,created) => {
+        fs.onChange = (path,node,entry) => {
             if (path === '/rng.log') return;
-            // Only newly created level files can be removed and reattached on Redo.
+            // Restoring a command removes level files it created and reattaches those it removed.
             env.restoreLevels = undefined;
-            if (node === dir && created && levelFile(created)) return;
+            if (node === dir && entry && levelFile(entry)) return;
             const options = path === optionsPath, persistent = shouldPersistGameFile(path);
             if (!options && !persistent) return;
             const rc = env.undoOptionsFile;

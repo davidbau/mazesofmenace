@@ -702,7 +702,7 @@ const OBJ_NAME_TABLE = [
 // if available, or fall back to canonical description otherwise.
 export function getObjDescr(otyp) {
     const g = game;
-    if (g._objDescriptions && g._objDescriptions[otyp] != null)
+    if (Object.hasOwn(g._objDescriptions ?? {}, otyp))
         return g._objDescriptions[otyp];
     const d = (otyp >= 0 && otyp < OC_DESCR.length) ? OC_DESCR[otyp] : null;
     return (d != null) ? d : null;

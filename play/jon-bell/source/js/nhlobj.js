@@ -216,7 +216,7 @@ export function l_obj_objects_to_table(...args) {
     t.set('nowish', OC_NOWISH[otyp] | 0);
     t.set('big', OC_BIG[otyp] | 0);
     t.set('tough', object_tough(otyp) ? 1 : 0);
-    t.set('dir', (otyp === WAN_NOTHING && isWanNothingNodir()) ? NODIR : (OC_DIR[otyp] | 0));
+    t.set('dir', game._objDirections?.[otyp] ?? ((otyp === WAN_NOTHING && isWanNothingNodir()) ? NODIR : (OC_DIR[otyp] | 0)));
     const mat = (game._objMaterials && game._objMaterials[otyp] != null)
         ? (game._objMaterials[otyp] | 0) : (MKOBJ_OC_MATERIAL[otyp] | 0);
     t.set('material', MATERIALNM[mat] ?? '');

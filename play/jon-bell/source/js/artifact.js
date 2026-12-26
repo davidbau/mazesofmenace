@@ -751,7 +751,7 @@ export function spec_ability(otmp, abil) {
 /* C artifact.c:525-533 confers_luck(struct obj *obj) */
 export function confers_luck(obj) {
     /* might as well check for this too */
-    if (obj.otyp === LUCKSTONE)
+    if (obj.otyp === LUCKSTONE && !obj.mod_id)
         return true;
 
     return !!(obj.oartifact && spec_ability(obj, SPFX_LUCK));

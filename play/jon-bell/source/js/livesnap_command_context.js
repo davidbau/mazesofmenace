@@ -70,11 +70,6 @@ const tipsShown = {
 };
 // Warning masks are native bitsets, but their portable ordered sets retain supplied order.
 const warningTraits = field => [field, C.orderedSet(migrationTraits, `_livesnapTraitOrder.${field}`), []];
-// A free end_turn hook can leave a transfer pending; the kit extension carries
-// its landing. Its messages and the fallback message clock have no portable
-// field, so livesnap_tty.js keeps them outside the compared record.
-const TRANSFER_LANDING = 'ai.mazesofmenace.phase2.transfer-landing';
-// Resumable work uses a null default for its independent fallback message clock.
 export const resumableCommandWork = state => state.u.utotype || state.context.resume_wish
     || state.context.victual?.piece || state.context.tin?.tin || state.context.spbook?.book
     || state.xlock?.usedtime || state.context.takeoff?.mask
@@ -191,10 +186,7 @@ export const COMMAND_CONTEXT = [
     }, 'context'),
     ...C.fieldsOf(C.flag, {
         repeatCommand: ["gc.command_queue.1", C.linked(repeatEntry), []],
-        extensions: ["", {
-            enc: state => state.ext?.transfer ? { [TRANSFER_LANDING]: structuredClone(state.ext.transfer) } : {},
-            dec: (wire, ctx, state) => { if (wire?.[TRANSFER_LANDING]) state.ext.transfer = structuredClone(wire[TRANSFER_LANDING]); },
-        }, {}],
+        extensions: ["", C.derived(() => ({})), {}],
         lastPushedBoulder: ["_bldrpush_oid", C.idOrNull("object"), null],
         lastBoulderPushMessageMove: ["_bldrpushtime", C.int64],
         lastMonsterCombatNoiseMove: ["noisetime", C.int64],

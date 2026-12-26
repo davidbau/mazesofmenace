@@ -4535,7 +4535,7 @@ export function canletgo(obj, word) {
         }
         return false;
     }
-    if ((obj.otyp | 0) === LOADSTONE_OTYP && (obj.cursed | 0)) {
+    if ((obj.otyp | 0) === LOADSTONE_OTYP && !obj.mod_id && (obj.cursed | 0)) {
         /* getobj() kludge sets corpsenm to the user's specified count when it
            refuses to split a stack of cursed loadstones */
         if (w) {

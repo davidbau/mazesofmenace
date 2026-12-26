@@ -81,7 +81,7 @@ export async function load() {
             const { ext_api, refuseUnknownApisInSource, views: apiViews } = await import('./ext_api.js');
             views = apiViews;
             refuseUnknownApisInSource(listed);
-            const mod = { ...await import(module_entry_url(listed.files, listed.entry)), ...listed, listeners: {} };
+            const mod = { ...await import(module_entry_url(listed)), ...listed, listeners: {} };
             if (typeof mod.install !== 'function') invalid('no install(api)');
             if (mod.definition) check_definition(mod);
             for (const [name, build] of entries(mod.levels ?? {}))
@@ -159,7 +159,8 @@ export function door_message(message) {
 
 // The loaded modules' types (ext_types.js builds them): object and artifact
 // types by id, monster types by species index.
-export const emptyTypes = () => ({ objects: {}, monsters: {}, artifacts: {}, artifactsByIndex: {} });
+const nullMap = () => Object.create(null);
+export const emptyTypes = () => ({ objects: nullMap(), monsters: nullMap(), artifacts: nullMap(), artifactsByIndex: nullMap() });
 export const types = emptyTypes();
 // The module type of an object, or of the species `mndx`; undefined for
 // NetHack's own.
@@ -305,7 +306,7 @@ export function selector_accept(ids) {
 // cannot represent).  Equal text yields equal URLs, so Node's ESM cache shares
 // one module instance across games in this process without retaining 4.5 MB/run.
 const IMPORT_FROM = /(?<=^[ \t]*|;[ \t]*|\*\/[ \t]*)(?:(?:import\b|export\s*[*{])(?:\/\/.*|\/\*[\s\S]*?\*\/|[^'"`;/])*?\bfrom\s*(['"])(.+?)\1|import\s*(['"])(.+?)\3)/gm;
-function module_url(files, path, urls = new Map(), importers = []) {
+function module_url(files, path, id, urls = new Map(), importers = []) {
     if (urls.has(path)) return urls.get(path);
     if (importers.includes(path)) invalid(`${path} imports itself`);
     const source = files[path].replace(IMPORT_FROM, (statement, q1, from, q2, bare) => {
@@ -313,22 +314,21 @@ function module_url(files, path, urls = new Map(), importers = []) {
         const target = specifier.startsWith('.') && new URL(specifier, `module:/${path}`).pathname.slice(1);
         if (!MODULE_PATH.test(target) || typeof files[target] !== 'string')
             invalid(`${path} imports ${specifier}, which is not a file of the module`);
-        return statement.replace(specifier, () => module_url(files, target, urls, [...importers, path]));
+        return statement.replace(specifier, () => module_url(files, target, id, urls, [...importers, path]));
     });
     // Keep spaces literal: repeated encoding of nested URLs otherwise balloons.
     urls.set(path, 'data:text/javascript,' + encodeURI(source).replace(/%20/g, ' ')
-        .replace(/[#?']/g, c => '%' + c.charCodeAt(0).toString(16)));
+        .replace(/[#?']/g, c => '%' + c.charCodeAt(0).toString(16)) + '#' + id);
     return urls.get(path);
 }
 
 // Keep one compiled module tree across launches, keyed by its exact source bytes.
 // Rebuilding nested data URLs otherwise allocates several MiB on every reload.
-let cachedModule;
-function module_entry_url(files, entry) {
-    const key = JSON.stringify([entry, entries(files).sort()]);
-    if (key !== cachedModule?.key)
-        cachedModule = { key, url: module_url(files, entry) };
-    return cachedModule.url;
+const cachedModules = new Map();
+function module_entry_url({ id, files, entry }) {
+    const key = JSON.stringify([id, entry, entries(files).sort()]);
+    if (!cachedModules.has(key)) cachedModules.set(key, module_url(files, entry, id));
+    return cachedModules.get(key);
 }
 
 // ── The replaced branch ───────────────────────────────────────────────────
@@ -543,10 +543,14 @@ export const reflections = () => (!loaded.length ? []
 // absent from `saved` do not survive; no default merging), and the active
 // level's transient reflection overlays are rebuilt directly from its
 // `reflectionState` ([sx, sy, tx, ty] -> "tx,ty": [sx, sy]).
+const isReflectionTuple = entry => isArray(entry) && entry.length === 4
+    && intRange(entry[0], 1, 79) && intRange(entry[1], 0, 20)
+    && intRange(entry[2], 1, 79) && intRange(entry[3], 0, 20);
 export function restore(moduleState) {
     for (const { id } of loaded) game.ext.state[id] = cloneData(moduleState?.[id] ?? { __host_enabled: true });
     const targets = branch_state(here()?.reflectionState);
     game.ext.reflect = fromEntries((isArray(targets) ? targets : [])
+        .filter(isReflectionTuple)
         .map(([sx, sy, tx, ty]) => [`${tx},${ty}`, [sx, sy]]));
 }
 

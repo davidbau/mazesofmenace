@@ -686,7 +686,7 @@ export const lightSource = {
         const target = isObject ? light.id.a_obj : light.id.a_monst;
         const hero = !isObject && target === ctx.game.youmonst;
         return {
-            id: hero ? 'light:hero' : `light:${entityId(isObject ? 'object' : 'monster', target)}`,
+            id: light.livesnapId ?? (hero ? 'light:hero' : `light:${entityId(isObject ? 'object' : 'monster', target)}`),
             target: hero ? null : (isObject ? objectRef : monsterRef).enc(target, ctx),
             radius: light.range, heroAttached: hero,
         };
@@ -694,7 +694,7 @@ export const lightSource = {
     dec: (wire, ctx) => {
         const isObject = wire.target?.$ref.includes('/objects/');
         const target = wire.heroAttached ? ctx.game.youmonst : (isObject ? objectRef : monsterRef).dec(wire.target, ctx);
-        return { type: isObject ? LS_OBJECT : LS_MONSTER, id: { a_obj: target, a_monst: target }, range: wire.radius, flags: 0, x: 0, y: 0, next: null };
+        return { livesnapId: wire.id, type: isObject ? LS_OBJECT : LS_MONSTER, id: { a_obj: target, a_monst: target }, range: wire.radius, flags: 0, x: 0, y: 0, next: null };
     },
 };
 

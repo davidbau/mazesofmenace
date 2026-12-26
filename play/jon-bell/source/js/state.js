@@ -77,16 +77,33 @@ class CopyOnWriteLevels extends Map {
     forEach(fn, receiver) { for (const [key, value] of this) fn.call(receiver, value, key, this); }
 }
 
-function sameItems(first, second) {
-    for (let i = 0; i < first.length; i++) if (!Object.is(first[i], second[i])) return false;
-    return first.length > 0 && first.length === second.length;
+function matchesSequence(value, image) {
+    const len = value.length;
+    if (len === 0 || len !== image.length || Object.getPrototypeOf(value) !== Object.getPrototypeOf(image))
+        return false;
+    for (let i = 0; i < len; i++) {
+        const item = value[i];
+        if (item === undefined || !Object.is(item, image[i])) return false;
+    }
+    return true;
 }
-const isIndexedSequence = value => Array.isArray(value)
-    || (ArrayBuffer.isView(value) && !(value instanceof DataView));
-const matchesImage = (value, image) => isIndexedSequence(value)
-    ? !value.includes(undefined) && sameItems(value, image)
-    : sameItems(Object.values(value), Object.values(image))
-        && sameItems(Object.keys(value), Object.keys(image));
+
+function matchesRecord(value, image, proto) {
+    if (proto !== Object.getPrototypeOf(image)) return false;
+    const plain = proto === Object.prototype || proto === null;
+    let count = 0;
+    for (const key in value) {
+        if (!plain && !Object.hasOwn(value, key)) continue;
+        const item = value[key];
+        if (!Object.is(item, image[key]) || (item === undefined && !Object.hasOwn(image, key)))
+            return false;
+        count++;
+    }
+    if (count === 0) return false;
+    let imageCount = 0;
+    for (const key in image) if (plain || Object.hasOwn(image, key)) imageCount++;
+    return count === imageCount;
+}
 
 function cloneGraph(source, copies, { inPlace = [], elsewhere, images, detached = false } = {}) {
     // Queue each container for a second pass. A shallow copy already holds
@@ -94,42 +111,41 @@ function cloneGraph(source, copies, { inPlace = [], elsewhere, images, detached 
     const pending = [];
     const needsCopy = v => typeof v === 'object' && v !== null && (detached || !v[IMMUTABLE]);
     const copyOf = value => {
-        if (!needsCopy(value) || (!detached && shared.has(value))) return value;
+        if (!needsCopy(value) || (!detached && shared.size > 0 && shared.has(value))) return value;
         let copy = copies.get(value) ?? elsewhere?.(value);
         if (copy !== undefined) return copy;
-        const image = images?.get(value), clone = value[CLONE];
-        if (image && matchesImage(value, image)) copy = image;
-        else if (clone) {
+        const clone = value[CLONE], image = clone ? undefined : images?.get(value);
+        if (clone) {
             copy = clone(value, copies, copyOf, detached);
-            // Save copies walk every field, including the whole location grid.
             if (detached) pending.push(copy);
         } else if (Array.isArray(value)) {
-            copy = value.slice();
-            if (detached) Object.assign(copy, value);
-            pending.push(copy);
+            if (image && matchesSequence(value, image)) copy = image;
+            else {
+                copy = value.slice();
+                if (detached) Object.assign(copy, value);
+                pending.push(copy);
+            }
         } else {
             const proto = Object.getPrototypeOf(value);
             if (proto === Object.prototype) {
-                copy = { ...value };
-                pending.push(copy);
+                if (image && matchesRecord(value, image, proto)) copy = image;
+                else { copy = { ...value }; pending.push(copy); }
             }
             else if (value instanceof Map) { copy = new Map(); pending.push(value, copy); }
             else if (value instanceof Set) { copy = new Set(); pending.push(value, copy); }
             else if (ArrayBuffer.isView(value)) {
-                // Detached graphs preserve aliases between views of one buffer.
                 if (detached) copy = new value.constructor(copyOf(value.buffer), value.byteOffset,
                     value instanceof DataView ? value.byteLength : value.length);
-                else {
-                    copy = value instanceof DataView
-                        ? new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
-                        : value.slice();
-                }
+                else if (value instanceof DataView)
+                    copy = new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+                else copy = image && matchesSequence(value, image) ? image : value.slice();
             }
             else if (value instanceof RegExp) {
                 copy = new RegExp(value.source, value.flags);
                 copy.lastIndex = value.lastIndex;
             } else if (value instanceof Date) copy = new Date(value.getTime());
             else if (value instanceof ArrayBuffer) copy = value.slice(0);
+            else if (image && matchesRecord(value, image, proto)) copy = image;
             else { copy = { __proto__: proto, ...value }; pending.push(copy); }
         }
         copies.set(value, copy);
@@ -244,7 +260,8 @@ export function applyState(snapshot) {
     // as the active game to preserve outside references.
     for (const [ledger, entry] of stored ?? []) levels.set(ledger, cloneGraph(entry, copies));
     roots.forEach((root, i) => root.set?.(state.roots[i]));
-    latestImages = new Map([...copies].map(([image, live]) => [live, image]));
+    latestImages = new Map();
+    for (const [image, live] of copies) latestImages.set(live, image);
 }
 
 export function resetState() {

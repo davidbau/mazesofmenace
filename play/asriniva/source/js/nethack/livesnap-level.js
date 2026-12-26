@@ -384,8 +384,11 @@ export function exportLevel(env, ruleset, identity, inactive = false) {
     const wire={levelId,flags:{},entities:{},ordering:{},extensions};
     exportRegions(env,wire.entities,wire.ordering,inactive);
     transferFeatures(env,wire);
-    // rest_rooms clears every room resident when a level file is read back.
-    if(inactive)for(const room of Object.values(wire.rooms??{}))delete room.resident;
+    // A level left behind is exported as savelev wrote it. Its room residents stay; rest_rooms
+    // clears them only when the level is read back. save_engravings rewinds the wiped cursors,
+    // so each engraving holds its whole buffer.
+    if(inactive)for(const row of Object.values(wire.entities.engravings??{}))
+        for(const [key,full] of engravingFieldsByLine)if(full && row[full]!=null){row[key]=row[full];delete row[full];}
     if(!Object.keys(extensions).length)delete wire.extensions;
     const waterLevel = exportBubbles(env,inactive);
     const arrival = {upDestination:dest(globals.svu.updest),downDestination:dest(globals.svd.dndest)};

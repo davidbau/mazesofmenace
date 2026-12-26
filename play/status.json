@@ -51,12 +51,12 @@
       "startMs": null
     },
     "asriniva": {
-      "commit": "166dcedb80352513a13f8977208295cdaa7d2616",
-      "sourceSha256": "075c0c2306121511bb22d2ff29d5b1413b0ccc937c3a85b0ff7c8ceccfd3e67f",
+      "commit": "2d10a33d8a09c8eaf0af855003eda7dd1b7be3fa",
+      "sourceSha256": "f2efb5933a56760a214664b5c3c104cde4af68de9aa10154ec522b5fe32d24e7",
       "playable": false,
       "reason": "Failed to fetch dynamically imported module: node:v8",
       "startMs": null,
-      "checkedAt": "2026-12-25T20:07:23.031Z"
+      "checkedAt": "2026-12-26T02:01:03.985Z"
     },
     "chanting-monks": {
       "commit": "741fbfe4e451ab83173c78e828bfcfd2bd0c01aa",
@@ -171,11 +171,11 @@
       "startMs": null
     },
     "jon-bell": {
-      "commit": "c5628e1f11d9f154e61c67eec0d1d5a5d4080bbe",
-      "sourceSha256": "17599103fa9d7d8d4c959286918b2c7f6bd8b4c1f83f6640a5d893fe9108695e",
+      "commit": "79db841730497d37793c3d5a0f794f5966a767d5",
+      "sourceSha256": "d2d9c070dacaad137315ff51d824dffe34cbd2488ec5e5fc6febed28d3dc2d4a",
       "playable": true,
-      "startMs": 30644,
-      "checkedAt": "2026-12-25T20:08:35.986Z"
+      "startMs": 33174,
+      "checkedAt": "2026-12-26T02:02:24.838Z"
     },
     "vtjeng": {
       "commit": "edfbed490bc9cb4f3fce3d08e81f4e159ad93d2b",

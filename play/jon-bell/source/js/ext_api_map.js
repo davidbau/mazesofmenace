@@ -312,6 +312,15 @@ async function designCall(name, ...args) {
             }
             return 0;
         }
+        if (name === 'map' && result?.needsContentsCall) {
+            try {
+                await args[0].contents({ width: result.wid, height: result.hei });
+            } finally {
+                SPLEV.map_contents_done();
+            }
+            result = result.sel;
+        }
+        if (name === 'map' && result) selections.add(result);
         return result;
     } finally {
         restore?.();

@@ -2404,8 +2404,8 @@ async function mksobj_init(otmp, otyp, artif) {
         else if (otyp === WAN_STASIS)
             otmp.spe = rn1(4, 3);
         else {
-            const nodir = (otyp >= WAN_LIGHT && otyp <= WAN_STASIS)
-                || (otyp === WAN_NOTHING && isWanNothingNodir()); /* o_init.c:234 */
+            const nodir = game._objDirections?.[otyp] !== undefined ? game._objDirections[otyp] === 1
+                : (otyp >= WAN_LIGHT && otyp <= WAN_STASIS) || (otyp === WAN_NOTHING && isWanNothingNodir());
             otmp.spe = rn1(5, nodir ? 11 : 4);
         }
         blessorcurse(otmp, 17);

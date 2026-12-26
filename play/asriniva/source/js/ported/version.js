@@ -4,6 +4,7 @@
 /* NetHack may be freely redistributed.  See license for details. */
 
 import { C } from '../c-runtime/context.js';
+const VERSION_COMPATIBILITY = 0x05000000n;
 
 /* fill buffer with short version (so caller can avoid including date.h)
  * buf cannot be NULL */
@@ -326,7 +327,7 @@ export function check_version(version_data, filename, complain, utdflags)
     }
     if (
 /* patchlevel.h */
-        version_data.incarnation < 0x05000000n || version_data.incarnation > C.nomakedefs.version_number
+        version_data.incarnation < VERSION_COMPATIBILITY || version_data.incarnation > C.nomakedefs.version_number
         ) {
         if (complain) {
             C.pline("Version mismatch for file \"%s\".", filename);

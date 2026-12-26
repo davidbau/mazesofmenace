@@ -5261,7 +5261,7 @@ const MKOBJ_OC_DIR = new Int8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 /* C ref: mhitu.c:105-128 mswings_verb(mwep, bash). */
 export function mswings_verb(mwep, bash) {
     const otyp = mwep.otyp | 0;
-    const oc_dir = MKOBJ_OC_DIR[otyp] | 0;
+    const oc_dir = game._objDirections?.[otyp] ?? (MKOBJ_OC_DIR[otyp] | 0);
     const lash = ((MKOBJ_OC_SKILL[otyp] | 0) === P_WHIP || is_wet_towel(mwep));
     const thrust = ((oc_dir & PIERCE) !== 0
                      && ((oc_dir & ~PIERCE) === 0 || !rn2(2)));

@@ -186,11 +186,14 @@ export function bindNativeTermcap(services,layout,memory) {
         source.initializeTermcapData(env);
         environment=env;
         native=source;
+        // display.h glyph flags that select no tty attribute.
+        const MG_HERO = 0x1, MG_CORPSE = 0x2, MG_INVIS = 0x4, MG_RIDDEN = 0x20, MG_STATUE = 0x40,
+            MG_NOTHING = 0x400, MG_UNEXPL = 0x800, MG_MALE = 0x1000;
+        const NO_ATTRIBUTE_FLAGS = MG_HERO | MG_CORPSE | MG_INVIS | MG_RIDDEN | MG_STATUE | MG_NOTHING | MG_UNEXPL | MG_MALE;
         // The recorder discards stdout. Keep the native shadow color conversions and resets.
         services.moduleKey.drawBasicGlyph = (tty, display, ch, color, flags, frame, previous) => {
-            // display.h flags with no tty attribute: hero, corpse, invisible, ridden,
-            // statue, nothing, unexplored and male. Unknown flags stay on the full path.
-            if (!services.shadowColorsOnly || (flags & ~0x1c67) || color >= 16
+            // Any other flag stays on the full path.
+            if (!services.shadowColorsOnly || (flags & ~NO_ATTRIBUTE_FLAGS) || color >= 16
                 || frame !== tty.NO_COLOR || previous !== frame || display.framecolor !== frame
                 || !!tty.GFlag !== !!(ch & 128) || tty.HE_resets_AS || tty.currentGraphicsHandling() === tty.H_UTF8)
                 return false;

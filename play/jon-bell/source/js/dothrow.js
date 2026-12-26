@@ -2420,6 +2420,7 @@ function is_spear(obj) {
  * Excludes: athame (P_DAGGER but has SLASH only), scalpel (P_KNIFE but has SLASH only).
  * C ref: dothrow.c:1435-1436 (is_blade && !is_sword && (objects[otyp].oc_dir & PIERCE)). */
 function _has_pierce_mode(otyp) {
+    if (game._objDirections?.[otyp] !== undefined) return !!(game._objDirections[otyp] & 1);
     const t = otyp | 0;
     /* DAGGER variants: 34=DAGGER, 35=ELVEN_DAGGER, 36=ORCISH_DAGGER, 37=SILVER_DAGGER */
     if (t === 34 || t === 35 || t === 36 || t === 37) return true;

@@ -287,6 +287,7 @@ const RING_CANONICAL_TOUGH = [
     true, false, false, false, true, false, false, false,
 ];
 export function object_tough(otyp) {
+    if (Object.hasOwn(game._objTough ?? {}, otyp)) return !!game._objTough[otyp];
     // C objects.h:1529-1549 HARDGEM(mohs >= 8); gem hardness is not shuffled.
     if ((otyp >= DIAMOND && otyp <= EMERALD)
         || otyp === AQUAMARINE || otyp === 450 /* TOPAZ */) return true;

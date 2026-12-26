@@ -20021,14 +20021,16 @@ export async function makemap_prepost(pre, wiztower) {
         const idx = entries.findIndex(e => e.dnum === u.uz.dnum
             && e.dlevel === u.uz.dlevel);
         if (idx >= 0) entries.splice(idx, 1);
-        /* The removed mapseen carried msrooms[]; the replacement level starts
-         * with no rooms seen (dungeon.c init_mapseen). */
-        if (g._level_msrooms)
-            delete g._level_msrooms[`${u.uz.dnum | 0}:${u.uz.dlevel | 0}`];
-        /* dungeon.c:2677-2678 rm_mapseen frees mptr->custom: the #annotate text
-         * goes with the mapseen node. */
-        if (g._level_custom)
-            delete g._level_custom[`${u.uz.dnum | 0}:${u.uz.dlevel | 0}`];
+        const key = `${u.uz.dnum | 0}:${u.uz.dlevel | 0}`;
+        for (const table of [
+            '_mapseen_features', '_level_msrooms', '_level_custom',
+            '_level_notreachable', '_level_forgot', '_level_knownbones', '_level_soko_solved',
+            '_level_bigroom', '_level_castle', '_level_castletune', '_level_valley',
+            '_level_msanctum', '_level_ludios', '_level_roguelevel',
+            '_level_quest_summons', '_level_questing', '_level_vibrating_square',
+        ]) {
+            if (g[table]) delete g[table][key];
+        }
         for (const [i, entry] of entries.entries())
             entry.duplicate = entries.slice(0, i).some(e => e.dnum === entry.dnum
                 && e.dlevel === entry.dlevel);

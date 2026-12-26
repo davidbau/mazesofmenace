@@ -3465,7 +3465,8 @@ async function peffect_polymorph(otmp) {
 }
 
 export async function peffects(otmp) {
-    switch (otmp.otyp) {
+    const otyp = ext.obj(otmp)?.otyp ?? otmp.otyp;
+    switch (otyp) {
     case POT_RESTORE_ABILITY:
     case SPE_RESTORE_ABILITY:
         await peffect_restore_ability(otmp);
@@ -3551,7 +3552,7 @@ export async function peffects(otmp) {
         await peffect_polymorph(otmp);
         break;
     default:
-        await impossible("What a funny potion! (%u)", otmp.otyp);
+        await impossible("What a funny potion! (%u)", otyp);
         return 0;
     }
     return -1;

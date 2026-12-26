@@ -226,13 +226,29 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
     if (detached) return copy;
     copies.set(src, copy);
     const counterpart = counterpartGrids.get(src);
-    const locations = src.locations.map((column, x) => {
-        const reusable = counterpart?.[x];
-        const unchanged = (cell, y) => sameLocation(cell, reusable?.[y]);
-        return column.every(unchanged) ? reusable
-            : column.map((cell, y) => unchanged(cell, y) ? reusable[y] : new Location(cell));
-    });
-    counterpartGrids.set(src, locations).set(copy, src.locations);
+    const srcLocations = src.locations;
+    const locations = new Array(srcLocations.length);
+    for (let x = 0; x < srcLocations.length; x++) {
+        const column = srcLocations[x], reusable = counterpart?.[x];
+        let changedAt = reusable && reusable.length === column.length ? -1 : 0;
+        if (changedAt < 0) {
+            for (let y = 0; y < column.length; y++) {
+                if (!sameLocation(column[y], reusable[y])) { changedAt = y; break; }
+            }
+        }
+        if (changedAt < 0) {
+            locations[x] = reusable;
+        } else {
+            const next = new Array(column.length);
+            for (let y = 0; y < changedAt; y++) next[y] = reusable[y];
+            for (let y = changedAt; y < column.length; y++) {
+                const cell = column[y], prev = reusable?.[y];
+                next[y] = sameLocation(cell, prev) ? prev : new Location(cell);
+            }
+            locations[x] = next;
+        }
+    }
+    counterpartGrids.set(src, locations).set(copy, srcLocations);
     for (const k of Object.keys(copy)) copy[k] = k === 'locations' ? locations : copyOf(copy[k]);
     return copy;
 };

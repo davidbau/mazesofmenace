@@ -4,6 +4,7 @@ const NONFLYER = 0x10000000n;
 const CAN_DROWN = 0x20000000n;
 export const TERRAIN_FALLOUT_MASK = 0x70000000n;
 export const MON_OFF_MAP_BITS = 0x27fn;
+export const MON_PARKED = 0x200n;
 
 export function queueMonsterTerrain(C, gp, mon) {
     const {mx, my, data} = mon;

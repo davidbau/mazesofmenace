@@ -1,5 +1,6 @@
 import { containerType } from './container.js';
 import { C, bindAddress } from '../c-runtime/context.js';
+import { OBJ_INVENT, ROOMOFFSET } from '../const.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/shk.js';
 /* NetHack 5.0	shk.c	$NHDT-Date: 1736516428 2025/01/10 05:40:28 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.306 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -3552,7 +3553,7 @@ export function stolen_value(obj, x, y, peaceful, silent)
         if (billamt) (value = C.i64(value + billamt));
  else if (Number(!(C.field(obj, "obj", "no_charge").value))) (value = C.i64(value + C.i64((get_pricing_units(obj) * get_cost(obj, shkp.value)))));
         if ((Number(C.field((obj), "obj", "cobj").value != 0))) {
-            const ininv = C.i8(C.field(obj, "obj", "where").value === 3); // OBJ_INVENT
+            const ininv = C.i8(C.field(obj, "obj", "where").value === OBJ_INVENT);
             (value = C.i64(value + stolen_container(obj, shkp.value, 0n, ininv)));
             if (Number(!(ininv))) (gvalue = C.i64(gvalue + contained_gold(obj, (C.i8(1)))));
         }
@@ -5431,8 +5432,8 @@ export function block_door(x, y)
     y = C.i16(y);
     let roomno = C.i32(C.cell(C.in_rooms(x, y, C.SHOPBASE), "char").value);
     let shkp;
-    if (Number(!!(Number(roomno < 3)
-        || Number(!((Number(C.i32(C.field((C.field(C.svr, "instance_globals_saved_r", "rooms").address + Number(roomno - 3) * C.sizes["struct mkroom"]), "mkroom", "rtype").value) >= C.SHOPBASE))))))) return (C.i8(0));
+    if (Number(!!(Number(roomno < ROOMOFFSET)
+        || Number(!((Number(C.i32(C.field((C.field(C.svr, "instance_globals_saved_r", "rooms").address + Number(roomno - ROOMOFFSET) * C.sizes["struct mkroom"]), "mkroom", "rtype").value) >= C.SHOPBASE))))))) return (C.i8(0));
     if (Number(!((Number(C.i32((C.field(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "locations").address + Number(x) * (C.sizes["struct rm"] * 21)) + Number(y) * C.sizes["struct rm"]), "rm", "typ").value)) == C.DOOR))))) return (C.i8(0));
     if (Number(roomno != C.i32(C.cell(C.field(C.u, "you", "ushops").address, "char").value))) return (C.i8(0));
     (shkp = shop_keeper(C.i8(roomno)));
@@ -5471,8 +5472,8 @@ export function block_entry(x, y)
     if (Number(!((Number(!!((Number(C.i32((C.field(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "locations").address + Number(C.field(C.u, "you", "ux").value) * (C.sizes["struct rm"] * 21)) + Number(C.field(C.u, "you", "uy").value) * C.sizes["struct rm"]), "rm", "typ").value)) == C.DOOR))
         && Number(C.i32(C.field(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "locations").address + Number(C.field(C.u, "you", "ux").value) * (C.sizes["struct rm"] * 21)) + Number(C.field(C.u, "you", "uy").value) * C.sizes["struct rm"]), "rm", "flags").value) == 1))))))) return (C.i8(0));
     (roomno = C.i32(C.cell(C.in_rooms(x, y, C.SHOPBASE), "char").value));
-    if (Number(!!(Number(roomno < 3)
-        || Number(!((Number(C.i32(C.field((C.field(C.svr, "instance_globals_saved_r", "rooms").address + Number(roomno - 3) * C.sizes["struct mkroom"]), "mkroom", "rtype").value) >= C.SHOPBASE))))))) return (C.i8(0));
+    if (Number(!!(Number(roomno < ROOMOFFSET)
+        || Number(!((Number(C.i32(C.field((C.field(C.svr, "instance_globals_saved_r", "rooms").address + Number(roomno - ROOMOFFSET) * C.sizes["struct mkroom"]), "mkroom", "rtype").value) >= C.SHOPBASE))))))) return (C.i8(0));
     (shkp = shop_keeper(C.i8(roomno)));
     if (Number(!!(Number(!(shkp)) || Number(!(inhishop(shkp)))))) return (C.i8(0));
     if (Number(!!(Number(C.i32(C.field(C.field((C.field(C.field((shkp), "monst", "mextra").value, "mextra", "eshk").value), "eshk", "shd").address, "nhcoord", "x").value) != C.i32(C.field(C.u, "you", "ux").value))

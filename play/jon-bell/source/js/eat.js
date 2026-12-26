@@ -2698,6 +2698,7 @@ async function done_eating(message) {
  * Async message, polymorph, sickness, and death helpers complete before the
  * food is removed, preserving the C switch's observable order. */
 async function _fpostfx(otmp) {
+    if (otmp.mod_id) return;
     const u = game.u || {};
     switch (otmp.otyp | 0) {
     case SPRIG_OF_WOLFSBANE_OTYP:

@@ -291,7 +291,7 @@ export function ext_api(mod) {
             const level = levelNamed(mod, levelId, true), found = findNested(game.fobj, oid);
             if (!found || on_level(level, game.u.uz)) return false;
             const { ox, oy } = found.within[0] ?? found.obj;
-            extractObject(found);
+            await extractObject(found);
             Obj.add_to_migration(found.obj);
             assign(found.obj, { ox: level.dnum, oy: level.dlevel, owornmask: NH.MIGR_RANDOM | NH.MIGR_NOBREAK });
             newsym(ox, oy);
@@ -379,10 +379,11 @@ function reweigh(within) {
 
 // Take a located object out of whatever holds it; recompute enclosing
 // containers' weights innermost-first so outer containers see updated `owt`.
-export function extractObject({ obj, within }) {
-    if (obj.where === NH.OBJ_INVENT) Invent.freeinv(obj);
+export async function extractObject({ obj, within }) {
+    if (obj.where === NH.OBJ_INVENT) await Invent.freeinv(obj);
     else Obj.obj_extract_self(obj);
     reweigh(within);
+    if (within[0]?.where === NH.OBJ_INVENT) Invent.update_inventory();
 }
 
 function refuseUnknownApi(id, path) {

@@ -8627,9 +8627,11 @@ export function enhance_menu_text(buf, sz, whichpass, bool_p, thisopt)
     return;
 }
 
+const OPTIONS_CONFIG_STATEMENT = 0;
+
 export function heed_all_options()
 {
-    C.heed_this_config_statement?.(0); // OPTIONS
+    C.heed_this_config_statement?.(OPTIONS_CONFIG_STATEMENT);
     let i;
     for ((i = 0); Number(i < C.OPTCOUNT); (() => {const old = i; i = C.i32((old + 1)); return old; })()) (C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "disregarded").value = (C.i8(0)));
 }
@@ -8642,7 +8644,7 @@ export function disregard_all_options()
 
 export function heed_this_option(optidx)
 {
-    C.heed_this_config_statement?.(0); // OPTIONS
+    C.heed_this_config_statement?.(OPTIONS_CONFIG_STATEMENT);
     if (Number(!!(Number(C.i32(optidx) >= 0)
         && Number(C.i32(optidx) < C.i32(C.i32(C.OPTCOUNT)))))) (C.field((C.staticAddress("allopt") + Number(optidx) * C.sizes["struct allopt_t"]), "allopt_t", "disregarded").value = (C.i8(0)));
 }
