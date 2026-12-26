@@ -606,16 +606,24 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
             }
         };
     }
+    const cellProtos = new Map();
     env.cell = (at, t) => {
         at = cellAddress(at);
-        let descriptor = cellDescriptors.get(t);
-        if (!descriptor) cellDescriptors.set(t, descriptor = cellDescriptor(t));
-        return Object.defineProperty({address: at}, 'value', descriptor);
+        let proto = cellProtos.get(t);
+        if (!proto) {
+            let descriptor = cellDescriptors.get(t);
+            if (!descriptor) cellDescriptors.set(t, descriptor = cellDescriptor(t));
+            proto = Object.defineProperty({}, 'value', descriptor);
+            cellProtos.set(t, proto);
+        }
+        const cell = Object.create(proto);
+        cell.address = at;
+        return cell;
     };
     let kinds;
     if (cached) {
         const fieldAccessors = new Map(),
-            fieldBases = new WeakMap();
+            fieldBase = Symbol('fieldBase');
         env.field = (at, name, field) => {
             const metadata = fieldMetadata.get(name)?.get(field);
             if (!metadata) throw Error(errors[2] + name + '.' + field);
@@ -632,14 +640,14 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
                 const { kind, index, canonical } = metadata;
                 const prototype = {
                     get address() {
-                        return ptr(services.address(kind, fieldBases.get(this), index));
+                        return ptr(services.address(kind, this[fieldBase], index));
                     },
                     get value() {
-                        return decode(canonical, services.read(kind, fieldBases.get(this),
+                        return decode(canonical, services.read(kind, this[fieldBase],
                             index));
                     },
                     set value(v) {
-                        services.write(kind, fieldBases.get(this), index, BigInt.asUintN(64,
+                        services.write(kind, this[fieldBase], index, BigInt.asUintN(64,
                             BigInt(v)));
                     }
                 };
@@ -651,7 +659,7 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
                 fieldAccessors.set(metadata, bucket);
             }
             const accessor = Object.create(bucket.prototype);
-            fieldBases.set(accessor, at);
+            accessor[fieldBase] = at;
             const entry = { at, accessor };
             bucket.last = entry;
             bucket.entries.set(at, entry);
@@ -697,18 +705,29 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
                 fieldViews.set(metadata, bucket);
             }
             // A fixed record of addressable scalars can reuse cells even across nested calls.
-            const { kind, index, f } = metadata, accessor = name === services.directRecord
-                ? env.cell(services[addressName](kind, at, index), f.canonical) : {
-                get address() {
-                    return convert(services[addressName](kind, at, index));
-                },
-                get value() {
-                    return decode(f.canonical, services[readName](kind, at, index));
-                },
-                set value(v) {
-                    services[writeName](kind, at, index, BigInt.asUintN(64, BigInt(v)));
+            const { kind, index, f } = metadata;
+            let accessor;
+            if (name === services.directRecord) {
+                let offset = metadata.directOffset;
+                if (offset === undefined) {
+                    offset = services[addressName](kind, at, index) - at;
+                    metadata.directOffset = offset;
                 }
-            }, entry = { at, accessor };
+                accessor = env.cell(at + offset, f.canonical);
+            } else {
+                accessor = {
+                    get address() {
+                        return convert(services[addressName](kind, at, index));
+                    },
+                    get value() {
+                        return decode(f.canonical, services[readName](kind, at, index));
+                    },
+                    set value(v) {
+                        services[writeName](kind, at, index, BigInt.asUintN(64, BigInt(v)));
+                    }
+                };
+            }
+            const entry = { at, accessor };
             // Keep repeated table scans from evicting the whole cache. Reserve one slot for last.
             if (bucket.entries.size < 127)
             bucket.entries.set(at, entry);

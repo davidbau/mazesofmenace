@@ -218,6 +218,10 @@ export class GameMap {
 // restore reuses the cells of the live map it replaces. Weak keys let discarded
 // maps and their last snapshot leave with the history.
 const counterpartGrids = new WeakMap();
+let mapCloneHook = null;
+export function setMapCloneHook(fn) {
+    mapCloneHook = fn;
+}
 // Compile fixed property reads once, avoiding a dynamic lookup per field/cell.
 const sameLocation = Function('a', 'b', 'return b && ' + LOCATION_FIELDS
     .map(key => `a.${key} === b.${key}`).join(' && '));
@@ -250,5 +254,6 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
     }
     counterpartGrids.set(src, locations).set(copy, srcLocations);
     for (const k of Object.keys(copy)) copy[k] = k === 'locations' ? locations : copyOf(copy[k]);
+    mapCloneHook?.(src, copy);
     return copy;
 };

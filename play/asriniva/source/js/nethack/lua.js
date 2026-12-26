@@ -15,6 +15,7 @@ export function createStandaloneLua(environment, options = {}) {
     const { services, memory, functions, filesystem } = environment;
     const runtime = createLuaAbi({
             vmFactory: createLuaBytecodeVM,
+            bytecodeCache: true,
             ...options
         }),
         frames = [];

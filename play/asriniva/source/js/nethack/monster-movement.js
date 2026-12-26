@@ -15,12 +15,19 @@ export function enableMonsterMovement(environment, layouts) {
     const nativeState = nativeStateFor(environment),
         local = Object.create(services),
         wrappers = new Map();
-    for (const key of nativeMonmoveMembers) Object.defineProperty(local, key, {
+    for (const key of nativeMonmoveMembers) {
+        let resolvedFn;
+        Object.defineProperty(local, key, {
         configurable: true,
         enumerable: true,
         get() {
+            if (resolvedFn) return resolvedFn;
             const selected = nativeState.functions.get(key);
-            if (selected) return selected.nativeValuesEntry ?? selected;
+            if (selected) {
+                const fn = selected.nativeValuesEntry ?? selected;
+                if (nativeState.depth > 0) resolvedFn = fn;
+                return fn;
+            }
             let value = services[key];
             if (value === undefined) {
                 const resolved = environment.resolve(key);
@@ -28,8 +35,11 @@ export function enableMonsterMovement(environment, layouts) {
             }
             if (typeof value !== 'function') return value;
             const prepared = value.nativeEntry;
-            if (prepared?.nativeState === nativeState) return prepared.nativeValuesEntry ??
-                prepared;
+            if (prepared?.nativeState === nativeState) {
+                const fn = prepared.nativeValuesEntry ?? prepared;
+                if (nativeState.depth > 0) resolvedFn = fn;
+                return fn;
+            }
             let cached = wrappers.get(key);
             if (!cached) {
                 cached = (...args) => {
@@ -40,12 +50,15 @@ export function enableMonsterMovement(environment, layouts) {
                 };
                 wrappers.set(key, cached);
             }
+            if (nativeState.depth > 0) resolvedFn = cached;
             return cached;
         },
         set(value) {
+            resolvedFn = undefined;
             Object.defineProperty(this, key, { value, writable: true, configurable: true, enumerable: true });
         }
     });
+    }
     // Shadow DECL setters so the unchanged factory installs its native record views.
     for (const name of abi.globals) Object.defineProperty(local, name, {
         value: services[name],

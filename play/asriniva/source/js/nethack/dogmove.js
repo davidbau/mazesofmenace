@@ -48,19 +48,30 @@ export function enableDogmove(environment, layouts) {
         installNativeDependency(local, name, target, nativeState, legacy);
     }
     let context, native;
-    const prepare = (name, args) => args.map((v, i) => {
-        const t = abi.types[name]?.parameters[i]?.canonical;
-        if (!t) throw new Error('Unknown DOGMOVE argument ' + name + ':' + i);
-        const m = t.match(/^struct (\w+) \*$/);
-        if (m) return context.view(m[1], address(v));
-        if (name === 'wantdoor' && i === 2) return address(v);
-        return scalar(t, v);
-    });
+    const preparers = new Map();
+    for (const [name, row] of Object.entries(abi.types)) {
+        preparers.set(name, (row.parameters || []).map((param, i) => {
+            const t = param.canonical;
+            const m = t.match(/^struct (\w+) \*$/);
+            if (m) { const kind = m[1]; return v => context.view(kind, address(v)); }
+            if (name === 'wantdoor' && i === 2) return v => address(v);
+            const c = cast(t);
+            return v => c(v);
+        }));
+    }
     const invoke = (name, args) => {
+        const prep = preparers.get(name);
+        if (!prep) throw new Error('Unknown DOGMOVE argument ' + name);
         const saved = nativeState.depth ? undefined : transport.stackSave();
         nativeState.enter();
         try {
-            const v = native[name](...prepare(name, args));
+            const fn = native[name], n = args.length;
+            let v;
+            if (n === 0) v = fn();
+            else if (n === 1) v = fn(prep[0](args[0]));
+            else if (n === 2) v = fn(prep[0](args[0]), prep[1](args[1]));
+            else if (n === 3) v = fn(prep[0](args[0]), prep[1](args[1]), prep[2](args[2]));
+            else v = fn(...args.map((a, i) => prep[i](a)));
             return v?.address ?? v;
         } finally {
             try {

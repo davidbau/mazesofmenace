@@ -48,9 +48,20 @@ export function enableOptions(environment, layouts) {
         if (row.name === 'opt_set_in_config') bytes = L.OPTCOUNT;
         return environment.allocateGlobal('options.' + row.name, bytes);
     });
-    const local = new Proxy(Object.create(services), {
-        get: (o, k, r) => Reflect.has(o, k) ? Reflect.get(o, k, r) : typeof k === 'string' ? (...
-            args) => environment.resolve(k)(...args) : undefined
+    const localTarget = Object.create(services);
+    const local = new Proxy(localTarget, {
+        get: (o, k, r) => {
+            if (k in o) return o[k];
+            if (typeof k === 'string') {
+                if (environment.hasFunction(k)) {
+                    const fn = environment.resolve(k);
+                    o[k] = fn;
+                    return fn;
+                }
+                return (...args) => environment.resolve(k)(...args);
+            }
+            return undefined;
+        }
     });
     const kinds = Object.keys(S.schema),
         field = (kind, index) => {
@@ -109,6 +120,7 @@ export function enableOptions(environment, layouts) {
         p) : environment.address(p)));
     Object.assign(local, {
         moduleKey: environment,
+        nativeFixedProvider: true,
         directRecord: 'allopt_t',
         undoOptionAddress: undo,
         opt_undo: undoIndex,

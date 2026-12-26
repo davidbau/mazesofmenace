@@ -4,27 +4,35 @@ import { nativeStateFor, messageTimers } from './native/state-bridge.js';
 import { wishState } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
-// Keep untouched spans together. Bisect changed spans at 384-byte boundaries.
+// Keep untouched spans together. Split changed spans at 384-byte boundaries in a single pass.
 function captureHeapRange(memory, start, end, previous = []) {
     // The heap only grows between restores. Restoring also reinstalls its page lists.
     if (start === end) return previous;
     // Every prior span contributes at least one page. Splits and new bytes append more.
     const pages = Array(previous.length), heap = memory.HEAPU8;
     let i = 0;
-    function capture(page) {
-        const n = page.length;
-        if (!memory.matches(start, page)) {
-            if (n > 384) {
-                const mid = Math.ceil(n / 768) * 384;
-                capture(page.subarray(0, mid));
-                return capture(page.subarray(mid));
-            }
-            page = heap.slice(start, start + n);
+    for (let p = 0; p < previous.length; p++) {
+        const page = previous[p], n = page.length;
+        if (n <= 384) {
+            pages[i++] = memory.matches(start, page) ? page : heap.slice(start, start + n);
+            start += n;
+            continue;
         }
-        pages[i++] = page;
+        let pos = 0;
+        while (pos < n) {
+            const diff = memory.firstDiff(start, page, pos, n);
+            if (diff < 0) {
+                pages[i++] = pos === 0 ? page : page.subarray(pos);
+                break;
+            }
+            const cleanEnd = Math.floor(diff / 384) * 384;
+            if (cleanEnd > pos) pages[i++] = page.subarray(pos, cleanEnd);
+            const dirtyEnd = Math.min(cleanEnd + 384, n);
+            pages[i++] = heap.slice(start + cleanEnd, start + dirtyEnd);
+            pos = dirtyEnd;
+        }
         start += n;
     }
-    previous.forEach(capture);
     if (start < end) pages[i] = heap.slice(start, end);
     return pages;
 }
@@ -70,6 +78,11 @@ function field(object, key, copy = identity) {
 // Preserve holes in message and wish rings even when the value is undefined.
 function snapshot(array, prior, chronicle) {
     if (array.length !== prior?.length) return array.slice();
+    if (ArrayBuffer.isView(array)) {
+        for (let i = array.length - 1; i >= 0; i--)
+            if (array[i] !== prior[i]) return array.slice();
+        return prior;
+    }
     for (let i = array.length - 1; i >= 0; i--) {
         if (array[i] !== prior[i] || (i in array) !== (i in prior)) return array.slice();
         if (chronicle) break;

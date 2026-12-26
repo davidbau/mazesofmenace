@@ -278,38 +278,22 @@ export function createNativeRecordViews(environment) {
                     const shift = kind === 'Int8' || kind === 'Uint8' ? 0 : kind === 'Int16' || kind === 'Uint16' ? 1 : kind === 'Int32' || kind === 'Uint32' ? 2 : kind === 'BigInt64' || kind === 'BigUint64' ? 3 : -1;
                     const mask = shift >= 0 ? (1 << shift) - 1 : 0;
                     if (littleHost && shift === 0) {
-                        result = {
-                            enumerable: true,
-                            get() { return arena[kind][this[storageAddress] + offset]; },
-                            set(v) { arena[kind][this[storageAddress] + offset] = normalize(v); }
-                        };
-                    } else if (littleHost && (shift === 1 || shift === 2)) {
-                        result = {
-                            enumerable: true,
-                            get() {
-                                const at = this[storageAddress] + offset;
-                                return (at & mask) ? read.call(memory.view, at, true) : arena[kind][at >>> shift];
-                            },
-                            set(v) {
-                                v = normalize(v);
-                                const at = this[storageAddress] + offset;
-                                if (at & mask) write.call(memory.view, at, v, true);
-                                else arena[kind][at >>> shift] = v;
-                            }
-                        };
+                        result = kind === 'Int8'
+                            ? { enumerable: true, get() { return arena.Int8[this[storageAddress] + offset]; }, set(v) { arena.Int8[this[storageAddress] + offset] = normalize(v); } }
+                            : { enumerable: true, get() { return arena.Uint8[this[storageAddress] + offset]; }, set(v) { arena.Uint8[this[storageAddress] + offset] = normalize(v); } };
+                    } else if (littleHost && shift === 1) {
+                        result = kind === 'Int16'
+                            ? { enumerable: true, get() { const at = this[storageAddress] + offset; return (at & 1) ? read.call(memory.view, at, true) : arena.Int16[at >>> 1]; }, set(v) { v = normalize(v); const at = this[storageAddress] + offset; if (at & 1) write.call(memory.view, at, v, true); else arena.Int16[at >>> 1] = v; } }
+                            : { enumerable: true, get() { const at = this[storageAddress] + offset; return (at & 1) ? read.call(memory.view, at, true) : arena.Uint16[at >>> 1]; }, set(v) { v = normalize(v); const at = this[storageAddress] + offset; if (at & 1) write.call(memory.view, at, v, true); else arena.Uint16[at >>> 1] = v; } };
+                    } else if (littleHost && shift === 2) {
+                        result = kind === 'Int32'
+                            ? { enumerable: true, get() { const at = this[storageAddress] + offset; return (at & 3) ? read.call(memory.view, at, true) : arena.Int32[at >>> 2]; }, set(v) { v = normalize(v); const at = this[storageAddress] + offset; if (at & 3) write.call(memory.view, at, v, true); else arena.Int32[at >>> 2] = v; } }
+                            : { enumerable: true, get() { const at = this[storageAddress] + offset; return (at & 3) ? read.call(memory.view, at, true) : arena.Uint32[at >>> 2]; }, set(v) { v = normalize(v); const at = this[storageAddress] + offset; if (at & 3) write.call(memory.view, at, v, true); else arena.Uint32[at >>> 2] = v; } };
                     } else if (littleHost && shift === 3) {
                         result = {
                             enumerable: true,
-                            get() {
-                                const at = this[storageAddress] + offset;
-                                return (at & 7) ? read.call(memory.view, at, true) : arena[kind][at / 8];
-                            },
-                            set(v) {
-                                v = normalize(v);
-                                const at = this[storageAddress] + offset;
-                                if (at & 7) write.call(memory.view, at, v, true);
-                                else arena[kind][at / 8] = v;
-                            }
+                            get() { const at = this[storageAddress] + offset; return (at & 7) ? read.call(memory.view, at, true) : arena[kind][at / 8]; },
+                            set(v) { v = normalize(v); const at = this[storageAddress] + offset; if (at & 7) write.call(memory.view, at, v, true); else arena[kind][at / 8] = v; }
                         };
                     } else {
                         result = {

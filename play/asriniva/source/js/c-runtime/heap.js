@@ -167,6 +167,23 @@ export class CMemory {
         for (let i = 0; i < n; i++) if (heap[at + i] !== bytes[i]) return false;
         return true;
     }
+    firstDiff(at, bytes, from, to) {
+        const n = to - from;
+        if (n >= 512 && typeof Buffer !== 'undefined' && !Buffer.prototype.compare.call(this.HEAPU8, bytes, from, to, at + from, at + to))
+            return -1;
+        if ((at & 3) === 0 && (bytes.byteOffset & 3) === 0 && (from & 3) === 0) {
+            const h32 = this.HEAPU32, len32 = bytes.length >>> 2;
+            const b32 = bytes._u32 ??= new Uint32Array(bytes.buffer, bytes.byteOffset, len32);
+            const end32 = to >>> 2, base = at >>> 2;
+            for (let i = from >>> 2; i < end32; i++) if (h32[base + i] !== b32[i]) return i << 2;
+            const heap = this.HEAPU8;
+            for (let i = end32 << 2; i < to; i++) if (heap[at + i] !== bytes[i]) return i;
+            return -1;
+        }
+        const heap = this.HEAPU8;
+        for (let i = from; i < to; i++) if (heap[at + i] !== bytes[i]) return i;
+        return -1;
+    }
     memcmp(left, right, length) {
         if (!length) return 0;
         this.bounds(left, length); this.bounds(right, length);

@@ -145,7 +145,29 @@ export function enableMondata(environment, layouts) {
         }
     }
     const bind = name => {
-        const fn = (...args) => call(name, ...args);
+        const entry = calls.get(name);
+        if (!entry) throw Error('Unknown native MONDATA entry ' + name);
+        const prep = entry.prepare, pLen = prep.length, recPtr = entry.recordPointer, charPtr = entry.charPointer, resCast = entry.result;
+        const fn = (...args) => {
+            const saved = native.depth ? undefined : transport.stackSave();
+            native.enter();
+            try {
+                const target = context.nativeNamespace[name];
+                let result;
+                if (pLen === 0) result = target();
+                else if (pLen === 1) result = target(prep[0](args[0]));
+                else if (pLen === 2) result = target(prep[0](args[0]), prep[1](args[1]));
+                else if (pLen === 3) result = target(prep[0](args[0]), prep[1](args[1]), prep[2](args[2]));
+                else result = target(...args.map((v, i) => prep[i](v)));
+                return recPtr ? result ?? 0 : resCast(charPtr && typeof result === 'string' ? services.literal(result) : result ?? 0) ?? 0;
+            } finally {
+                try {
+                    native.leave();
+                } finally {
+                    if (saved !== undefined) transport.stackRestore(saved);
+                }
+            }
+        };
         fn.nativeState = native;
         fn.nativeDirect = true;
         fn.nativePrepared = true;

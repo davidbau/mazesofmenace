@@ -18,6 +18,7 @@
 //     painted_blank() marks colored/inverse blanks; topline_started() files message metadata.
 //   - Undo perf: cached paint cells carry `IMMUTABLE` (js/state.js) for reference sharing.
 import { NH, ext, stateRoot, stateValue, IMMUTABLE } from './runtime.js';
+import { setMapCloneHook } from './game.js';
 import { nh_qsort } from './nhsort.js';
 import { hcolor } from './do_name.js';
 import { decode_mixed } from './windows.js';
@@ -4931,11 +4932,16 @@ function _capture_painted_cells() {
     if (frz && frz.cells) return new Map(frz.cells);
     const rogueClear = rogue_graphics() && !rogue_ibm_color();
     const lvl = game?.level;
-    const cells = new Map();
-    if (!lvl) return cells;
+    if (!lvl) return new Map();
     const paint = _map_paint_cache(lvl);
     const ux = game.u?.ux | 0, uy = game.u?.uy | 0;
     const heroMon = lvl.at(ux, uy)?.disp_cls === GLYPHCLS_MON;
+    const cacheable = !game._getpos_frame_sel && !game._epyxPhys;
+    const cellsKey = cacheable
+        ? `${paint.epoch}|${ux}|${uy}|${+heroMon}|${+rogueClear}|${+(rogueClear && heroMon && rogue_hero_showrace_cell(ux, uy, null))}|${+(game.iflags?.wc2_darkgray !== false)}`
+        : null;
+    if (cellsKey && paint.cellsKey === cellsKey) return paint.cells;
+    const cells = new Map();
     for (let y = 0; y < ROWNO; y++) {
         let row = paint.captures[y];
         if (!row || row.version !== paint.versions[y]) {
@@ -4945,7 +4951,7 @@ function _capture_painted_cells() {
                 if (cell.ch === ROGUE_HERO_CH || _painted(cell))
                     row.entries.push([x, cell]);
             }
-            paint.captures[y] = row;
+            if (!game._getpos_frame_sel) paint.captures[y] = row;
         }
         for (const [x, buffered] of row.entries) {
             // A control byte leaves the physical paint underneath it.
@@ -4956,7 +4962,11 @@ function _capture_painted_cells() {
                 cells.set(at, _capture_cell_rogue_color(cell, x, y, x === ux && y === uy && heroMon, rogueClear));
         }
     }
-    if (!game._getpos_frame_sel && !game._epyxPhys) cells[IMMUTABLE] = true;
+    if (cacheable) {
+        cells[IMMUTABLE] = true;
+        paint.cellsKey = cellsKey;
+        paint.cells = cells;
+    }
     return cells;
 }
 // ── The `time' status field is NOT repainted while the hero is running ──────
@@ -5753,15 +5763,25 @@ const _MAP_PAINT_CACHE = new WeakMap();
 function _map_paint_cache(level) {
     let cache = _MAP_PAINT_CACHE.get(level);
     if (!cache) {
-        cache = { versions: Array(ROWNO).fill(0), captures: [] };
+        cache = { epoch: 0, versions: Array(ROWNO).fill(0), captures: [], rows: [] };
         _MAP_PAINT_CACHE.set(level, cache);
     }
     return cache;
 }
+setMapCloneHook((src, copy) => {
+    const cache = _MAP_PAINT_CACHE.get(src);
+    if (cache) _MAP_PAINT_CACHE.set(copy, {
+        ...cache, versions: cache.versions.slice(), captures: cache.captures.slice(),
+        rows: cache.rows.slice(), gridRows: cache.gridRows?.slice(),
+    });
+});
 export function invalidate_map_row(y) {
     game._redrawClean = false;
     const cache = game.level && _MAP_PAINT_CACHE.get(game.level);
-    if (cache) cache.versions[y]++;
+    if (cache) {
+        cache.versions[y]++;
+        cache.epoch++;
+    }
 }
 /** Semantic glyph identity retained with each immutable physical map cell. */
 export function displayed_glyph_descriptor(loc) {
@@ -6091,7 +6111,8 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
     // the version, individual writes invalidate live, and clears replace the Map.
     const live = !(game._inMovemonMore && game._paintedSnapshot)
         && !game._levelgenPaintFreeze && !game._physBlankToDocrt && !game._map_blanked;
-    const version = game.level ? _map_paint_cache(game.level).versions[y] : -1;
+    const paint = game.level ? _map_paint_cache(game.level) : null;
+    const version = paint ? paint.versions[y] : -1;
     const sameMode = cache.rogueMap === rogueMap && cache.rogueColor === rogueColor
         && cache.decAllowed === decAllowed && cache.heroColor === heroColor
         && cache.heroX === heroX && cache.heroY === heroY
@@ -6102,6 +6123,12 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
     if (live && cache.live && cache.phys === phys && cache.level === game.level
         && cache.version === version && sameMode) return cache.output;
     const trackEpyx = _needs_epyx_phys();
+    const rowKey = live && !phys && !game._getpos_frame_sel && !trackEpyx
+        && xlo === 1 && xhi === COLNO - 1 && !noGap && paint
+        ? `${version}|${+rogueMap}|${+rogueColor}|${+decAllowed}|${+heroColor}|${heroX}|${heroY}|${petAttrVal}|${+(game.iflags?.wc2_darkgray !== false)}`
+        : null;
+    if (rowKey && paint.rows[y]?.key === rowKey) return paint.rows[y].output;
+    const saveRow = (rowOutput) => (rowKey && (paint.rows[y] = { key: rowKey, output: rowOutput }), rowOutput);
     const cells = cache.cells;
     let same = cache.output !== undefined;
     let firstCol = -1, lastCol = -1;
@@ -6130,7 +6157,7 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
     if (firstCol < 0) {
         Object.assign(cache, { rogueMap, rogueColor, decAllowed, heroColor,
             heroX, heroY, petAttrVal, live, level: game.level, version, output: '' });
-        return '';
+        return saveRow('');
     }
     let output = '';
     /* C symbols.c:217-233 assign_graphics(ROGUESET): gs.showsyms comes from
@@ -6139,7 +6166,7 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
      * of the whole map, so they are applied once here for the row. */
     if (same && sameMode) {
         Object.assign(cache, { live, level: game.level, version, petAttrVal });
-        return cache.output;
+        return saveRow(cache.output);
     }
     Object.assign(cache, { rogueMap, rogueColor, decAllowed, heroColor,
         heroX, heroY, petAttrVal, live, level: game.level, version });
@@ -6270,7 +6297,7 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
         output += '\x0f';
     if (activeColor !== ANSI_DEFAULT)
         output += `\x1b[${ANSI_DEFAULT}m`;
-    return cache.output = output;
+    return saveRow(cache.output = output);
 }
 // ── Role rank tables ──
 // C ref: botl.c:rank_of → xlev_to_rank → roles[].rank[i].{m,f}
@@ -16655,6 +16682,7 @@ export function reset_glyphmap(trigger) {
     const objroguecolor = idx => MKOBJ_OC_CLASS[idx] === 12 ? CLR_YELLOW
         : MKOBJ_OC_CLASS[idx] === 7 ? CLR_RED : CLR_BRIGHT_BLUE;
     const wallcolors = game.wallcolors ?? [CLR_GRAY, CLR_GRAY, CLR_GRAY, CLR_GRAY, CLR_GRAY];
+    let changed = false;
     for (let glyph = 0; glyph < MAX_GLYPH; ++glyph) {
         const gmap = glyphmap[glyph] ||= {};
         let offset, symidx, color = NO_COLOR, flags = 0;
@@ -16776,12 +16804,15 @@ export function reset_glyphmap(trigger) {
         }
         if (color < 0 || color >= 16 || ((gg.glyphmap_perlevel_flags & 2) && !has_rogue_color)
             || game.iflags?.use_color === false) color = NO_COLOR;
-        gmap.glyphflags = flags;
-        gmap.sym = { symidx, color };
+        if (gmap.glyphflags !== flags) { gmap.glyphflags = flags; changed = true; }
+        if (!gmap.sym) { gmap.sym = { symidx, color }; changed = true; }
+        else if (gmap.sym.symidx !== symidx || gmap.sym.color !== color) {
+            gmap.sym.symidx = symidx; gmap.sym.color = color; changed = true;
+        }
     }
     gg.glyph_reset_timestamp = game.moves ?? 0;
     game._gm_use_color = game._gm_corner = undefined;
-    _gmVer = ++_gmSeq;
+    if (changed || !_gmVer) _gmVer = ++_gmSeq;
 }
 stateRoot(() => _gmVer, saved => {
     if (saved === _gmVer) return;

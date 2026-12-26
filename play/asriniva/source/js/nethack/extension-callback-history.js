@@ -75,6 +75,41 @@ export function callbackArguments(args, depth) {
 
 const sameCalls = (a, b) => a.length === b.length && a.every((slot, i) => slot === b[i]);
 const copyTile = view => ({...view, flags:{...view.flags}});
+function tileKey(v) {
+    const f = v.flags;
+    let fk = '';
+    for (const k in f) if (f[k]) fk += k + ',';
+    return `${v.typ}|${v.glyph}|${v.seenv}|${v.horizontal ? 1 : 0}|${v.lit ? 1 : 0}|${v.waslit ? 1 : 0}|${v.roomno}|${v.edge ? 1 : 0}|${v.candig ? 1 : 0}|${v.has_trap ? 1 : 0}|${fk}`;
+}
+function isCleanJson(value) {
+    if (value === undefined) return false;
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+    if (typeof value === 'number') return Number.isFinite(value) && !Object.is(value, -0);
+    if (typeof value !== 'object') return false;
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) if (!isCleanJson(value[i])) return false;
+        return true;
+    }
+    const keys = Object.keys(value);
+    for (let i = 0; i < keys.length; i++) if (!isCleanJson(value[keys[i]])) return false;
+    return true;
+}
+function clonePayload(payload) {
+    if (payload == null || typeof payload !== 'object')
+        return { copy: payload, size: typeof payload === 'string' ? payload.length : 8 };
+    if (Object.getPrototypeOf(payload) === Object.prototype) {
+        const keys = Object.keys(payload);
+        let flat = true, size = 2;
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i], v = payload[k];
+            if (v != null && typeof v === 'object') { flat = false; break; }
+            size += k.length + (typeof v === 'string' ? v.length + 4 : 8);
+        }
+        if (flat) return { copy: { ...payload }, size };
+    }
+    const size = stringify(payload)?.length ?? 0;
+    return { copy: structuredClone(payload), size };
+}
 
 // Hero fields are scalars except for the array of flat item views.
 export function copyHero(view) {
@@ -162,11 +197,11 @@ export function createCallbackHistory() {
         begin(entry, payload) {
             if (active) return discard();
             if (entry.callback === false || bytes > limit) return;
-            let size;
-            try { size = typeof payload === 'string' ? payload.length : stringify(payload)?.length ?? 0; }
+            let cloned;
+            try { cloned = clonePayload(payload); }
             catch { return; }
-            if (charge(112 + 2 * size)) {
-                entry.callback = {pool, payload: structuredClone(payload), calls: []};
+            if (charge(112 + 2 * cloned.size)) {
+                entry.callback = {pool, payload: cloned.copy, calls: []};
                 active = entry;
             }
         },
@@ -192,18 +227,16 @@ export function createCallbackHistory() {
                 const scan = tile || squareQuerySet.has(method);
                 let text = value, inventory;
                 // Floor scans usually return an empty array. Its wire form is constant.
-                if (tile || method === 'get' || method === 'set') text = jsonKey(value);
+                if (tile) text = tileKey(value);
+                else if (method === 'get' || method === 'set') text = jsonKey(value);
                 else if (method === 'hero') {
-                    inventory = stringify(value.inventory);
+                    inventory = value.inventory.length ? stringify(value.inventory) : '[]';
                     text = stringify({...value, inventory:null});
                 } else if (Array.isArray(value) && !value.length) text = '[]';
                 else if (!scalar(value)) {
                     // For other host results, abort recording if JSON would change a field.
-                    text = stringify(value, (name, field) => {
-                        if (field === undefined || typeof field === 'number'
-                            && (!Number.isFinite(field) || Object.is(field, -0))) throw new TypeError();
-                        return field;
-                    });
+                    if (!isCleanJson(value)) throw new TypeError();
+                    text = stringify(value);
                 }
                 // Group map queries by result and hero views by pack. A hero key is
                 // empty or a complete JSON argument array followed by the view object.

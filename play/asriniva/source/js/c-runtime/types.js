@@ -1,10 +1,19 @@
 import {address} from './memory.js';
 // Measured C field access used by adapters which previously called generated
 // read/write helpers. The adapter supplies canonical scalar types.
+const sharedMetadataCaches = new WeakMap();
 export function createCTypes(memory,metadata,bitfields,aliases={}) {
     const scalars={'bool':'Uint8','_Bool':'Uint8','char':'Int8','signed char':'Int8','unsigned char':'Uint8','short':'Int16','unsigned short':'Uint16','int':'Int32','unsigned int':'Uint32','unsigned':'Uint32','long':'BigInt64','unsigned long':'BigUint64','long long':'BigInt64','unsigned long long':'BigUint64','float':'Float32','double':'Float64'};
     // Declarations are fixed for this type environment; no memory views are cached.
-    const canonicalTypes=new Map(),typeSizes=new Map(),recordNames=new Map();
+    let shared;
+    if (metadata && typeof metadata === 'object' && Object.keys(aliases).length === 0) {
+        shared = sharedMetadataCaches.get(metadata);
+        if (!shared) {
+            shared = { canonicalTypes: new Map(), typeSizes: new Map(), recordNames: new Map(), loadPlans: new Map() };
+            sharedMetadataCaches.set(metadata, shared);
+        }
+    }
+    const canonicalTypes=shared?.canonicalTypes??new Map(),typeSizes=shared?.typeSizes??new Map(),recordNames=shared?.recordNames??new Map();
     function canonical(type){
         const input=type,cached=canonicalTypes.get(input);if(cached!==undefined)return cached;
         type=type.replace(/\b(const|volatile|restrict)\b/g,'').trim().replace(/\s+/g,' ');
@@ -41,7 +50,7 @@ export function createCTypes(memory,metadata,bitfields,aliases={}) {
         return record(type).size;
     }
     const scalarLoads=new Map(Object.entries(scalars).map(([name,scalar])=>[name,'get'+scalar]));
-    const loadPlans=new Map();
+    const loadPlans=shared?.loadPlans??new Map();
     function rememberLoad(input,bytes,method,enumType){if(typeof input==='string'&&Number.isSafeInteger(bytes)&&bytes>=0)loadPlans.set(input,{bytes,method,enumType});}
     function load(type,at) {
         const plan=typeof type==='string'?loadPlans.get(type):undefined;

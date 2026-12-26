@@ -51,10 +51,21 @@ export function enableSymbols(environment, layouts) {
         fill_glyphid_cache: ['fill_glyphid_cache', '', 'v'],
         free_glyphid_cache: ['free_glyphid_cache', '', 'v']
     };
-    for (const [name, [target, args, ret]] of Object.entries(calls)) local[name] = (...values) => {
-        const value = resolve(target)(...Array.from(args, (kind, i) => c[kind](values[i])));
-        return ret === 'v' ? undefined : ret === 'n' ? Number(value) : c[ret](value);
-    };
+    for (const [name, [target, args, ret]] of Object.entries(calls)) {
+        const casters = Array.from(args, kind => c[kind]);
+        const n = casters.length, retCast = ret === 'v' ? null : ret === 'n' ? Number : c[ret];
+        let resolved;
+        local[name] = (...values) => {
+            const fn = resolved ??= resolve(target);
+            let value;
+            if (n === 0) value = fn();
+            else if (n === 1) value = fn(casters[0](values[0]));
+            else if (n === 2) value = fn(casters[0](values[0]), casters[1](values[1]));
+            else if (n === 3) value = fn(casters[0](values[0]), casters[1](values[1]), casters[2](values[2]));
+            else value = fn(...casters.map((cast, i) => cast(values[i])));
+            return retCast ? retCast(value) : undefined;
+        };
+    }
     local.strcmpi = (a, b) => transport.int(resolve('strncmpi')(text(a), text(b), -1));
     const windowCall = (field, signature, ...args) => {
         const at = ctypes.locate('struct window_procs', environment.requireGlobal('windowprocs'), field)

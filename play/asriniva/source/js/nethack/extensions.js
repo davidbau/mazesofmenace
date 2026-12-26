@@ -58,13 +58,16 @@ function routeMethods(api, scope, id, path = []) {
         const creates = method === 'monster.create' || method === 'createObject';
         const waits = creates || name === 'yn' || name === 'pline' || name === 'passage' || name === 'hurtle';
         let cachedRoot, cachedHost, cachedFn;
-        const callHost = args => {
+        const syncHost = () => {
             const root = scope.hosts.get(id);
             if (root !== cachedRoot) {
                 cachedRoot = root;
                 cachedHost = resolve();
                 cachedFn = cachedHost[name];
             }
+        };
+        const callHost = args => {
+            syncHost();
             return cachedFn.apply(cachedHost, args);
         };
         async function action(args, history, callback, key) {
@@ -80,21 +83,44 @@ function routeMethods(api, scope, id, path = []) {
             return result;
         }
         return [name, (...args) => {
+            const argc = args.length;
             const {playback, history} = scope;
             // Playback owns the call until reconstruction finishes. The live journal can be paused.
             const callback = playback || history?.recording;
-            // Take the key before the host can suspend or mutate its arguments.
-            const key = callback && callbackArguments(args, depth);
+            if (!callback && !asynchronous) {
+                syncHost();
+                if (argc === 0) return cachedFn.call(cachedHost);
+                if (argc === 1) return cachedFn.call(cachedHost, args[0]);
+                if (argc === 2) return cachedFn.call(cachedHost, args[0], args[1]);
+                return cachedFn.apply(cachedHost, args);
+            }
+            let key;
+            if (callback) {
+                if (depth === null) key = undefined;
+                else if (argc === 0) key = '';
+                else if (argc === 2 && depth === 0) {
+                    const a = args[0], b = args[1];
+                    if (typeof a === 'number' && (a | 0) === a && a >= 0 && a < 80
+                        && typeof b === 'number' && (b | 0) === b && b >= 0 && b < 21
+                        && (a !== 0 || 1 / a > 0) && (b !== 0 || 1 / b > 0))
+                        key = b * 80 + a;
+                    else key = callbackArguments(args, depth);
+                } else key = callbackArguments(args, depth);
+            }
             if (playback) {
                 const result = playback.consume(id, method, key);
                 return asynchronous ? Promise.resolve(result) : result;
             }
             if (callback && key === undefined) history.discard();
             if (asynchronous && (history || method !== 'monster.create')) return action(args,history,callback,key);
-            if (!callback) return callHost(args);
+            syncHost();
             let result;
-            try { result = callHost(args); }
-            catch (error) { history.discard(); throw error; }
+            try {
+                if (argc === 0) result = cachedFn.call(cachedHost);
+                else if (argc === 1) result = cachedFn.call(cachedHost, args[0]);
+                else if (argc === 2) result = cachedFn.call(cachedHost, args[0], args[1]);
+                else result = cachedFn.apply(cachedHost, args);
+            } catch (error) { history.discard(); throw error; }
             // An animated permutation can suspend to acknowledge the previous message.
             if (method === 'map.permuteRectangles' && result instanceof Promise) {
                 result.then(value => {

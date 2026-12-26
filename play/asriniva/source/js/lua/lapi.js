@@ -28,6 +28,7 @@ import {
 } from './lobject.js';
 import { LuaMemoryError } from './debug.js';
 import { LUA_GCCOLLECT } from './lgc.js';
+const luaBytecodeCache = new Map();
 export const LUA_OK = 0,
     LUA_ERRRUN = 2,
     LUA_ERRSYNTAX = 3,
@@ -65,6 +66,7 @@ export class LuaState {
             memoryReady: false
         });
         this.vm.cApiState = this;
+        this.bytecodeCache = Boolean(options.bytecodeCache);
         this.stack = luaValues();
         this.upvalues = [];
         this.closed = false;
@@ -515,6 +517,25 @@ export class LuaState {
                     'binary chunks require the Lua bytecode backend');
                 this.push(this.vm.loadBinary(typeof source === 'string' ? Uint8Array.from(source, c => c
                     .charCodeAt(0)) : source, name));
+            } else if (this.bytecodeCache && source.length >= 256
+                && typeof this.vm.loadBinary === 'function' && typeof this.vm.dumpBinary === 'function') {
+                const key = name + '\0' + (source instanceof Uint8Array
+                    ? (typeof Buffer !== 'undefined'
+                        ? Buffer.from(source.buffer, source.byteOffset, source.byteLength).toString('latin1')
+                        : String.fromCharCode(...source))
+                    : source);
+                const cached = luaBytecodeCache.get(key);
+                if (cached) {
+                    this.push(this.vm.loadBinary(cached, name));
+                } else {
+                    const fn = this.vm.compile(source, name);
+                    try {
+                        const dumped = this.vm.dumpBinary(fn);
+                        if (luaBytecodeCache.size >= 32) luaBytecodeCache.delete(luaBytecodeCache.keys().next().value);
+                        luaBytecodeCache.set(key, dumped);
+                    } catch { /* fall back to uncached compile if dump unsupported */ }
+                    this.push(fn);
+                }
             } else this.push(this.vm.compile(source, name));
             return LUA_OK;
         } catch (error) {

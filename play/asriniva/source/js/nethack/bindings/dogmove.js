@@ -58,17 +58,34 @@ export function createDogmoveEnvironment(services,layout,namespace) {
     const vision=(x,y,mask)=>Boolean(memory().getUint8(Number(memory().getBigUint64(env.gv.viz_array+y*8,true))+x)&mask);
     env.cansee=(x,y)=>vision(x,y,layout.IN_SIGHT);env.couldsee=(x,y)=>vision(x,y,layout.COULD_SEE);
     env.distu=(x,y)=>services.dist2(env.short(x),env.short(y),env.u.ux,env.u.uy);env.m_cansee=(m,x,y)=>services.clear_path(m.mx,m.my,x,y);
-    env.is_animal=p=>Boolean(p.mflags1&env.M1_ANIMAL);env.mindless=p=>Boolean(p.mflags1&env.M1_MINDLESS);
-    env.tunnels=p=>Boolean(p.mflags1&env.M1_TUNNEL);env.needspick=p=>Boolean(p.mflags1&env.M1_NEEDPICK);env.nohands=p=>Boolean(p.mflags1&env.M1_NOHANDS);
-    env.nolimbs=p=>(p.mflags1&env.M1_NOLIMBS)===env.M1_NOLIMBS;env.has_head=p=>!(p.mflags1&env.M1_NOHEAD);env.haseyes=p=>!(p.mflags1&env.M1_NOEYES);
-    env.carnivorous=p=>Boolean(p.mflags1&env.M1_CARNIVORE);env.herbivorous=p=>Boolean(p.mflags1&env.M1_HERBIVORE);env.is_flyer=p=>Boolean(p.mflags1&env.M1_FLY);env.is_swimmer=p=>Boolean(p.mflags1&env.M1_SWIM);
-    env.passes_walls=p=>Boolean(p.mflags1&env.M1_WALLWALK);env.perceives=p=>Boolean(p.mflags1&env.M1_SEE_INVIS);env.unsolid=p=>Boolean(p.mflags1&env.M1_UNSOLID);env.throws_rocks=p=>Boolean(p.mflags2&env.M2_ROCKTHROW);
+    const arena = native?.nativeArena;
+    const pmLayout = arena && services.nativeRecordLayouts?.['struct permonst'];
+    const mf1Off = pmLayout?.fields?.mflags1?.offset, mf2Off = pmLayout?.fields?.mflags2?.offset;
+    const mf1 = (mf1Off !== undefined && (mf1Off & 3) === 0) ? (p, mask) => (arena.Uint32[(p.address + mf1Off) >>> 2] & mask) !== 0 : null;
+    const mf2 = (mf2Off !== undefined && (mf2Off & 3) === 0) ? (p, mask) => (arena.Uint32[(p.address + mf2Off) >>> 2] & mask) !== 0 : null;
+    env.is_animal=mf1?p=>mf1(p,layout.M1_ANIMAL>>>0):p=>Boolean(p.mflags1&env.M1_ANIMAL);env.mindless=mf1?p=>mf1(p,layout.M1_MINDLESS>>>0):p=>Boolean(p.mflags1&env.M1_MINDLESS);
+    env.tunnels=mf1?p=>mf1(p,layout.M1_TUNNEL>>>0):p=>Boolean(p.mflags1&env.M1_TUNNEL);env.needspick=mf1?p=>mf1(p,layout.M1_NEEDPICK>>>0):p=>Boolean(p.mflags1&env.M1_NEEDPICK);env.nohands=mf1?p=>mf1(p,layout.M1_NOHANDS>>>0):p=>Boolean(p.mflags1&env.M1_NOHANDS);
+    env.nolimbs=mf1?p=>(arena.Uint32[(p.address + mf1Off) >>> 2] & (layout.M1_NOLIMBS>>>0)) === (layout.M1_NOLIMBS>>>0):p=>(p.mflags1&env.M1_NOLIMBS)===env.M1_NOLIMBS;env.has_head=mf1?p=>!mf1(p,layout.M1_NOHEAD>>>0):p=>!(p.mflags1&env.M1_NOHEAD);env.haseyes=mf1?p=>!mf1(p,layout.M1_NOEYES>>>0):p=>!(p.mflags1&env.M1_NOEYES);
+    env.carnivorous=mf1?p=>mf1(p,layout.M1_CARNIVORE>>>0):p=>Boolean(p.mflags1&env.M1_CARNIVORE);env.herbivorous=mf1?p=>mf1(p,layout.M1_HERBIVORE>>>0):p=>Boolean(p.mflags1&env.M1_HERBIVORE);env.is_flyer=mf1?p=>mf1(p,layout.M1_FLY>>>0):p=>Boolean(p.mflags1&env.M1_FLY);env.is_swimmer=mf1?p=>mf1(p,layout.M1_SWIM>>>0):p=>Boolean(p.mflags1&env.M1_SWIM);
+    env.passes_walls=mf1?p=>mf1(p,layout.M1_WALLWALK>>>0):p=>Boolean(p.mflags1&env.M1_WALLWALK);env.perceives=mf1?p=>mf1(p,layout.M1_SEE_INVIS>>>0):p=>Boolean(p.mflags1&env.M1_SEE_INVIS);env.unsolid=mf1?p=>mf1(p,layout.M1_UNSOLID>>>0):p=>Boolean(p.mflags1&env.M1_UNSOLID);env.throws_rocks=mf2?p=>mf2(p,layout.M2_ROCKTHROW>>>0):p=>Boolean(p.mflags2&env.M2_ROCKTHROW);
     env.is_floater=p=>p.mlet===layout.S_EYE||p.mlet===layout.S_LIGHT;env.verysmall=p=>p.msize<layout.MZ_SMALL;
     env.is_pick=o=>(o.oclass===layout.WEAPON_CLASS||o.oclass===layout.TOOL_CLASS)&&env.objects[o.otyp].oc_skill===layout.P_PICK_AXE;
     env.is_vampshifter=m=>[layout.PM_VAMPIRE,layout.PM_VAMPIRE_LEADER,layout.PM_VLAD_THE_IMPALER].includes(m.cham);
     env.likes_lava=p=>p===env.mons[layout.PM_FIRE_ELEMENTAL]||p===env.mons[layout.PM_SALAMANDER];env.touch_petrifies=p=>p===env.mons[layout.PM_COCKATRICE]||p===env.mons[layout.PM_CHICKATRICE];
     env.is_mines_prize=o=>o.o_id===env.svc.context.achieveo.mines_prize_oid;env.is_soko_prize=o=>o.o_id===env.svc.context.achieveo.soko_prize_oid;
-    env.m_at=(x,y)=>env.svl.level.monsters[x][y];env.MON_AT=(x,y)=>Boolean(env.m_at(x,y));env.remove_monster=(x,y)=>env.svl.level.monsters[x][y]=0;env.vobj_at=(x,y)=>env.svl.level.objects[x][y];env.u_at=(x,y)=>x===env.u.ux&&y===env.u.uy;
+    const monGridBase = arena ? env.svl.level.monsters.address : 0;
+    const objGridBase = arena ? env.svl.level.objects.address : 0;
+    env.m_at = arena
+        ? (x, y) => { if (x >= 0 && x < 80 && y >= 0 && y < 21) { const p = arena.pointer(monGridBase + (x * 21 + y) * 8); return p ? view('monst', p) : 0; } return env.svl.level.monsters[x][y]; }
+        : (x, y) => env.svl.level.monsters[x][y];
+    env.MON_AT = arena
+        ? (x, y) => x >= 0 && x < 80 && y >= 0 && y < 21 ? arena.pointer(monGridBase + (x * 21 + y) * 8) !== 0 : Boolean(env.svl.level.monsters[x][y])
+        : (x, y) => Boolean(env.m_at(x, y));
+    env.remove_monster=(x,y)=>env.svl.level.monsters[x][y]=0;
+    env.vobj_at = arena
+        ? (x, y) => { if (x >= 0 && x < 80 && y >= 0 && y < 21) { const p = arena.pointer(objGridBase + (x * 21 + y) * 8); return p ? view('obj', p) : 0; } return env.svl.level.objects[x][y]; }
+        : (x, y) => env.svl.level.objects[x][y];
+    env.u_at=(x,y)=>x===env.u.ux&&y===env.u.uy;
     env.mhis=m=>env.genders[services.pronoun_gender(m,layout.PRONOUN_HALLU)].his;
     env.resists_ston=m=>services.Resists_Elem(m,layout.STONE_RES);
     env.OBJ_DESCR=o=>env.obj_descr[o.oc_descr_idx].oc_descr;env.OBJ_NAME=o=>env.obj_descr[o.oc_name_idx].oc_name;

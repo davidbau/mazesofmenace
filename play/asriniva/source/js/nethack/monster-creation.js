@@ -43,23 +43,26 @@ export function enableMonsterCreation(environment, layouts, selection) {
     env.nhUse = value => {
         void value;
     };
+    let protectedKeys;
     const context = layout => {
-        const local = Object.create(null);
-        for (const key of Object.keys(layout)) {
-            let owner = env,
-                descriptor;
-            while (owner && !descriptor) {
-                descriptor = Object.getOwnPropertyDescriptor(owner, key);
-                owner = Object.getPrototypeOf(owner);
+        if (!protectedKeys) {
+            protectedKeys = new Set();
+            const seenKeys = new Set();
+            for (let owner = env; owner && owner !== Object.prototype; owner = Object.getPrototypeOf(owner)) {
+                const descriptors = Object.getOwnPropertyDescriptors(owner);
+                for (const key of Object.keys(descriptors)) {
+                    if (seenKeys.has(key)) continue;
+                    seenKeys.add(key);
+                    const d = descriptors[key];
+                    if (d.get || d.set || d.writable === false) protectedKeys.add(key);
+                }
             }
-            // Some profiles export native values for header aliases such as fmon.
-            // Shared-state getters/setters must remain live and must never receive them.
-            if (descriptor && (descriptor.get || descriptor.set || descriptor.writable === false))
-                continue;
-            const value = layout[key];
-            Object.defineProperty(local, key, { value, writable: true, configurable: true });
         }
-        return Object.setPrototypeOf(local, env);
+        const local = Object.create(env);
+        for (const key of Object.keys(layout)) {
+            if (!protectedKeys.has(key)) local[key] = layout[key];
+        }
+        return local;
     };
     Object.assign(env, L, {
         min: Math.min,

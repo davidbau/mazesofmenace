@@ -1151,9 +1151,14 @@ export function parse_conf_buf(p, proc)
                 (C.field(p, "_cnf_parser_state", "pbreak").value = (C.i8(1)));
                 return;
             }
-            (C.field(p, "_cnf_parser_state", "ep").value = C.field(p, "_cnf_parser_state", "inbuf").value);
-            while (Number(!!(Number(C.i32(C.cell(C.field(p, "_cnf_parser_state", "ep").value, "char").value) == 32)
-                || Number(C.i32(C.cell(C.field(p, "_cnf_parser_state", "ep").value, "char").value) == 9)))) (C.field(p, "_cnf_parser_state", "ep").value = C.ptr((C.field(p, "_cnf_parser_state", "ep").value + Number(1))));
+            const epField = C.field(p, "_cnf_parser_state", "ep");
+            let ep = start;
+            while (true) {
+                const ch = C.readInt8At(ep);
+                if (ch !== 32 && ch !== 9) break;
+                ep += 1;
+            }
+            epField.value = ep;
 
             /* ignore empty lines and full-line comment lines */
             if (Number(!!(Number(!(C.cell(C.field(p, "_cnf_parser_state", "ep").value, "char").value))

@@ -1116,31 +1116,37 @@ export function color_distance(rgb1, rgb2)
             + (((767 - rmean) * b * b) >> 8));
 }
 
+const closestColorCache = new Map();
 export function closest_color(lcolor, closecolor, clridx)
 {
     lcolor = C.uint(lcolor);
-    let i, color_index = -1, similar = C.INT_MAX, current;
-    let retbool = 0;
-
-    for (i = 0; i < C.color_256_definitions.length; i++) {
-        /* look for an exact match */
-        if (lcolor == C.color_256_definitions[i].value) {
-            color_index = i;
-            break;
+    let cached = closestColorCache.get(lcolor);
+    if (!cached) {
+        let i, color_index = -1, similar = C.INT_MAX, current;
+        const defs = C.color_256_definitions, n = defs.length;
+        for (i = 0; i < n; i++) {
+            const val = defs[i].value;
+            if (lcolor == val) {
+                color_index = i;
+                break;
+            }
+            current = color_distance(lcolor, val);
+            if (current < similar) {
+                color_index = i;
+                similar = current;
+            }
         }
-        /* find a close color match */
-        current = color_distance(lcolor, C.color_256_definitions[i].value);
-        if (current < similar) {
-            color_index = i;
-            similar = current;
+        if (color_index >= 0) {
+            cached = [defs[color_index].value, defs[color_index].index];
+            closestColorCache.set(lcolor, cached);
         }
     }
-    if (closecolor && clridx && color_index >= 0) {
-        closecolor.value = C.color_256_definitions[color_index].value;
-        clridx.value = C.color_256_definitions[color_index].index;
-        retbool = 1;
+    if (closecolor && clridx && cached) {
+        closecolor.value = cached[0];
+        clridx.value = cached[1];
+        return 1;
     }
-    return retbool;
+    return 0;
 }
 
 export function get_nhcolor_from_256_index(idx)
