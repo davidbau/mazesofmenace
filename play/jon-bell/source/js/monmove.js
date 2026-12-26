@@ -739,8 +739,10 @@ function m_harmless_trap_mv(mtmp, ttmp) {
         case T_LANDMINE_MV:
             break;
         case T_ROLLBOULDER_MV:
-            /* the Sokoban rolling boulder traps are not dangerous */
-            if (In_sokoban(game.u?.uz)) return true;
+            if (In_sokoban(game.u?.uz)) {
+                const trapIsHarmless = true;
+                return trapIsHarmless;
+            }
             break;
         case T_BEAR_MV:
             if (msize <= MZ_SMALL_MV || amorphous || unsolid) return true;
@@ -3144,7 +3146,10 @@ export async function dochugw(mtmp, chug) {
     const owned = chug && ext.mon(mtmp.mnum);
     const replaced = owned && await ext.monster_hook('monster_action', mtmp, { phase: 'before' }) === false;
     /* a monster its "before" listener let die or leave has had its turn (dochug() returns 1) */
-    const rd = !chug || replaced ? 0 : owned && (mtmp.mhp < 1 || mon_offmap(mtmp)) ? 1 : await dochug(mtmp);
+    const goneBeforeTurn = owned && (mtmp.mhp < 1 || mon_offmap(mtmp));
+    let rd = 0;
+    if (chug && !replaced)
+        rd = goneBeforeTurn ? 1 : await dochug(mtmp);
     if (owned && !replaced && mtmp.mhp > 0 && !mon_offmap(mtmp))
         await ext.monster_hook('monster_action', mtmp, { phase: 'after' });
 

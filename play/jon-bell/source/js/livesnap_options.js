@@ -14,7 +14,10 @@ export const IDENTITY = C.fields({
     nextEntity: ["context.ident", C.int64],
     nextTimer: ["svt.timer_id", C.withDefault(C.int64, 1)],
     nextLightSource: ["_livesnapNextLightSource", {
-        enc: (next, ctx, state) => C.int64.enc(Math.max(next ?? 0, state.context.ident)),
+        enc: (next, ctx, state) => {
+            const importedNextLight = next ?? 0, nextEntity = state.context.ident;
+            return C.int64.enc(Math.max(importedNextLight, nextEntity));
+        },
         dec: C.int64.dec,
     }],
     nextDungeonBranch: ["context.branch_id", {
@@ -49,23 +52,48 @@ export const PLAYER = C.fieldsOf(C.nativeText, {
 
 // ── 4.6 GameplayFlags ──────────────────────────────────────────────────────
 const objectClass = C.vocabulary.objectClass;
-const DISCLOSE = C.choice(["never","always","prompt yes","prompt no","always choose order","prompt choose order"], ['-', '+', 'y', 'n', '#', '?']);
-/** flags.end_disclose: one character each for C's disclosure_options "iavgco"; 'none' is all '-'. */
-const DISCLOSURES = ["inventory", "attributes", "vanquished", "genocided", "conduct", "overview"];
+const DISCLOSURE_MODES = [
+    ['never', '-'],
+    ['always', '+'],
+    ['prompt yes', 'y'],
+    ['prompt no', 'n'],
+    ['always choose order', '#'],
+    ['prompt choose order', '?'],
+];
+const DISCLOSE = C.choicePairs(DISCLOSURE_MODES);
+const DISCLOSURE_POLICY_FIELDS = [
+    [0, "inventory"], [1, "attributes"], [2, "vanquished"],
+    [3, "genocided"], [4, "conduct"], [5, "overview"],
+];
 const disclosurePolicy = {
-    enc: letters => C.mapEntries(DISCLOSURES, (topic, i) => [topic, DISCLOSE.enc(letters === 'none' ? '-' : letters?.[i] ?? 'n')]),
-    dec: wire => DISCLOSURES.map(topic => DISCLOSE.dec(wire[topic])).join(''),
+    enc: letters => C.mapEntries(DISCLOSURE_POLICY_FIELDS, ([index, topic]) => [topic, DISCLOSE.enc(letters === 'none' ? '-' : letters?.[index] ?? 'n')]),
+    dec: wire => DISCLOSURE_POLICY_FIELDS.map(([, topic]) => DISCLOSE.dec(wire[topic])).join(''),
 };
-const KEY_LAYOUTS = ["vi", "vi with y-z swap", "numeric keypad", "numeric keypad with pc compatibility", "phone keypad", "phone keypad with pc compatibility"];
-/** number_pad:-1,0 are the two vi layouts; 1..4 the keypad ones. */
+const VI_LAYOUTS_BY_NUM_PAD_MODE = ["vi", "vi with y-z swap"];
+const KEYPAD_LAYOUTS = [
+    "numeric keypad", "numeric keypad with pc compatibility",
+    "phone keypad", "phone keypad with pc compatibility",
+];
+const KEY_LAYOUTS = [...VI_LAYOUTS_BY_NUM_PAD_MODE, ...KEYPAD_LAYOUTS];
 const directionKeyLayout = {
-    enc: iflags => KEY_LAYOUTS[(iflags.num_pad ? 2 : 0) + (iflags.num_pad_mode | 0)],
+    enc: iflags => (iflags.num_pad ? KEYPAD_LAYOUTS : VI_LAYOUTS_BY_NUM_PAD_MODE)[iflags.num_pad_mode | 0],
     dec: (wire, ctx, state, iflags) => {
         const target = KEY_LAYOUTS.indexOf(wire);
-        iflags.num_pad = target >= 2;
-        iflags.num_pad_mode = target >= 2 ? target - 2 : target;
+        iflags.num_pad = target >= VI_LAYOUTS_BY_NUM_PAD_MODE.length;
+        iflags.num_pad_mode = iflags.num_pad ? target - VI_LAYOUTS_BY_NUM_PAD_MODE.length : target;
     },
 };
+const MENU_INVERT_BEHAVIORS = [
+    "toggle every row",
+    "skip protected rows when selecting",
+    "never toggle protected rows",
+];
+const PREVIOUS_MESSAGE_DISPLAY_MODES = [
+    ["single message", "s"],
+    ["combination", "c"],
+    ["full history", "f"],
+    ["reversed history", "r"],
+];
 /** options.c:3021: pray, trap and swim are confirmed unless the rc says otherwise. */
 const PARANOID_PRAY = 0x20, PARANOID_SWIM = 0x400, PARANOID_TRAP = 0x800;
 const AUTOUNLOCK_APPLY_KEY = 2;
@@ -256,8 +284,8 @@ export const GAMEPLAY_FLAGS = [
     }, 'flags'),
     ...C.fields({
         directionKeyLayout: ["iflags", directionKeyLayout, "vi"],
-        menuInvertBehavior: ["iflags.menuinvertmode", C.withDefault(C.choice(["toggle every row","skip protected rows when selecting","never toggle protected rows"]), 1), "skip protected rows when selecting"],
-        previousMessageDisplay: ["iflags.prevmsg_window", C.withDefault(C.choice(["single message","combination","full history","reversed history"], [...'scfr']), "s"), "single message"],
+        menuInvertBehavior: ["iflags.menuinvertmode", C.withDefault(C.choice(MENU_INVERT_BEHAVIORS), 1), "skip protected rows when selecting"],
+        previousMessageDisplay: ["iflags.prevmsg_window", C.withDefault(C.choicePairs(PREVIOUS_MESSAGE_DISPLAY_MODES), "s"), "single message"],
         autopickupExceptions: ["apelist", C.listOf(C.record(AUTOPICKUP_EXCEPTION), { emptyAsNull: true }), []],
         messageRules: ["msgtypes", C.listOf(messageRule), []],
         commandBindings: ["", commandBindings, []],

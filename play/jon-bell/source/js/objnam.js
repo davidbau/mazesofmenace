@@ -253,6 +253,7 @@ const SPE_IDENTIFY      = 397;
  * the LAST spellbook, not the first.  366 is SPE_DIG (svb.bases[SPBOOK]=366),
  * which made "spellbook of dig" render as bare "dig" below. */
 const SPE_NOVEL            = 408;
+export function isCoreNovel(o) { return (o.otyp | 0) === SPE_NOVEL && !o.mod_id; }
 const SPE_BOOK_OF_THE_DEAD = 409;
 const MUMMY_WRAPPING    = 138; /* C enum value */
 const ROBE              = 143; /* C enum value */
@@ -989,14 +990,14 @@ export function xname_potion(obj) {
 export function doname_potion(obj) {
     const g = game;
     let bp = xname_potion(obj);
-    if (obj.otyp === 321 && !obj.mod_id && obj.lamplit)
+    if (obj.otyp === NH.POT_OIL && !obj.mod_id && obj.lamplit)
         bp += ' (lit)';
     const known = !!obj.known;
     const bknown = !!obj.bknown;
     let prefix = (obj.quan !== 1) ? (String(obj.quan) + ' ') : 'a ';
     const potWaterKnown = !!(g._oc_name_known && g._oc_name_known[POT_WATER]);
     if (bknown
-        && (obj.otyp !== POT_WATER || !!obj.mod_id || !potWaterKnown
+        && (obj.otyp !== POT_WATER || obj.mod_id || !potWaterKnown
             || (!obj.cursed && !obj.blessed))) {
         if (obj.cursed) prefix += 'cursed ';
         else if (obj.blessed) prefix += 'blessed ';
@@ -3800,8 +3801,9 @@ export function obj_is_pname(obj) {
         return false;
     if (!game.program_state.gameover && !game.iflags.override_ID) {
         /* an extension's `identified` artifact needs neither its curse status nor its lock known */
-        if (not_fully_identified(!ext.artifact(obj)?.identified ? obj
-            : { ...obj, bknown: 1, lknown: ext.Is_box(obj) ? 1 : obj.lknown }))
+        const identifiedArtifactNeedsNoCurseOrLock = ext.artifact(obj)?.identified
+            ? { ...obj, bknown: 1, lknown: ext.Is_box(obj) ? 1 : obj.lknown } : obj;
+        if (not_fully_identified(identifiedArtifactNeedsNoCurseOrLock))
             return false;
     }
     return true;
@@ -4181,25 +4183,27 @@ function xcalled(buf, siz, pfx, sfx) {
  * have xname() set dknown for a far-away object; js/pickup_container.js:265
  * likewise), which is exactly the `gd.distantname` guard C uses at :627. */
 function _xn_ctx(obj, cxn_flags, side_effects) {
-    const rawTyp = obj.otyp | 0;
-    const modType = ext.obj(obj);
-    const typ = modType ? (modType.like === SPE_NOVEL ? SPE_NOVEL : modType.otyp) : rawTyp;
+    const typ = obj.otyp | 0;
     const c = {
         typ,
         omndx: (obj.corpsenm != null) ? (obj.corpsenm | 0) : NON_PM,
-        nn: !!(game._oc_name_known && game._oc_name_known[rawTyp]),
-        actualn: _objName(rawTyp),
-        dn: getObjDescr(rawTyp),
-        un: (game._oc_uname && game._oc_uname[rawTyp]) || null,
+        nn: !!(game._oc_name_known && game._oc_name_known[typ]),
+        actualn: _objName(typ),
+        dn: getObjDescr(typ),
+        un: (game._oc_uname && game._oc_uname[typ]) || null,
         pluralize: (clong(obj.quan) !== 1n) && !((cxn_flags | 0) & CXN_SINGULAR),
         known: false, dknown: false, bknown: false,
     };
-    if (modType) Object.assign(c, { nn: true, actualn: modType.name, dn: null, un: null });
+    const modType = ext.obj(obj);
+    if (modType) Object.assign(c, {
+        typ: modType.like === SPE_NOVEL ? SPE_NOVEL : modType.otyp,
+        nn: true, actualn: modType.name, dn: null, un: null,
+    });
     if (!modType && _Role_if(ROLE_IDX_SAMURAI)) {
-        const j = Japanese_item_name(rawTyp);
+        const j = Japanese_item_name(typ);
         if (j != null)
             c.actualn = j;
-        if (rawTyp === WOODEN_HARP || rawTyp === MAGIC_HARP)
+        if (typ === WOODEN_HARP || typ === MAGIC_HARP)
             c.dn = 'koto';
     }
     if (!c.actualn)
@@ -4207,7 +4211,7 @@ function _xn_ctx(obj, cxn_flags, side_effects) {
     if (!c.dn)
         c.dn = c.actualn;
 
-    if (!c.nn && OC_USES_KNOWN[rawTyp] && game._oc_unique?.[rawTyp]) obj.known = 0;
+    if (!c.nn && OC_USES_KNOWN[typ] && game._oc_unique?.[typ]) obj.known = 0;
 
     if (side_effects) {
         /* C:627-628 — `if (!Blind && !gd.distantname) observe_object(obj);`
@@ -4424,7 +4428,8 @@ function _xname_arm(obj, c, bufptr = null) {
         break;
     case SPBOOK_CLASS:
         if (typ === SPE_NOVEL) { /* 3.6 tribute */
-            if (!c.dknown)
+            const unseenNovel = !c.dknown;
+            if (unseenNovel)
                 buf = 'book';
             else if (c.nn)
                 buf = c.actualn;
@@ -4814,7 +4819,7 @@ async function doname_base(obj, doname_flags) {
     if (cknown
         && ((otyp === BAG_OF_TRICKS || otyp === HORN_OF_PLENTY)
             ? ((obj.spe | 0) === 0 && !known)
-            : ((ext.Is_container(obj) || otyp === STATUE) && !has_contents && ext.obj(obj)?.holds !== false)))
+            : ((ext.Is_container(obj) || otyp === STATUE) && !has_contents && modType?.holds !== false)))
         prefix += 'empty ';
 
     /* C:1321-1348 — the BUC word. */
@@ -5225,21 +5230,21 @@ function _xname_flags_body(obj, cxn_flags, side_effects) {
         /* C:960-994 — end-of-game disclosure text, keyed on o_id (zeroed by
          * minimal_xname so it is skipped there).
          * T_SHIRT " with text" and CANDY_BAR " labeled" follow (C:983-990). */
-        if (buf.length < 175) { // C:966: only disclose when buffer space remains.
-        if (game.program_state?.gameover && obj.o_id && c.typ === 136) {
+        if (buf.length < 175 && !obj.mod_id) {
+        if (game.program_state?.gameover && obj.o_id && (obj.otyp | 0) === 136) {
             const motif = (((obj.o_id | 0) ^ ((game.u?.ubirthday ?? 0) | 0)) >>> 0)
                 % HAWAIIAN_MOTIFS_XN.length;
             buf += ` with ${an(HAWAIIAN_MOTIFS_XN[motif])} motif`;
         }
         if (game.program_state?.gameover && obj.o_id
-            && c.typ === ALCHEMY_SMOCK) {
+            && (obj.otyp | 0) === ALCHEMY_SMOCK) {
             buf += ` with text "${apron_text(obj)}"`;
         }
 
-        if (game.program_state?.gameover && obj.o_id && c.typ === 137) {
+        if (game.program_state?.gameover && obj.o_id && (obj.otyp | 0) === 137) {
             buf += ` with text "${tshirt_text(obj)}"`;
         }
-        if (game.program_state?.gameover && obj.o_id && c.typ === 288) {
+        if (game.program_state?.gameover && obj.o_id && (obj.otyp | 0) === 288) {
             const lbl = candy_wrapper_text(obj);
             if (lbl) buf += ` labeled "${lbl}"`;
         }

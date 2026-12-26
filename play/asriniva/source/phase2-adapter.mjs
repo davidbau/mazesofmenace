@@ -200,7 +200,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     }
     const conductMarks = new Set();
     let position = -1, timeline = '', branchStart = null;
-    let opened, phase, keys = '', nextKey = 0;
+    let opened, phase, terminalView, keys = '', nextKey = 0;
     let closed = false, cancelled = false, files;
     // Both the selected history point and the live game can change on navigation.
     const activeEnv = () => opened?.program.environment;
@@ -895,6 +895,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             else editorFrames = undefined;
         }
         if (phase === 'command') commitCommandBoundary(env, point, view, rng);
+        else if (phase === 'terminal') terminalView = {phase, turn, frame};
         return observe(view);
     }
 
@@ -1055,8 +1056,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         observation,
         session: sessionHandle({
             step(key) {
-                if (phase === 'terminal') throw Error('NetHack session has ended');
+                if (closed) throw Error('NetHack session has ended');
                 if (typeof key !== 'string' || key.length !== 1) throw TypeError('Expected one key');
+                if (phase === 'terminal') return observe(terminalView);
                 // Dismissing a post-cancel message can replay the same move.
                 if (phase === 'command') cancelled = false;
                 const tip = current();
@@ -1114,7 +1116,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 discardRuntime();
                 checkpoints.clear();
                 history.length = pendingSpaces.length = journal.length = 0;
-                spareGame = redoRuntime = pendingModuleRestore = retry = moduleScope = undefined;
+                spareGame = redoRuntime = pendingModuleRestore = retry = moduleScope = terminalView = undefined;
             }
         })
     };

@@ -1,17 +1,11 @@
-// Phase II runs one live game per module graph. openSession closes its
-// predecessor, starts NetHack and returns the first observation. Each step
-// supplies one key and waits for the next readKey or termination. A prompt
-// can be part of a command, so history records only settled command boundaries.
-
 let NethackGame, moveloop_core, getRngLog;
 import { game } from './js/gstate.js';
 import { GameDisplay } from './js/game_display.js';
 import { frameTextUtf8 } from './js/frame_utf8.js';
 import { DEC_TO_UNICODE } from './js/terminal.js';
-// Ordinary play does not need the portable-save schema and codecs.
 let livesnap;
 const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
-import { ext_configure, ExtensionError, captureState, applyState, resetState, stateRoot } from './js/runtime.js';
+import { ext_configure, ExtensionError, resetState, stateRoot } from './js/runtime.js';
 import { UndoHistory, historyRequested, clearHistoryRequest } from './js/undo.js';
 
 let liveSession = null;
@@ -19,49 +13,40 @@ let liveSession = null;
 export const createSession = (config, context = {}) =>
     openSession(config, context);
 
-// Refuse an incompatible record before closing the live session: each of
-// its config.jsModules must be configured, in the same order and with the
-// same bytes (modules it leaves out stay listed but disabled), and its other
-// launch settings must match (config.historyLimit is never saved).
 export async function importLivesnap(record, config, context = {}) {
     config ??= record?.config;
-    (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
+    (await loadLivesnap()).preflightEnvelopeAndConfigBeforeClose(record, config);
     const { session, observation } = await openSession(config, context, record);
     return { session, observation: { ...observation, rng: [], animationFrames: [] } };
 }
 
 async function openSession(config, context, record = null) {
     ({ NethackGame, moveloop_core, getRngLog } = await import('./js/jsmain.js'));
-    await liveSession?.close();   // the port holds one game per module graph
+    await liveSession?.close();
     const session = liveSession = new Session(config, context.storage, record);
     await session.advance();
-    // Fresh games can report a terminal screen for a port failure. An
-    // import must complete before we can expose the saved game.
     if (record ? session.crash : session.crash instanceof ExtensionError) throw session.crash;
     return { session, observation: session.history.settle(session.observe(), session.storage) };
 }
 
-const ROWS = 24, COLS = 80, MIN_PAINTED_SKIP = 5;
+const ROWS = 24, COLS = 80, MIN_FILLED_SKIP_COLS = 5;
 const CSI = /\x1b\[([\d;]*)(.)/y;
-const SGR_ATTR = { 1: 2, 4: 4, 7: 1 }; // bold, underline, inverse
-// Carry the 16 ANSI colours and the default in the per-row style state.
-// Expose the default colour as 'default' on output.
+const SGR_RESET_ALL = 0, SGR_DEFAULT_FG = 39;
+const SGR_ATTR = { 1: 2, 4: 4, 7: 1 };
 const DEFAULT_COLOR = 16;
 const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
-
-// The port keeps the terminal as text: rows separated by '\n', SGR colour and
-// attribute changes, ESC[nC to skip columns, and SO/SI around DECgraphics bytes.
-// Decoded screens are immutable, so observations and history can share their rows.
 const BLANK_ROW = Object.freeze(Array(COLS).fill(BLANK_CELL));
+
 function styledCell(ch, color, attr) {
     if (ch === ' ' && color === DEFAULT_COLOR && !attr) return BLANK_CELL;
     if (color === DEFAULT_COLOR) color = 'default';
     return Object.freeze({ ch, color, attr });
 }
 
-function decodeRow(line, style) {
-    if (!line) return { cells: BLANK_ROW, style };
-    let { color, attr, graphics } = style;
+function decodeRow(line, startStyle) {
+    const carryStyleAcrossEmptyRow = startStyle;
+    if (!line) return { cells: BLANK_ROW, endStyle: carryStyleAcrossEmptyRow };
+    let { color, attr, graphics } = startStyle;
     const text = frameTextUtf8(line);
     const cells = Array(COLS).fill(BLANK_CELL);
     let col = 0;
@@ -77,16 +62,16 @@ function decodeRow(line, style) {
             if (match) {
                 const [, params, final] = match;
                 if (final === 'C') {
-                    // The recorder writes five or more blanks as one skip, keeping their
-                    // colour and attributes; a shorter skip passes over unpainted cells.
-                    const end = Math.min(col + (Number(params) || 1), COLS);
-                    if (end - col >= MIN_PAINTED_SKIP) cells.fill(styledCell(' ', color, attr), col, end);
-                    col = end;
-                }
-                else if (final === 'm') for (const part of params.split(';')) {
-                    const code = Number(part); // An empty SGR parameter also means reset.
-                    if (!code) { color = DEFAULT_COLOR; attr = 0; }
-                    else if (code === 39) color = DEFAULT_COLOR;
+                    const advanceCols = Number(params) || 1;
+                    const clampedEnd = Math.min(col + advanceCols, COLS);
+                    const filledSkippedCols = clampedEnd - col;
+                    if (filledSkippedCols >= MIN_FILLED_SKIP_COLS) cells.fill(styledCell(' ', color, attr), col, clampedEnd);
+                    col = clampedEnd;
+                } else if (final === 'm') for (const independentCodeText of params.split(';')) {
+                    const code = Number(independentCodeText);
+                    const onlyZeroResetsAttr = code === SGR_RESET_ALL;
+                    if (onlyZeroResetsAttr) { color = DEFAULT_COLOR; attr = 0; }
+                    else if (code === SGR_DEFAULT_FG) color = DEFAULT_COLOR;
                     else if (code >= 30 && code <= 37) color = code - 30;
                     else if (code >= 90 && code <= 97) color = code - 82;
                     else attr |= SGR_ATTR[code] ?? 0;
@@ -94,7 +79,6 @@ function decodeRow(line, style) {
                 i = CSI.lastIndex - 1;
                 continue;
             }
-            // An incomplete escape occupies one cell like any other byte.
         }
         let shown = text[i];
         if (codePoint > 0xffff) shown += text[++i];
@@ -102,83 +86,53 @@ function decodeRow(line, style) {
         if (col < COLS) cells[col] = styledCell(shown, color, attr);
         col++;
     }
-    if (color !== style.color || attr !== style.attr || graphics !== style.graphics)
-        style = { color, attr, graphics };
-    return { cells: Object.freeze(cells), style };
+    const endStyle = (color !== startStyle.color || attr !== startStyle.attr || graphics !== startStyle.graphics)
+        ? { color, attr, graphics } : startStyle;
+    return { cells: Object.freeze(cells), endStyle };
 }
 
 const PLAIN_STYLE = { color: DEFAULT_COLOR, attr: 0, graphics: false };
 const previousRows = [];
+
 function decodeScreen(text, cursor) {
     const lines = text.split('\n'), cells = Array(ROWS);
-    let style = PLAIN_STYLE;
+    let rowStyle = PLAIN_STYLE;
     for (let r = 0; r < ROWS; r++) {
         const line = lines[r] ?? '';
-        if (previousRows[r]?.line !== line || previousRows[r].start !== style)
-            previousRows[r] = { line, start: style, ...decodeRow(line, style) };
-        ({ cells: cells[r], style } = previousRows[r]);
+        let cached = previousRows[r];
+        if (cached?.line !== line || cached.startStyle !== rowStyle) {
+            const decoded = decodeRow(line, rowStyle);
+            cached = previousRows[r] = { line, startStyle: rowStyle, cells: decoded.cells, endStyle: decoded.endStyle };
+        }
+        cells[r] = cached.cells;
+        rowStyle = cached.endStyle;
     }
-    // The cursor can move without changing the grid, even beyond the last row.
     const row = cursor?.[1] | 0, col = cursor?.[0] | 0;
     return Object.freeze({ cells: Object.freeze(cells), cursor: Object.freeze({ row, col, visible: true }) });
 }
 
 class Session {
-    observe() {
-        const animationFrames = this.nhGame._animByStep.flatMap(frames =>
-            frames.map(({ screen, cursor }) => decodeScreen(screen, cursor)));
-        const { text, cursor } = this.trimCapture();
-        const log = getRngLog();
-        const rng = [];
-        // Deferred paging can run ahead of C's blocking more(). Report those
-        // draws only after the page is dismissed (tty/topl.c:274).
-        const end = Math.max(this.rngSeen, Math.min(log.length, game._moreRngMark ?? log.length));
-        // Discard trace payloads after observation; keep canonical calls for direct readers.
-        for (let i = this.rngSeen; i < end; i++) {
-            if (GAMEPLAY_RNG_CALL.test(log[i])) rng.push(log[i]);
-            else log[i] = '^';
-        }
-        this.rngSeen = end;
-        // 'terminal' once nh_terminate() has fired (no further input).
-        // 'command'  while the parser is parked for the first key of a
-        //            new command (readchar_core clears command_boundary
-        //            as soon as it reads that key).
-        // 'prompt'   mid-command: menu, yn, count prompt, getlin, --More--.
-        const phase = this.ended ? 'terminal'
-            : game.program_state?.command_boundary ? 'command' : 'prompt';
-        // Livesnap move counters can exceed the signed 32-bit range.
-        const turn = Math.max(game._moreMoves ?? game.moves ?? 0, 0);
-        return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
-    }
-
     async step(key) {
         if (liveSession !== this) throw new Error('phase2-adapter: this session is closed');
         const { history } = this;
-        // Once the game reaches phase 'terminal', keys (^Z included) do nothing.
         if (this.ended || String(key) === '') return this.observe();
-        const code = String(key).charCodeAt(0) & 0xff;
-        // ^Z (or ^Y with number_pad:-1) at a boundary, with any count typed
-        // before it, undoes without reaching the game.
-        const undoMoves = history.rawUndoMoves(code);
+        const firstCharLowByte = String(key).charCodeAt(0) & 0xff;
+        const undoMoves = history.rawUndoMoves(firstCharLowByte);
         let observation;
         if (undoMoves) {
             observation = history.seek(-undoMoves);
         } else {
-            // The first key delivered to the game ends immediate re-export.
             if (game._importedPresentation?.messageWindow) game._topl_show_only = null;
             game._importedPresentation = null;
             history.beforeGameKey();
-            await this.advance(code);
+            await this.advance(firstCharLowByte);
             observation = history.settle(this.observe(), this.storage);
         }
-        // Both raw and extended seeks finish here. Restore before returning
-        // so the next step or export always starts with a live parser.
         if (!history.live) await this.restoreCheckpoint();
         return observation;
     }
 
     async exportLivesnap() {
-        // Export reads the selected point without committing it or discarding redo.
         if (!this.history.atCommandBoundary) throw new Error('phase2-adapter: not at a command boundary');
         const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
         const record = (await loadLivesnap()).exportPortableSave(this.config, topLine);
@@ -187,8 +141,57 @@ class Session {
         return record;
     }
 
-    // Leave no module-level state behind: the next createSession or
-    // importLivesnap in this process starts from the pristine game roots.
+    async play() {
+        try {
+            const { history } = this;
+            if (history.live) await this.bootstrap();
+            else await moveloop_core(true);
+            game._captureUndo = () => {
+                history.captureFullGameSnapshot(this.finishImportAtPrompt);
+            };
+            for (;;) {
+                if (history.live && history.requestedSeek !== null) {
+                    game.program_state.command_boundary = true;
+                    await this.display.readKey();
+                }
+                await moveloop_core(false, history.live && historyRequested());
+            }
+        } catch (error) {
+            const expected = this.unwinding || String(error?.message).startsWith('nh_terminate: ');
+            const crashThrownOnlyDuringOpenSession = !expected;
+            if (crashThrownOnlyDuringOpenSession) this.crash = error;
+        }
+        this.ended = !this.unwinding;
+    }
+
+    observe() {
+        const animationFrames = this.nhGame._animByStep.flatMap(frames =>
+            frames.map(({ screen, cursor }) => decodeScreen(screen, cursor)));
+        const { text, cursor } = this.trimCapture();
+        const log = getRngLog();
+        const rng = [];
+        const end = Math.max(this.rngSeen, Math.min(log.length, game._moreRngMark ?? log.length));
+        for (let i = this.rngSeen; i < end; i++) {
+            if (GAMEPLAY_RNG_CALL.test(log[i])) rng.push(log[i]);
+            else log[i] = '^';
+        }
+        this.rngSeen = end;
+        const phase = this.ended ? 'terminal'
+            : game.program_state?.command_boundary ? 'command' : 'prompt';
+        const turn = Math.max(game._moreMoves ?? game.moves ?? 0, 0);
+        return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
+    }
+
+    async restoreCheckpoint() {
+        await this.unwindParser();
+        this.finishImportAtPrompt = this.history.restoreFullGameSnapshot();
+        await this.advance();
+        clearHistoryRequest();
+        this.rngSeen = getRngLog().length;
+        this.trimCapture();
+        this.history.live = true;
+    }
+
     async close() {
         if (liveSession !== this) return;
         liveSession = null;
@@ -200,13 +203,9 @@ class Session {
         clearHistoryRequest();
         resetState();
         this.nhGame = this.display = this.storage = this.awaitedKey = this.finishImportAtPrompt = null;
-        // End the microtask chain so pending garbage collection can finish between games.
         await new Promise(resolve => setTimeout(resolve, 0));
     }
 
-    // With a Livesnap `record`, the game is first built as a new game of the
-    // record's character, acknowledging its own startup messages with Enter, and
-    // then overwritten from the record (js/livesnap.js importPortableSave).
     constructor(config, storage, record = null) {
         this.config = config;
         this.record = record;
@@ -222,37 +221,28 @@ class Session {
             playChargen: !record,
             beforeChargen: record && (() => livesnap.prepareSavedCharacterWithoutPrompts(record)),
         });
-        // observe() consumes the canonical log directly, without per-input log copies.
         this.nhGame._captureRngSlices = false;
         const display = new GameDisplay(null);
-        // The game asks for every key here.  While it is being unwound the answer is
-        // the one a replay that ran out of keys gets, which ends its call chain.
         display.readKey = () => new Promise((resolve, reject) => {
             if (this.unwinding) return reject(new Error(END_OF_INPUT));
             if (this.building) return resolve(10);
             this.awaitedKey = { resolve, reject };
             this.parked();
         });
-        // C emits tty input boundaries even when the fuzzer supplies the answer.
         display.readFuzzerKey = display.readKey;
         this.display = this.nhGame._pendingDisplay = display;
-        // Even an imported session starts with zero moves. Its first
-        // command observation becomes point zero, with the saved options.
-        this.history = new UndoHistory(config.historyLimit);   // 1..250 moves, default 100
+        const freshUndoHistoryWithoutPriorPoints = new UndoHistory(config.historyLimit);
+        this.history = freshUndoHistoryWithoutPriorPoints;
         this.rngSeen = 0;
         this.ended = false;
     }
 
-    // Wait for the next input prompt or termination. Without a key, start
-    // the game loop from the initial config or the selected checkpoint.
     async advance(code) {
         const parked = new Promise(resolve => { this.parked = resolve; });
         if (code === undefined) {
             this.running = this.play();
-            // One termination handler per game loop, independent of key count.
             this.running.then(() => this.parked());
         } else {
-            // NetHack's tty reads Enter as LF.
             this.awaitedKey.resolve(code === 0x0d ? 0x0a : code);
         }
         await parked;
@@ -260,59 +250,15 @@ class Session {
         this.finishImportAtPrompt = null;
     }
 
-    async play() {
-        try {
-            const { history } = this;
-            if (history.live) await this.bootstrap();
-            else await moveloop_core(true);
-            // The parser also enters here during a seek. Preserve the chosen
-            // checkpoint until its first input wait has been restored.
-            game._captureUndo = () => {
-                if (history.live) history.frame = { state: captureState(), finishImportAtPrompt: this.finishImportAtPrompt };
-            };
-            for (;;) {
-                // Also guard the first command completed after a restore.
-                // #undo, #redo, and a cancelled '#' with a redo tail seek immediately
-                // without entering the next moveloop_core() (which could fire deferred
-                // prompts like resume_wish before returning to parse()).
-                if (history.live && history.requestedSeek !== null) {
-                    game.program_state.command_boundary = true;
-                    await this.display.readKey();
-                }
-                // A cancelled '#' without a redo tail joins the previous move.
-                // Keep its post-cancel screen, but leave any deferred wish for
-                // the next actual move, just as at an imported command boundary.
-                await moveloop_core(false, history.live && historyRequested());
-            }
-        } catch (error) {
-            // NetHack leaves through nh_terminate(); anything else is a defect in the
-            // port, kept for diagnosis while the session reports the screen it reached.
-            const expected = this.unwinding || String(error?.message).startsWith('nh_terminate: ');
-            if (!expected) this.crash = error;
-        }
-        this.ended = !this.unwinding;
-    }
-
-    // A new game, or the record's game put in place of a new one.  What that
-    // build drew and printed is forgotten; the record's PRNG states go in once
-    // the game loop has reached the command prompt. Bootstrap draws must
-    // neither change the saved streams nor appear in the first observation.
     async bootstrap() {
         this.building = !!this.record;
         await this.nhGame.start();
         if (!this.record) return;
-        // The bootstrap game may restore and remove a save file that the exporting
-        // game still had. An import leaves the supplied storage as it was given.
         if (this.storage?.position) { this.storage.seek(0); this.storage.discardRedo(); }
         const finishImport = await livesnap.importPortableSave(this.record);
-        // Re-entry can repaint the map and status. Keep the supplied presentation
-        // for an immediate re-export, with the pending message as displayed.
-        // The first key sent to the engine releases these overrides.
         const presentation = structuredClone(this.record.game.parts.presentation);
         game._importedPresentation = presentation;
-        // Restored message rows are already displayed. They owe no new more().
         game._topl_show_only = game._pending_message;
-        // restoreMessageHistory derives a nonempty line only from currentMessages.
         if (game._pending_message)
             presentation.messageWindow.currentMessages = [game._pending_message];
         this.nhGame._beforeChargen = this.record = null;
@@ -331,7 +277,6 @@ class Session {
         this.trimCapture(true);
     }
 
-    // Abandon the game's call chain where it waits for a key.
     async unwindParser() {
         this.unwinding = true;
         this.awaitedKey?.reject(new Error(END_OF_INPUT));
@@ -339,15 +284,10 @@ class Session {
         this.unwinding = false;
     }
 
-    // Retain only the latest captured screen/cursor (jsmain.js reads _cursors.at(-1))
-    // so long sessions and repeated seeks do not retain every keystroke.
-    // Imported games also discard the bootstrap's last frame.
     trimCapture(reset = false) {
         const { _screens, _cursors, _blankFrames, _animByStep } = this.nhGame;
-        // Blank terminals have a cursor but no entry in _screens.
         const blank = _blankFrames.at(-1);
         const isBlank = !reset && blank?.at === _screens.length;
-        // Drop earlier captures in place. On reset, discard the last one too.
         for (const list of [_screens, _cursors])
             list.splice(0, reset ? list.length : list.length - 1);
         _blankFrames.length = _animByStep.length = 0;
@@ -357,36 +297,11 @@ class Session {
         }
         return { text: _screens.at(-1) ?? '', cursor: _cursors.at(-1) };
     }
-
-    // The suspended parser still owns references into the old game. Let its
-    // finally blocks run before applyState refills the shared roots. Keep
-    // history.live false through re-entry so parse cannot replace the
-    // checkpoint we just selected.
-    async restoreCheckpoint() {
-        const { state, finishImportAtPrompt } = this.history.point.frame;
-        await this.unwindParser();
-        applyState(state);
-        this.finishImportAtPrompt = finishImportAtPrompt;
-        await this.advance();
-        clearHistoryRequest();
-        this.rngSeen = getRngLog().length;
-        this.trimCapture();
-        this.history.live = true;
-    }
-
 }
 
-// The canonical PRNG log entries an observation reports (README, `rng`). The
-// engine logs rn1 as its inner rn2, d(n,x) as one roll, and rne/rnl/rnz
-// after their inner draws; display-only draws (rn2_on_display_rng) are
-// never logged. Anything else in the log is a trace annotation.
 const GAMEPLAY_RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
-// The message the port's replay path uses, and tolerates, when its keys run out.
 const END_OF_INPUT = 'Input queue empty';
 
-// Two things outside `game` change as a game is played and go back with it: what
-// NethackGame carries from one terminal capture to the next, and the host's
-// storage, kept as the position in its reversible write journal.
 stateRoot(() => liveSession && {
     keysRead: liveSession.nhGame._nhgetchCount,
     rngLogIndex: liveSession.nhGame._lastRngIdx,
@@ -398,8 +313,6 @@ stateRoot(() => liveSession && {
     liveSession.storage?.seek(saved.storagePosition);
 });
 
-// Each checkpoint stores just the write position. Keep the values on both
-// sides of that position available until a new write or command branches.
 function journalUndoStorage(storage) {
     const journal = [];
     let position = 0;
@@ -409,8 +322,6 @@ function journalUndoStorage(storage) {
         journal.length = position;
         position = journal.push([key, previous]);
     };
-    // Crossing a write swaps the file with its saved value. Crossing it again
-    // redoes it, without running gameplay or retaining a second file copy.
     const swap = index => {
         const entry = journal[index];
         const [key, previous] = entry;

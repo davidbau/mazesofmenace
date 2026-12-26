@@ -5,6 +5,8 @@ import { game } from './gstate.js';
 import { rn2 } from './rnd.js';
 import { match_maptyps, random_wdir } from './sp_lev.js';
 
+const POINT_STORED_OFFSET = 1;
+
 /** C ref: selvar.c set_selection_floodfillchk — module-global setter
  *  (mirrors set_ok_location_func in sp_lev_loc.js). */
 let _selection_floodfillchk = null;
@@ -57,7 +59,7 @@ export function selection_free(sel, freesel) {
 export function selection_clear(sel, val) {
     /* (void) memset(sel->map, 1 + val, (COLNO * ROWNO)); */
     for (let i = 0; i < COLNO * ROWNO; i++) {
-        sel.map[i] = 1 + val;
+        sel.map[i] = POINT_STORED_OFFSET + val;
     }
     if (val) {
         sel.bounds.lx = 0;
@@ -189,7 +191,8 @@ export function selection_getpoint(x, y, sel) {
         return 0;
     if (x < 0 || y < 0 || x >= sel.wid || y >= sel.hei)
         return 0;
-    return sel.map[sel.wid * y + x] - 1;
+    const decodedPointAfterClear = sel.map[sel.wid * y + x] - POINT_STORED_OFFSET;
+    return decodedPointAfterClear;
 }
 
 export function selection_recalc_bounds(sel) {

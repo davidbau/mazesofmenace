@@ -47,7 +47,7 @@ const lockAttempt = {
         };
     },
 };
-const REPEAT_KINDS = ["key", "command", "direction", "user input", "integer"];
+const REPEAT_COMMAND_ENTRY_KINDS = ["key", "command", "direction", "user input", "integer"];
 /** One node of the saved command queue that the repeat command replays. */
 const repeatEntry = {
     enc: node => [
@@ -58,7 +58,7 @@ const repeatEntry = {
         () => ({ kind: 'integer', value: node.intval }),
     ][node.typ](),
     dec: ({ kind, character, command, direction, value }, ctx) => ({
-        typ: REPEAT_KINDS.indexOf(kind), key: character?.charCodeAt(0),
+        typ: REPEAT_COMMAND_ENTRY_KINDS.indexOf(kind), key: character?.charCodeAt(0),
         ec_entry: command && ctx.command(command),
         dirx: direction?.dx, diry: direction?.dy, dirz: direction?.dz,
         intval: value, next: null,
@@ -168,7 +168,7 @@ export const COMMAND_CONTEXT = [
         novel: C.record({
             object: ["id", C.idOrNull("object"), null],
             passageCount: ["count", C.int],
-            passageIndices: ["", C.countedList('pasg', 'count', C.same), []],
+            passageIndices: ["", C.sliceToCountOnExport('pasg', 'count', C.same), []],
         }),
         achievementTracking: ["achieveo", C.record({
             minesPrize: ["mines_prize_oid", C.idOrNull("object"), null],

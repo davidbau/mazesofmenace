@@ -279,7 +279,7 @@ export async function doopen_indir(x, y) {
             break;
         }
         set_msg_xy(cx, cy);   /* C lock.c:874 */
-        report(DOOR_STATE[loc.doormask] ?? 'is_locked');
+        report(DOOR_UNLOCKED_STATE[loc.doormask] ?? 'is_locked');
         await pline(`This door${mesg}.`);
         /* C lock.c:875-894 — the autounlock follow-up:
          *     if (locked && flags.autounlock) {
@@ -681,10 +681,11 @@ function _Role_if_rogue() {
  *   - else → "picking the lock" */
 // door_message: the action a door's state gives when it stops a command,
 // and what a finished lock_action() did.
-const DOOR_STATE = { [D_NODOOR]: 'is_doorway', [D_ISOPEN]: 'is_open', [D_BROKEN]: 'is_broken' };
-const PICK_DONE = { locking: 'locked', unlocking: 'unlocked', picking: 'picked' };
-// Arm door_message for the next picklock() line when the lock is a door's.
+const DOOR_UNLOCKED_STATE = { [D_NODOOR]: 'is_doorway', [D_ISOPEN]: 'is_open', [D_BROKEN]: 'is_broken' };
+const PICK_SUCCESS_BY_VERB = { locking: 'locked', unlocking: 'unlocked', picking: 'picked' };
 const pick_door = (action) => ext.door(game.xlock.door?.x, game.xlock.door?.y, action, 'lock');
+
+const forgetInterruptedForcelockDoor = (forcelockState) => { forcelockState.door = null; };
 
 function lock_action() {
     const x = game.xlock || {};
@@ -771,7 +772,7 @@ export async function picklock() {
             x.usedtime = 0; return 0; /* C: you moved */
         }
         const mask = door.doormask | 0;
-        if (DOOR_STATE[mask]) pick_door(DOOR_STATE[mask]);
+        if (DOOR_UNLOCKED_STATE[mask]) pick_door(DOOR_UNLOCKED_STATE[mask]);
         if (mask === D_NODOOR) { await pline('This doorway has no door.'); x.usedtime = 0; return 0; }
         if (mask === D_ISOPEN) { await pline('You cannot lock an open door.'); x.usedtime = 0; return 0; }
         if (mask === D_BROKEN) { await pline('This door is broken.'); x.usedtime = 0; return 0; }
@@ -821,7 +822,8 @@ export async function picklock() {
         x.usedtime = 0; return 0;
     }
     /* C lock.c:138 — success path. */
-    pick_door(PICK_DONE[lock_action().split(' ')[0]]);
+    const [pickVerb] = lock_action().split(' ');
+    pick_door(PICK_SUCCESS_BY_VERB[pickVerb]);
     await pline(`You succeed in ${lock_action()}.`);
     if (x.door) {
         const door = g.level?.at?.(x.door.x, x.door.y) ?? null;
@@ -1119,7 +1121,7 @@ export async function doforce() {
         g._forceMsgs = [];
         g._forceMsgBotls = [];
         x.box = otmp;
-        x.door = null;
+        forgetInterruptedForcelockDoor(x);
         x.chance = (WEAPON_WLDAM[uwep.otyp | 0] | 0) * 2; /* objects[uwep].oc_wldam * 2 */
         x.picktyp = picktyp;
         x.magic_key = false;
@@ -1309,19 +1311,19 @@ export async function pick_lock(pick, rx, ry, container) {
             if (autounlock && !await _touch_lock_pick(pick)) return PICKLOCK_DID_SOMETHING;
             if (await ext.pick_lock(dummypick ? null : pick, cx, cy, otmp) === false) return PICKLOCK_DID_NOTHING;
             /* C lock.c:520-532 — chance computation (faithful constants). */
-            let ch;
+            let successChance;
             const dex = acurr(u, A_DEX);
             switch (picktyp) {
-                case CREDIT_CARD_OTYP: ch = dex + 20 * (_Role_if_rogue() ? 1 : 0); break;
-                case LOCK_PICK_OTYP:   ch = 4 * dex + 25 * (_Role_if_rogue() ? 1 : 0); break;
-                case SKELETON_KEY_OTYP: ch = 75 + dex; break;
-                default: ch = 0;
+                case CREDIT_CARD_OTYP: successChance = dex + 20 * (_Role_if_rogue() ? 1 : 0); break;
+                case LOCK_PICK_OTYP:   successChance = 4 * dex + 25 * (_Role_if_rogue() ? 1 : 0); break;
+                case SKELETON_KEY_OTYP: successChance = 75 + dex; break;
+                default: successChance = 0;
             }
-            if (otmp.cursed) ch = Math.trunc(ch / 2);
+            if (otmp.cursed) successChance = Math.trunc(successChance / 2);
             x.box = otmp;
-            x.door = null;
+            forgetInterruptedForcelockDoor(x);
             x.picktyp = picktyp;
-            x.chance = ch;
+            x.chance = successChance;
             x.usedtime = 0;
             x.magic_key = is_magic_key_hero(pick);
             c = 'y';
@@ -1378,7 +1380,7 @@ export async function pick_lock(pick, rx, ry, container) {
     }
     const mask = door.doormask | 0;
     /* C lock.c:594-603 — door state switch. */
-    if (DOOR_STATE[mask]) report(DOOR_STATE[mask]);
+    if (DOOR_UNLOCKED_STATE[mask]) report(DOOR_UNLOCKED_STATE[mask]);
     if (mask === D_NODOOR) { await pline('This doorway has no door.'); return PICKLOCK_LEARNED_SOMETHING; }
     if (mask === D_ISOPEN) { await pline('You cannot lock an open door.'); return PICKLOCK_LEARNED_SOMETHING; }
     if (mask === D_BROKEN) { await pline('This door is broken.'); return PICKLOCK_LEARNED_SOMETHING; }
@@ -1415,17 +1417,17 @@ export async function pick_lock(pick, rx, ry, container) {
     if (await ext.pick_lock(dummypick ? null : pick, cx, cy) === false) return PICKLOCK_DID_NOTHING;
     /* C lock.c:638-657 — chance computation. */
     const dex = acurr(u, A_DEX);
-    let ch;
+    let successChance;
     switch (picktyp) {
-        case CREDIT_CARD_OTYP: ch = 2 * dex + 20 * (_Role_if_rogue() ? 1 : 0); break;
-        case LOCK_PICK_OTYP:   ch = 3 * dex + 30 * (_Role_if_rogue() ? 1 : 0); break;
-        case SKELETON_KEY_OTYP: ch = 70 + dex; break;
-        default: ch = 0;
+        case CREDIT_CARD_OTYP: successChance = 2 * dex + 20 * (_Role_if_rogue() ? 1 : 0); break;
+        case LOCK_PICK_OTYP:   successChance = 3 * dex + 30 * (_Role_if_rogue() ? 1 : 0); break;
+        case SKELETON_KEY_OTYP: successChance = 70 + dex; break;
+        default: successChance = 0;
     }
     x.box = null;
     x.door = { x: cx, y: cy };
     x.picktyp = picktyp;
-    x.chance = ch;
+    x.chance = successChance;
     /* C lock.c:651 — gx.xlock.magic_key = is_magic_key(&gy.youmonst, pick);
      * picklock() reads it to decide whether a trapped lock is DETECTED
      * (lock.c:103) rather than sprung. */

@@ -24,9 +24,15 @@ const gameLog = C.listOf(C.record({
 }));
 
 /** The facts of 12.2 beside the message ring: one-time notices given, message cooldowns, and what the last message was about. */
+const LAST_MESSAGE_KINDS = [
+    "none", "one item here", "tower of flame", "caught in explosion",
+    "enveloped in gas", "object glows", "object name only", "okay do not die",
+    "back on ground", "growl", "hide under", "monster removes item",
+    "not a specific message",
+];
 export const HISTORY = C.fields({
     repeatSuppressionMessage: ["_prevmsg", C.nativeText, ""],
-    lastMessageKind: ["iflags.last_msg", C.choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"]), "none"],
+    lastMessageKind: ["iflags.last_msg", C.choice(LAST_MESSAGE_KINDS), "none"],
     lastHidingMonster: ["l.last_hider", C.idOrNull("monster"), null],
     whatDoesIntroShown: ["_whatdoes_once", C.bool],
     versionInformationInitialized: ["", { enc: Lua.lua_version_known, dec: wire => { if (wire) Lua.get_lua_version(); } }, false],
@@ -45,38 +51,20 @@ export const HISTORY = C.fields({
 });
 
 /** 12.2: the ^P ring, gt.toplines (not yet in the ring) and the game log. */
-const HIGH_BIT_LEAD = /^[\x0e\x0f]([\s\S])\x0f/;
-const WIRE_HIGH_LEAD = /^([\x80-\xff]) {8}/;
+const FARLOOK_GLYPH_TAG = /^[\x0e\x0f]([\s\S])\x0f/;
+const ENCODED_FARLOOK_GLYPH = /^([\x80-\xff]) {8}/;
 
-function recallText(text, semantic = text, unwrapped = game._getlin_hist?.has(text)) {
-    let wire = semantic.replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(Number(n)));
-    const highLead = HIGH_BIT_LEAD.exec(wire);
-    if (highLead) wire = String.fromCharCode(0x80 | highLead[1].charCodeAt(0)) + wire.slice(highLead[0].length);
-    if (!unwrapped) {
-        const rows = [];
-        while (wire.length >= 80) {
-            let i = wire.lastIndexOf(' ', 79);
-            if (i < 0) i = wire.indexOf(' ');
-            if (i < 0) break;
-            rows.push(wire.slice(0, i));
-            wire = wire.slice(i + 1);
-        }
-        wire = [...rows, wire].join('\n');
-    }
-    wire = highLead ? wire[0] + String(C.nativeText.enc(wire.slice(1))) : C.nativeText.enc(wire);
-    return String(wire) === text ? wire : Object.assign(new String(wire), { bytes: text });
-}
 function decodeRecallText(wire) {
     if (wire?.bytes != null) return wire.bytes;
-    const highLead = WIRE_HIGH_LEAD.exec(wire ?? '');
+    const farlookGlyph = ENCODED_FARLOOK_GLYPH.exec(wire ?? '');
     const isUtf8Symset = game.gs?.symset?.[game.gc?.currentgraphics ?? 0]?.handling === 5;
-    if (!highLead || isUtf8Symset) return C.nativeText.dec(wire);
+    if (!farlookGlyph || isUtf8Symset) return C.nativeText.dec(wire);
     const tag = Display.dec_mode() ? '\x0e' : '\x0f';
-    const ch = String.fromCharCode(highLead[1].charCodeAt(0) & 0x7f);
+    const ch = String.fromCharCode(farlookGlyph[1].charCodeAt(0) & 0x7f);
     return `${tag}${ch}\x0f\x1b[8C${C.nativeText.dec(wire.slice(9))}`;
 }
 const decodeLine = line => ({ ...line, text: decodeRecallText(line.text) });
-const messageEntry = (text, move, semantic) => ({ text: recallText(text, semantic), move: nullableInt64.enc(move) });
+const messageEntry = (text, move, semantic) => ({ text: wrapRecallText(text, semantic), move: nullableInt64.enc(move) });
 
 // A suppressed line may still be waiting to enter history. Put it last
 // before separating the standing message from the bounded ring.
@@ -110,6 +98,26 @@ export function exportMessageHistory(ctx) {
     };
 }
 
+const RECALL_WRAP_COLS = 80;
+function wrapRecallText(text, semantic = text, unwrapped = game._getlin_hist?.has(text)) {
+    let wire = semantic.replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(Number(n)));
+    const farlookGlyph = FARLOOK_GLYPH_TAG.exec(wire);
+    if (farlookGlyph) wire = String.fromCharCode(0x80 | farlookGlyph[1].charCodeAt(0)) + wire.slice(farlookGlyph[0].length);
+    if (!unwrapped) {
+        const rows = [];
+        while (wire.length >= RECALL_WRAP_COLS) {
+            let i = wire.lastIndexOf(' ', RECALL_WRAP_COLS - 1);
+            if (i < 0) i = wire.indexOf(' ');
+            if (i < 0) break;
+            rows.push(wire.slice(0, i));
+            wire = wire.slice(i + 1);
+        }
+        wire = [...rows, wire].join('\n');
+    }
+    wire = farlookGlyph ? wire[0] + String(C.nativeText.enc(wire.slice(1))) : C.nativeText.enc(wire);
+    return String(wire) === text ? wire : Object.assign(new String(wire), { bytes: text });
+}
+
 export function restoreMessageHistory(history, messageWindow, checkpointDisplaced) {
     game._msg_semantics = {};
     game._messageStarts = []; // bootstrap messages have no part in the restored tty stream.
@@ -131,7 +139,7 @@ export function restoreMessageHistory(history, messageWindow, checkpointDisplace
     const longLines = new Set([...checkpointCopied ? [savedMessages[0]] : [], ...lines].map(l => l.text).filter(t => Display._topl_visualLen(t) >= 80));
     const unwrap = s => {
         const flat = s.replace(/\n/g, ' ');
-        return !longLines.has(flat) && String(recallText(flat, flat, false)) === String(recallText(s, s, true)) ? flat : s;
+        return !longLines.has(flat) && String(wrapRecallText(flat, flat, false)) === String(wrapRecallText(s, s, true)) ? flat : s;
     };
     Object.assign(game, {
         _ckptToplSlot: checkpointCopied ? unwrap(savedMessages[0].text) : null,

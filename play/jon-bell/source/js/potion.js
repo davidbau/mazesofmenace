@@ -1188,8 +1188,9 @@ export async function make_stoned(xtime, msg, killedby, killername) {
 // Worn gloves still need their inventory description refreshed.
 export function make_glib(xtime) {
     const pg = _uprop(GLIB);
-    const glib = pg.intrinsic | 0;
-    if (!!glib !== !!xtime)
+    const hadSlipperyFingers = !!(pg.intrinsic | 0);
+    const statusChanged = hadSlipperyFingers !== !!xtime;
+    if (statusChanged)
         SET_BOTL();
     _set_prop_itimeout(pg, xtime);
     /* may change "(being worn)" to "(being worn; slippery)" or vice versa */

@@ -257,9 +257,14 @@ async function _consume_offering(otmp) {
     else
         await pline(`Your sacrifice is consumed in a ${t === A_LAWFUL ? 'flash of light'
                    : t === A_NEUTRAL ? 'plume of smoke' : 'burst of flame'}!`);
-    let carried = false;
-    for (let o = game.invent; o; o = o.nobj) if (o === otmp) { carried = true; break; }
-    if (carried) await useup(otmp);
+    let offeredFromInventory = false;
+    for (let item = game.invent; item; item = item.nobj) {
+        if (item === otmp) {
+            offeredFromInventory = true;
+            break;
+        }
+    }
+    if (offeredFromInventory) await useup(otmp);
     else await useupf(otmp, 1);
     exercise(A_WIS, true);
 }
@@ -455,9 +460,14 @@ async function _sacrifice_your_race(otmp, highaltar, altaralign) {
         _change_luck(-5);
     } else
         adjalign(5);
-    let carried = false;
-    for (let o = game.invent; o; o = o.nobj) if (o === otmp) { carried = true; break; }
-    if (carried) await useup(otmp);
+    let offeredFromInventory = false;
+    for (let item = game.invent; item; item = item.nobj) {
+        if (item === otmp) {
+            offeredFromInventory = true;
+            break;
+        }
+    }
+    if (offeredFromInventory) await useup(otmp);
     else await useupf(otmp, 1);
 }
 

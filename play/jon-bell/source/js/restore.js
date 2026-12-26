@@ -70,8 +70,10 @@ import { TRICKED } from './const.js'; // relocate-fns
 /* C ref: mondata.h:90 hides_under(ptr) — ((ptr)->mflags1 & M1_CONCEAL). */
 const M1_CONCEAL = 0x00000080; /* C monflag.h:101 */
 
-function hides_under(ptr) {
-    return (((ptr?.mflags1) | 0) & M1_CONCEAL) !== 0;
+function restoreHidingUnderObjects(monster) {
+    const canHideUnderObjects = ((monster.data?.mflags1 | 0) & M1_CONCEAL) !== 0;
+    if (canHideUnderObjects && monster.mundetected)
+        hideunder(monster);
 }
 
 function restobjchn_clear_bypass(ochain, shift = 0) {
@@ -179,14 +181,14 @@ function loadfruitchn(head) {
  * In particular, doors added after that last room (for example a niche door)
  * remain in doors[] but fall outside doorindex after a read, just as in C. */
 function rest_rooms(level) {
-    const clearResidents = (room) => {
+    const clearResidentsKeepingSubroomSlots = (room) => {
         room.resident = null;
         for (let i = 0; i < (room.nsubrooms | 0); i++) {
-            clearResidents(room.sbrooms[i]);
+            clearResidentsKeepingSubroomSlots(room.sbrooms[i]);
         }
     };
     for (let i = 0; i < (level.nroom | 0); i++) {
-        clearResidents(level.rooms[i]);
+        clearResidentsKeepingSubroomSlots(level.rooms[i]);
     }
     /* C restore.c:1132-1139 — gd.doorindex is recomputed from the last room
      * rather than restored, because rest_rooms does not carry it. */
@@ -338,8 +340,7 @@ export async function getlev(lev, restoreFloor = null) {
             grid.set(key, mtmp);
             if (mtmp.wormno)
                 await place_wsegs(mtmp, null);
-            if (hides_under(mtmp.data) && mtmp.mundetected)
-                hideunder(mtmp);
+            restoreHidingUnderObjects(mtmp);
         }
 
         /* restore.c:1201-1202 — regenerate monsters while on another level. */
@@ -862,8 +863,7 @@ export async function dorecover(save) {
             delete mon._mapRemoved;
             grid.set(key, mon);
             if (mon.wormno) await place_wsegs(mon, null);
-            if (hides_under(mon.data) && mon.mundetected)
-                hideunder(mon);
+            restoreHidingUnderObjects(mon);
         }
         // C restore.c:1181-1217 finishes this monster before placing the next;
         // a steed skips placement/hiding but still needs shape restoration.

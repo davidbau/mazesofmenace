@@ -52,7 +52,7 @@ import { helpless, s_suffix, wakeup_attack } from './mhitm.js';
 import { Some_Monnam, x_monnam } from './do_name.js';
 import { seemimic } from './mon.js';
 import { hmon, passive_obj, shade_miss } from './uhitm.js';
-import { check_caitiff } from './uhitm.js';
+import { check_caitiff as checkKnightSamuraiConduct } from './uhitm.js';
 import { hits_bars_mu } from './mhitu.js';
 import { is_crackable as is_crackable_bo } from './mklev.js';
 import { add_to_minv, is_flammable, place_object } from './mkobj.js';
@@ -556,7 +556,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
     }
     /* C dothrow.c:1519/1523 — a tethered aklys's range is limited by its cord. */
     const _arw = thrownObj ? autoreturn_weapon(thrownObj) : null;
-    const _tethered_weapon = !!(_arw && (_arw.tethered | 0)
+    const _tetheredAklys = !!(_arw && (_arw.tethered | 0)
                                 && ((_throwWepMask | 0) & W_WEP_C) !== 0);
     /* C dothrow.c:1612-1614 — crossbow range is independent of strength.
      * P_CROSSBOW is 22 (skills.h; js/const.js:2697). */
@@ -619,7 +619,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
         _range = 20; /* you must be giant */
     else if (is_art(thrownObj, _ART_MJOLLNIR))
         _range = Math.trunc((_range + 1) / 2); /* it's heavy */
-    else if (_tethered_weapon)
+    else if (_tetheredAklys)
         _range = Math.min(_range, isqrt(_arw.range | 0));
     else if (thrownObj && thrownObj === u.uball && (u.utrap | 0)
              && (u.utraptype | 0) === TT_INFLOOR)
@@ -683,7 +683,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                 || ((_ol?.typ | 0) === 23 && !!(_ol?.doormask & 0x0c));
         })()));
     if (u.uswallow && u.ustuck) {
-        if (_tethered_weapon)
+        if (_tetheredAklys)
             tmp_at(DISP_TETHER, obj_to_glyph(_landedObj));
         if (_landedObj === u.uball) {
             u.uball.ox = u.uchain.ox = u.ux;
@@ -702,7 +702,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
         /* C zap.c:3862-3867 — a tethered aklys animates as DISP_TETHER, not
          * DISP_FLASH; the glyph it leaves on the last square is the one the
          * player sees while the kill's --More-- is up (dothrow.c:1523). */
-        tmp_at(_tethered_weapon ? DISP_TETHER : DISP_FLASH, obj_to_glyph(thrownObj));
+        tmp_at(_tetheredAklys ? DISP_TETHER : DISP_FLASH, obj_to_glyph(thrownObj));
     }
     /* C dothrow.c:1674 — even a zero-vector throw runs bhit (for example,
      * spitting at yourself); each iteration checks the same square. */
@@ -880,7 +880,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
      * animation up past the bhit walk; throwit ends it itself (dothrow.c:1700,
      * 1711, 1748). */
     game.bhitpos = (game.gb ||= {}).bhitpos = { x: _lx, y: _ly };
-    if (_throwAnim && !_tethered_weapon)
+    if (_throwAnim && !_tetheredAklys)
         tmp_at(DISP_END, 0);
     await _transient_light_cleanup(); /* zap.c:4135-4136 */
     /* C dothrow.c:1678-1680 — after bhit() (so u.ux/u.uy are correct) the
@@ -892,7 +892,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
     let _objGone = _boomerangGone || _barsGone;
     // Bars and monster hits end the walk on separate paths. Losing the object there
     // rules out the later return attempt, so only one path releases it.
-    if (_barsGone && _tethered_weapon) await tether_comes_off();
+    if (_barsGone && _tetheredAklys) await tether_comes_off();
     if (_hitMon && _landedObj) {
         /* C zap.c:3874-3877: bhit leaves gb.bhitpos at the impact square.
          * passive_obj's erode_obj uses that position for visibility
@@ -928,7 +928,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                 return { thrownObj, throwResultMsg, early: true };
             }
             _objGone = !game.thrownobj;
-            if (_objGone && _tethered_weapon)
+            if (_objGone && _tetheredAklys)
                 await tether_comes_off();
             /* C keeps gt.thrownobj set when the missile survives the hit:
              * the returning-missile tail (dothrow.c:1708) keys on it. */
@@ -964,13 +964,12 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
     /* A swallowed hero keeps returning_missile for a thrown boomerang too (the
      * boomhit arm needs !uswallow): dothrow.c:1704 swallowit() only fires when
      * !returning_missile, so C falls into this tail (rn2(100) pair, :1711/:1717). */
-    let _mjolnirDone = false;
+    let _returnResolved = false;
     if (g.iflags.returning_missile && _landedObj && !_objGone && game.thrownobj
         && (!_boomerangHandled || u.uswallow)) {
-        if (rn2(100)) {
-            /* C dothrow.c:1711 — a tethered return backtracks its tether
-             * animation; sho_obj_return_to_u is the untethered flight. */
-            if (_tethered_weapon) tmp_at(DISP_END, BACKTRACK);
+        const returnsToHero = rn2(100) !== 0;
+        if (returnsToHero) {
+            if (_tetheredAklys) tmp_at(DISP_END, BACKTRACK);
             else if ((_throwDx || _throwDy) && (_lx !== u.ux || _ly !== u.uy)) {
                 tmp_at(DISP_FLASH, obj_to_glyph(_landedObj));
                 for (let x = _lx - _throwDx, y = _ly - _throwDy;
@@ -980,34 +979,27 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                 }
                 tmp_at(DISP_END, 0);
             }
-            if (!_throwImpaired && rn2(100)) {
+            const caughtInHand = !_throwImpaired && rn2(100) !== 0;
+            if (caughtInHand) {
                 await pline('%s to your hand!', _objnam_Tobjnam(_landedObj, 'return'));
-                /* C dothrow.c:1718-1726 is NOT return_throw_to_inv: it always
-                 * wields the caught missile (so a swallowed hero's quivered
-                 * boomerang comes back as uwep). */
                 const _caught = await addinv_before(_landedObj, _throwOldslot);
                 await encumber_msg();
                 if (_caught.owornmask & W_QUIVER_C) await setuqwep(null);
                 await setuwep(_caught);
                 set_twoweap(_throwTwoweap);
                 if (cansee(_lx, _ly)) newsym(_lx, _ly);
-                _mjolnirDone = true;
+                _returnResolved = true;
             } else {
-                /* C dothrow.c:1731-1759 — the missile comes back but is not
-                 * caught: it lands at the hero's feet or hits the hero's arm.
-                 * (sho_obj_return_to_u's flight display is display-only.) */
-                let dmg = rn2(2);
+                const returnHitsArm = rn2(2) !== 0;
                 const _blindNow = _Blind_cmd();
-                if (_tethered_weapon) {
-                    /* It's tethered, so it usually returns to your
-                     * inventory, despite impairment */
+                if (_tetheredAklys) {
                     const _held = await addinv_before(_landedObj, _throwOldslot);
                     await encumber_msg();
                     if (_held.owornmask & W_QUIVER_C) await setuqwep(null);
                     if (cansee(_lx, _ly)) newsym(_lx, _ly);
                 }
-                if (!dmg) {
-                    if (_tethered_weapon) {
+                if (!returnHitsArm) {
+                    if (_tetheredAklys) {
                         await pline('Your tethered %s snaps back but the tether slips from your %s.',
                             simpleonames(_landedObj), body_part(ARM));
                     } else {
@@ -1018,8 +1010,8 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                             makeplural_objnam(body_part(FOOT)));
                     }
                 } else {
-                    dmg += rnd(3);
-                    if (_tethered_weapon)
+                    let returnDamage = 1 + rnd(3);
+                    if (_tetheredAklys)
                         await pline('Your tethered %s returns and hits your %s!',
                             simpleonames(_landedObj), body_part(ARM));
                     else
@@ -1027,30 +1019,30 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                             _objnam_Tobjnam(_landedObj, _blindNow ? 'hit' : 'fly'),
                             body_part(ARM));
                     if (_landedObj.oartifact)
-                        dmg = (await artifact_hit(null, null, _landedObj, dmg, 0)).dmg;
-                    await losehp(flooreffects_Maybe_Half_Phys(dmg), killer_xname(_landedObj), KILLED_BY);
-                    if (_tethered_weapon)
+                        returnDamage = (await artifact_hit(null, null, _landedObj, returnDamage, 0)).dmg;
+                    await losehp(flooreffects_Maybe_Half_Phys(returnDamage), killer_xname(_landedObj), KILLED_BY);
+                    if (_tetheredAklys)
                         await pline('The %s tether comes off your %s.',
                             s_suffix(simpleonames(_landedObj)), body_part(ARM));
                 }
-                if (!_tethered_weapon) {
+                if (!_tetheredAklys) {
                     if (u.uswallow) {
                         if (_landedObj !== u.uball) await mpickobj(u.ustuck, _landedObj);
                     } else if (!(await ship_object(_landedObj, u.ux, u.uy, false)))
                         await dropy(_landedObj);
                 }
-                _mjolnirDone = true;
+                _returnResolved = true;
             }
         } else {
-            if (_tethered_weapon) await tether_comes_off();
+            if (_tetheredAklys) await tether_comes_off();
             else
                 await pline('%s to return!', _objnam_Tobjnam(_landedObj, 'fail'));
             if (u.uswallow) {
                 if (_landedObj !== u.uball) await mpickobj(u.ustuck, _landedObj);
-                _mjolnirDone = true;
+                _returnResolved = true;
             }
         }
-        if (_mjolnirDone) {
+        if (_returnResolved) {
             g.iflags.returning_missile = null;
             game.thrownobj = null;
             _objGone = true;
@@ -1493,7 +1485,7 @@ async function thit_gem_accept(mon, obj) {
     const known = !!(obj.dknown && game._oc_name_known?.[obj.otyp | 0]);
     const guessed = has_oname(obj)
         || !!(game._oc_uname && game._oc_uname[obj.otyp | 0]);
-    const is_gem = ext.material(obj) === 20 /* GEMSTONE */;
+    const is_gem = ext.material(obj) === THIT_MAT_GEMSTONE;
     const buddy = Math.sign(mon.data?.maligntyp | 0) === Math.sign(u.ualign?.type | 0);
     /* C dothrow.c:2322 Strcpy(buf, Monnam(mon)) — the name is taken before the
      * luck rolls and mpickobj (a hallucinated name draws the display RNG). */
@@ -1551,6 +1543,7 @@ async function thit_gem_accept(mon, obj) {
 const THIT_M2_DOMESTIC = 0x00400000; /* monflag.h:144 */
 
 const THIT_MAT_VEGGY = 3;            /* objclass.h:16 VEGGY */
+const THIT_MAT_GEMSTONE = 20;
 
 const THIT_PM_MONKEY = 233, THIT_PM_APE = 234; /* pm.generated.js */
 
@@ -1768,7 +1761,7 @@ export async function thitmonst(mon, obj) {
     /* C:2147 — THE to-hit roll. */
     dieroll = rnd(20);
 
-    check_caitiff(mon);
+    checkKnightSamuraiConduct(mon);
 
     if ((obj.oclass | 0) === OCLASS_WEAPON || is_weptool(obj)
         || (obj.oclass | 0) === OCLASS_GEM) {
@@ -2356,7 +2349,8 @@ async function mhurtle_step(mon, x, y) {
                 mon.mtame ? ARTICLE_YOUR : ARTICLE_A, 'hurtling',
                 EXACT_NAME | SUPPRESS_NAME, false)}`;
             // C writes the name even when instapetrify returns for resistance.
-            ((game.svk ||= {}).killer ||= { format: KILLED_BY_AN }).name = str;
+            const killer = (game.svk ||= {}).killer ||= { format: KILLED_BY_AN };
+            killer.name = str;
             await instapetrify(str);
             newsym(u.ux, u.uy);
         }
@@ -3399,7 +3393,7 @@ const passesRocks = ptr => !!ptr && !!((ptr.mflags1 | 0) & 0x00000008)
 
 const stoneMissile = obj => {
     const material = ext.material(obj);
-    return (material === 20 || material === 21) && (obj.oclass | 0) !== 4;
+    return (material === THIT_MAT_GEMSTONE || material === _MAT_MINERAL) && (obj.oclass | 0) !== 4;
 };
 
 /* objects.h otyps (values per js/oc_name_data.js); objclass.h SCROLL_CLASS. */

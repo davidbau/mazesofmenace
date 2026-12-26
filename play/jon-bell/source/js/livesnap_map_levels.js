@@ -1,7 +1,7 @@
 // Terrain, glyphs, rooms, dungeon metadata and ordered level entities.
 import {
-    idNum, alignMask, bool, charCode, choice, constant, coord, coordId, countedList, decode, derived,
-    dungeonName, encode, entityId, enums, fields, fieldsOf, firstFlag, flag, idOrNull, int, int64,
+    idNum, alignMask, bool, charCodeOrEmpty, choice, constant, coord, coordId, sliceToCountOnExport, decode, derived,
+    dungeonName, encode, enums, fields, fieldsOf, highestPriorityFlag, flag, idOrNull, int, int64,
     levelId, linked, listOf, mapEntries, mapSymbol, maskBit, moduleObjectTypeByKey, monsterKey,
     monsterRef, nativeText, objectKey, objectRef, objectSlot, objectType, optionalText, orNull, point,
     prefixed, record, recordOf, ROOMOFFSET, roomNumber, same, terrain, text, vocabulary,
@@ -16,20 +16,22 @@ const zeroAsNull = codec => ({ enc: value => codec.enc(value) ?? null, dec: wire
 const WALL_BITS = [['wallNonDiggable', 8, bool], ['wallNonPassable', 16, bool]];
 const WALL_FLAGS = [['wallMode', 7, same], ...WALL_BITS];
 // A door's highest set state bit wins, so test them in descending order.
-const doorState = firstFlag({ locked: 8, closed: 4, open: 2, broken: 1 }, 'doorway');
+const DOOR_STATE_MASK = 15;
+const doorState = highestPriorityFlag({ locked: 8, closed: 4, open: 2, broken: 1 }, 'doorway');
 const maskEnum = (name, bits) => [name, bits, zeroAsNull(vocabulary[name])];
+const ICE_ORIGIN_BITS = { pool: 8, moat: 16 };
 const TERRAIN_FLAGS = {
     'stone': WALL_BITS,
     'iron bars': WALL_BITS,
     'tree': [['treeLooted', 1, bool], ['treeSwarmReleased', 2, bool], ['wallNonDiggable', 8, bool], ['wallNonPassable', 16, bool]],
     'secret door': [['wallMode', 7, same], ['doorState', 8, zeroAsNull(choice(['locked'], [8]))], ['doorTrapped', 16, bool]],
-    'door': [['doorState', 15, doorState], ['doorTrapped', 16, bool]],
+    'door': [['doorState', DOOR_STATE_MASK, doorState], ['doorTrapped', 16, bool]],
     'drawbridge up': [maskEnum('drawbridgeDirection', 3), maskEnum('drawbridgeSubstrate', 0x1c)],
     'altar': [['altarAlignment', 7, zeroAsNull(alignMask)], ['altarShrine', 8, bool], ['altarSanctum', 16, bool]],
     'sink': [['sinkLootedPudding', 1, bool], ['sinkLootedDishwasher', 2, bool], ['sinkLootedRing', 4, bool]],
     'fountain': [['fountainLooted', 1, bool], ['fountainWarned', 2, bool]],
     'ladder': [maskEnum('ladderDirection', 3)],
-    'ice': [maskEnum('iceOrigin', 0x18)],
+    'ice': [maskEnum('iceOrigin', ICE_ORIGIN_BITS.pool | ICE_ORIGIN_BITS.moat)],
     'throne': [['throneLooted', 1, bool]],
     'grave': [['graveEmpty', 1, bool]],
 };
@@ -40,11 +42,13 @@ const terrainFlags = {
     enc: (typ, flags) => {
         const key = terrain.enc(typ), rows = TERRAIN_FLAGS[key] ?? [];
         // Only a non-null field claims its bits. Unknown values stay in the residue.
-        const cell = { terrain: key, terrainTransitionResidue: flags & 31 };
+        let unmodeledResidue = flags & 31;
+        const cell = { terrain: key, terrainTransitionResidue: 0 };
         for (const [field, bits, codec] of rows) {
             cell[field] = codec.enc(flags & bits);
-            if (cell[field] != null) cell.terrainTransitionResidue &= ~bits;
+            if (cell[field] != null) unmodeledResidue &= ~bits;
         }
+        cell.terrainTransitionResidue = unmodeledResidue;
         return cell;
     },
     dec: wire => (TERRAIN_FLAGS[wire.terrain] ?? []).reduce((flags, [field, bits, codec]) => {
@@ -131,8 +135,10 @@ const trapKey = vocabulary.trap;
 * display.h altar_colors: the port remembers an altar glyph by its colour, red for an unaligned altar, bright
 * magenta for a high altar (written null) and one gray for the three alignments, which the square itself tells apart.
 */
-const CLR_RED = 1, CLR_GRAY = 7, CLR_BRIGHT_MAGENTA = 13, AM_MASK = 7;
-const altarGlyphAlignment = (desc, loc) => desc.color === CLR_RED ? 'unaligned' : desc.color === CLR_BRIGHT_MAGENTA ? null : alignMask.enc(desc.altarAlign ?? (loc?.flags & AM_MASK));
+const CLR_UNALIGNED_ALTAR = 1, CLR_ALIGNED_ALTAR = 7, CLR_SANCTUM_HIGH_ALTAR = 13, AM_MASK = 7;
+const altarGlyphAlignment = (desc, loc) => desc.color === CLR_UNALIGNED_ALTAR ? 'unaligned'
+    : desc.color === CLR_SANCTUM_HIGH_ALTAR ? null
+    : alignMask.enc(desc.altarAlign ?? (loc?.flags & AM_MASK));
 const STATUE = objectKey.dec('statue'), CORPSE = objectKey.dec('corpse');
 const sex = female => female ? 'female' : 'male';
 // Preserve supplied generic arms and explicit module identities. Newly
@@ -183,7 +189,7 @@ export const glyph = {
                 const cmap = mapSymbol.dec(wire.symbol);
                 if (cmap === S_ENGROOM || cmap === S_ENGRCORR) return remember({ cls: 'engr', bwengr: cmap === S_ENGRCORR });
                 return remember({ cls: 'cmap', cmap, ...wire.wallSet && { wallSymbol: WALL_NAMES[cmap], wallSet: wire.wallSet },
-                    ...cmap === S_ALTAR && { color: wire.altarAlignment === 'unaligned' ? CLR_RED : wire.altarAlignment ? CLR_GRAY : CLR_BRIGHT_MAGENTA,
+                    ...cmap === S_ALTAR && { color: wire.altarAlignment === 'unaligned' ? CLR_UNALIGNED_ALTAR : wire.altarAlignment ? CLR_ALIGNED_ALTAR : CLR_SANCTUM_HIGH_ALTAR,
                         ...wire.altarAlignment && { altarAlign: alignMask.dec(wire.altarAlignment) } } });
             }
             case 'trap': return remember({ cls: 'trap', ttyp: trapKey.dec(wire.trap) });
@@ -318,7 +324,7 @@ export const DUNGEON = [
     ...fieldsOf(int, {
         displayName: ["", derived((dungeon, ctx) => dungeonName(ctx.game.dungeons.indexOf(dungeon)))],
         prototype: ["proto", text],
-        bonesKey: ["boneid", charCode],
+        bonesKey: ["boneid", charCodeOrEmpty],
         fillLevel: ["fill_lvl", text],
         themedRooms: ["themerms", text],
         entryLevelNumber: "entry_lev",
@@ -364,7 +370,7 @@ export const BRANCH = fields({
 export const SPECIAL_LEVEL = fields({
     key: ["proto", text],
     level: ["dlevel", levelId],
-    bonesKey: ["boneid", charCode],
+    bonesKey: ["boneid", charCodeOrEmpty],
     variantCount: ["rndlevs", int],
     alignment: ["flags.align", alignMask],
     flags: ["flags", recordOf(bool, {
@@ -669,7 +675,13 @@ export const TIMER = fields({
         : { level: ctx.timerLevels.get(timer), position: [timer.arg.a_long >>> 16, timer.arg.a_long & 0xffff] },
         dec: (wire, ctx, timer) => {
             const target = wire.$ref && objectRef.dec(wire, ctx);   // C's `anything` is a union: the port mirrors both views
-            timer.arg = target ? { a_obj: target, a_monst: target, a_long: null } : { a_long: wire.position[0] << 16 | wire.position[1] };
+            if (target) {
+                timer.arg = { a_obj: target, a_monst: target, a_long: null };
+            } else {
+                const [x, y] = wire.position;
+                const packedXY = (x << 16) | y;
+                timer.arg = { a_long: packedXY };
+            }
         },
     }]
 });
@@ -686,7 +698,7 @@ export const lightSource = {
         const target = isObject ? light.id.a_obj : light.id.a_monst;
         const hero = !isObject && target === ctx.game.youmonst;
         return {
-            id: light.livesnapId ?? (hero ? 'light:hero' : `light:${entityId(isObject ? 'object' : 'monster', target)}`),
+            id: light.livesnapId ?? (hero ? 'light:hero' : isObject ? `light:object:${target.o_id}` : `light:monster:${target.m_id}`),
             target: hero ? null : (isObject ? objectRef : monsterRef).enc(target, ctx),
             radius: light.range, heroAttached: hero,
         };
@@ -719,16 +731,13 @@ const REGION = fields({
     }],
     heroInside: ["player_flags", maskBit(REG_HERO_INSIDE)],
     blamedOnHero: ["player_flags", maskBit(REG_NOT_HEROS, false)],
-    monstersInside: ["", countedList('monsters', 'n_monst', prefixed('monster'), { setCount: true })],
+    monstersInside: ["", sliceToCountOnExport('monsters', 'n_monst', prefixed('monster'), { setCount: true })],
     monsterRosterCapacity: ["", {
         enc: (record, ctx) => ctx.current ? record.max_monst : record.n_monst,
         dec: (wire, ctx, record) => { record.max_monst = wire ?? record.n_monst; },
     }],
     visible: bool,
-    displaySymbol: ["", {
-        enc: record => record.arg.a_int > 0 ? 'poison cloud' : 'cloud',
-        dec: (wire, ctx, record) => { record.glyph = cmap_to_glyph(mapSymbol.dec(wire)); },
-    }],
+    displaySymbol: ["", { enc: gasCloud => gasCloud.arg.a_int > 0 ? 'poison cloud' : 'cloud', dec: (wire, ctx, reg) => { reg.glyph = cmap_to_glyph(mapSymbol.dec(wire)); } }],
     damage: ["arg.a_int", int]
 });
 export const region = {

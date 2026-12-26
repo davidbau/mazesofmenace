@@ -730,7 +730,8 @@ export async function newgame() {
          * flush_screen and putmesg, so it neither shows nor pages. */
         /* pline.c:282, topl.c:283: the last startup pline is gp.prevmsg, and the
          * top line it stands on was started on this move. */
-        const startupMsgs = ((noticeBeforePreamble || tutorialNoticeBeforePreamble || preambleAfterLook) ? [welcomeMsg] : [welcomeMsg, ...preambleMsgs])
+        const deferPreamble = noticeBeforePreamble || tutorialNoticeBeforePreamble || preambleAfterLook;
+        const startupMsgs = (deferPreamble ? [welcomeMsg] : [welcomeMsg, ...preambleMsgs])
             .filter(m => msgtype_type(m) !== 'hide');
         if (startupMsgs.length) {
             g._prevmsg = startupMsgs.at(-1);
@@ -1155,8 +1156,8 @@ export function faithful_input_redraw() {
     const g = game;
     /* A game resumed from a Livesnap stands at the prompt its record was taken at: this redraw is in the record. */
     if (g.program_state.resumed_at_prompt) return void (g.program_state.resumed_at_prompt = false);
-    const clean = g._redrawClean;
-    if (typeof clean === 'string' && !g.vision_full_recalc && !_fumble_hallucinating() && !g.ext?.enabled?.length)
+    const clean = g._redrawClean, settledScreenCached = typeof clean === 'string';
+    if (settledScreenCached && !g.vision_full_recalc && !_fumble_hallucinating() && !g.ext?.enabled?.length)
         return;
     if (!(g.context && g.context.mv) || Blind()) {
         if (_fumble_hallucinating()) {
@@ -6271,12 +6272,12 @@ export async function maybe_generate_rnd_mon() {
             : 70;
     if (!rn2(modulus)) {
         // C allmain.c:240 precedes moves++ at :245, even on a folded wield turn.
-        const preInc = !!game._ff_moves_preinc;
-        if (preInc) --game.moves;
+        const movesWerePreincremented = !!game._ff_moves_preinc;
+        if (movesWerePreincremented) --game.moves;
         try {
             await makemon(null, 0, 0, NO_MM_FLAGS);
         } finally {
-            if (preInc) ++game.moves;
+            if (movesWerePreincremented) ++game.moves;
         }
     }
 }

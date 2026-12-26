@@ -3097,29 +3097,27 @@ async function m_calcdistress(mtmp) {
  * square may now harm; terrain_effects() acts on it in the monster phase. */
 export function maybe_set_terrain_effects(mtmp) {
     const mdat = mtmp.data;
-    if (is_pool_or_lava(mtmp.mx, mtmp.my) || Is_waterlevel(game.u.uz) || game.level.at(mtmp.mx, mtmp.my)?.typ === FOUNTAIN) {
-        for (const [ok, bit] of [
-            [() => ((mdat.mflags1 & M1_FLY_ML) !== 0 || mdat.mlet === S_EYE_ML || mdat.mlet === S_LIGHT_ML)
-                && !(mtmp === game.u.usteed && (Flying() || Levitation())), NH.nonflyer_vs_liquid],
-            [() => (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0, NH.candrown_vs_liquid]
-        ]) {
-            if (ok()) continue;
-            game.pending_terrain_effects |= bit;
-            mtmp.mstate |= bit;
-        }
+    if (!is_pool_or_lava(mtmp.mx, mtmp.my) && !Is_waterlevel(game.u.uz)
+        && game.level.at(mtmp.mx, mtmp.my)?.typ !== FOUNTAIN)
+        return;
+    const staysAloft = ((mdat.mflags1 & M1_FLY_ML) !== 0 || mdat.mlet === S_EYE_ML || mdat.mlet === S_LIGHT_ML)
+        && !(mtmp === game.u.usteed && (Flying() || Levitation()));
+    const cannotDrown = (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0;
+    const atOdds = (staysAloft ? 0 : NH.nonflyer_vs_liquid) | (cannotDrown ? 0 : NH.candrown_vs_liquid);
+    if (atOdds) {
+        game.pending_terrain_effects |= atOdds;
+        mtmp.mstate |= atOdds;
     }
 }
 
-/* C allmain.c:211-215 / mon.c:5605 — act on monsters flagged at odds with liquid. */
 export async function run_pending_terrain_effects() {
     if (!game.pending_terrain_effects) return;
-    for (let m = game.fmon, next; m; m = next) {
-        next = m.nmon;
-        if (m.mstate & NH.TERRAIN_FALLOUT_MASK) {
-            if (!DEADMONSTER_nc(m) && (m.mstate & (NH.nonflyer_vs_liquid | NH.candrown_vs_liquid))) await minliquid(m);
-            /* always clear these bits, even if DEADMONSTER */
-            m.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
-        }
+    for (let mtmp = game.fmon, next; mtmp; mtmp = next) {
+        next = mtmp.nmon;
+        if (!(mtmp.mstate & NH.TERRAIN_FALLOUT_MASK)) continue;
+        const atOddsWithLiquid = mtmp.mstate & (NH.nonflyer_vs_liquid | NH.candrown_vs_liquid);
+        if (atOddsWithLiquid && !DEADMONSTER_nc(mtmp)) await minliquid(mtmp);
+        mtmp.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
     }
     game.pending_terrain_effects = 0;
 }
@@ -3848,8 +3846,8 @@ export function healmon(mtmp, amt, overheal) {
 }
 
 export async function restore_cham(mon) {
-    /* C mon.c:4651 — arriving monsters must honor the hero's protection. */
-    if (Protection_from_shape_changers_nc() || mon.mcan) {
+    const revertToNormalShape = Protection_from_shape_changers_nc() || mon.mcan;
+    if (revertToNormalShape) {
         await normal_shape(mon);
     } else if (mon.cham === NON_PM) {
         mon.cham = pm_to_cham(mon.data.pmidx);
@@ -4330,8 +4328,10 @@ export function adj_erinys(abuse) {
     /* also adjust level and difficulty — mon.c:5963-5964, UNCONDITIONAL.
      * MONS row layout (js/makemon.js:1319 permonstTemplate): [1]=mlevel,
      * [2]=difficulty. */
-    pm[1] = Math.min(7 + ab, 49);
-    pm[2] = Math.min(10 + Math.trunc(ab / 3), 25);
+    const erinysLevel = Math.min(7 + ab, 49);
+    const erinysDifficulty = Math.min(10 + Math.trunc(ab / 3), 25);
+    pm[1] = erinysLevel;
+    pm[2] = erinysDifficulty;
 
     /* C mon.c:5924-5964 mutates the permonst shared by every erinys.
      * permonstTemplate() copies scalar fields, so update existing instances

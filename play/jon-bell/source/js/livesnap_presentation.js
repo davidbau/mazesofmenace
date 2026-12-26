@@ -1,7 +1,7 @@
 // Display options, symbol sets, menu colors, status and map windows.
 import * as Symbols from './symbols.js';
 import { SYM_BOULDER } from './const.js';
-import { bool, choice, fieldsOf, int, nativeText, orderedSet, withDefault, trueByDefault,
+import { bool, choice, choicePairs, fieldsOf, int, nativeText, orderedSet, withDefault, trueByDefault,
 } from './livesnap_codecs.js';
 import * as Colors from './coloratt.js';
 import { regcomp } from './posixregex.js';
@@ -10,7 +10,7 @@ import { status_hilite_linestr_gather } from './botl.js';
 import { stateShared } from './state.js';
 import { custom_glyph_field, custom_glyph_overrides, purge_custom_entries } from './glyphs.js';
 
-function selectSymbolSet(name, slot) {
+function loadSymbolSet(name, slot) {
     if (name) return Symbols.load_symset(name, slot);
     Symbols.clear_symsetentry(slot, true);
     (slot ? Symbols.init_rogue_symbols : Symbols.init_primary_symbols)();
@@ -18,7 +18,7 @@ function selectSymbolSet(name, slot) {
 const portableSymbolSet = slot => ({
     enc: state => state.gs.symset[slot].name ?? null,
     dec: (name, ctx, state) => {
-        if ((state.gs.symset[slot].name ?? null) !== name) selectSymbolSet(name, slot);
+        if ((state.gs.symset[slot].name ?? null) !== name) loadSymbolSet(name, slot);
         if (!slot) state._symsetLoaded = name;
     },
 });
@@ -40,7 +40,8 @@ const customGlyphOverrides = slot => ({
         }
         const otherSets = new Set((rows ?? []).map(row => row.symbolSet));
         otherSets.delete(selectedSet);
-        for (const symbolSet of [...otherSets, selectedSet]) selectSymbolSet(symbolSet, slot);
+        const loadOrderEndingWithSelected = [...otherSets, selectedSet];
+        for (const symbolSet of loadOrderEndingWithSelected) loadSymbolSet(symbolSet, slot);
     },
 });
 const BOULDER_IDX = Symbols.SYM_OFFSETS.X + SYM_BOULDER, BOULDER_DEFAULT = 96;
@@ -71,8 +72,30 @@ const symbolOverrides = (field, init) => orderedSet({
     },
 }, `_livesnapSymbolOverrideOrder.${field}`, row => row.symbol);
 const DEF_WARN = [48, 49, 50, 51, 52, 53];
-export const menuColor = withDefault(choice(["black","red","green","brown","blue","magenta","cyan","gray","orange","light green","yellow","light blue","light magenta","light cyan","white","no color"], [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 8]), 8);
+const MENU_COLORS = [
+    ["black", 0], ["red", 1], ["green", 2], ["brown", 3],
+    ["blue", 4], ["magenta", 5], ["cyan", 6], ["gray", 7],
+    ["orange", 9], ["light green", 10], ["yellow", 11], ["light blue", 12],
+    ["light magenta", 13], ["light cyan", 14], ["white", 15], ["no color", 8],
+];
+export const menuColor = withDefault(choicePairs(MENU_COLORS), 8);
 export const menuAttribute = withDefault(choice(["none","bold","dim","italic","underline","blink","inverse"], [0, 1, 2, 3, 4, 5, 7]), 7);
+const DEFAULT_STATUS_CONDITIONS = [
+    "blind", "conf", "deaf", "iron", "fly", "foodPois", "grab", "hallucinat",
+    "lava", "levitate", "ride", "slime", "stone", "strngl", "stun", "termIll",
+];
+const PERSISTENT_INVENTORY_MODES = [
+    ["none", 0],
+    ["all except gold", 1],
+    ["full including gold", 2],
+    ["all except gold with unused letters", 5],
+    ["full including gold with unused letters", 6],
+    ["items in use", 8],
+];
+const MENU_OBJECT_SYMBOL_MODES = [
+    "none", "headers", "entries", "headers and entries",
+    "entries without headers", "headers or entries",
+];
 // 14 DisplayOptionsPresentation — helper codecs:
 //   - `portableSymbolSet(0/1)`: `gs.symset[slot].name` (`load_symset` or `clear_symsetentry` + `init_*_symbols` when changed).
 //   - `boulderCodePoint`: `ov_primary_syms[BOULDER_IDX] || 96` (init both tables); `symbolOverrides`: skips BOULDER_IDX on primary.
@@ -97,7 +120,10 @@ export const DISPLAY_OPTIONS = [
         }, 96],
         primarySymbolOverrides: ["", symbolOverrides('ov_primary_syms', Symbols.init_ov_primary_symbols), []],
         rogueSymbolOverrides: ["", symbolOverrides('ov_rogue_syms', Symbols.init_ov_rogue_symbols), []],
-        warningCodePoints: ["", { enc: state => (state.gw?.warnsyms ?? DEF_WARN).slice(0, DEF_WARN.length), dec: (wire, ctx, state) => { (state.gw ??= {}).warnsyms = wire.slice(); } }, [48,49,50,51,52,53]],
+        warningCodePoints: ["", {
+            enc: state => (state.gw?.warnsyms ?? DEF_WARN).slice(0, DEF_WARN.length),
+            dec: (wire, ctx, state) => { (state.gw ??= {}).warnsyms = wire.slice(); },
+        }, [48, 49, 50, 51, 52, 53]],
         primaryCustomGlyphOverrides: ["", customGlyphOverrides(0), []],
         rogueCustomGlyphOverrides: ["", customGlyphOverrides(1), []],
         hitPointBar: "wc2_hitpointbar",
@@ -116,15 +142,15 @@ export const DISPLAY_OPTIONS = [
                 state._condEnabled = Options.CONDTESTS.map(row => keys.includes(row[0]));
                 for (const [name] of Options.CONDTESTS) state.flags[`cond_${name}`] = keys.includes(name);    // the word the status line reads
             },
-        }, '_livesnapStatusConditionOrder'), ["blind","conf","deaf","iron","fly","foodPois","grab","hallucinat","lava","levitate","ride","slime","stone","strngl","stun","termIll"]],
+        }, '_livesnapStatusConditionOrder'), DEFAULT_STATUS_CONDITIONS],
     }, 'iflags'),
     ['statusConditionSort', 'condmenu_sortorder', choice(["alphabetical","ranking"]), "alphabetical"],
     ...fieldsOf(bool, {
         persistentInventory: "perm_invent",
-        persistentInventoryMode: ["perminv_mode", choice(["none","all except gold","full including gold","all except gold with unused letters","full including gold with unused letters","items in use"], [0, 1, 2, 5, 6, 8]), "none"],
+        persistentInventoryMode: ["perminv_mode", choicePairs(PERSISTENT_INVENTORY_MODES), "none"],
         menuHeadingColor: ["menu_headings.color", menuColor, "no color"],
         menuHeadingAttribute: ["menu_headings.attr", menuAttribute, "inverse"],
-        menuObjectSymbols: ["menuobjsyms", withDefault(choice(["none","headers","entries","headers and entries","entries without headers","headers or entries"]), 4), "entries without headers"],
+        menuObjectSymbols: ["menuobjsyms", withDefault(choice(MENU_OBJECT_SYMBOL_MODES), 4), "entries without headers"],
         menuOverlay: ["menu_overlay", trueByDefault, true],
         useMenuColor: "use_menu_color",
         menuColorRules: ["", {

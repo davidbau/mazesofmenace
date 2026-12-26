@@ -55,15 +55,15 @@ import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 const NROFARTIFACTS = ARTILIST.length;
 
 // The spec words of API.md, in the order of the C enums they name.
-const ordinals = (words, first = 0) => Object.fromEntries(words.split(' ').map((word, at) => [word, first + at]));
-const ATTACK_TYPE = { ...ordinals('claw bite kick butt touch sting hug', 1), spit: 10, breath: 12, gaze: 15,
-    tentacle: 16, weapon: 254 };
-const DAMAGE_TYPE = { ...ordinals('physical magic_missile fire cold sleep'), shock: 6, poison: 7, acid: 8,
-    ...ordinals('blind stun slow paralyze drain_life drain_energy wound_legs', 11), stick: 19, rust: 24,
-    confuse: 25, drain_dexterity: 30, drain_constitution: 31, disease: 33, decay: 34, hallucinate: 36,
-    corrode: 42 };
-const RESISTANCE = ordinals('fire cold sleep disintegration shock poison acid stone');
-const SOUND = { ...ordinals('silent bark mew roar'), ...ordinals('growl squeak squawk chirp hiss buzz grunt neigh moo wail', 5) };
+const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7,
+    spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
+const DAMAGE_TYPE = { physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4, shock: 6, poison: 7, acid: 8,
+    blind: 11, stun: 12, slow: 13, paralyze: 14, drain_life: 15, drain_energy: 16, wound_legs: 17,
+    stick: 19, rust: 24, confuse: 25, drain_dexterity: 30, drain_constitution: 31,
+    disease: 33, decay: 34, hallucinate: 36, corrode: 42 };
+const RESISTANCE = { fire: 0, cold: 1, sleep: 2, disintegration: 3, shock: 4, poison: 5, acid: 6, stone: 7 };
+const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk: 7, chirp: 8,
+    hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
 export const MATERIAL_NAMES = registry.enums.material.map((m) => m.key);
 const MATERIAL = Object.fromEntries(MATERIAL_NAMES.map((k, i) => [k, i]));
 const BALL_CLASS = 15, CHAIN_CLASS = 16, VENOM_CLASS = 17;   // objclass.h
@@ -73,32 +73,34 @@ const G_UNIQ = 0x1000, G_NOGEN = 0x0200, G_GENO = 0x0020, G_NOCORPSE = 0x0010;
 const M1_FLY = 0x1, M1_BREATHLESS = 0x400, M1_DIET = 0xe0000000;
 const DIET = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
 const LEVEL = 1, DIFFICULTY = 2, GENO = 3, ALIGNMENT = 4, RESISTS = 5, FLAGS1 = 6, SPEED = 9;
-const isTypeName = isString(/^[ -9;-~]{1,40}$/);   // 1 to 40 printable characters, no ':'
+const MAX_TYPE_NAME_LEN = 40;
+const isTypeName = value => typeof value === 'string' && value.length >= 1 && value.length <= MAX_TYPE_NAME_LEN
+    && /^[ -9;-~]+$/.test(value);
 const isIdSegment = isString(/^[a-z][a-z0-9_]{1,31}$/);
-const hasValidIdSuffix = id => isIdSegment(id.slice(id.indexOf(':') + 1));
-const SPEC_RANGES = {
-    object: { weight: [0, 30000], cost: [0, 30000] },
-    artifact: { cost: [0, 100000] },
-    monster: { level: [0, 49], speed: [0, 60], ac: [-40, 10], magic_resistance: [0, 100],
+const MODULE_SPEC_LIMITS = {
+    objectSpec: { weight: [0, 30000], cost: [0, 30000] },
+    artifactSpec: { cost: [0, 100000] },
+    monsterSpec: { level: [0, 49], speed: [0, 60], ac: [-40, 10], magic_resistance: [0, 100],
         alignment: [-20, 20], weight: [0, 30000], nutrition: [0, 30000] },
 };
-const inSpecRanges = (spec, kind) => Object.entries(SPEC_RANGES[kind]).every(([field, [low, high]]) =>
+const inSpecLimits = (spec, kind) => Object.entries(MODULE_SPEC_LIMITS[kind]).every(([field, [low, high]]) =>
     spec[field] === undefined || intRange(spec[field], low, high));
+const REFUSED_OBJECT_CLASSES = [NH.COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS];
+const default_name = (id) => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
 
 function object_type(spec) {
     const like = find_objtype(spec.like, 0) || unknownName(spec.like, 'object');
     const oclass = MKOBJ_OC_CLASS[like];
     const type = { ...spec, like, likeName: spec.like, name: spec.name ?? default_name(spec.id) };
-    // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom.
-    const isSpellbookExceptNovel = oclass === NH.SPBOOK_CLASS && spec.like !== 'novel';
-    if (isSpellbookExceptNovel || [NH.COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
+    const refusedSpellbookLike = oclass === NH.SPBOOK_CLASS && spec.like !== 'novel';
+    if (refusedSpellbookLike || REFUSED_OBJECT_CLASSES.includes(oclass))
         invalid(`${spec.id} may not be like ${spec.like}`);
-    // Is_box() and Is_container() answer `box` for this type; a type made like
-    // "sack", "bag of holding" or any other template is not a container.
-    type.box = ['large box', 'chest'].includes(spec.like);
-    if (!inSpecRanges(spec, 'object') || !isTypeName(type.name)
-        || OC_NAME.includes(type.name) || Object.values(types.objects).some((other) => other.name === type.name)
-        || (spec.holds === false && !type.box)
+    type.isBoxContainer = ['large box', 'chest'].includes(spec.like);
+    const duplicateObjectName = OC_NAME.includes(type.name)
+        || Object.values(types.objects).some((other) => other.name === type.name);
+    if (!inSpecLimits(spec, 'objectSpec') || !isTypeName(type.name)
+        || duplicateObjectName
+        || (spec.holds === false && !type.isBoxContainer)
         || (spec.fixed !== undefined && !isString(/^[ -~]{1,80}$/)(spec.fixed)))
         type_error(spec.id);
     if (spec.material !== undefined) type.material = named(MATERIAL, spec.material, 'material');
@@ -128,7 +130,6 @@ const MONSTER_COLUMNS = [
 const type_error = id => invalid(`${id} has a field out of range or a name in use`);
 const unknownName = (word, what) => invalid(`no ${what} "${word}"`);
 const named = (table, word, what) => Object.hasOwn(table, word) ? table[word] : unknownName(word, what);
-const default_name = (id) => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
 const color_of = (name) => colornames.find((entry) => entry.name === name && entry.color !== NO_COLOR)?.color
     ?? unknownName(name, 'color');
 
@@ -140,7 +141,7 @@ function monster_type(spec) {
     const row = [...(MONS[like] ?? unknownName(spec.like, 'monster'))];
     const type = { ...spec, like, likeName: spec.like, name: spec.name ?? default_name(spec.id), row };
     if (row[GENO] & G_UNIQ) invalid(`${spec.id} is like a unique monster`);
-    if (!inSpecRanges(spec, 'monster')
+    if (!inSpecLimits(spec, 'monsterSpec')
         || !isTypeName(type.name) || (spec.killer !== undefined && !isTypeName(spec.killer))
         || MONS_PMNAMES.some((names) => names.includes(type.name)))
         type_error(spec.id);
@@ -181,9 +182,10 @@ function monster_type(spec) {
 function registerArtifact(mod, spec) {
     const { id, name, object: objectId, cost, identified } = spec;
     const object = types.objects[objectId];
-    if (!object?.mods?.has(mod)) unknownName(objectId, 'object type of the module');
+    const declaredByThisModule = object?.mods?.has(mod);
+    if (!declaredByThisModule) unknownName(objectId, 'object type of the module');
     const type = { ...spec, identified: Boolean(identified), object, index: ARTILIST.length + 1 };
-    if (!isTypeName(name) || !inSpecRanges(spec, 'artifact')
+    if (!isTypeName(name) || !inSpecLimits(spec, 'artifactSpec')
         || ARTILIST.some((other) => other.name.toLowerCase() === name.toLowerCase()))
         type_error(id);
     ARTILIST.push({ name, otyp: object.like, mod_id: object.id,
@@ -201,43 +203,45 @@ const sortedKeysJson = value => JSON.stringify(value, (_, entry) => (entry && ty
     ? Object.fromEntries(Object.entries(entry).sort()) : entry));
 export function ext_build_types(loaded) {
     ext_forget_types();
-    for (const mod of loaded) {
-        if (mod.content === undefined) continue;
-        const { namespace, objects = [], monsters = [], artifacts = [] } = mod.content ?? {};
-        if (!isIdSegment(namespace)) invalid(`bad namespace ${namespace}`);
-        const addAll = (specs, find, create) => {
-            for (const spec of specs) {
-                const id = typeof spec?.id === 'string' ? spec.id : '';
-                if (!id.startsWith(`${namespace}:`)) invalid(`${spec?.id} outside ${namespace}`);
-                const text = sortedKeysJson(spec), existing = find(id);
-                if (existing) {
-                    if (existing.mods.has(mod.id) || existing.specText !== text) invalid(`${id} conflicts across modules`);
-                    existing.mods.add(mod.id);
-                } else create({ ...spec, mods: new Set([mod.id]), specText: text });
-            }
-        };
-        addAll(objects, (id) => types.objects[id], (s) => {
-            types.objects[s.id] = { ...object_type(s), otyp: MKOBJ_OC_CLASS.length + Object.keys(types.objects).length };
-        });
-        addAll(monsters, monster_named, (s) => {
-            const mndx = MONS.length, type = { ...monster_type(s), mndx };
-            for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);
-            // Recompute monster difficulty after all MONSTER_COLUMNS rows exist (API.md Section 2).
-            type.row[DIFFICULTY] = mstrength(mndx);
-            types.monsters[mndx] = type;
-        });
-        addAll(artifacts, (id) => types.artifacts[id], (s) => {
-            const type = registerArtifact(mod.id, s);
-            types.artifacts[s.id] = types.artifactsByIndex[type.index] = type;
-        });
-    }
-    for (const table of [types.objects, types.monsters, types.artifacts]) {
-        for (const { id } of Object.values(table)) {
-            if (!hasValidIdSuffix(id)) {
-                ext_forget_types();
-                invalid(`bad type id ${id}`);
+    try {
+        for (const mod of loaded) {
+            if (mod.content === undefined) continue;
+            const { namespace, objects = [], monsters = [], artifacts = [] } = mod.content ?? {};
+            if (!isIdSegment(namespace)) invalid(`bad namespace ${namespace}`);
+            const addAll = (specs, find, create) => {
+                for (const spec of specs) {
+                    const id = typeof spec?.id === 'string' ? spec.id : '';
+                    if (!id.startsWith(`${namespace}:`)) invalid(`${spec?.id} outside ${namespace}`);
+                    const text = sortedKeysJson(spec), existing = find(id);
+                    if (existing) {
+                        const identicalSharedSpec = existing.specText === text && !existing.mods.has(mod.id);
+                        if (!identicalSharedSpec) invalid(`${id} conflicts across modules`);
+                        existing.mods.add(mod.id);
+                    } else create({ ...spec, mods: new Set([mod.id]), specText: text });
+                }
+            };
+            addAll(objects, (id) => types.objects[id], (s) => {
+                types.objects[s.id] = { ...object_type(s), otyp: MKOBJ_OC_CLASS.length + Object.keys(types.objects).length };
+            });
+            addAll(monsters, monster_named, (s) => {
+                const mndx = MONS.length, type = { ...monster_type(s), mndx };
+                for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);
+                type.row[DIFFICULTY] = mstrength(mndx);
+                types.monsters[mndx] = type;
+            });
+            addAll(artifacts, (id) => types.artifacts[id], (s) => {
+                const type = registerArtifact(mod.id, s);
+                types.artifacts[s.id] = types.artifactsByIndex[type.index] = type;
+            });
+        }
+        for (const table of [types.objects, types.monsters, types.artifacts]) {
+            for (const { id } of Object.values(table)) {
+                if (!isIdSegment(id.slice(id.indexOf(':') + 1))) invalid(`bad type id ${id}`);
             }
         }
+    } catch (error) {
+        ext_forget_types();
+        throw error;
     }
 }
 

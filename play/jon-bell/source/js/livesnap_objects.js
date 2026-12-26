@@ -46,6 +46,19 @@ const objectExtra = {
     },
 };
 
+const LOST_NONE = 0, LOST_THROWN = 1, LOST_DROPPED = 2, LOST_STOLEN = 3;
+const LOST_EXPLODING = 4, LOST_USED = 5, LOST_SOLD = 6, LOST_MIGRATED = 7;
+const OBJECT_LOSS_REASONS = [
+    ['none', LOST_NONE],
+    ['used', LOST_USED],
+    ['destroyed', LOST_EXPLODING],
+    ['stolen', LOST_STOLEN],
+    ['sold', LOST_SOLD],
+    ['dropped', LOST_DROPPED],
+    ['migrated', LOST_MIGRATED],
+    ['other', LOST_THROWN],
+];
+
 export const OBJECT = C.fieldsOf(C.flag, {
     id: ["o_id", C.prefixed('object')],
     placement: ["", {
@@ -55,7 +68,7 @@ export const OBJECT = C.fieldsOf(C.flag, {
     position: ["", { enc: obj => onMap(obj) ? [obj.ox, obj.oy] : null, dec: (wire, ctx, obj) => { if (wire) [obj.ox, obj.oy] = wire; } }, null],
     quantity: ["quan", C.int64],
     weight: ["owt", C.int],
-    inventoryLetter: ["invlet", C.charCode],
+    inventoryLetter: ["invlet", C.charCodeOrEmpty],
     artifact: ["oartifact", C.orNull(C.artifactKey, 0), null],
     age: C.int64,
     wornMask: ["", C.derived(obj => obj.where === NH.OBJ_MIGRATING ? '0' : C.int64.enc(obj.owornmask))],
@@ -79,7 +92,7 @@ export const OBJECT = C.fieldsOf(C.flag, {
     globby: true,
     pickedUpPreviously: "pickup_prev",
     ghostly: true,
-    lossReason: ["how_lost", C.choice(C.vocabulary.objectLossReason.keys, [0, 5, 4, 3, 6, 2, 7, 1], 0)],
+    lossReason: ["how_lost", C.choicePairs(OBJECT_LOSS_REASONS, LOST_NONE)],
     nameSource: ["", C.derived(obj => obj.oextra?.oname == null ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player')],
     contents: ["cobj", C.objChain, []],
     extra: ["", objectExtra],
@@ -97,7 +110,7 @@ export const object = {
         const typed = migratingToSpecies(obj) ? { ...obj, corpsenm: -1 } : obj;
         const typedFields = stateKind === 'tin' ? tin.enc(typed) : C.encode(OBJECT_STATE_FIELDS[stateKind], typed, ctx);
         Object.assign(record, typedFields);
-        record.unmodeledState = unmodeledState(obj, typedFields, record.condition, ctx);
+        record.unmodeledState = preserveUnmodeledRawFields(obj, typedFields, record.condition, ctx);
         return record;
     },
     dec: (wire, ctx, obj) => {
@@ -128,8 +141,6 @@ const migrationLevels = [
 ];
 // Type-conditioned state: the registry's stateKind names the rows that read
 // spe, corpsenm and usecount for that object type.
-const SPINACH = 1;
-// Corpse and statue spe codes in registry order (male, female, neuter, unspecified).
 const CORPSTAT_RANDOM = 0, CORPSTAT_FEMALE = 1, CORPSTAT_MALE = 2, CORPSTAT_NEUTER = 3;
 const CORPSTAT_GENDER = 3, CORPSTAT_HISTORIC = 4;
 const gender = C.choice(C.vocabulary.gender.keys,
@@ -140,11 +151,8 @@ const corpseGender = ['gender', 'spe', {
 }, 'unspecified'];
 const SPECIES_GENDER = [['species', 'corpsenm', C.monsterKey], corpseGender];
 const speIs = value => ({ wireDefault: false, enc: spe => spe === value, dec: (wire, ctx, obj) => wire ? value : obj.spe | 0 });
-// Use the range minimum for a typed field outside 0..7. The comparison
-// in unmodeledState keeps the original spe, e.g. after a wizard wish.
-const zeroOutside0To7 = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: C.int.dec };
 const tinPreparation = C.vocabulary.tinPreparation;
-/** eat.c/objnam.c: spe 1 is spinach, a negative spe -(variety + 1), corpsenm the species. */
+const SPINACH = 1;
 const tin = {
     enc: obj => {
         const spinach = obj.spe === SPINACH, empty = !spinach && obj.corpsenm < 0;
@@ -159,6 +167,20 @@ const tin = {
         obj.spe = wire.tinContents === 'spinach' ? SPINACH : wire.preparation ? -tinPreparation.dec(wire.preparation) - 1 : 0;
     },
 };
+const zeroOutside0To7RawSpeSavedInUnmodeledState = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: C.int.dec };
+function preserveUnmodeledRawFields(obj, typedFields, condition, ctx) {
+    const projected = { otyp: obj.otyp, usecount: 0 };
+    decodeTypeFields(typedFields, ctx, projected);
+    const raw = {};
+    const fields = ['spe', 'usecount'];
+    if (typedFields.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
+    for (const field of fields)
+        if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
+    for (const [field, modeled] of [['otrapped', 'hazardActive'], ['obroken', 'broken'], ['olocked', 'locked']])
+        if (obj[field] && !condition[modeled]) raw[field] = 1;
+    if (obj.bypass) raw.bypass = 1;
+    return raw;
+}
 const speEnum = (wire, keys) => [[wire, 'spe', C.withFallback(C.choice(keys), keys[0]), keys[0]]];
 const OBJECT_STATE_FIELDS = {
     'none': [],
@@ -171,9 +193,9 @@ const OBJECT_STATE_FIELDS = {
     'egg': [['species', 'corpsenm', C.species, null], ['laidByHero', 'spe', speIs(1)], ['royalJellyUpgraded', 'spe', speIs(2)]],
     'fruit': [['fruit', 'spe', C.idOrNull('fruit')]],
     'candy wrapper': [['wrapper', 'spe', C.withFallback(C.vocabulary.candyWrapper, 'Apollo')]],
-    'towel': [['wetness', 'spe', zeroOutside0To7, 0]],
-    'candelabrum': [['attachedCandles', 'spe', zeroOutside0To7, 0]],
-    'stack variant': [['stackVariant', 'spe', zeroOutside0To7, 0]],
+    'towel': [['wetness', 'spe', zeroOutside0To7RawSpeSavedInUnmodeledState, 0]],
+    'candelabrum': [['attachedCandles', 'spe', zeroOutside0To7RawSpeSavedInUnmodeledState, 0]],
+    'stack variant': [['stackVariant', 'spe', zeroOutside0To7RawSpeSavedInUnmodeledState, 0]],
     'magic lamp': [['djinniPresent', 'spe', speIs(1)]],
     'venom': [['createdByHero', 'spe', speIs(1)]],
     'special container': speEnum('specialContents', ["ordinary", "Schrodinger's cat", "royal coffers"]),
@@ -199,24 +221,6 @@ function decodeTypeFields(wire, ctx, obj) {
     if (stateKind === 'tin') tin.dec(wire, ctx, obj);
     else C.decode(OBJECT_STATE_FIELDS[stateKind], obj, wire, ctx);
     if (traits !== null) obj.corpsenm = traits;
-}
-/**
-* spe, usecount and corpsenm values the typed fields of this type cannot carry.
-* Decode the typed fields into a throwaway object to detect leftover values
-* that must travel verbatim. Also retain active bits the condition codec left out.
-*/
-function unmodeledState(obj, typedFields, condition, ctx) {
-    const projected = { otyp: obj.otyp, usecount: 0 };
-    decodeTypeFields(typedFields, ctx, projected);
-    const raw = {};
-    const fields = ['spe', 'usecount'];
-    if (typedFields.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
-    for (const field of fields)
-        if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
-    for (const [field, modeled] of [['otrapped', 'hazardActive'], ['obroken', 'broken'], ['olocked', 'locked']])
-        if (obj[field] && !condition[modeled]) raw[field] = 1;
-    if (obj.bypass) raw.bypass = 1;
-    return raw;
 }
 const SADDLE = C.objectKey.dec('saddle');
 const onMap = obj => obj.where === NH.OBJ_FLOOR || obj.where === NH.OBJ_BURIED;

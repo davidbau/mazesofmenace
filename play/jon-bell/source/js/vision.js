@@ -3,6 +3,7 @@
 // Visibility, incremental blocking, sensing, and area callbacks from vision.c.
 import { game } from './gstate.js';
 import stateRoot from './state.js';
+import { TT_PIT } from './const.js';
 import { Is_airlevel } from './const.js';
 import { is_pool } from './look.js';
 import { is_moat } from './dbridge.js';
@@ -135,7 +136,7 @@ export function restoreVisionPointerState({ left, right }) {
 function staleSightGeometry() {
     const u = game.u;
     if (Blind() || u.uswallow || u.uinwater || Is_rogue_level(u.uz)
-        || (u.utrap && u.utraptype === 2)) return false;
+        || (u.utrap && u.utraptype === TT_PIT)) return false;
     const rows = Array.from({ length: ROWNO }, () => new Uint8Array(COLNO));
     const min = new Int16Array(ROWNO).fill(COLNO - 1), max = new Int16Array(ROWNO).fill(1);
     const names = ['vis_start_col', 'vis_start_row', 'cs_rows', 'cs_left', 'cs_right',

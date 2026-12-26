@@ -15,6 +15,17 @@ import * as Vision from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { _engr_map, refile_engr_at } from './mklev.js';
 
+const EXCLUSION_PREFIX = 'n';
+const PORTCULLIS_OFFSET = [[0, -1], [0, 1], [1, 0], [-1, 0]];
+const squaresOf = ({ x, y, width, height }) =>
+    Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
+function squaresWithin(bounds, prefix = '') {
+    const x = bounds[prefix + 'lx'], y = bounds[prefix + 'ly'];
+    return squaresOf({ x, y, width: bounds[prefix + 'hx'] - x + 1, height: bounds[prefix + 'hy'] - y + 1 });
+}
+const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
+const trapEndpoints = t => [t.launch, t.launch2, t.teledest].filter(end => end?.x > 0);
+
 // The structures that must move as one: each as the list of its squares.
 // Expand bounds here so the same split check covers boxes and linked entities.
 function* structures() {
@@ -142,15 +153,6 @@ function animationOffsets(moves, { animationStep, animationWeights }) {
 }
 
 const OPEN_GROUND = [Display.S_STONE_C, Display.S_ROOM_C, Display.S_DARKROOM_C, Display.S_CORR_C, Display.S_LITCORR_C];
-const squaresOf = ({ x, y, width, height }) =>
-    Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
-// An arrival region's nlx, nly, nhx, nhy bound the part of it where nothing arrives.
-const EXCLUSION_PREFIX = 'n';
-function squaresWithin(bounds, prefix = '') {
-    const x = bounds[prefix + 'lx'], y = bounds[prefix + 'ly'];
-    return squaresOf({ x, y, width: bounds[prefix + 'hx'] - x + 1, height: bounds[prefix + 'hy'] - y + 1 });
-}
-const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
 
 function check_arguments(rectangles, order, options) {
     const validRectangles = Array.isArray(rectangles) && rectangles.length > 0
@@ -170,10 +172,6 @@ function check_arguments(rectangles, order, options) {
         throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
 }
 
-const trapEndpoints = t => [t.launch, t.launch2, t.teledest].filter(end => end?.x > 0);
-
-// Where a drawbridge's portcullis stands, by the bridge's direction (DB_NORTH, DB_SOUTH, DB_EAST, DB_WEST).
-const PORTCULLIS_OFFSET = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 const open_ground = cell => cell.disp_cls === Display.GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.disp_cmap);
 const paint = ([x, y], cell) => Display.show_glyph_cell(x, y, cell.disp_ch, cell.disp_color, cell.disp_decgfx,
     cell.disp_attr, cell.disp_cls, false, null, null, null, cell.disp_cmap, false, null, true);

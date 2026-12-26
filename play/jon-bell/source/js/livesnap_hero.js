@@ -8,22 +8,24 @@ import { MAXSPELL } from './spell.js';
 // ── 3.3 Attributes: six parallel arrays indexed A_STR..A_CHA ───────────────
 // The port indexes its attribute arrays in status-line order, except that
 // exercise keeps C's A_STR..A_CHA order. The wire lists attributes in C order.
-const STATUS_ORDER = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
-const C_ORDER = ["strength", "intelligence", "wisdom", "dexterity", "constitution", "charisma"];
+const STATUS_ATTR_INDEX = { strength: 0, dexterity: 1, constitution: 2, intelligence: 3, wisdom: 4, charisma: 5 };
+const C_ATTR_INDEX = { strength: 0, intelligence: 1, wisdom: 2, dexterity: 3, constitution: 4, charisma: 5 };
+const STATUS_ORDER = Object.keys(STATUS_ATTR_INDEX);
+const C_ORDER = Object.keys(C_ATTR_INDEX);
 const ATTRIBUTE_ARRAYS = [
-    ['current', 'acurr', STATUS_ORDER], ['maximum', 'amax', STATUS_ORDER], ['bonus', 'abon', STATUS_ORDER],
-    ['exercise', 'aexe', C_ORDER], ['temporary', 'atemp', STATUS_ORDER], ['temporaryTimeout', 'atime', STATUS_ORDER],
+    ['current', 'acurr', STATUS_ATTR_INDEX], ['maximum', 'amax', STATUS_ATTR_INDEX], ['bonus', 'abon', STATUS_ATTR_INDEX],
+    ['exercise', 'aexe', C_ATTR_INDEX], ['temporary', 'atemp', STATUS_ATTR_INDEX], ['temporaryTimeout', 'atime', STATUS_ATTR_INDEX],
 ];
 const attributes = {
     enc: u => C.mapEntries(C_ORDER, name => [name,
-        C.mapEntries(ATTRIBUTE_ARRAYS, ([part, field, order]) => [part, u[field]?.a[order.indexOf(name)] ?? 0])]),
-    dec: (wire, ctx, state, u) => ATTRIBUTE_ARRAYS.forEach(([part, field, order]) => {
-        u[field] = { a: order.map(name => wire[name][part]) };
+        C.mapEntries(ATTRIBUTE_ARRAYS, ([part, field, indexByName]) => [part, u[field]?.a[indexByName[name]] ?? 0])]),
+    dec: (wire, ctx, state, u) => ATTRIBUTE_ARRAYS.forEach(([part, field, indexByName]) => {
+        u[field] = { a: Object.keys(indexByName).map(name => wire[name][part]) };
     }),
 };
 /** One C `struct attribs` (the values parked while polymorphed). */
 const attributeSet = {
-    enc: value => C.mapEntries(C_ORDER, name => [name, value?.a[STATUS_ORDER.indexOf(name)] ?? 0]),
+    enc: value => C.mapEntries(C_ORDER, name => [name, value?.a[STATUS_ATTR_INDEX[name]] ?? 0]),
     dec: wire => ({ a: STATUS_ORDER.map(name => wire[name]) }),
 };
 
@@ -54,7 +56,7 @@ const properties = {
 
 // ── 5 Hero ─────────────────────────────────────────────────────────────────
 const UTOTYPE_ATSTAIRS = 1, UTOTYPE_FALLING = 2, UTOTYPE_PORTAL = 4, UTOTYPE_RMPORTAL = 0x10, UTOTYPE_DEFERRED = 0x20;
-const mechanism = C.firstFlag({
+const mechanism = C.highestPriorityFlag({
     stairs: UTOTYPE_ATSTAIRS, falling: UTOTYPE_FALLING, portal: UTOTYPE_PORTAL,
 }, 'ordinary');
 const transitionFlags = C.bitFlags([['removePortal', UTOTYPE_RMPORTAL], ['deferred', UTOTYPE_DEFERRED]]);
@@ -89,9 +91,10 @@ const spells = {
 /** u.uachieved[]: a negative entry is a rank title earned while female. */
 const achievementKey = C.vocabulary.achievement;
 const ACH_RNK1 = 23, ACH_RNK8 = 30;
+const ACH_ATTAINED_RANK_2 = ACH_RNK1, ACH_ATTAINED_RANK_9 = ACH_RNK8;
 const achievements = {
     enc: list => (list ?? []).filter(Boolean).map(code => {
-        const rank = Math.abs(code) >= ACH_RNK1 && Math.abs(code) <= ACH_RNK8;
+        const rank = Math.abs(code) >= ACH_ATTAINED_RANK_2 && Math.abs(code) <= ACH_ATTAINED_RANK_9;
         return { achievement: achievementKey.enc(Math.abs(code)), gender: rank ? (code < 0 ? 'female' : 'male') : null };
     }),
     dec: wire => wire.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
@@ -99,7 +102,33 @@ const achievements = {
 
 // The experience system keeps both C longs as BigInts, including after resume.
 const experience = { enc: value => String(value ?? 0), dec: BigInt };
-const BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
+const BCPOS_DIFFER = 0, BCPOS_CHAIN_ON_BALL = 1, BCPOS_BALL_ON_CHAIN = 2;
+const BC_ORDERS = Object.assign([], {
+    [BCPOS_DIFFER]: [],
+    [BCPOS_CHAIN_ON_BALL]: ['ball', 'chain'],
+    [BCPOS_BALL_ON_CHAIN]: ['chain', 'ball'],
+});
+
+const CONDUCT_STATE = C.recordOf(C.int, {
+    animalFood: "unvegetarian",
+    animalProduct: "unvegan",
+    food: true,
+    gnostic: true,
+    weaponHits: "weaphit",
+    kills: "killer",
+    literate: true,
+    objectPolymorphs: "polypiles",
+    selfPolymorphs: "polyselfs",
+    wishes: true,
+    artifactWishes: "wisharti",
+    historicElbereth: "hf_reserved1",
+    sokobanCheats: "sokocheat",
+    petsObtained: "pets",
+    reserved1: true,
+    reserved2: true,
+    reserved3: true,
+    reserved4: true,
+});
 
 // Every path is explicit and starts at the game or its hero record.
 // Conduct includes reserved1, the number of branches after Undo. The
@@ -228,31 +257,12 @@ export const HERO = [
         skills: ["u", C.record({
             slots: ["weapon_slots", C.int],
             advances: ["skills_advanced", C.int],
-            advancementHistory: ["", C.countedList('skill_record', 'skills_advanced', C.vocabulary.skill), []],
+            advancementHistory: ["", C.sliceToCountOnExport('skill_record', 'skills_advanced', C.vocabulary.skill), []],
             skills: ["weapon_skills", skillMap],
             twoWeaponing: ["twoweap", C.flag],
         })],
         spells: ["spl_book", spells],
-        conduct: ["u.uconduct", C.recordOf(C.int, {
-            animalFood: "unvegetarian",
-            animalProduct: "unvegan",
-            food: true,
-            gnostic: true,
-            weaponHits: "weaphit",
-            kills: "killer",
-            literate: true,
-            objectPolymorphs: "polypiles",
-            selfPolymorphs: "polyselfs",
-            wishes: true,
-            artifactWishes: "wisharti",
-            historicElbereth: "hf_reserved1",
-            sokobanCheats: "sokocheat",
-            petsObtained: "pets",
-            reserved1: true,
-            reserved2: true,
-            reserved3: true,
-            reserved4: true,
-        })],
+        conduct: ["u.uconduct", CONDUCT_STATE],
         roleplay: ["u.uroleplay", C.recordOf(C.bool, {
             blind: true,
             nudist: true,

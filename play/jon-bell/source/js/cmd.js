@@ -397,7 +397,7 @@ import { Yobjnam2, objName as _objName_full, thesimpleoname } from './objnam.js'
 import { dec_mode, generic_symset, see_monsters, see_objects, see_traps } from './display.js';
 import { Norep as _Norep } from './pline.js';
 import { PICK_NONE, PICK_ONE, PICK_ANY } from './const.js';
-import { TtyMenu, tty_menu_text, menu_heading_text, show_obj_syms } from './tty_menu.js';
+import { TtyMenu, tty_menu_text, menu_heading_text, show_obj_syms, menu_heads_tagged } from './tty_menu.js';
 import { prepare_discoveries, get_sortdisco, discovery_line, disco_output_sorted, discovery_entries, discovery_special_rows, show_special_discoveries, discovery_class_title } from './o_init.js';
 import { def_oc_syms_chars, def_char_to_objclass, MAXOCLASSES } from './drawing.js';
 import { SYM_BOULDER } from './const.js';
@@ -771,7 +771,8 @@ function extcmd_candidates(wizard) {
             continue;
         if (!wizard && (flags & WIZMODECMD_F))
             continue;
-        if (!(flags & AUTOCOMPLETE_F))
+        const autocompletes = !!(flags & AUTOCOMPLETE_F);
+        if (!autocompletes)
             continue;
         out.push(e.name);
     }
@@ -853,8 +854,8 @@ async function can_do_extcmd(extcmd) {
         return false;
     /* The extension modules' cmd_before listeners: false vetoes the command,
      * 'handled' takes its place for one turn. */
-    const answer = await ext.hook('cmd_before', extcmd.name);
-    if (answer !== undefined) return answer;
+    const hookAnswer = await ext.hook('cmd_before', extcmd.name);
+    if (hookAnswer === false || hookAnswer === 'handled') return hookAnswer;
     if (!wizard() && (ecflags & WIZMODECMD_F)) {
         await pline(`Unavailable command '${extcmd.name}'.`);
         return false;
@@ -885,7 +886,7 @@ async function doextcmd() {
     let command, outcome;
     do {
         const idx = await tty_get_ext_cmd();
-        if (idx === EXT_CMD_UNKNOWN) return ECMD_OK; // commit the unknown command
+        if (idx === EXT_CMD_UNKNOWN_COMMITS_MOVE) return ECMD_OK;
         if (idx < 0) {
             Undo.cancelExtcmd();
             return ECMD_OK;
@@ -933,8 +934,9 @@ async function extcmd_via_menu() {
         for (let k = 0; k < EXTCMDLIST.length; k++) {
             const efp = EXTCMDLIST[k];
             const flags = efp.flags | 0;
+            const includedInExtmenu = !!(flags & AUTOCOMPLETE_F);
             if ((flags & (CMD_NOT_AVAILABLE_F | INTERNALCMD_F))
-                || !(flags & AUTOCOMPLETE_F)
+                || !includedInExtmenu
                 || (!wizard && (flags & WIZMODECMD_F)))
                 continue;
             if (!matchlevel || efp.name.startsWith(cbuf.slice(0, matchlevel))) {
@@ -1155,7 +1157,7 @@ async function tty_menu_pick_one_ext(entries, title, statusClipCol) {
 
 /* C ref: getline.c:303 suppress_history = TRUE, honoured at :217-220 — the "# cmd"
  * echo is never remembered in the message history. */
-const EXT_CMD_UNKNOWN = -2;
+const EXT_CMD_UNKNOWN_COMMITS_MOVE = -2;
 async function tty_get_ext_cmd() {
     const saved = game._topl_suppress_history;
     try {
@@ -1243,7 +1245,7 @@ async function tty_get_ext_cmd_inner() {
     /* C getline.c:67 custompline("%s ", query) runs pline.c:282, filing "# " in
      * gp.prevmsg, so a Norep() of the previous wait/search line prints again. */
     g._prevmsg = '# ';
-    g.iflags.last_msg = 0;
+    g.iflags.last_msg = PLNMSG_UNKNOWN;
     /* C ref: win/tty/getline.c:56 `ttyDisplay->toplin = TOPLINE_SPECIAL_PROMPT;`
      * — for the whole of hooked_tty_getlin()'s read loop the topline is a
      * PROMPT, which (a) exempts it from redotoplin()'s more() (topl.c:139) and
@@ -1457,11 +1459,11 @@ async function tty_get_ext_cmd_inner() {
      * resolved and before it is quoted in the "unknown extended command"
      * message. */
     buf = mungspaces(buf);
-    const match = extcmd_exact_match(Undo.commandWithoutSeekCount(buf));
+    const match = extcmd_exact_match(Undo.stripSeekCountOrLeaveUnknown(buf));
     if (match) return EXTCMDLIST.indexOf(match);
     if (buf === '') return -1;
     await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
-    return EXT_CMD_UNKNOWN;
+    return EXT_CMD_UNKNOWN_COMMITS_MOVE;
 }
 
 // ── C cmd.c:1560 domonability() — #monster: use the poly'd form's ability. ────
@@ -1829,14 +1831,14 @@ export async function get_count(allowchars, inkey, maxcount, count, gc_flags) {
                 // is display bookkeeping, not an extra command-count value.
                 /* clear_nhwindow erases (and homes to) row 0 only when it holds
                  * something (toplin not EMPTY, wintty.c:1047-1057) */
-                const _row0Held = String(g._screen_output || '').split('\n')[0].replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim() !== '';
+                const toplineHeld = String(g._screen_output || '').split('\n')[0].replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim() !== '';
                 g._pending_message = '';
                 g._resultMessage = null;
                 g._topl_suppress_history = true;
-                const _hidden = msgtype_suppressed(qbuf);
+                const echoHidden = msgtype_suppressed(qbuf);
                 await pline(qbuf);
-                if (_hidden) {
-                    if (_row0Held) {
+                if (echoHidden) {
+                    if (toplineHeld) {
                         g._topl_sticky = null;
                         g._topl_empty_sticky = null;
                         await flush_screen(1);
@@ -2413,7 +2415,7 @@ export async function inventory_menu_legacy(opts) {
         // opts.headShowsym===false forces that form for this caller.
         if (opts?.headShowsym === false
             ? false
-            : (!opts?.queryObjlist || !opts?.pickNone) && (g.iflags?.menuobjsyms & 1)) {
+            : (!opts?.queryObjlist || !opts?.pickNone) && menu_heads_tagged()) {
             hdr += ' '.repeat(Math.max(0, 8 - hdr.length - 1))
                 + `  ('${def_oc_syms_chars[oclass]}')`;
         }
@@ -5157,7 +5159,7 @@ const GEMSTONE_OTYP_NAME = {
 /* ── material/erosion predicates (C ref: objclass.h:193-212) ──
  * objects[otyp].oc_material comes from MKOBJ_OC_MATERIAL. */
 const _MAT_WOOD = 8, _MAT_DRAGON_HIDE = 10, _MAT_IRON = 11, _MAT_COPPER = 13,
-      _MAT_GLASS = 19, _MAT_PLASTIC = 18, _MAT_LIQUID = 1;
+      _MAT_GLASS = 19, _MAT_PLASTIC = 18, _MAT_LIQUID = 1, _MAT_MITHRIL = 17;
 function _oc_material(otyp) {
     return (otyp !== null && otyp >= 0 && otyp < MKOBJ_OC_MATERIAL.length)
         ? (MKOBJ_OC_MATERIAL[otyp] | 0) : 0;
@@ -5999,7 +6001,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
         /* C invent.c:3291-3294 let_to_name(let, FALSE, withsym), withsym = want_reply
          * && menu_head_objsym; invbuf_sympadding 8 (invent.c:4800,4825-4833). */
         let hdr = PICKINV_CLASS_HEADER[oclass];
-        if (g.iflags?.menuobjsyms & 1)
+        if (menu_heads_tagged())
             hdr += ' '.repeat(Math.max(0, 8 - hdr.length - 1))
                 + `  ('${def_oc_syms_chars[oclass]}')`;
         windowLines.push(menu_heading_text(hdr));
@@ -6549,7 +6551,7 @@ export async function getObjFromGetobj(word, okfn, ctrlflags) {
      * "prompt " in gp.prevmsg, so a later Norep() of the same text as the
      * message BEFORE the prompt (makemon.c:1492) is not read as a repeat. */
     g._prevmsg = prompt + ' ';
-    g.iflags.last_msg = 0;
+    g.iflags.last_msg = PLNMSG_UNKNOWN;
     try {
         g._pending_message = prompt;
         tty_repaint(1);
@@ -7004,10 +7006,11 @@ async function readchar_core(cc) {
      * report phase 'prompt' (phase2-adapter.mjs observe()). */
     // _redrawClean is false after a change, true after docrt, then the settled
     // frame on a consecutive bare redraw. It is part of the snapshotted game.
-    g._redrawClean = sym === 18 && g.program_state.command_boundary && g._redrawClean
+    g._redrawClean = sym === C('r') && g.program_state.command_boundary && g._redrawClean
         && g._screen_output?.startsWith('\n')
         ? g._screen_output : false;
-    g.program_state.command_boundary = false;
+    const commandBoundaryAfterKeyOrCountPrefix = false;
+    g.program_state.command_boundary = commandBoundaryAfterKeyOrCountPrefix;
     if (sym === -1)
         throw new Error('readchar: end_of_input/hangup is not ported');
     if (sym === 27 && g.iflags?.altmeta && g.program_state.input_state !== 0) {
@@ -7099,7 +7102,7 @@ function _st_Wounded_legs() {
  * SILVER(14) GOLD(15) PLATINUM(16) MITHRIL(17), so ">= IRON" is ">= 11". */
 function is_metallic_st(obj) {
     const m = material(obj);
-    return m >= _MAT_IRON && m <= 17; /* objclass.h:194 — ">= IRON && <= MITHRIL" */
+    return m >= _MAT_IRON && m <= _MAT_MITHRIL;
 }
 /* C do_name.c:1152-1156: use the shared article and saddle-suppression wrapper. */
 function _st_a_monnam(mtmp) {
@@ -9840,12 +9843,12 @@ function _mapseen_feat(dnum, dlevel) {
                  * a remembered door; the throne itself need not be seen, and
                  * is four columns to either side (the level may be flipped). */
                 if (Is_knox_level({ dnum: dnum | 0, dlevel: dlevel | 0 })) {
-                    for (const tx of [x - 4, x + 4]) {
-                        for (let ty = y - 1; ty <= y + 1; ++ty) {
-                            if (isok(tx, ty) && IS_THRONE(map.at(tx, ty).typ)) {
-                                (g._level_ludios ||= {})[`${dnum | 0}:${dlevel | 0}`] = 1;
-                                break;
-                            }
+                    const fortLudiosThrone = (tx, ty) => isok(tx, ty) && IS_THRONE(map.at(tx, ty).typ);
+                    for (let ty = y - 1; ty <= y + 1; ++ty) {
+                        const overviewRecognizesFlippedFortLudios = fortLudiosThrone(x - 4, ty) || fortLudiosThrone(x + 4, ty);
+                        if (overviewRecognizesFlippedFortLudios) {
+                            (g._level_ludios ||= {})[`${dnum | 0}:${dlevel | 0}`] = 1;
+                            break;
                         }
                     }
                     break;
@@ -12064,11 +12067,11 @@ function loot_sort(items, mode) {
     const half = items.length >> 1;
     const left = loot_sort(items.slice(0, half), mode);
     const right = loot_sort(items.slice(half), mode);
-    let a = 0, b = 0;
+    let leftAt = 0, rightAt = 0;
     for (let i = 0; i < items.length; i++) {
-        const takeLeft = b === right.length
-            || (a < left.length && sortloot_cmp(left[a], right[b], mode) <= 0);
-        items[i] = takeLeft ? left[a++] : right[b++];
+        const takeLeft = rightAt === right.length
+            || (leftAt < left.length && sortloot_cmp(left[leftAt], right[rightAt], mode) <= 0);
+        items[i] = takeLeft ? left[leftAt++] : right[rightAt++];
     }
     return items;
 }
@@ -12385,9 +12388,9 @@ async function _pickup_lift_list(pickOrder, _oldcap) {
                 }
                 const _coinCount = (obj.quan | 0);
                 if (coinNode) {
-                    const _q = (coinNode.quan | 0) + _coinCount;
-                    if (_q) coinNode.age = Math.trunc(((coinNode.age ?? 0) * (coinNode.quan | 0) + (obj.age ?? 0) * _coinCount) / _q);
-                    coinNode.quan = _q;
+                    const mergedQuantity = (coinNode.quan | 0) + _coinCount;
+                    if (mergedQuantity) coinNode.age = Math.trunc(((coinNode.age ?? 0) * (coinNode.quan | 0) + (obj.age ?? 0) * _coinCount) / mergedQuantity);
+                    coinNode.quan = mergedQuantity;
                     /* C invent.c:838-839 merged(): coin weight rounds per stack. */
                     coinNode.owt = weight(coinNode);
                     _addedInvNode = coinNode;
@@ -12752,7 +12755,7 @@ async function doborn_cmd() {
     const pad = (n, w) => String(n).padStart(w);
     const fmt = (died, born, c, name) => `${pad(died, 4)} ${pad(born, 4)} ${c} ${name.padEnd(30)}`;
     const lines = ['died born'];
-    let totalBorn = 0, totalDied = 0;
+    let wizbornTotalBorn = 0, wizbornTotalDied = 0;
     for (let i = LOW_PM; i < NUMMONS; i++) {
         const mv = g.mvitals?.[i];
         if (!mv) continue;
@@ -12761,11 +12764,11 @@ async function doborn_cmd() {
             lines.push(fmt(mv.died | 0, mv.born | 0,
                 gone === G_EXTINCT ? 'E' : gone === G_GENOD ? 'G' : gone !== 0 ? 'X' : ' ',
                 monPmnamesPack.pmnames[i]?.[NEUTRAL] ?? ''));
-            totalBorn += mv.born | 0;
-            totalDied += mv.died | 0;
+            wizbornTotalBorn += mv.born | 0;
+            wizbornTotalDied += mv.died | 0;
         }
     }
-    lines.push('', fmt(totalDied, totalBorn, ' ', ''));
+    lines.push('', fmt(wizbornTotalDied, wizbornTotalBorn, ' ', ''));
     await display_text_window(lines);
     return ECMD_OK;
 }
@@ -14340,10 +14343,10 @@ export async function rhack(key, resuming = false) {
                         g._topl_suppress_history = saved;
                     }
                 } else {
-                    const up = tlist.key === 60 || tlist.func === 'doup';
-                    const down = tlist.key === 62 || tlist.func === 'dodown';
+                    const isUpCommand = tlist.key === 60 || tlist.func === 'doup';
+                    const isDownCommand = tlist.key === 62 || tlist.func === 'dodown';
                     await pline("The '%s' prefix should be followed by a movement command%s.",
-                        which, up || down ? ' other than up or down' : '');
+                        which, isUpCommand || isDownCommand ? ' other than up or down' : '');
                 }
                 res = ECMD_FAIL;
                 prefix_seen = null;
@@ -15366,7 +15369,7 @@ const NOT_MAP_SYMBOLS = 'self monster object invisible warning swallowed-interio
 async function _do_look_lookat(x, y) {
     const target = await native_lookat(x, y);
     const text = game.level.mapdesc?.[`${x},${y}`]?.text, loc = game.level.at(x, y);
-    const isNothing = target?.kind === 'nothing' && loc?.remembered_glyph?.cmap !== 20;
+    const isNothing = target?.kind === 'nothing' && loc?.remembered_glyph?.cmap !== S_darkroom;
     if (!text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind)) return target;
     const landmark = Display.map_landmark(loc, x, y, null, loc.disp_cmap);
     return { ...target, glyphDec: landmark?.decgfx ?? target.glyphDec,
@@ -17669,7 +17672,7 @@ async function _ynq_cmd(query) {
     if (queued) cmdq_pop(); // CMDQ_USER_INPUT requests the ordinary tty read.
     const prompt = query + ' [ynq] (q)';
     g._prevmsg = prompt + ' ';
-    g.iflags.last_msg = 0;
+    g.iflags.last_msg = PLNMSG_UNKNOWN;
     /* C ref: win/tty/topl.c:390-392 tty_yn_function —
      *     if (ttyDisplay->toplin == TOPLINE_NEED_MORE
      *         && (cw->flags & (WIN_STOP | WIN_NOSTOP)) != WIN_STOP)
@@ -17759,21 +17762,28 @@ async function _ynq_cmd(query) {
     return ch;
 }
 
-async function doherecmdmenu() {
+const HERECMDMENU_ALWAYS_OFFERED = [
+    { act: 'REST', txt: 'Rest one turn' },
+    { act: 'SEARCH', txt: 'Search around you' },
+    { act: 'LOOK_HERE', txt: 'Look at what is here' },
+    { command: 'dopray', txt: 'Pray here' },
+    { command: 'doengrave', txt: 'Engrave here' },
+    { command: 'doattributes', txt: 'View attributes' },
+    { key: 16, txt: 'Access memories' },
+];
+async function there_cmd_menu_self(x, y) {
     const g = game;
     const u = g.u || {};
-    const x = u.ux | 0, y = u.uy | 0;
     const loc = g.level?.at(x, y);
     const typ = loc ? (loc.typ | 0) : STONE;
-    // C cmd.c act_on_act order. Simple choices carry the command or key to queue.
     const items = [];
 
-    /* ── there_cmd_menu_self (cmd.c) ─────────────────────────────────────── */
     if ((IS_FOUNTAIN(typ) || IS_SINK(typ)) && can_reach_floor(false))
         items.push({ act: 'QUAFF', txt: `Drink from the ${IS_FOUNTAIN(typ) ? 'fountain' : 'sink'}` });
     if (IS_FOUNTAIN(typ) && can_reach_floor(false))
         items.push({ act: 'DIP', txt: 'Dip something into the fountain' });
-    if (IS_THRONE(typ))
+    const hereMenuHasThrone = IS_THRONE(typ);
+    if (hereMenuHasThrone)
         items.push({ act: 'SIT', txt: 'Sit on the throne' });
     if (IS_ALTAR(typ))
         items.push({ act: 'OFFER', txt: 'Sacrifice something on the altar' });
@@ -17786,14 +17796,11 @@ async function doherecmdmenu() {
     if (u.usteed)
         items.push({ act: 'DISMOUNT', txt: `Dismount ${x_monnam(u.usteed, ARTICLE_THE, null, SUPPRESS_SADDLE, false)}` });
 
-    /* C: `if (OBJ_AT(x, y)) { otmp = svl.level.objects[x][y]; ... }` — the TOP
-     * of the pile only, and "Pick up items" (plural, no name) when the pile has
-     * more than one object. */
     const pileTop = g.level?.levelObjects?.[x]?.[y] ?? null;
     if (pileTop) {
         items.push({ act: 'PICKUP',
                      txt: `Pick up ${pileTop.nexthere ? 'items' : (await doname(pileTop))}` });
-        if (Is_container(pileTop)) {  /* obj.h Is_container */
+        if (Is_container(pileTop)) {
             items.push({ act: 'LOOT', txt: `Loot ${(await doname(pileTop))}` });
             items.push({ act: 'TIP', txt: `Tip ${(await doname(pileTop))}` });
         }
@@ -17801,37 +17808,35 @@ async function doherecmdmenu() {
             items.push({ act: 'EAT', txt: `Eat ${(await doname(pileTop))}` });
     }
 
-    if (g.invent) {
+    const hereMenuHasInventory = g.invent;
+    if (hereMenuHasInventory) {
         items.push({ act: 'INVENTORY', txt: 'Inventory' });
         items.push({ act: 'DROP', txt: 'Drop items' });
     }
-    items.push({ act: 'REST', txt: 'Rest one turn' });
-    items.push({ act: 'SEARCH', txt: 'Search around you' });
-    items.push({ act: 'LOOK_HERE', txt: 'Look at what is here' });
-    items.push(
-        { command: 'dopray', txt: 'Pray here' },
-        { command: 'doengrave', txt: 'Engrave here' },
-        { command: 'doattributes', txt: 'View attributes' },
-        { key: 16, txt: 'Access memories' }); // Ctrl-P recalls previous messages
+    items.push(...HERECMDMENU_ALWAYS_OFFERED);
 
     if (num_spells() > 0)
         items.push({ act: 'CAST_SPELL', txt: 'Cast a spell' });
 
-    /* C: the seen-trap tail — "Attempt to disarm trap" for anything but a
-     * VIBRATING_SQUARE.  t_at is the real body (js/trap.js). */
     {
         const ttmp = t_at(x, y);
         if (ttmp && ttmp.tseen && (ttmp.ttyp | 0) !== VIBRATING_SQUARE)
             items.push({ act: 'UNTRAP_HERE', txt: 'Attempt to disarm trap' });
     }
-    const jumping = u.uprops?.[JUMPING]; /* youprop.h Jumping */
-    if (jumping?.intrinsic || jumping?.extrinsic || u.HJumping)
+    const jumping = u.uprops?.[JUMPING];
+    const heroCanJump = jumping?.intrinsic || jumping?.extrinsic || u.HJumping;
+    if (heroCanJump)
         items.push({ command: 'dojump', txt: 'Jump' });
 
-    /* C cmd.c:4650: test the buffered glyph itself.  Mapping can leave a
-     * trap or engraving over a visible hero without changing hero state. */
     if (Upolyd(u) || !glyph_matches_hero_at(x, y))
         items.push({ act: 'LOOK_AT', txt: 'Look at map symbol' });
+    return items;
+}
+
+async function doherecmdmenu() {
+    const g = game;
+    const x = g.u?.ux | 0, y = g.u?.uy | 0;
+    const items = await there_cmd_menu_self(x, y);
 
     /* ── the menu itself (tty end_menu + process_menu_window PICK_ONE) ─────
      * Same geometry every other PICK_ONE overlay in this file uses:
@@ -19343,10 +19348,11 @@ async function pooleffects_burn_away_slime() {
 /* C trap.c:6832-6850/6910-6920 — flag and consume lava-destroyed inventory. */
 function pooleffects_lava_flag_inventory() {
     const g = game;
-    const protect = []; /* items a caller still expects to hold */
+    const MAX_PROTECTED_IN_USE_ITEMS = 4;
+    const inUseProtectedFromBurn = [];
     for (let obj = g.invent; obj; obj = obj.nobj) {
         if (obj.in_use) {
-            if (protect.length < 4) { protect.push(obj.o_id | 0); obj.in_use = 0; }
+            if (inUseProtectedFromBurn.length < MAX_PROTECTED_IN_USE_ITEMS) { inUseProtectedFromBurn.push(obj.o_id | 0); obj.in_use = 0; }
             continue;
         }
         const organic = material(obj) <= 8;
@@ -19357,7 +19363,7 @@ function pooleffects_lava_flag_inventory() {
             && !obj_resists(obj, 0, 0))
             obj.in_use = 1;
     }
-    return protect;
+    return inUseProtectedFromBurn;
 }
 
 async function pooleffects_lava_destroy_inventory(usurvive = false, bootsBurned = 0) {
@@ -19851,7 +19857,8 @@ export function parseautocomplete(autocomplete, condition) {
     for (const efp of EXTCMDLIST) {
         if (autocomplete === efp.name) {
             // UNDO.md: history commands never participate in autocompletion.
-            if (efp.name === 'undo' || efp.name === 'redo') condition = false;
+            const undoRedoNeverAutocomplete = efp.name === 'undo' || efp.name === 'redo';
+            if (undoRedoNeverAutocomplete) condition = false;
             if (condition === !(efp.flags & AUTOCOMPLETE)) {
                 if (efp.flags & AUTOCOMP_ADJ)
                     efp.flags &= ~AUTOCOMP_ADJ;
@@ -20234,12 +20241,16 @@ async function handler_rebind_keys_add(keyfirst) {
         /* Save the old command before bind_key overwrites or frees
            the binding returned by cmdbind_get. */
         const binding = cmdbind_get(key);
-        const prevcmd = binding && { cmd: binding.cmd };
+        const previousBinding = binding && { cmd: binding.cmd };
         if (bind_key(key, cmdstr, true)) {
-            if (prevcmd && prevcmd.cmd !== ec)
-                flushed = true, await pline(`Changed key '${key2txt(key)}' from "${prevcmd.cmd.name}" to "${cmdstr}".`);
-            else if (!prevcmd)
-                flushed = true, await pline(`Bound key '${key2txt(key)}' to "${cmdstr}".`);
+            const rebinding = previousBinding && previousBinding.cmd !== ec;
+            if (rebinding) {
+                flushed = true;
+                await pline(`Changed key '${key2txt(key)}' from "${previousBinding.cmd.name}" to "${cmdstr}".`);
+            } else if (!previousBinding) {
+                flushed = true;
+                await pline(`Bound key '${key2txt(key)}' to "${cmdstr}".`);
+            }
         } else {
             await pline('Key binding failed?!');
             flushed = true;

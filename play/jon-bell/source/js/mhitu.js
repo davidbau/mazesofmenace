@@ -3951,7 +3951,7 @@ async function gulpmu(mtmp, mattk) {
     /* C mhitu.c:1292 — evaluated at declaration, BEFORE the !u.uswallow test. */
     let tmp = d((mattk.damn | 0), (mattk.damd | 0));
     let physical_damage = false;
-    let total_digestion = false;
+    let totalDigestionIgnoresArmorClass = false;
 
     if (!(u.uswallow | 0)) { /* swallows you */
         const omx = mtmp.mx | 0, omy = mtmp.my | 0;
@@ -4075,7 +4075,7 @@ async function gulpmu(mtmp, mattk) {
             u.uswldtim = 0;
             tmp = 0;
         } else if ((u.uswldtim | 0) === 0) {
-            total_digestion = true;
+            totalDigestionIgnoresArmorClass = true;
             await pline(`${Monnam(mtmp)} totally digests you!`);
             tmp = u.uhp | 0;
             if (_half_phys_prop_mu())
@@ -4211,7 +4211,8 @@ async function gulpmu(mtmp, mattk) {
 
     if (physical_damage) {
         /* C mhitu.c:1548-1554 — same damage reduction for AC as in hitmu. */
-        if ((u.uac | 0) < 0 && !total_digestion)
+        const armorClassReducesDamage = (u.uac | 0) < 0 && !totalDigestionIgnoresArmorClass;
+        if (armorClassReducesDamage)
             tmp -= rnd(-(u.uac | 0));
         if (tmp < 0)
             tmp = 1;
@@ -4790,7 +4791,7 @@ export async function mattacku(mtmp) {
                 && mattk.adtyp === AD_DRIN_))
             continue;
         if (mattk.aatyp !== AT_NONE_) { /* monster_attack_hero (mhitu.c:791) */
-            const monsterAttackRefusedByModule = await ext.own_monster_hook('monster_attack_hero', mtmp, { slot: i + 1 }) === false;
+            const monsterAttackRefusedByModule = await ext.module_monster_hook('monster_attack_hero', mtmp, { slot: i + 1 }) === false;
             if (DEADMONSTER(mtmp)) return 1;
             if (monsterAttackRefusedByModule) continue;
         }

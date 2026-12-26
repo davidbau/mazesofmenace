@@ -134,7 +134,7 @@ export const bool = { wireDefault: false, enc: value => !!value, dec: wire => wi
 /** A JS string, already in the form used on the wire. */
 export const text = { enc: value => value ?? '', dec: value => value };
 /** A single ASCII code (0 when absent) encoded as a 0-or-1-character string. */
-export const charCode = { enc: value => value ? String.fromCharCode(value) : '', dec: wire => wire.charCodeAt(0) || 0 };
+export const charCodeOrEmpty = { enc: value => value ? String.fromCharCode(value) : '', dec: wire => wire.charCodeAt(0) || 0 };
 /** A C long or unsigned long, as a decimal string. */
 export const int64 = { enc: value => String(BigInt(Math.trunc(int.enc(value)))), dec: int.enc };
 /** A value the port keeps as-is and the wire keeps as-is. */
@@ -176,7 +176,7 @@ export const coord = (x = 'x', y = 'y') => ({
 /** A {x, y} object of its own. */
 export const point = { enc: coord().enc, dec: wire => ({ x: wire[0], y: wire[1] }) };
 // For exclusive states, the first matching bit in declaration order wins.
-export const firstFlag = (bits, fallback) => ({
+export const highestPriorityFlag = (bits, fallback) => ({
     enc: mask => Object.keys(bits).find(name => mask & bits[name]) ?? fallback,
     dec: name => bits[name] ?? 0,
 });
@@ -193,12 +193,12 @@ export const bitFlags = pairs => ({
     dec: (wire, ctx, owner, mask = 0) => pairs.reduce((bits, [key, bit]) => bits | (wire[key] && bit), mask),
 });
 /** A prefix-counted array (`owner[list].slice(0, owner[count])`), optionally setting count or padding on decode. */
-export const countedList = (list, count, item, { setCount = false, liveLength = 0, empty = null } = {}) => ({
-    enc: (owner, ctx) => (owner[list] ?? []).slice(0, owner[count] | 0).map(value => item.enc(value, ctx)),
+export const sliceToCountOnExport = (list, encodedCountField, item, { setCount = false, padOnImportTo = 0, empty = null } = {}) => ({
+    enc: (owner, ctx) => (owner[list] ?? []).slice(0, owner[encodedCountField] | 0).map(value => item.enc(value, ctx)),
     dec: (wire, ctx, owner) => {
         const items = wire.map(value => item.dec(value, ctx));
-        owner[list] = liveLength ? Array.from({ length: liveLength }, (_, i) => items[i] ?? empty()) : items;
-        if (setCount) owner[count] = items.length;
+        owner[list] = padOnImportTo ? Array.from({ length: padOnImportTo }, (_, i) => items[i] ?? empty()) : items;
+        if (setCount) owner[encodedCountField] = items.length;
     },
 });
 /** A field on the row owner mirrored at a second path rooted at the game. */
@@ -219,6 +219,8 @@ export function choice(keys, values = keys.map((_, i) => i), initial = values[0]
         keys, toKey, toValue,
     };
 }
+export const choicePairs = (pairs, initial = pairs[0][1]) =>
+    choice(pairs.map(([key]) => key), pairs.map(([, value]) => value), initial);
 const numberedChoice = (keys, first, initial) => choice(keys, keys.map((_, i) => first + i), initial);
 export const vocabulary = buildVocabulary();
 vocabulary.pantheon = vocabulary.role;

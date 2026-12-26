@@ -41,12 +41,14 @@ import * as Worm from './worm.js';
 import * as Region from './region.js';
 import * as Objects from './o_init.js';
 
+const { keys, values, entries, fromEntries, assign } = Object;
 const { encode, decode, int64, nativeText, mapEntries, idNum } = C;
 // A settled command boundary becomes a portable bundle; Undo remains owned by the session.
 const RULESET = C.registry.ruleset;
 const SESSION_FORMAT = 'mazes-phase2-session-3';
-const CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
+const EXPORTED_CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
 const MAP_DESCRIPTIONS = 'ai.mazesofmenace.phase2.map-descriptions.v1';
+const withLaunchDefaults = config => ({ ...config, tzOffset: config?.tzOffset ?? 0, nethackrc: config?.nethackrc ?? '' });
 
 // Export owns entities first, writes parts in traversal order, then omits wire defaults.
 export function exportPortableSave(config, topline) {
@@ -77,7 +79,7 @@ export function exportPortableSave(config, topline) {
     const record = {
         format: SESSION_FORMAT,
         config: {
-            tzOffset: 0, ...C.definedFields(withLaunchDefaults(config), CONFIG_KEYS),
+            tzOffset: 0, ...C.definedFields(withLaunchDefaults(config), EXPORTED_CONFIG_KEYS),
             ...ext.loaded().length && { jsModules: config.jsModules.filter(m => game.ext.enabled.includes(m.id)) },
         },
         settings: { historyEnabled: game.iflags.undo !== false },
@@ -91,7 +93,7 @@ export function exportPortableSave(config, topline) {
 const refuse = why => { throw new Error(`livesnap: ${why}`); };
 
 // Preflight runs before the adapter closes the current session.
-export function validatePortableSaveBeforeSessionClose(record, config) {
+export function preflightEnvelopeAndConfigBeforeClose(record, config) {
     if (record?.format !== SESSION_FORMAT) refuse(`not a ${SESSION_FORMAT} record`);
     if (typeof record.settings?.historyEnabled !== 'boolean') refuse('missing or invalid settings');
     if (typeof record.config?.datetime !== 'string' || !/^\d{14}$/.test(record.config.datetime)) refuse('invalid datetime');
@@ -118,10 +120,145 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
     validateLightSourceIds(global);
 }
 
-const withLaunchDefaults = config => ({ ...config, tzOffset: config?.tzOffset ?? 0, nethackrc: config?.nethackrc ?? '' });
 function validateLaunchConfig(record, config) {
     const launchConfig = withLaunchDefaults(config), savedConfig = withLaunchDefaults(record.config);
-    for (const key of CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
+    for (const key of EXPORTED_CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
+}
+
+const enabledModuleIdentities = () => ext.loaded().map(({ id, version, content }) =>
+    ({ id, version, namespace: content?.namespace ?? null }));
+function modulesExtension() {
+    const typeList = (table, like) => values(table).map(t => ({ key: C.moduleKey(t), ...like && { like: like.enc(t.like) } }));
+    const modules = enabledModuleIdentities();
+    return modules.length ? { [MODULES]: {
+        modules,
+        moduleState: structuredClone(game.ext.state),
+        objectTypes: typeList(types.objects, C.objectKey), monsterTypes: typeList(types.monsters, C.monsterKey),
+        artifactTypes: typeList(types.artifacts),
+    } } : {};
+}
+
+const MODULE_NAMESPACE_RE = /^[a-z][a-z0-9_]{1,31}$/;
+
+function validateModules(savedSources, savedState, launchModules) {
+    if (Array.isArray(savedSources) && !savedSources.length) refuse('empty jsModules must be omitted');
+    if (Boolean(savedSources?.length) !== Boolean(savedState)) refuse('jsModules and modules extension disagree');
+    const moduleSourceFingerprint = ({ id, entry, files }) => JSON.stringify([id, entry, entries(files ?? {}).sort()]);
+    const launchSources = launchModules.map(moduleSourceFingerprint);
+    let searchFrom = 0;
+    for (const mod of savedSources ?? []) {
+        searchFrom = launchSources.indexOf(moduleSourceFingerprint(mod), searchFrom) + 1;
+        if (!searchFrom) refuse(`module ${mod.id} is not configured as the record has it`);
+    }
+    if (!savedState) return;
+    const savedModules = savedState.modules ?? [];
+    const savedIds = new Set(ids(savedModules));
+    if (!savedIds.size) refuse('modules extension cannot be empty');
+    if (savedModules.length !== savedSources.length) refuse('saved module identity or order differs');
+    for (const id of keys(savedState.moduleState ?? {})) if (!savedIds.has(id)) refuse(`moduleState names unlisted module ${id}`);
+    const savedNamespaces = new Set();
+    for (let i = 0; i < savedModules.length; i++) {
+        const { id, version, namespace } = savedModules[i];
+        const meta = JSON.parse(savedSources[i].files['module.json']);
+        if (savedSources[i].id !== id || meta.id !== id || meta.version !== version) refuse('saved module identity or order differs');
+        if (namespace !== null && (typeof namespace !== 'string' || !MODULE_NAMESPACE_RE.test(namespace)))
+            refuse(`invalid module namespace ${namespace}`);
+        if (namespace) savedNamespaces.add(namespace);
+        const state = savedState.moduleState?.[id];
+        if (!state || typeof state !== 'object' || state.__host_enabled !== true) refuse(`module ${id} missing __host_enabled`);
+        const { schema_version = version } = state;
+        if (schema_version !== version) throw new TypeError(`extension ${id}: version ${schema_version} != ${version}`);
+    }
+    for (const list of [savedState.objectTypes, savedState.monsterTypes, savedState.artifactTypes]) {
+        for (const entry of list ?? []) {
+            const typeNamespace = typeof entry?.key === 'string' && entry.key.startsWith('mod:') ? entry.key.split(':')[1] : null;
+            if (!typeNamespace || !savedNamespaces.has(typeNamespace)) refuse(`type ${entry?.key} outside saved namespaces`);
+        }
+    }
+}
+
+const MAX_COMMAND_PARAMETER_LENGTH = 30;
+const CMD_PARAM = 0x4000;
+
+function validateCommandBindings(bindings) {
+    const boundKeys = new Set();
+    for (const { key, command } of bindings) {
+        const code = txt2key(key);
+        if (!/^(?:(?:M-)?(?:[ -~]|\^[!-~])|<(?:space|enter|esc|del)>)$/.test(key)
+            || !code || boundKeys.has(code))
+            refuse('invalid or duplicate command binding key');
+        boundKeys.add(code);
+        if (command === 'nothing' || spkeys_binds.some(binding => binding.name === command)) continue;
+        const [, name, parameter] = /^([^()]+)(?:\((.+)\))?$/.exec(command) ?? [];
+        const entry = EXTCMDLIST.find(e => e.name === name && !(e.flags & NH.INTERNALCMD));
+        if (!entry || (!(entry.flags & CMD_PARAM) && parameter !== undefined) || parameter?.length > MAX_COMMAND_PARAMETER_LENGTH)
+            refuse(`invalid command binding ${command}`);
+    }
+}
+
+function validateCommandAutocompletions(autocompletions) {
+    const commands = new Set();
+    for (const { command } of autocompletions) {
+        if (!EXTCMDLIST.some(e => e.name === command) || commands.has(command)) refuse(`invalid autocomplete ${command}`);
+        commands.add(command);
+    }
+}
+
+function validateRulesAndSymbols(flags, { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] }) {
+    for (const { colorSpec } of menuColorRules ?? []) {
+        const [color, attribute = 'none'] = colorSpec.split(/&(.*)/s);
+        menuColor.dec(color);
+        menuAttribute.dec(attribute);
+    }
+    for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
+        for (const { pattern } of rules ?? []) regcomp(C.nativeText.dec(pattern));
+    for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);
+}
+
+function validateLightSourceIds(global) {
+    const nextLight = Number(global.identity?.nextLightSource ?? 0);
+    for (const { $ref } of global.ordering?.lightSources ?? []) {
+        const lightNumber = /\/light:(\d+)$/.exec($ref)?.[1];
+        if (Number(lightNumber) >= nextLight) refuse('nextLightSource not above live light');
+    }
+}
+
+function entityAt(parts, ref, part = 'global') {
+    const [kind, id] = ref?.$ref.split('/').slice(-2) ?? [];
+    return parts[C.refPart(ref, part)]?.entities[kind]?.[id];
+}
+
+function validatePortableWornMasks(parts) {
+    const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
+    const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
+    const mask = object => BigInt(object?.wornMask ?? 0);
+    const checkSlots = (slots, definitions, inventory, part) => {
+        for (const [slot, names] of entries(definitions)) {
+            const required = bits(names), object = entityAt(parts, slots?.[slot], part);
+            if (slots?.[slot] && (!object || (mask(object) & required) !== required)) refuse(`invalid worn slot ${slot}`);
+            for (const other of inventory) {
+                if (slot === 'armor' && (mask(other) & flags.get('embedded skin'))) continue;
+                if (other !== object && (mask(other) & flags.get(names.at(-1)))) refuse(`competing worn slot ${slot}`);
+            }
+        }
+    };
+    const { global } = parts;
+    for (const hero of [global.hero, global.tutorial?.suspension?.hero].filter(Boolean)) {
+        const inventory = (hero.inventory ?? []).map(id => global.entities.objects[id]);
+        checkSlots(hero.equipment, rules.heroEquipmentSlots, inventory, 'global');
+        checkSlots(hero.punishment, rules.punishmentSlots, inventory, 'global');
+    }
+    const aggregateMask = bits(rules.monsterAggregateFlags);
+    for (const [part, body] of entries(parts)) {
+        for (const object of values(body.entities?.objects ?? {}))
+            if (mask(object) & ~BigInt(rules.objectWornMask.allowedMask)) refuse('unknown worn bit');
+        for (const monster of values(body.entities?.monsters ?? {})) {
+            const inventory = (monster.inventory ?? []).map(id => body.entities.objects[id]);
+            checkSlots({ primaryWeapon: monster.wielded }, { primaryWeapon: ['primary weapon'] }, inventory, part);
+            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & aggregateMask), 0n))
+                refuse('monster worn aggregate differs');
+        }
+    }
 }
 
 // Decode over the bootstrap game; finish RNG, recall and tty state at its first prompt.
@@ -138,7 +275,7 @@ export async function importPortableSave(record) {
         owner[key] = Object.assign(new String(owner[key]), { bytes });
     }
     const modules = extensions?.[MODULES];
-    const saved = modules?.modules ?? [], loaded = moduleIdentities();
+    const saved = modules?.modules ?? [], loaded = enabledModuleIdentities();
     // Check the identity fields in launch order, regardless of JSON property order.
     if (saved.length !== loaded.length || saved.some((mod, i) =>
         keys(loaded[i]).some(key => mod[key] !== loaded[i][key])))
@@ -325,11 +462,10 @@ export async function importPortableSave(record) {
 }
 
 function exportPortablePrngStreams() {
+    const reseededLuaStream = isaac64_init(littleEndianSeedBytes(game.currentSeed));
     return {
         core: exportIsaac64Stream(game.coreCtx), display: exportIsaac64Stream(game.dispCtx),
-        // FIELDS.md 4.4: `lua` is a reserved stream that gameplay never draws from;
-        // emit a fresh ISAAC64 context seeded from the 8 little-endian bytes of seed.
-        lua: exportIsaac64Stream(isaac64_init(littleEndianSeedBytes(game.currentSeed))),
+        lua: exportIsaac64Stream(reseededLuaStream),
     };
 }
 
@@ -346,10 +482,6 @@ export function prepareSavedCharacterWithoutPrompts(record) {
 }
 
 const pileChain = C.chain('object', 'nexthere');
-// Portable dictionaries follow JavaScript's own property order. Maps and
-// linked lists have independent traversal orders, recorded separately.
-const { keys, values, entries, fromEntries, assign } = Object;
-
 const keyRecordsById = records => mapEntries(records, record => [record.id, record]);
 // All five documents use the same format version. Only some carry a ruleset.
 const header = kind => ({ format: `nethack-livesnap-${kind}-1`, schemaVersion: 1 });
@@ -517,25 +649,11 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
 
 // The runtime uses coordinate keys. The level extension uses row-major positions.
 function mapDescriptions(level) {
+    const sortByRowYThenColX = (a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0];
     const descriptions = entries(level.mapdesc ?? {})
         .map(([positionKey, d]) => ({ position: positionKey.split(',').map(Number), ...d }))
-        .sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
+        .sort(sortByRowYThenColX);
     return descriptions.length ? { [MAP_DESCRIPTIONS]: { descriptions } } : {};
-}
-
-// Kit module state belongs to global, independent of the private tty extension.
-// Bootstrap registers types in module order before ext.restore installs state.
-const moduleIdentities = () => ext.loaded().map(({ id, version, content }) =>
-    ({ id, version, namespace: content?.namespace ?? null }));
-function modulesExtension() {
-    const typeList = (table, like) => values(table).map(t => ({ key: C.moduleKey(t), ...like && { like: like.enc(t.like) } }));
-    const modules = moduleIdentities();
-    return modules.length ? { [MODULES]: {
-        modules,
-        moduleState: structuredClone(game.ext.state),
-        objectTypes: typeList(types.objects, C.objectKey), monsterTypes: typeList(types.monsters, C.monsterKey),
-        artifactTypes: typeList(types.artifacts),
-    } } : {};
 }
 
 // ── 11 dungeon, knowledge, progress, overlays ──────────────────────────────
@@ -722,8 +840,7 @@ const TUTORIAL_LUA_CALLBACKS = [
     ['levelLeave', 'tutorial leave', 'tutorial_leave'],
     ['endTurn', 'tutorial turn', 'tutorial_turn'],
 ];
-const upstreamScriptState = () => ({
-    kind: 'upstream-5.0.0',
+const upstreamScriptState = () => ({ kind: 'upstream-5.0.0',
     data: {
         callbacks: mapEntries(TUTORIAL_LUA_CALLBACKS, ([name, key], i) => [name, game.nhcb_counts?.[i] ? [key] : []]),
         tutorialTransitionAvailable: !!game.nhcore_call_available?.[NH.NHCORE_ENTER_TUTORIAL],
@@ -820,47 +937,6 @@ function exportContext(config, current) {
 // overwrites the state it names.  prepareSavedCharacterWithoutPrompts() runs before newgame(),
 // importPortableSave() after it; the adapter then enters the game loop, which stops
 // at the command prompt the record was taken at.
-
-/** The entity a $ref in `part` names, or undefined. */
-function entityAt(parts, ref, part = 'global') {
-    const [kind, id] = ref?.$ref.split('/').slice(-2) ?? [];
-    return parts[C.refPart(ref, part)]?.entities[kind]?.[id];
-}
-
-/** FIELDS.md 1984-1997: equipment references and worn masks have one authority. */
-function validatePortableWornMasks(parts) {
-    const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
-    const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
-    const mask = object => BigInt(object?.wornMask ?? 0);
-    const checkSlots = (slots, definitions, inventory, part) => {
-        for (const [slot, names] of entries(definitions)) {
-            const required = bits(names), object = entityAt(parts, slots?.[slot], part);
-            if (slots?.[slot] && (!object || (mask(object) & required) !== required)) refuse(`invalid worn slot ${slot}`);
-            for (const other of inventory) {
-                if (slot === 'armor' && (mask(other) & flags.get('embedded skin'))) continue;
-                if (other !== object && (mask(other) & flags.get(names.at(-1)))) refuse(`competing worn slot ${slot}`);
-            }
-        }
-    };
-    const { global } = parts;
-    // Active and suspended hero inventories both order global objects.
-    for (const hero of [global.hero, global.tutorial?.suspension?.hero].filter(Boolean)) {
-        const inventory = (hero.inventory ?? []).map(id => global.entities.objects[id]);
-        checkSlots(hero.equipment, rules.heroEquipmentSlots, inventory, 'global');
-        checkSlots(hero.punishment, rules.punishmentSlots, inventory, 'global');
-    }
-    const aggregateMask = bits(rules.monsterAggregateFlags);
-    for (const [part, body] of entries(parts)) {
-        for (const object of values(body.entities?.objects ?? {}))
-            if (mask(object) & ~BigInt(rules.objectWornMask.allowedMask)) refuse('unknown worn bit');
-        for (const monster of values(body.entities?.monsters ?? {})) {
-            const inventory = (monster.inventory ?? []).map(id => body.entities.objects[id]);
-            checkSlots({ primaryWeapon: monster.wielded }, { primaryWeapon: ['primary weapon'] }, inventory, part);
-            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & aggregateMask), 0n))
-                refuse('monster worn aggregate differs');
-        }
-    }
-}
 
 // A worn slot or linked list can reference a record we have yet to decode.
 // Allocate once on first mention, then fill that same object when its part
@@ -1001,7 +1077,8 @@ function restoreLevelView(part, base) {
     level.doors = part.doors.map(C.point.dec);
     level.doorindex = level.doors.length;
     decode(LEVEL_FLAGS, level.flags, part.flags, ctx);
-    for (const { at: [x, y], objects } of ordering.piles) level.levelObjects[x][y] = pileChain.dec(objects, ctx);
+    const floorStacks = level.levelObjects;
+    for (const { at: [x, y], objects } of ordering.piles) floorStacks[x][y] = pileChain.dec(objects, ctx);
     level.buriedobjlist = C.objChain.dec(ordering.buriedObjects, ctx);
     // Entity dictionaries have no traversal semantics. Rebuild each
     // chain in the sequence given by its corresponding ordering array.
@@ -1120,93 +1197,4 @@ function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceD
     probabilities.forEach((prob, otyp) => { classTotals[MKOBJ_OC_CLASS[otyp]] += prob; });
     const wandDirection = objectDefinitions['wand of nothing'].directionBehavior;
     if (wandDirection !== 'none') Objects.setWandDirection(ZAP_DIRECTIONS.indexOf(wandDirection));
-}
-
-// FIELDS.md 747-754, 3073-3079: compile saved rules before publishing a game.
-function validateRulesAndSymbols(flags, { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] }) {
-    for (const { colorSpec } of menuColorRules ?? []) {
-        const [color, attribute = 'none'] = colorSpec.split(/&(.*)/s);
-        menuColor.dec(color);
-        menuAttribute.dec(attribute);
-    }
-    for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
-        for (const { pattern } of rules ?? []) regcomp(C.nativeText.dec(pattern));
-    for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);
-}
-
-// cmd.js bind_key() keeps only this much of a parameter.
-const MAX_COMMAND_PARAMETER_LENGTH = 30;
-const CMD_PARAM = 0x4000;
-
-// FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
-function validateCommandBindings(bindings) {
-    const boundKeys = new Set();
-    for (const { key, command } of bindings) {
-        const code = txt2key(key);
-        // Portable spellings can alias one byte (^J and <enter>, for example).
-        if (!/^(?:(?:M-)?(?:[ -~]|\^[!-~])|<(?:space|enter|esc|del)>)$/.test(key)
-            || !code || boundKeys.has(code))
-            refuse('invalid or duplicate command binding key');
-        boundKeys.add(code);
-        if (command === 'nothing' || spkeys_binds.some(binding => binding.name === command)) continue;
-        const [, name, parameter] = /^([^()]+)(?:\((.+)\))?$/.exec(command) ?? [];
-        const entry = EXTCMDLIST.find(e => e.name === name && !(e.flags & NH.INTERNALCMD));
-        if (!entry || (!(entry.flags & CMD_PARAM) && parameter !== undefined) || parameter?.length > MAX_COMMAND_PARAMETER_LENGTH)
-            refuse(`invalid command binding ${command}`);
-    }
-}
-
-function validateCommandAutocompletions(autocompletions) {
-    const commands = new Set();
-    for (const { command } of autocompletions) {
-        if (!EXTCMDLIST.some(e => e.name === command) || commands.has(command)) refuse(`invalid autocomplete ${command}`);
-        commands.add(command);
-    }
-}
-
-const MODULE_NAMESPACE_RE = /^[a-z][a-z0-9_]{1,31}$/;
-
-function validateModules(savedSources, savedState, launchModules) {
-    if (Array.isArray(savedSources) && !savedSources.length) refuse('empty jsModules must be omitted');
-    if (Boolean(savedSources?.length) !== Boolean(savedState)) refuse('jsModules and modules extension disagree');
-    const moduleSourceFingerprint = ({ id, entry, files }) => JSON.stringify([id, entry, entries(files ?? {}).sort()]);
-    const launchSources = launchModules.map(moduleSourceFingerprint);
-    let searchFrom = 0;
-    for (const mod of savedSources ?? []) {
-        searchFrom = launchSources.indexOf(moduleSourceFingerprint(mod), searchFrom) + 1;
-        if (!searchFrom) refuse(`module ${mod.id} is not configured as the record has it`);
-    }
-    if (!savedState) return;
-    const savedModules = savedState.modules ?? [];
-    const savedIds = new Set(ids(savedModules));
-    if (!savedIds.size) refuse('modules extension cannot be empty');
-    if (savedModules.length !== savedSources.length) refuse('saved module identity or order differs');
-    for (const id of keys(savedState.moduleState ?? {})) if (!savedIds.has(id)) refuse(`moduleState names unlisted module ${id}`);
-    const savedNamespaces = new Set();
-    for (let i = 0; i < savedModules.length; i++) {
-        const { id, version, namespace } = savedModules[i];
-        const meta = JSON.parse(savedSources[i].files['module.json']);
-        if (savedSources[i].id !== id || meta.id !== id || meta.version !== version) refuse('saved module identity or order differs');
-        if (namespace !== null && (typeof namespace !== 'string' || !MODULE_NAMESPACE_RE.test(namespace)))
-            refuse(`invalid module namespace ${namespace}`);
-        if (namespace) savedNamespaces.add(namespace);
-        const state = savedState.moduleState?.[id];
-        if (!state || typeof state !== 'object' || state.__host_enabled !== true) refuse(`module ${id} missing __host_enabled`);
-        const { schema_version = version } = state;
-        if (schema_version !== version) throw new TypeError(`extension ${id}: version ${schema_version} != ${version}`);
-    }
-    for (const list of [savedState.objectTypes, savedState.monsterTypes, savedState.artifactTypes]) {
-        for (const entry of list ?? []) {
-            const ns = typeof entry?.key === 'string' && entry.key.startsWith('mod:') ? entry.key.split(':')[1] : null;
-            if (!ns || !savedNamespaces.has(ns)) refuse(`type ${entry?.key} outside saved namespaces`);
-        }
-    }
-}
-
-function validateLightSourceIds(global) {
-    const nextLight = Number(global.identity?.nextLightSource ?? 0);
-    for (const { $ref } of global.ordering?.lightSources ?? []) {
-        const lightNumber = /\/light:(\d+)$/.exec($ref)?.[1];
-        if (Number(lightNumber) >= nextLight) refuse('nextLightSource not above live light');
-    }
 }
