@@ -564,8 +564,8 @@ function tty_askname(saved) {
                 if (C.suspendNameInput) C.suspendNameInput(error, {length:ct,tries:tryct});
                 throw error;
             }
-            if (c === 10) break;
-            if (c === 63 && !ct && C.showExtensionMenu?.()) continue;
+            if (c === '\n'.charCodeAt(0)) break;
+            if (c === '?'.charCodeAt(0) && !ct && C.showExtensionMenu?.()) continue;
             if (Number(c == C.EOF)) (c = 27);
             if (Number(c == 13)) break;
             if (Number(c == 27)) {
@@ -2900,7 +2900,7 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
     const display = C.ttyDisplay;
     tty_curs(window, x, y, display);
     ;
-    if (ch === 95 && C.tc_lcl_data.tc_ul_hack) {
+    if (ch === '_'.charCodeAt(0) && C.tc_lcl_data.tc_ul_hack) {
 /* non-destructive underscore */
         C.putchar(C.char(32));
         C.backsp();
@@ -2948,8 +2948,8 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         (inverse_on = C.TRUE);
     }
     let utf8;
-    if (C.currentGraphicsHandling() === C.H_UTF8 && landmark?.ch == null
-        && (C.tty_procs.wincap2 & C.WC2_U_UTF8STR) && (utf8 = C.glyphUtf8(glyphinfo))) {
+    if (C.currentGraphicsHandling() === C.H_UTF8 && (C.tty_procs.wincap2 & C.WC2_U_UTF8STR)
+        && (utf8 = landmark?.ch == null ? C.glyphUtf8(glyphinfo) : landmark.utf8)) {
 /* we have a sequence to do */
         g_pututf8(utf8);
     }

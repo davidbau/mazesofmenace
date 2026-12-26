@@ -77,6 +77,7 @@ export function enableLuaSandbox(environment, layouts) {
         pointers.set(name, id);
         return id;
     }
+    const mvitalsAlloc = 368, mvitalsCopy = 369, mvitalsRestore = 358, newline = '\n'.charCodeAt(0);
     Object.assign(local, {
         nativeOwner: native,
         layout,
@@ -91,18 +92,18 @@ export function enableLuaSandbox(environment, layouts) {
             if (!call?.name) throw new Error('Unknown NHLUA call ' + site);
             // nhl_gamestate allocates and copies the complete mvitals table
             // on tutorial entry and copies it back on return.
-            if (site === 368 || site === 369 || site === 358) {
+            if (site === mvitalsAlloc || site === mvitalsCopy || site === mvitalsRestore) {
                 const bytes = environment.vitalityCount * environment.ctypes.size('struct mvitals');
-                if (site === 368) args[0] = bytes;
+                if (site === mvitalsAlloc) args[0] = bytes;
                 else args[2] = BigInt(bytes);
             }
             // Both NHLUA newline searches receive terminated buffers. Stop at the first matching byte.
-            if (call.name === 'strchr' && args[1] === 10) {
+            if (call.name === 'strchr' && args[1] === newline) {
                 const bytes = memory.HEAPU8;
                 let p = memory.bounds(environment.address(args[0]));
-                while (bytes[p] && bytes[p] !== 10) p++;
+                while (bytes[p] && bytes[p] !== newline) p++;
                 if (p === bytes.length) throw new RangeError('Unterminated C string');
-                return env.cast(call.return, bytes[p] === 10 ? p : 0);
+                return env.cast(call.return, bytes[p] === newline ? p : 0);
             }
             return env.cast(call.return, resolve(call.name)(...args));
         },

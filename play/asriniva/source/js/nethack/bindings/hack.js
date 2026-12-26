@@ -78,7 +78,7 @@ export function createHackEnvironment(services,layout,namespace,servicePrototype
         if(!Object.hasOwn(out,'kind'))Object.defineProperty(out,'kind',{value:name,enumerable:true});
         Object.setPrototypeOf(out,prototype);
         for(const f of schemas[name].fields){
-            if(Object.hasOwn(out,f.name))continue;
+            if(f.name in out)continue;
             const field=metadata.get(name).get(f.name),p=addr(at)+field.offset;
             if(f.d.s||f.d.a){let ready=false,projection;const stable=Boolean(nativeState.nativeArena&&services.nativeGlobalBindings===true);Object.defineProperty(out,f.name,{enumerable:true,get(){if(!stable)return read(f.d,p);if(!ready){const value=read(f.d,p);projection=value;ready=true;}return projection;},set:v=>write(f.d,p,v)});continue;}
             let get,set,normalize,pointerDecode;

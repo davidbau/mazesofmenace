@@ -134,9 +134,7 @@ export function extensionMap(env,levelState) {
                 if ((visibility(x, y) & CAN_SEE) || heroAt(x, y)) call('newsym', x, y);
     }
     function setDescription(x, y, text, color, glyph) {
-        const changed = setMapDescription(env, {x, y, text, color, glyph}, {replace:true, refresh:true});
-        if (changed) call('newsym', x, y);
-        return changed;
+        return setMapDescription(env, {x, y, text, color, glyph}, {replace:true, refresh:true});
     }
     const setStructure = (x, y, kind) => changeTile(x, y, kind, structures);
     const setTerrain = (x, y, kind) => changeTile(x, y, kind, terrain);

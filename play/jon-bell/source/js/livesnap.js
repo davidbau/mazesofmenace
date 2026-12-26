@@ -93,11 +93,15 @@ const refuse = why => { throw new Error(`livesnap: ${why}`); };
 // Preflight runs before the adapter closes the current session.
 export function validatePortableSaveBeforeSessionClose(record, config) {
     if (record?.format !== SESSION_FORMAT) refuse(`not a ${SESSION_FORMAT} record`);
+    if (typeof record.settings?.historyEnabled !== 'boolean') refuse('missing or invalid settings');
+    if (typeof record.config?.datetime !== 'string' || !/^\d{14}$/.test(record.config.datetime)) refuse('invalid datetime');
     const { global, presentation } = record.game?.parts ?? {};
     const ruleset = record.game?.manifest?.ruleset;
     if (!global || ruleset?.name !== RULESET.name || ruleset.variant !== RULESET.variant
         || !['5.0.0', '5.0.1'].includes(ruleset.version)) refuse('unsupported ruleset');
-    const levelParts = [record.game.manifest.currentLevel, ...(record.game.manifest.levels ?? []).map(level => level.part?.partId)];
+    if (record.game.format !== 'nethack-livesnap-bundle-1') refuse('invalid bundle format');
+    const levelParts = (record.game.manifest.levels ?? []).map(level => level.part?.partId);
+    if (!levelParts.includes(record.game.manifest.currentLevel)) refuse(`level part ${record.game.manifest.currentLevel} is missing`);
     for (const partId of levelParts) if (!record.game.parts[partId]) refuse(`level part ${partId} is missing`);
     validatePortableWornMasks(record.game.parts);
     for (const id of global.ordering?.billObjects ?? []) {
@@ -455,9 +459,6 @@ const levelWorm = mon => !(mon.mstate & NH.MON_MIGRATING) && mon.wormno;
 // including the row runs a previous permutation may have produced.
 function exportLevelEntitiesAndOrdering(ledger, view, base) {
     const part = `level:${ledger}`, uz = C.ledgerLevel(ledger), { level } = view;
-    // C getlev() reconstructs a stored level's doorindex from its last main room.
-    const lastRoom = level.rooms[level.nroom - 1], doorindex = view.stored
-        ? (lastRoom?.fdoor | 0) + (lastRoom?.doorct | 0) : level.doorindex;
     const ctx = { ...base, part, wallSet: wallSet(uz) };
     // The sentinel after the 40 main slots puts the first subroom at room:41.
     const rooms = [...level.rooms.slice(0, level.nroom), ...(level._subrooms ?? []).slice(0, level._nsubroom | 0)];
@@ -493,7 +494,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         // save.c:570: a stored level keeps stasis_until relative to the move it was left on
         flags: encode(LEVEL_FLAGS, { ...level.flags, stasis_until: (level.flags.stasis_until ?? 0) + (view.stored ? view.omoves : 0) }, ctx),
         arrival: arrivalAreas.enc(view, ctx),
-        map: compressMapColumns(level, ctx), doors: level.doors.slice(0, doorindex).map(C.point.enc),
+        map: compressMapColumns(level, ctx), doors: level.doors.slice(0, level.doorindex).map(C.point.enc),
         rooms: keyRecordsById(roomRecords), roomOrder: ids(roomRecords),
         entities: {
             ...ownedEntities(ctx),
@@ -1163,11 +1164,11 @@ function validateCommandAutocompletions(autocompletions) {
     }
 }
 
+const MODULE_NAMESPACE_RE = /^[a-z][a-z0-9_]{1,31}$/;
+
 function validateModules(savedSources, savedState, launchModules) {
     if (Array.isArray(savedSources) && !savedSources.length) refuse('empty jsModules must be omitted');
-    // Export includes only enabled modules. Match them as an ordered
-    // subsequence of the launch listing, allowing extra disabled modules.
-    // Sort file entries within a module, preserving the source text exactly.
+    if (Boolean(savedSources?.length) !== Boolean(savedState)) refuse('jsModules and modules extension disagree');
     const moduleSourceFingerprint = ({ id, entry, files }) => JSON.stringify([id, entry, entries(files ?? {}).sort()]);
     const launchSources = launchModules.map(moduleSourceFingerprint);
     let searchFrom = 0;
@@ -1176,16 +1177,29 @@ function validateModules(savedSources, savedState, launchModules) {
         if (!searchFrom) refuse(`module ${mod.id} is not configured as the record has it`);
     }
     if (!savedState) return;
-    const savedIds = new Set(ids(savedState.modules ?? []));
+    const savedModules = savedState.modules ?? [];
+    const savedIds = new Set(ids(savedModules));
     if (!savedIds.size) refuse('modules extension cannot be empty');
+    if (savedModules.length !== savedSources.length) refuse('saved module identity or order differs');
     for (const id of keys(savedState.moduleState ?? {})) if (!savedIds.has(id)) refuse(`moduleState names unlisted module ${id}`);
-    const configured = launchModules.map(mod => JSON.parse(mod.files['module.json']));
-    for (const { id, version } of savedState.modules) {
-        // Each match uses up the listing before it, so the saved order must agree.
-        while (configured[0] && configured[0].id !== id) configured.shift();
-        if (configured.shift()?.version !== version) refuse('saved module identity or order differs');
-        const { schema_version = version } = savedState.moduleState?.[id] ?? {};
+    const savedNamespaces = new Set();
+    for (let i = 0; i < savedModules.length; i++) {
+        const { id, version, namespace } = savedModules[i];
+        const meta = JSON.parse(savedSources[i].files['module.json']);
+        if (savedSources[i].id !== id || meta.id !== id || meta.version !== version) refuse('saved module identity or order differs');
+        if (namespace !== null && (typeof namespace !== 'string' || !MODULE_NAMESPACE_RE.test(namespace)))
+            refuse(`invalid module namespace ${namespace}`);
+        if (namespace) savedNamespaces.add(namespace);
+        const state = savedState.moduleState?.[id];
+        if (!state || typeof state !== 'object' || state.__host_enabled !== true) refuse(`module ${id} missing __host_enabled`);
+        const { schema_version = version } = state;
         if (schema_version !== version) throw new TypeError(`extension ${id}: version ${schema_version} != ${version}`);
+    }
+    for (const list of [savedState.objectTypes, savedState.monsterTypes, savedState.artifactTypes]) {
+        for (const entry of list ?? []) {
+            const ns = typeof entry?.key === 'string' && entry.key.startsWith('mod:') ? entry.key.split(':')[1] : null;
+            if (!ns || !savedNamespaces.has(ns)) refuse(`type ${entry?.key} outside saved namespaces`);
+        }
     }
 }
 

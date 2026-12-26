@@ -90,16 +90,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
-    const batches=[queues,...levels.filter(other=>other!==level)
-        .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(other=>parts.get(other.levelId).queues)];
-    collectTimers(global,batches);
-    for(const batch of batches){
-        if(batch.billObjects?.length){
-            Object.assign(entities.objects??={},batch.billRecords);
-            (ordering.billObjects??=[]).push(...batch.billObjects);
-        }
-        if(batch.lights.length)(ordering.lightSources??=[]).push(...batch.lights);
-    }
+    mergeLevelQueues(global, level, levels, parts);
     if (data.engravingStylus) commandContext.engraving.stylus = data.engravingStylus;
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
@@ -107,6 +98,32 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         levels:levels.map(({levelId,roomOrder=[]})=>({levelId,part:partRef(levelId,'level'),roomOrder}))};
     const modules=env.extensions?.exportState();
     if(modules)extensions[snap.modules]=modules;
+    const documents = linkMonsterAttachments(env, manifest, global, level, levels, share);
+    function launch() {
+        const {seed,datetime,nethackrc,tzOffset,unix_username,configfile_path}=config;
+        const jsModules=env.extensions?.enabledConfig();
+        return {seed,datetime,nethackrc,tzOffset:tzOffset??0,unix_username,configfile_path,...jsModules?.length && {jsModules}};
+    }
+    documents.presentation=presentation;
+    return JSON.stringify({format:'mazes-phase2-session-3',config:share ? share('config',config,launch) : launch(),settings:{historyEnabled:env.undoEnabled()},
+        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:documents}});
+}
+
+function mergeLevelQueues(global, level, levels, parts) {
+    const {entities, ordering} = global;
+    const others = levels.filter(other => other !== level).sort((a,b) => a.identity.ledger - b.identity.ledger);
+    const batches = [level, ...others].map(part => parts.get(part.levelId).queues);
+    collectTimers(global, batches);
+    for (const batch of batches) {
+        if (batch.billObjects?.length) {
+            Object.assign(entities.objects ??= {}, batch.billRecords);
+            (ordering.billObjects ??= []).push(...batch.billObjects);
+        }
+        if (batch.lights.length) (ordering.lightSources ??= []).push(...batch.lights);
+    }
+}
+
+function linkMonsterAttachments(env, manifest, global, level, levels, share) {
     const requirements=new Set(), documents={};
     function collect(row) {
         for(const key in row?.extensions)if(!registeredExtensions.has(key))requirements.add(key);
@@ -150,13 +167,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         const doc=entities?{...part,entities}:part;
         documents[part.partId]=share && part!==global && part!==level ? share(part.partId,doc) : doc;
     }
-    if(requirements.size)manifest.requirements=[...requirements].sort();
-    function launch() {
-        const {seed,datetime,nethackrc,tzOffset,unix_username,configfile_path}=config;
-        const jsModules=env.extensions?.enabledConfig();
-        return {seed,datetime,nethackrc,tzOffset:tzOffset??0,unix_username,configfile_path,...jsModules?.length && {jsModules}};
-    }
-    documents.presentation=presentation;
-    return JSON.stringify({format:'mazes-phase2-session-3',config:share ? share('config',config,launch) : launch(),settings:{historyEnabled:env.undoEnabled()},
-        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:documents}});
+    if (requirements.size) manifest.requirements = [...requirements].sort();
+    return documents;
 }

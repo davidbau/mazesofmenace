@@ -120,12 +120,8 @@ function captureStatusHighlights(gb,extensions) {
 function restoreStatusHighlights(env,globals,saved) {
     const gb=globals.gb, current=gb.blstats[globals.gn.now_or_before_idx], update=env.resolve('tty_status_update');
     gb.bl_hilite_moves=BigInt(saved.moves);
-    for (const {index,selected,relation,color,time,changed,behavior=botl.BL_TH_UPDOWN} of saved.fields) {
-        const rules=highlightRules(gb.blstats[0][index]);
-        // Older snapshots identified the first match by its visible properties.
-        const rule=selected===undefined
-            ? rules.find(candidate=>candidate.behavior===behavior && candidate.rel===relation && candidate.coloridx===color)
-            : Number.isInteger(selected) && rules[selected];
+    for (const {index,selected,time,changed} of saved.fields) {
+        const rule=highlightRules(gb.blstats[0][index])[selected];
         for (const bank of [0,1]) {
             const field=gb.blstats[bank][index];
             field.hilite_rule=rule||0;
@@ -250,7 +246,8 @@ function captureMapTty(env, globals, display, window, firstGlyph, stride) {
                         &ttyLayout.MG_PET))) continue;
             const [ch,fg,attr,decgfx]=env.memory.HEAPU8.subarray(at,at+size);
             if (blankCell(ch,fg,attr)) continue;
-            if (env.landmarks?.draw(x,y,glyph)?.ch!=null) continue;
+            const landmark = env.landmarks?.draw(x,y,glyph);
+            if (landmark?.ch!=null && !landmark.utf8) continue;
             cells.push({row,col,ch:ch||32,fg,attr,decgfx});
         }
     }
@@ -330,8 +327,10 @@ export function exportPresentation(env,history,screen) {
     if (mapTty) extensions[snap.ttyMap]=mapTty;
     if(displayOptions.statusHighlightTurns && displayOptions.statusHighlightRules)captureStatusHighlights(globals.gb,extensions);
     const gold=status[botl.BL_GOLD].rawval.a_long;
+    const burden=status[botl.BL_CAP].a.a_int;
     if (gold!==env.invoke('money_cnt', globals.gi.invent?.address??0)) extensions[snap.displayedGold]={current:String(gold)};
     if (power!==globals.u.uen) extensions[snap.displayedPower]={current:power};
+    if (burden!==env.invoke('near_capacity')) extensions[snap.displayedBurden]={current:burden};
     return {format:'nethack-livesnap-presentation-1',schemaVersion:1,partId:'presentation',
         ...Object.keys(extensions).length && {extensions},
         terminal:{columns:display.cols,rows:display.rows},messageWindow,drawnGlyphs,displayOptions,

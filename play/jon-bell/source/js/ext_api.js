@@ -434,14 +434,14 @@ function codeTokens(source) {
     return tokens;
 }
 
-// const m = api.map; m.at()  ->  const m = api.map; api.map.at()
 function expandApiAliases(code) {
-    for (const [, alias, members] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g))
-        code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
+    for (const [, alias, members] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g)) {
+        if ((code.match(new RegExp(`(?<!\\.)\\b${alias}\\b(?!\\.| [(:])`, 'g'))?.length ?? 0) === 1)
+            code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
+    }
     return code;
 }
 
-// const { at } = api.map  ->  the same code followed by api.map.at
 function expandDestructuring(code) {
     for (const [, names, members] of code.matchAll(/\{([^{}]*)\}\s*=\s*api((?:\.\w+)*)(?!\w)/g))
         code += ' ' + names.split(',').map(item => `api${members}.${item.trim().split(/[:=\s]/)[0]}`).join(' ');
@@ -452,13 +452,11 @@ export function refuseUnknownApisInSource({ id, files }) {
     const api = ext_api({ id });
     for (const [path, source] of entries(files)) {
         if (path === 'module.json' || typeof source !== 'string') continue;
-        // api['map'] . at  ->  api.map.at
         const dottedCode = codeTokens(source).join(' ').replace(/\s*([.\[\]])\s*/g, '$1')
             .replace(/\[['"](\w+)['"]\]/g, '.$1');
         if (/(?<!\.)\bimport \(/.test(dottedCode)) ext.invalid(`${path} uses import()`);
         const code = expandDestructuring(expandApiAliases(dottedCode));
-        // Use the same property guards as runtime reads, stopping at API functions.
-        for (const [, memberPath] of code.matchAll(/\bapi\.(\w[\w.]*)/g))
+        for (const [, memberPath] of code.matchAll(/(?<!\.)\bapi\.(\w[\w.]*)/g))
             memberPath.split('.').reduce((member, name) => typeof member === 'function' ? member : member[name], api);
     }
 }

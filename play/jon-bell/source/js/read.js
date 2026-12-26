@@ -3634,7 +3634,7 @@ function create_particular_parse(str) {
         return d;
     }
 
-    const nm = name_to_mon(bufp, _CP_NEUTRAL);
+    const nm = name_to_mon(bufp, _CP_NEUTRAL, true);
     d.which = (nm && typeof nm === 'object') ? (nm.mntmp | 0) : (nm | 0);
     const gender_name_var = (nm && typeof nm === 'object') ? (nm.gender | 0) : _CP_NEUTRAL;
     if (d.fem === _CP_MALE || d.fem === _CP_FEMALE) {

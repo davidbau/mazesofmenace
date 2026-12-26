@@ -18,9 +18,56 @@ const Q10=C.nativeArgumentPlan("long");
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
  /* occupation callback */
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 const no_elbow_room = "don't have enough elbow-room to maneuver.";
+
 
 function do_blinding_ray(obj)
 {
@@ -40,6 +87,7 @@ obj=Q0(obj);
        to be deferred until after flash_hits_mon() */
     C.transient_light_cleanup();
 }
+
 
 function use_camera(obj)
 {
@@ -73,6 +121,7 @@ obj=Q0(obj);
     }
     return C.ECMD_TIME;
 }
+
 
 function use_towel(obj)
 {
@@ -439,6 +488,7 @@ obj=Q0(obj);
 const whistle_str = "produce a %s whistling sound.",
                   alt_whistle_str = "produce a %s, sharp vibration.";
 
+
 function use_whistle(obj)
 {
 obj=Q0(obj);
@@ -457,6 +507,7 @@ obj=Q0(obj);
             C.vault_summon_gd();
     }
 }
+
 
 function use_magic_whistle(obj)
 {
@@ -648,11 +699,14 @@ obj=Q0(obj);
     return;
 }
 
+
+
 function um_dist(x, y, n)
 {
 x=Q1(x);y=Q1(y);n=Q1(n);
     return C.boolean((Number(Boolean(C.abs(C.u.ux - x) > n || C.abs(C.u.uy - y) > n))));
 }
+
 
 function number_leashed()
 {
@@ -718,6 +772,8 @@ function unleash_all()
         mtmp.mleashed = 0;
 }
 
+
+
 function leashable(mtmp)
 {
 mtmp=Q3(mtmp);
@@ -725,6 +781,7 @@ mtmp=Q3(mtmp);
                        && !C.unsolid(mtmp.data)
                        && (!C.nolimbs(mtmp.data) || C.has_head(mtmp.data))))));
 }
+
 
 function use_leash(obj)
 {
@@ -777,6 +834,7 @@ obj=Q0(obj);
     use_leash_core(obj, mtmp, cc, C.canspotmon(mtmp));
     return C.ECMD_TIME;
 }
+
 
 function use_leash_core(obj, mtmp, cc, spotmon)
 {
@@ -849,6 +907,7 @@ mtmp=Q3(mtmp);
     return otmp;
 }
 
+
 function mleashed_next2u(mtmp)
 {
 mtmp=Q3(mtmp);
@@ -875,6 +934,8 @@ mtmp=Q3(mtmp);
     return 0;
 }
 
+
+
 function next_to_u()
 {
 
@@ -886,6 +947,7 @@ function next_to_u()
         return 0;
     return 1;
 }
+
 
 function check_leash(x, y)
 {
@@ -974,6 +1036,7 @@ function beautiful()
 }
 
 const look_str = "look %s.";
+
 
 function use_mirror(obj)
 {
@@ -1158,6 +1221,7 @@ obj=Q0(obj);
     return C.ECMD_TIME;
 }
 
+
 function use_bell(optr)
 {
 optr=Q7(optr);
@@ -1275,6 +1339,7 @@ optr=Q7(optr);
         C.wake_nearby(1);
 }
 
+
 function use_candelabrum(obj)
 {
 obj=Q0(obj);
@@ -1342,6 +1407,7 @@ obj=Q0(obj);
     }
     C.begin_burn(obj, 0);
 }
+
 
 function use_candle(optr)
 {
@@ -1664,6 +1730,7 @@ obj=Q0(obj);
     }
 }
 
+
 function light_cocktail(optr)
 {
 optr=Q7(optr);
@@ -1856,6 +1923,7 @@ arg=Q8(arg);x=Q1(x);y=Q1(y);
     return 1;
 }
 
+
 function is_valid_jump_pos(x, y, magic, showmsg)
 {
 x=Q1(x);y=Q1(y);magic=Q6(magic);showmsg=Q4(showmsg);
@@ -1922,6 +1990,7 @@ x=Q1(x);y=Q1(y);magic=Q6(magic);showmsg=Q4(showmsg);
     return 1;
 }
 
+
 function get_valid_jump_position(x, y)
 {
 x=Q1(x);y=Q1(y);
@@ -1929,6 +1998,7 @@ x=Q1(x);y=Q1(y);
             && (C.ACCESSIBLE(C.levl[x][y].typ) || C.Passes_walls)
             && is_valid_jump_pos(x, y, C.gj.jumping_is_magic, 0))));
 }
+
 
 function display_jump_positions(on_off)
 {
@@ -1950,6 +2020,7 @@ on_off=Q4(on_off);
         C.tmp_at(C.DISP_END, 0);
     }
 }
+
 
 function jump(magic)
 /* 0=Physical, otherwise skill level */
@@ -2131,6 +2202,7 @@ magic=Q6(magic);
     }
 }
 
+
 function tinnable(corpse)
 {
 corpse=Q0(corpse);
@@ -2140,6 +2212,7 @@ corpse=Q0(corpse);
         return 0;
     return 1;
 }
+
 
 function use_tinning_kit(obj)
 {
@@ -2223,6 +2296,7 @@ obj=Q0(obj);
         C.impossible("Tinning failed.");
 }
 
+
 function use_unicorn_horn(optr)
 {
 optr=Q7(optr);
@@ -2270,6 +2344,7 @@ optr=Q7(optr);
         }
         return;
     }
+
 
     trouble_count = unfixable_trbl = did_prop = 0;
 
@@ -2349,6 +2424,7 @@ optr=Q7(optr);
     if (did_prop)
         C.disp.botl = 1;
     else
+
         C.pline("%s", C.nothing_seems_to_happen);
 }
 
@@ -2465,6 +2541,7 @@ arg=Q9(arg);timeout=Q10(timeout);
         C.newsym(cc.x, cc.y);
 }
 
+
 function figurine_location_checks(obj, cc, quietly)
 {
 obj=Q0(obj);cc=Q5(cc);quietly=Q4(quietly);
@@ -2497,6 +2574,7 @@ obj=Q0(obj);cc=Q5(cc);quietly=Q4(quietly);
     }
     return 1;
 }
+
 
 function use_figurine(optr)
 {
@@ -2558,6 +2636,7 @@ obj=Q0(obj);
      * greased. */
     return C.GETOBJ_SUGGEST;
 }
+
 
 function use_grease(obj)
 {
@@ -2633,6 +2712,7 @@ obj=Q0(obj);
 
     return C.GETOBJ_DOWNPLAY;
 }
+
 
 /* touchstones - by Ken Arnold */
 
@@ -2768,6 +2848,7 @@ tstone=Q0(tstone);
         C.pline(scritch);
     return C.ECMD_TIME;
 }
+
 
 function reset_trapset()
 {
@@ -2912,6 +2993,7 @@ function set_trap()
     reset_trapset();
     return 0;
 }
+
 
 function use_whip(obj)
 {
@@ -3092,6 +3174,7 @@ obj=Q0(obj);
         whip_target = mtmp ? 1 : 2;
     }
     }
+
     if (whip_target === 1) {
         otmp = 0; /* if monster is unseen, can't attempt to disarm it */
         if (!C.canspotmon(mtmp)) {
@@ -3226,6 +3309,7 @@ const not_enough_room = "There's not enough room here to use that.",
     cant_see_spot = "won't hit anything if you can't see that spot.",
     cant_reach = "can't reach that spot from here.";
 
+
 /* find pos of monster in range, if only one monster */
 
 function find_poleable_mon(pos)
@@ -3265,6 +3349,7 @@ pos=Q5(pos);
     return 1;
 }
 
+
 function get_valid_polearm_position(x, y)
 {
 x=Q1(x);y=Q1(y);
@@ -3277,6 +3362,7 @@ x=Q1(x);y=Q1(y);
             && (C.cansee(x, y) || (C.couldsee(x, y)
                                  && (C.glyph_is_monster(glyph) || C.glyph_is_invisible(glyph) || C.glyph_is_statue(glyph)))))));
 }
+
 
 function display_polearm_positions(on_off)
 {
@@ -3330,6 +3416,7 @@ min_range=Q2(min_range);max_range=Q2(max_range);
         max_range.value = 8; /* (P_SKILL(typ) >= P_EXPERT) */
 
     C.gp.polearm_range_min = min_range.value;
+
     C.gp.polearm_range_max = max_range.value;
 }
 
@@ -3512,6 +3599,8 @@ obj=Q0(obj);autohit=Q4(autohit);
     return freehit ? C.ECMD_OK : C.ECMD_TIME;
 }
 
+
+
 function use_cream_pie(obj)
 {
 obj=Q0(obj);
@@ -3560,6 +3649,7 @@ obj=Q0(obj);
 
     return C.GETOBJ_EXCLUDE;
 }
+
 
 function use_royal_jelly(optr)
 {
@@ -3623,6 +3713,7 @@ optr=Q7(optr);
         C.pline("The %s %s briefly.", C.xname(eobj), C.otense(eobj, "quiver"));
     else
         C.pline("%s", C.nothing_seems_to_happen);
+
     }
 
     /* not useup() because we've already done freeinv() */
@@ -3631,6 +3722,7 @@ optr=Q7(optr);
     optr.value = 0;
     return C.ECMD_TIME;
 }
+
 
 function grapple_range()
 {
@@ -3647,11 +3739,13 @@ function grapple_range()
     return max_range;
 }
 
+
 function can_grapple_location(x, y)
 {
 x=Q1(x);y=Q1(y);
     return (Number(Boolean(C.isok(x, y) && C.cansee(x, y) && C.distu(x, y) <= grapple_range())));
 }
+
 
 function display_grapple_positions(on_off)
 {
@@ -3674,6 +3768,7 @@ on_off=Q4(on_off);
         C.tmp_at(C.DISP_END, 0);
     }
 }
+
 
 function use_grapple(obj)
 {
@@ -3822,6 +3917,7 @@ obj=Q0(obj);
 }
 
 function discard_broken_wand()
+
 {
 
     let obj;
@@ -3834,6 +3930,7 @@ function discard_broken_wand()
 }
 
 function broken_wand_explode(obj, dmg, expltype)
+
 {
 obj=Q0(obj);dmg=Q6(dmg);expltype=Q6(expltype);
     C.explode(C.u.ux, C.u.uy, -(obj.otyp), dmg, C.WAND_CLASS, expltype);
@@ -4422,6 +4519,7 @@ is_horn=Q4(is_horn);
         unfixable_trbl++;
     if (C.Confusion && (!is_horn || (C.HConfusion & ~C.TIMEOUT) != 0n))
         unfixable_trbl++;
+
     if (C.Hallucination && (!is_horn || (C.HHallucination & ~C.TIMEOUT) != 0n))
         unfixable_trbl++;
     if (C.Vomiting && (!is_horn || (C.Vomiting & ~C.TIMEOUT) != 0n))
@@ -4476,6 +4574,7 @@ obj=Q0(obj);
             "extremely faded",
             "barely visible"
         ];
+
         let findx = C.min(obj.spestudied, C.MAX_SPELL_STUDY);
 
         C.pline("The%s ink in this spellbook is %s.",

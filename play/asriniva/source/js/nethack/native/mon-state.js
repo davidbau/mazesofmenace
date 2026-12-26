@@ -8,8 +8,8 @@ import {nativeStateLinksFor} from './state-links.js';
 import {nativeStateFor} from './state-bridge.js';
 export function createNativeMonState(services,layout,state={itermonarr:0,itermonsiz:0,statics:new Map()}){
  const environment=services.nativeEnvironment,{memory,transport,ctypes}=environment,nativeState=nativeStateFor(environment),arena=nativeState.nativeArena,views=nativeState.nativeRecords,schema=abi.schema;
- const address=environment.address,raw=v=>BigInt.asUintN(64,BigInt(typeof v==='string'?services.literal(v):v?.address??v??0)),samePtr=(a,b)=>raw(a)===raw(b);
- const int=v=>typeof v==='bigint'?Number(BigInt.asIntN(32,v)):Number(v)|0,uint=v=>typeof v==='bigint'?Number(BigInt.asUintN(32,v)):Number(v)>>>0,coordxy=v=>typeof v==='bigint'?Number(BigInt.asIntN(16,v)):Number(v)<<16>>16,char=v=>int(v)<<24>>24,uchar=v=>int(v)&255,boolean=char,long=v=>BigInt.asIntN(64,(typeof v==='number'?BigInt(Math.trunc(v)):BigInt(v))),ulong=v=>BigInt.asUintN(64,(typeof v==='number'?BigInt(Math.trunc(v)):BigInt(v)));
+ const address=environment.address,raw=v=>BigInt.asUintN(64,BigInt(typeof v==='string'?services.literal(v):v?.address??v??0)),samePtr=(a,b)=>arena.handle(a)===arena.handle(b);
+ const int=v=>typeof v==='bigint'?Number(BigInt.asIntN(32,v)):Number(v)|0,uint=v=>typeof v==='bigint'?Number(BigInt.asUintN(32,v)):Number(v)>>>0,coordxy=v=>typeof v==='bigint'?Number(BigInt.asIntN(16,v)):Number(v)<<16>>16,char=v=>int(v)<<24>>24,uchar=v=>int(v)&255,boolean=char,long=v=>typeof v==='bigint'&&v>=-9223372036854775808n&&v<=9223372036854775807n?v:BigInt.asIntN(64,(typeof v==='number'?BigInt(Math.trunc(v)):BigInt(v))),ulong=v=>typeof v==='bigint'&&v>=0n&&v<=18446744073709551615n?v:BigInt.asUintN(64,(typeof v==='number'?BigInt(Math.trunc(v)):BigInt(v)));
  const normalize=(kind,v)=>kind==='BigInt64'?long(v):kind==='BigUint64'?ulong(v):kind==='Int8'?char(v):kind==='Uint8'?uchar(v):kind==='Int16'?coordxy(v):kind==='Uint16'?int(v)&65535:kind==='Uint32'?uint(v):int(v);
  const view=()=>arena.view,global=i=>environment.requireGlobal(abi.globals[i]),pointer=p=>arena.pointer(p),widths={Int8:1,Uint8:1,Int16:2,Uint16:2,Int32:4,Uint32:4,BigInt64:8,BigUint64:8};
  const record=(value,kind)=>{if(!schema[kind])throw Error('Unknown native MON record '+kind);return views.record(kind==='dlevel'?'dlevel_t':schema[kind][0],value);};
@@ -142,11 +142,12 @@ export function createNativeMonState(services,layout,state={itermonarr:0,itermon
  env.Is_stronghold=(x)=>((env.Lcheck(x, env.stronghold_level)));
  env.Is_waterlevel=(x)=>((env.Lcheck(x, env.water_level)));
  env.MGIVENNAME=(mon)=>(((mon).mextra.mgivenname));
- env.MON_AT=(x,y)=>((env.svl.level.monsters[x][y] !=  0));
+ const monGridBase=env.svl.level.monsters.address,objGridBase=env.svl.level.objects.address,rowCount=layout.ROWNO,colCount=layout.COLNO;
+ env.MON_AT=(x,y)=>x>=0&&x<colCount&&y>=0&&y<rowCount?arena.pointer(monGridBase+(x*rowCount+y)*8)!==0:((env.svl.level.monsters[x][y] !=  0));
  env.MON_WEP=(mon)=>(((mon).mw));
  env.M_AP_TYPE=(m)=>(((m).m_ap_type & env.M_AP_TYPMASK));
  env.NODIAG=(monnum)=>(((monnum) == env.PM_GRID_BUG));
- env.OBJ_AT=(x,y)=>((env.svl.level.objects[x][y] !=  0));
+ env.OBJ_AT=(x,y)=>x>=0&&x<colCount&&y>=0&&y<rowCount?arena.pointer(objGridBase+(x*rowCount+y)*8)!==0:((env.svl.level.objects[x][y] !=  0));
  env.Race_if=(X)=>((env.gu.urace.mnum == (X)));
  env.Role_if=(X)=>((env.gu.urole.mnum == (X)));
  env.acidic=(ptr)=>((((ptr).mflags1 & env.M1_ACID) != 0n));

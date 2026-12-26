@@ -138,10 +138,10 @@ export function buildMonsterApi(mod) {
             Makemon.set_malign(mon);
             return true;
         },
-        // Native fleeing accepts an integer duration from 1 to 127 turns.
         async flee(mid, turns) {
+            checkType(ext.intRange(turns, 1, 127), `bad flee turns ${turns}`);
             const mon = ownedMonster(mid);
-            if (!mon || !ext.intRange(turns, 1, 127)) return false;
+            if (!mon) return false;
             await Makemon.monflee(mon, turns, true, false);
             return true;
         },

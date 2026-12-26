@@ -74,7 +74,7 @@ export function createDeclEnvironment(services, layout) {
     function pack(d,at,value) {
         if(value===null||value===undefined)return;
         if(d.s) {
-            const sch=schemas[d.s];for(const f of sch.fields)if(Object.hasOwn(value,f.name)) {
+            const sch=schemas[d.s];for(const f of sch.fields)if(f.name in value) {
                 if(f.bits===null)pack(f.d,at+f.offset,value[f.name]);
                 else {const bits=f.bits,shift=f.bitOffset,n=Math.ceil((shift+bits)/8);let old=0n;for(let i=0;i<n;i++)old|=BigInt(services.heap()[at+f.offset+i])<<BigInt(i*8);const mask=((1n<<BigInt(bits))-1n)<<BigInt(shift);const next=(old&~mask)|((raw(value[f.name])<<BigInt(shift))&mask);for(let i=0;i<n;i++)services.heap()[at+f.offset+i]=Number(next>>BigInt(i*8)&255n);}
             }return;

@@ -183,9 +183,9 @@ export function find_branch(s, pd)
         let dnam;
         for ((br = C.field(C.svb, "instance_globals_saved_b", "branches").value); br; (br = C.field(br, "branch", "next").value)) {
             (dnam = C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(C.field(C.field(br, "branch", "end2").address, "d_level", "dnum").value) * C.sizes["struct dungeon"]), "dungeon", "dname").address);
-            if (Number(!!(Number(!(C.strncmpi((dnam), (s), C.i32((-1)))))
-                || (Number(!!(Number(!(C.strncmpi(dnam, C.literal("The "), 4)))
-                && Number(!(C.strncmpi(((dnam + Number(4) * 1)), (s), C.i32((-1))))))))))) break;
+            const label = C.extensionLabel?.(dnam) ?? dnam;
+            const matchName = name => !C.strncmpi(name, s, C.i32(-1)) || (!C.strncmpi(name, C.literal("The "), 4) && !C.strncmpi(name + 4, s, C.i32(-1)));
+            if (matchName(label) || (label !== dnam && matchName(dnam))) break;
         }
         (i = (br ? (C.i32(((C.i32((C.i32(ledger_no(C.field(br, "branch", "end1").address)) << 8))) | C.i32(ledger_no(C.field(br, "branch", "end2").address))))) : C.i32((-1))));
     }

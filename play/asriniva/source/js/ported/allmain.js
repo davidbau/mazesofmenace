@@ -511,6 +511,18 @@ function readCommand(C)
             C.nativeTurn(() => { cursor.finishDispatch(read()); finishCommand(C, turnStateFor(C)); });
             return continueMoveloop(C);
         };
+        if (error?.resumeCommandKey !== undefined && error.canResumeBeforeCommand) {
+            const resumedKey = error.resumeCommandKey;
+            const resumedEntry = error.resumedBeforeEntry;
+            error.canFinishTurn = error.canResumeBeforeCommand;
+            error.finishTurn = () => {
+                C.nativeTurn(() => {
+                    C.rhack(0, { resumedKey, resumedBefore: resumedEntry.value });
+                    finishCommand(C, turnStateFor(C));
+                });
+                return continueMoveloop(C);
+            };
+        }
         throw error;
     }
 }

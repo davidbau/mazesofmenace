@@ -1,4 +1,6 @@
 import { containerType } from './container.js';
+import { OBJ_FLOOR } from '../const.js';
+const MZ_LARGE = 3;
 import { C, bindAddress } from '../c-runtime/context.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/pickup.js';
 /* NetHack 5.0	pickup.c	$NHDT-Date: 1773373633 2026/03/12 19:47:13 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.386 $ */
@@ -2499,7 +2501,7 @@ export function in_container(obj)
     const itemType = C.extensionObjectType?.(type);
     if (targetType?.holds === false || (itemType && itemType.holds !== false && C.extensionBox?.(type))
         || type === C.ICE_BOX || type === C.LARGE_BOX || type === C.CHEST || type === C.BOULDER
-        || (type === C.STATUE && C.field(C.mons + C.field(obj, "obj", "corpsenm").value * C.sizes["struct permonst"], "permonst", "msize").value >= 3)) {
+        || (type === C.STATUE && C.field(C.mons + C.field(obj, "obj", "corpsenm").value * C.sizes["struct permonst"], "permonst", "msize").value >= MZ_LARGE)) {
         /* consumes multiple obufs but not enough to overwrite the result */
         C.strcpy(buf, C.the(C.xname(obj)));
         C.variadic(71, C.literal("cannot fit %s into %s."), buf, C.the(C.xname(C.field(C.gc, "instance_globals_c", "current_container").value)));
@@ -2570,7 +2572,7 @@ export function in_container(obj)
         }
         do_boh_explosion(C.field(C.gc, "instance_globals_c", "current_container").value, floor_container);
         if (Number(!(floor_container))) C.useup(C.field(C.gc, "instance_globals_c", "current_container").value);
- else if (C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "where").value === 1) C.useupf(C.field(C.gc, "instance_globals_c", "current_container").value, C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "quan").value);
+ else if (C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "where").value === OBJ_FLOOR) C.useupf(C.field(C.gc, "instance_globals_c", "current_container").value, C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "quan").value);
      else C.variadic(74, C.literal("in_container:  bag not found."));
         C.losehp(((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("pickup.c"), 2692, (C.literal("in_container"))), C.d((6), (6)))) : C.d((6), (6)))), C.literal("magical explosion"), C.i8(0));
         (C.field(C.gc, "instance_globals_c", "current_container").value = 0);

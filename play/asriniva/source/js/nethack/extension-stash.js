@@ -22,9 +22,9 @@ function* declarations(env, requireId = true) {
 }
 function isContainer(env, type) {
     const variant = env.extensionTypes?.find('object',type);
-    if (variant) return env.extensionBox(variant.cIndex);
+    if (variant) return env.extensionBox(variant.cIndex) && env.extensionObjectType?.(variant.cIndex)?.holds !== false;
     const index = typeof type === 'string' ? enumIndex('object',type) : type;
-    return index >= firstBox && index <= lastBox;
+    return index >= firstBox && index < lastBox;
 }
 function find(env, list, id) {
     for (let obj=list; obj; obj=obj.nobj)

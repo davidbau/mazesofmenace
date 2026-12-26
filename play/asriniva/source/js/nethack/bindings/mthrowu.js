@@ -12,13 +12,13 @@ export function createMthrowuEnvironment(services,L,state={do_not_annoy:0n}){
     function raw(p,tag,names){p=address(p);if(!p)return 0;const key=tag+':'+p;if(cache.has(key))return cache.get(key);const o={address:p};cache.set(key,o);for(const n of names.split(' ')){if(!n)continue;const k=kind(tag,n);Object.defineProperty(o,n,{enumerable:true,get(){return read(p+L[tag+'_'+n],k);},set(v){write(p+L[tag+'_'+n],k,v);}});}return o;}
     function pointer(o,tag,n,view){Object.defineProperty(o,n,{enumerable:true,get(){return view(Number(read(o.address+L[tag+'_'+n],'BigUint64')));},set(v){write(o.address+L[tag+'_'+n],'BigUint64',BigInt(address(v)));}});}
     const permonst=p=>raw(p,'pm','mlet msize msound mflags1 mflags2 mflags3 mresists pmidx');
-    function object(p){const o=raw(p,'obj','ox oy where otyp quan owt spe oclass corpsenm oartifact owornmask o_id');if(o&&!Object.hasOwn(o,'nobj')){pointer(o,'obj','nobj',object);pointer(o,'obj','nexthere',object);for(const[n,i]of ['cursed greased known opoisoned otrapped dknown'.split(' ')].flat().map((n,i)=>[n,i]))Object.defineProperty(o,n,{get(){return services.objectBit(o,i);},set(v){services.setObjectBit(o,i,v);}});}return o;}
+    function object(p){const o=raw(p,'obj','ox oy where otyp quan owt spe oclass corpsenm oartifact owornmask o_id');if(o&&!('nobj' in o)){pointer(o,'obj','nobj',object);pointer(o,'obj','nexthere',object);for(const[n,i]of ['cursed greased known opoisoned otrapped dknown'.split(' ')].flat().map((n,i)=>[n,i]))Object.defineProperty(o,n,{get(){return services.objectBit(o,i);},set(v){services.setObjectBit(o,i,v);}});}return o;}
     const dog=p=>raw(p,'dog','hungrytime');
-    function extra(p){const o=raw(p,'extra','');if(o&&!Object.hasOwn(o,'edog'))pointer(o,'extra','edog',dog);return o;}
-    function monster(p){const o=raw(p,'mon','mx my mux muy mhp m_lev mtame mspec_used weapon_check cham m_ap_type mappearance m_id seen_resistance');if(o&&!Object.hasOwn(o,'data')){for(const[n,view]of [['nmon',monster],['data',permonst],['minvent',object],['mw',object],['mextra',extra]])pointer(o,'mon',n,view);for(const[n,i]of 'isminion mblinded mcan mcansee mconf mflee msleeping mstun'.split(' ').map((n,i)=>[n,i]))Object.defineProperty(o,n,{get(){return services.monsterBit(o,i);},set(v){services.setMonsterBit(o,i,v);}});}return o;}
+    function extra(p){const o=raw(p,'extra','');if(o&&!('edog' in o))pointer(o,'extra','edog',dog);return o;}
+    function monster(p){const o=raw(p,'mon','mx my mux muy mhp m_lev mtame mspec_used weapon_check cham m_ap_type mappearance m_id seen_resistance');if(o&&!('data' in o)){for(const[n,view]of [['nmon',monster],['data',permonst],['minvent',object],['mw',object],['mextra',extra]])pointer(o,'mon',n,view);for(const[n,i]of 'isminion mblinded mcan mcansee mconf mflee msleeping mstun'.split(' ').map((n,i)=>[n,i]))Object.defineProperty(o,n,{get(){return services.monsterBit(o,i);},set(v){services.setMonsterBit(o,i,v);}});}return o;}
     const attack=p=>raw(p,'atk','adtyp damn'),coord=p=>raw(p,'coord','x y');
-    function objectClass(p){const o=raw(p,'cls','oc_skill oc_armcat');if(o&&!Object.hasOwn(o,'oc_material'))Object.defineProperty(o,'oc_material',{get(){return services.classBit(o,0);}});return o;}
-    function returnWeapon(p){const o=raw(p,'ret','otyp range');if(o&&!Object.hasOwn(o,'tethered'))Object.defineProperty(o,'tethered',{get(){return services.returnBit(o);}});return o;}
+    function objectClass(p){const o=raw(p,'cls','oc_skill oc_armcat');if(o&&!('oc_material' in o))Object.defineProperty(o,'oc_material',{get(){return services.classBit(o,0);}});return o;}
+    function returnWeapon(p){const o=raw(p,'ret','otyp range');if(o&&!('tethered' in o))Object.defineProperty(o,'tethered',{get(){return services.returnBit(o);}});return o;}
     const globalNames=['u','gy','gm','gt','gb','gn','gv','gi','gu','svc','svm','flags','iflags','svl','go','mons','objects','genders'];
     const bases=Object.fromEntries(globalNames.map((n,i)=>[n,address(services.global(i))]));
     const g={u:raw(bases.u,'u','ux uy ux0 uy0 uac ucreamed umortality umonnum umonster ulycn'),gm:raw(bases.gm,'gm','mesg_given multi'),gt:raw(bases.gt,'gt','tbx tby'),gn:raw(bases.gn,'gn','notonhead'),gv:raw(bases.gv,'gv','vision_full_recalc'),svm:raw(bases.svm,'svm','moves'),flags:raw(bases.flags,'flags','verbose'),iflags:raw(bases.iflags,'iflags','last_msg'),gi:raw(bases.gi,'gi',''),go:raw(bases.go,'go','otg_temp')};
@@ -32,7 +32,7 @@ export function createMthrowuEnvironment(services,L,state={do_not_annoy:0n}){
     const mons=catalog(bases.mons,L.permonstSize,permonst),objects=catalog(bases.objects,L.objectClassSize,objectClass);
     const prop=(n,f)=>cell(bases.u+L.u_uprops+n*L.propSize+L['prop_'+f],'BigInt64');
     const hasProp=n=>prop(n,'intrinsic').value||prop(n,'extrinsic').value;
-    const terrain=(x,y)=>{const o=raw(bases.svl+L.terrain+(x*L.ROWNO+y)*L.terrainSize,'rm','typ');if(!Object.hasOwn(o,'wall_info'))Object.defineProperty(o,'wall_info',{get(){return services.terrainBit(o);}});return o;};
+    const terrain=(x,y)=>{const o=raw(bases.svl+L.terrain+(x*L.ROWNO+y)*L.terrainSize,'rm','typ');if(!('wall_info' in o))Object.defineProperty(o,'wall_info',{get(){return services.terrainBit(o);}});return o;};
     const mapObject=(x,y)=>object(Number(read(bases.svl+L.floorObjects+(x*L.ROWNO+y)*L.pointerSize,'BigUint64')));
     const m_at=(x,y)=>monster(Number(read(bases.svl+L.floorMonsters+(x*L.ROWNO+y)*L.pointerSize,'BigUint64')));
     const flag=(p,n,k=1)=>!!(p['mflags'+k]&BigInt(L[n]));

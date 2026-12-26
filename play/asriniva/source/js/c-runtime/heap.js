@@ -44,6 +44,7 @@ export class CMemory {
         this.generation = 0;
         this.view = new DataView(this.buffer);
         this.HEAPU8 = new Uint8Array(this.buffer);
+        this.HEAPU32 = new Uint32Array(this.buffer);
     }
     // Match persistent heap views; a replacement buffer retires every cached view.
     get HEAP8() { if(!this._heap8||this._heap8.buffer!==this.buffer)this._heap8=new Int8Array(this.buffer);return this._heap8; }
@@ -68,6 +69,7 @@ export class CMemory {
             this._heap8=undefined;
             this.view = new DataView(this.buffer);
             this.HEAPU8 = new Uint8Array(this.buffer);
+            this.HEAPU32 = new Uint32Array(this.buffer);
             this.generation++;
         } catch (error) {
             if (error instanceof RangeError) return false;
@@ -152,7 +154,14 @@ export class CMemory {
     }
     // Check a saved span against the live heap, including address zero.
     matches(at, bytes) {
-        const heap = this.HEAPU8, n = bytes.length;
+        const n = bytes.length;
+        if (n <= 512 && (n & 3) === 0 && (at & 3) === 0 && (bytes.byteOffset & 3) === 0) {
+            const h32 = this.HEAPU32, base = at >>> 2, len = n >>> 2;
+            const b32 = bytes._u32 ??= new Uint32Array(bytes.buffer, bytes.byteOffset, len);
+            for (let i = 0; i < len; i++) if (h32[base + i] !== b32[i]) return false;
+            return true;
+        }
+        const heap = this.HEAPU8;
         if (typeof Buffer !== 'undefined')
             return !Buffer.prototype.compare.call(heap, bytes, 0, n, at, at + n);
         for (let i = 0; i < n; i++) if (heap[at + i] !== bytes[i]) return false;

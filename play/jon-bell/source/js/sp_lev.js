@@ -3194,7 +3194,7 @@ function sp_amask_to_amask(sp_amask) {
 }
 
 export function find_montype(s) {
-    const { mntmp: i, gender: nameGend } = name_to_mon(s, null);
+    const { mntmp: i, gender: nameGend } = name_to_mon(s, null, true);
     if (i >= LOW_PM && (i < NUMMONS || ext.mon(i))) {
         let mgend;
         if (is_male_mndx(i) || is_female_mndx(i))

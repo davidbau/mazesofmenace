@@ -7,7 +7,7 @@ import { MON_OFF_MAP_BITS } from '../../ported/monster-terrain.js';
 export function createNativeMonmoveState(services,layout){
  const environment=services.nativeEnvironment,{memory,transport:t,ctypes}=environment,state=nativeStateFor(environment),arena=state.nativeArena,views=state.nativeRecords;
  for(const[k,n]of Object.entries({pointerSize:8,intSize:4,longSize:8,coordxySize:2,booleanSize:1}))if(layout[k]!==n)throw Error('Review native MONMOVE ABI '+k);
- const int=v=>typeof v==='bigint'?Number(BigInt.asIntN(32,v)):Number(v)|0,uint=v=>typeof v==='bigint'?Number(BigInt.asUintN(32,v)):Number(v)>>>0,coordxy=v=>typeof v==='bigint'?Number(BigInt.asIntN(16,v)):Number(v)<<16>>16,char=v=>int(v)<<24>>24,uchar=v=>int(v)&255,boolean=char,long=v=>BigInt.asIntN(64,BigInt(v)),ulong=v=>BigInt.asUintN(64,BigInt(v));
+ const int=v=>typeof v==='bigint'?Number(BigInt.asIntN(32,v)):Number(v)|0,uint=v=>typeof v==='bigint'?Number(BigInt.asUintN(32,v)):Number(v)>>>0,coordxy=v=>typeof v==='bigint'?Number(BigInt.asIntN(16,v)):Number(v)<<16>>16,char=v=>int(v)<<24>>24,uchar=v=>int(v)&255,boolean=char,long=v=>typeof v==='bigint'&&v>=-9223372036854775808n&&v<=9223372036854775807n?v:BigInt.asIntN(64,BigInt(v)),ulong=v=>typeof v==='bigint'&&v>=0n&&v<=18446744073709551615n?v:BigInt.asUintN(64,BigInt(v));
  const address=environment.address,view=()=>arena.view,pointer=p=>arena.pointer(p),global=i=>environment.requireGlobal(abi.globals[i]),samePtr=(a,b)=>arena.handle(a)===arena.handle(b);
  const widths={Int8:1,Uint8:1,Int16:2,Uint16:2,Int32:4,Uint32:4,BigInt64:8,BigUint64:8},record=(v,type)=>{const row=abi.schema[type];if(!row)throw Error('Unknown native MONMOVE record '+type);return views.record(row[0],v);};
  for(const[kind,[type,fields]]of Object.entries(abi.schema))for(const[key,kind_]of Object.entries(fields))if(widths[kind_]&&layout[kind+'_'+key+'_size']!==widths[kind_])throw Error('Review native MONMOVE field '+kind+'.'+key);
@@ -21,6 +21,8 @@ export function createNativeMonmoveState(services,layout){
  const nativeCells=new WeakMap();
  const cell=(value,kind)=>{if(isNativeLocalReference(value,state,kinds[kind])){let result=nativeCells.get(value);if(!result){result={get address(){return value.address;},get value(){return value.value;},set value(v){value.value=Number(v);}};nativeCells.set(value,result);}return result;}const p=address(value);return p?{address:p,get value(){return arena.view['get'+kind](p,true);},set value(v){arena.view['set'+kind](p,Number(v),true);}}:0;};
 
+ const objectsBase=svl.level.objects.address,monstersBase=svl.level.monsters.address,rowCount=layout.ROWNO,colCount=layout.COLNO;
+ const pmFields=ctypes.record('struct permonst').fields,mflags1Off=pmFields.mflags1.offset,mflags2Off=pmFields.mflags2.offset;
  const prop=(p,k)=>u.uprops[p][k],either=p=>Boolean(prop(p,'intrinsic')||prop(p,'extrinsic')),unblocked=p=>Boolean(either(p)&&!prop(p,'blocked'));
  const env=Object.assign({},layout,{nativeState:state,u,svc,svm,svl,gy,gv,gm,go,gn,gi,gb,gk,svd,flags,a11y,mons,objects,levl,object,monster,permonst,attack,coord,candidateData:mfndpos,int,uint,coordxy,char,uchar,boolean,long,ulong,bool:v=>v?1:0,samePtr,copyStruct,
   stackAlloc:n=>services.stackAlloc(Number(n)),coordxyLocal:(v=0)=>local(v,'Int16'),intLocal:(v=0)=>local(v,'Int32'),intPointer:v=>cell(v,'Int32'),coordxyPointer:v=>cell(v,'Int16'),
@@ -42,7 +44,7 @@ export function createNativeMonmoveState(services,layout){
   couldsee:(x,y)=>((state.visibilityState?state.visibilityState.read(y,x):view().getUint8(pointer(pointer(global(5)+layout.gv_viz_array)+y*8)+x))&layout.COULD_SEE)!==0,
   canspotmon:m=>Boolean(services.canseemon(m)||services.sensemon(m)),distu:(x,y)=>services.dist2(coordxy(x),coordxy(y),u.ux,u.uy),mdistu:m=>env.distu(m.mx,m.my),next2u:(x,y)=>env.distu(x,y)<=2,m_next2u:m=>env.distu(m.mx,m.my)<=2,
   m_cansee:(m,x,y)=>services.clear_path(m.mx,m.my,x,y),m_canseeu:m=>Boolean((!env.Invis||env.perceives(m.data))&&!u.uinwater&&env.couldsee(m.mx,m.my)),
-  OBJ_AT:(x,y)=>Boolean(svl.level.objects[x][y]),MON_AT:(x,y)=>Boolean(svl.level.monsters[x][y]),m_at:(x,y)=>svl.level.monsters[x][y],vobj_at:(x,y)=>svl.level.objects[x][y],remove_monster:(x,y)=>{svl.level.monsters[x][y]=0;},
+  OBJ_AT:(x,y)=>x>=0&&x<colCount&&y>=0&&y<rowCount?arena.pointer(objectsBase+(x*rowCount+y)*8)!==0:Boolean(svl.level.objects[x][y]),MON_AT:(x,y)=>x>=0&&x<colCount&&y>=0&&y<rowCount?arena.pointer(monstersBase+(x*rowCount+y)*8)!==0:Boolean(svl.level.monsters[x][y]),m_at:(x,y)=>svl.level.monsters[x][y],vobj_at:(x,y)=>svl.level.objects[x][y],remove_monster:(x,y)=>{svl.level.monsters[x][y]=0;},
   IndexOk:(i,a)=>i>=0&&i<a.length,
   mhis:m=>record(global(17)+int(services.pronoun_gender(m,layout.PRONOUN_HALLU))*layout.genderSize,'gender').his,
   In_endgame:l=>l.dnum===svd.dungeon_topology.d_astral_level.dnum,Is_rogue_level:l=>{const target=svd.dungeon_topology.d_rogue_level;return Boolean((target.dnum||target.dlevel)&&services.on_level(l,target));},
@@ -63,14 +65,21 @@ export function createNativeMonmoveState(services,layout){
   Half_spell_damage:{get(){return either(layout.HALF_SPDAM);}},Protection_from_shape_changers:{get(){return either(layout.PROT_FROM_SHAPE_CHANGERS);}},Upolyd:{get(){return u.umonnum!==u.umonster;}},U_AP_TYPE:{get(){return gy.youmonst.m_ap_type&layout.M_AP_TYPMASK;}},Invis:{get(){return unblocked(layout.INVIS);}},Displaced:{get(){return either(layout.DISPLACED);}},Conflict:{get(){return either(layout.CONFLICT);}},Stealth:{get(){return unblocked(layout.STEALTH);}},Aggravate_monster:{get(){return either(layout.AGGRAVATE_MONSTER);}},Hallucination:{get(){return Boolean(prop(layout.HALLUC,'intrinsic')&&!either(layout.HALLUC_RES));}},Deaf:{get(){return Boolean(either(layout.DEAF)||u.uroleplay.deaf);}},Underwater:{get(){return u.uinwater;}},Unaware:{get(){return Boolean(gm.multi<0n&&(services.unconscious()||services.is_fainted()));}},Blind:{get(){return unblocked(layout.BLINDED);}},Blind_telepat:{get(){return either(layout.TELEPAT);}},HTelepat:{get(){return prop(layout.TELEPAT,'intrinsic');}},
  });
  const flags1={passes_walls:'M1_WALLWALK',amorphous:'M1_AMORPHOUS',tunnels:'M1_TUNNEL',needspick:'M1_NEEDPICK',hides_under:'M1_CONCEAL',nohands:'M1_NOHANDS',mindless:'M1_MINDLESS',is_animal:'M1_ANIMAL',regenerates:'M1_REGEN',perceives:'M1_SEE_INVIS',can_teleport:'M1_TPORT',metallivorous:'M1_METALLIVORE',is_flyer:'M1_FLY',is_clinger:'M1_CLING'};
- for(const[n,k]of Object.entries(flags1))env[n]=p=>(p.mflags1&BigInt(layout[k]))!==0n;
+ for(const[n,k]of Object.entries(flags1)){const m=BigInt(layout[k]);if(m>=0n&&m<=0xffffffffn){const lo=Number(m)>>>0;env[n]=p=>(arena.Uint32[(p.address+mflags1Off)>>>2]&lo)!==0;}else env[n]=p=>(p.mflags1&m)!==0n;}
  const flags2={is_demon:'M2_DEMON',is_mercenary:'M2_MERC',is_wanderer:'M2_WANDER',throws_rocks:'M2_ROCKTHROW',likes_gold:'M2_GREEDY',likes_gems:'M2_JEWELS',likes_magic:'M2_MAGIC',is_minion:'M2_MINION'};
- for(const[n,k]of Object.entries(flags2))env[n]=p=>(p.mflags2&BigInt(layout[k]))!==0n;
- Object.assign(env,{nolimbs:p=>(p.mflags1&BigInt(layout.M1_NOLIMBS))===BigInt(layout.M1_NOLIMBS),verysmall:p=>p.msize<layout.MZ_SMALL,is_covetous:p=>p.mflags3&Number(layout.M3_COVETOUS),is_floater:p=>p.mlet===layout.S_EYE||p.mlet===layout.S_LIGHT,unique_corpstat:p=>(p.geno&layout.G_UNIQ)!==0,
-  likes_objs:p=>Boolean((p.mflags2&BigInt(layout.M2_COLLECT))||services.attacktype(p,layout.AT_WEAP)),is_unicorn:p=>p.mlet===layout.S_UNICORN&&env.likes_gems(p),grounded:p=>!env.is_flyer(p)&&!env.is_floater(p)&&(!env.is_clinger(p)||!services.has_ceiling(u.uz)),is_lminion:m=>env.is_minion(m.data)&&services.mon_aligntyp(m)===layout.A_LAWFUL,
-  is_vampshifter:m=>['PM_VAMPIRE','PM_VAMPIRE_LEADER','PM_VLAD_THE_IMPALER'].some(k=>m.cham===layout[k]),is_obj_mappear:(m,t)=>env.M_AP_TYPE(m)===layout.M_AP_OBJECT&&m.mappearance===t,
+ for(const[n,k]of Object.entries(flags2)){const m=BigInt(layout[k]);if(m>=0n&&m<=0xffffffffn){const lo=Number(m)>>>0;env[n]=p=>(arena.Uint32[(p.address+mflags2Off)>>>2]&lo)!==0;}else env[n]=p=>(p.mflags2&m)!==0n;}
+ const nolimbsMask=BigInt(layout.M1_NOLIMBS),collectMask=BigInt(layout.M2_COLLECT);
+ Object.assign(env,{nolimbs:nolimbsMask>=0n&&nolimbsMask<=0xffffffffn?(lo=>p=>((arena.Uint32[(p.address+mflags1Off)>>>2]&lo)>>>0)===lo)(Number(nolimbsMask)>>>0):p=>(p.mflags1&nolimbsMask)===nolimbsMask,verysmall:p=>p.msize<layout.MZ_SMALL,is_covetous:p=>p.mflags3&Number(layout.M3_COVETOUS),is_floater:p=>p.mlet===layout.S_EYE||p.mlet===layout.S_LIGHT,unique_corpstat:p=>(p.geno&layout.G_UNIQ)!==0,
+  likes_objs:collectMask>=0n&&collectMask<=0xffffffffn?(lo=>p=>Boolean((arena.Uint32[(p.address+mflags2Off)>>>2]&lo)||services.attacktype(p,layout.AT_WEAP)))(Number(collectMask)>>>0):p=>Boolean((p.mflags2&collectMask)||services.attacktype(p,layout.AT_WEAP)),is_unicorn:p=>p.mlet===layout.S_UNICORN&&env.likes_gems(p),grounded:p=>!env.is_flyer(p)&&!env.is_floater(p)&&(!env.is_clinger(p)||!services.has_ceiling(u.uz)),is_lminion:m=>env.is_minion(m.data)&&services.mon_aligntyp(m)===layout.A_LAWFUL,
+  is_vampshifter:m=>m.cham===layout.PM_VAMPIRE||m.cham===layout.PM_VAMPIRE_LEADER||m.cham===layout.PM_VLAD_THE_IMPALER,is_obj_mappear:(m,t)=>env.M_AP_TYPE(m)===layout.M_AP_OBJECT&&m.mappearance===t,
  });
- for(const[n,keys]of Object.entries({is_watch:['PM_WATCHMAN','PM_WATCH_CAPTAIN'],is_rider:['PM_DEATH','PM_FAMINE','PM_PESTILENCE'],telepathic:['PM_FLOATING_EYE','PM_MIND_FLAYER','PM_MASTER_MIND_FLAYER'],is_mind_flayer:['PM_MIND_FLAYER','PM_MASTER_MIND_FLAYER'],touch_petrifies:['PM_COCKATRICE','PM_CHICKATRICE'],webmaker:['PM_CAVE_SPIDER','PM_GIANT_SPIDER'],corpse_eater:['PM_PURPLE_WORM','PM_BABY_PURPLE_WORM','PM_GHOUL','PM_PIRANHA']}))env[n]=p=>keys.some(k=>samePtr(p,mons[layout[k]]));
+ const monsBase=global(15),pmStride=layout.pmSize;
+ for(const[n,keys]of Object.entries({is_watch:['PM_WATCHMAN','PM_WATCH_CAPTAIN'],is_rider:['PM_DEATH','PM_FAMINE','PM_PESTILENCE'],telepathic:['PM_FLOATING_EYE','PM_MIND_FLAYER','PM_MASTER_MIND_FLAYER'],is_mind_flayer:['PM_MIND_FLAYER','PM_MASTER_MIND_FLAYER'],touch_petrifies:['PM_COCKATRICE','PM_CHICKATRICE'],webmaker:['PM_CAVE_SPIDER','PM_GIANT_SPIDER'],corpse_eater:['PM_PURPLE_WORM','PM_BABY_PURPLE_WORM','PM_GHOUL','PM_PIRANHA']})){
+  const addrs=keys.map(k=>monsBase+layout[k]*pmStride);
+  if(addrs.length===2){const[a0,a1]=addrs;env[n]=p=>{const a=p?.address??p;return a===a0||a===a1;};}
+  else if(addrs.length===3){const[a0,a1,a2]=addrs;env[n]=p=>{const a=p?.address??p;return a===a0||a===a1||a===a2;};}
+  else env[n]=p=>addrs.includes(p?.address??p);
+ }
  env.bury_an_obj=(...args)=>record(services.bury_an_obj(...args),"obj");
  env.findgold=(...args)=>record(services.findgold(...args),"obj");
  env.g_at=(...args)=>record(services.g_at(...args),"obj");

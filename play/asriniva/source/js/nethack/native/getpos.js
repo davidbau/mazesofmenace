@@ -932,7 +932,7 @@ function getpos(ccp, force, goal, saved)
         }
 
         // Target cycling can reuse the saved lists. Menus and caller callbacks need the original command.
-        if (cursorOnly && c !== 60 && c !== 62 && c !== 32 && c !== 10 && c !== 13) {
+        if (cursorOnly && !'<> \n\r'.includes(String.fromCharCode(c))) {
             if (!force || C.redraw_cmd(c)) return;
             for (let key = C.NHKF_GETPOS_SELF; key <= C.NHKF_GETPOS_MOVESKIP; key++)
                 if (c === C.gc.Cmd.spkeys[key] && (key < C.NHKF_GETPOS_MON_NEXT

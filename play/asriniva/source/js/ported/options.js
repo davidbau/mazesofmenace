@@ -2418,7 +2418,7 @@ export function optfn_perminv_mode(optidx, req, negated, opts, op)
                         C.variadic(68, C.literal("%s: unavailable perm_invent mode '%s', using '%s'"), C.field((C.staticAddress("allopt") + Number(optidx) * C.sizes["struct allopt_t"]), "allopt_t", "name").value, pi0, C.cell(((C.staticAddress("perminv_modes") + Number(i) * (8 * 3)) + Number(0) * 8), "char *").value);
                     }
                     (C.field(C.iflags, "instance_flags", "perminv_mode").value = C.u8(i));
-                    (C.field(C.iflags, "instance_flags", "perm_invent").value = C.i8(i !== 0));
+                    (C.field(C.iflags, "instance_flags", "perm_invent").value = C.i8(i !== C.InvOptNone));
                     break;
                 }
             }

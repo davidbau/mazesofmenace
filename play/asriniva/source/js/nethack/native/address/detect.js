@@ -204,7 +204,7 @@ function map_monst(mtmp,showtail)
 {
     showtail=C.i8(showtail);
     const symbol = C.def_monsyms + R98(R61(mtmp)) * C.sizes["struct class_sym"];
-    const glyph = R5(symbol) === 32
+    const glyph = R5(symbol) === ' '.charCodeAt(0)
         ? C.monsterGlyph(mtmp, C.GLYPH_DETECT_MALE_OFF, C.GLYPH_DETECT_FEM_OFF)
         : R67(mtmp) ? C.monsterGlyph(mtmp, C.GLYPH_PET_MALE_OFF, C.GLYPH_PET_FEM_OFF) : C.monsterGlyph(mtmp);
     C.show_glyph(R62(mtmp),R63(mtmp),glyph);

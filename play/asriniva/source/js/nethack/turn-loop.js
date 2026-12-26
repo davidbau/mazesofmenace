@@ -265,12 +265,12 @@ export function connectTurnPolicies({turn,commandInput,monsters,monsterMovement,
   // CMD owns its table initialization. Bind the source policy only after that
   // provider has established its namespace. The argument is already a key.
   const executeCommand=context.rhack;
-  context.rhack=key=>{
+  context.rhack=(key,resume)=>{
    const command=commands.nativeExecution.namespace;
    if(typeof command?.rhack!=='function')return executeCommand(key);
    commands.nativeExecution.context.domove=moveHero;
-   context.rhack=key=>command.rhack(key,commandInput);
-   return context.rhack(key);
+   context.rhack=(key,resume)=>command.rhack(key,resume??commandInput);
+   return context.rhack(key,resume);
   };
   context.nativeTurn=enterTurn;
   return fn();

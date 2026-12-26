@@ -21,7 +21,25 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
     }
     function publishFunction(module,name){
         if(name in services)return;
-        const entry=modules.get(module),invoke=(...args)=>invokeEntry(entry,module,name,args),prototype=prototypes[name];
+        const entry=modules.get(module),prototype=prototypes[name];
+        let direct;
+        const invoke=(...args)=>{
+            if(direct){
+                const result=direct(...args);
+                if(result&&typeof result.then==='function')throw new TypeError('C calls must be synchronous');
+                return result;
+            }
+            if(entry.status==='ready'){
+                const callback=entry.namespace[name];
+                if(typeof callback==='function'&&callback.nativeDirect&&(!entry.prepareArgs||callback.nativePrepared)){
+                    direct=callback;
+                    const result=callback(...args);
+                    if(result&&typeof result.then==='function')throw new TypeError('C calls must be synchronous');
+                    return result;
+                }
+            }
+            return invokeEntry(entry,module,name,args);
+        };
         Object.defineProperty(invoke,'nativeEntry',{get(){const fn=entry.namespace[name];return fn?.nativeDirect?fn:undefined;}});
         if(prototype)Object.defineProperty(invoke,'address',{get(){
             let parsed;try{parsed=parseCPrototype(prototype);}catch(error){throw new Error('Unknown C function address prototype '+name+': '+error.message);}
@@ -38,7 +56,25 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
             if(candidates?.size>1)throw new Error('Ambiguous standalone public symbol '+name);
             if(candidates?.size===1){const [module,callback]=candidates.entries().next().value;extend(module,{[name]:callback});}
         }
-        const owner=owners.get(name);if(!owner)throw new Error('Unresolved standalone function '+name);const entry=modules.get(owner),invoke=(...args)=>invokeEntry(entry,owner,name,args);
+        const owner=owners.get(name);if(!owner)throw new Error('Unresolved standalone function '+name);const entry=modules.get(owner);
+        let direct;
+        const invoke=(...args)=>{
+            if(direct){
+                const result=direct(...args);
+                if(result&&typeof result.then==='function')throw new TypeError('C calls must be synchronous');
+                return result;
+            }
+            if(entry.status==='ready'){
+                const callback=entry.namespace[name];
+                if(typeof callback==='function'&&callback.nativeDirect&&(!entry.prepareArgs||callback.nativePrepared)){
+                    direct=callback;
+                    const result=callback(...args);
+                    if(result&&typeof result.then==='function')throw new TypeError('C calls must be synchronous');
+                    return result;
+                }
+            }
+            return invokeEntry(entry,owner,name,args);
+        };
         resolvedFunctions.set(name,invoke);return invoke;
     }
     function extend(name,namespace) {

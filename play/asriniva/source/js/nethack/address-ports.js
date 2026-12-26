@@ -88,6 +88,7 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         local.extensionMonster = index => env.extensionTypes?.find('monster',index);
     }
     if(name==='pickup') {
+        expose('extensionBox');
         expose('extensionObjectType');
         expose('notifyPickup', 'extensionPickup');
         expose('notifyContainer', 'extensionUseObject');
@@ -109,6 +110,7 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     }
     if(name==='display' || name==='detect')
         local.extensionGlyphIndex=(group,index)=>env.extensionTypes?.find(group,index)?.baseIndex ?? index;
+    if(name==='detect') expose('extensionBox');
     if(name==='display'){
         env.heroDisplayGlyph = () => initializeDisplay(local).heroDisplayGlyph();
         local.isVaultGuard = mon => ctypes.getField('struct monst', env.address(mon), 'isgd', 'unsigned int');

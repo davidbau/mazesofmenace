@@ -249,27 +249,48 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
                             declaration.canonical, v)
                     };
                 }
+                const shift = field.shift, packed = mask << shift, bits = field.bits;
+                const readBit = bytes === 1
+                    ? (shift ? p => (arena.Uint8[p] >>> shift) & mask : p => arena.Uint8[p] & mask)
+                    : bytes === 2
+                    ? p => (((arena.Uint8[p] | (arena.Uint8[p + 1] << 8)) >>> shift) & mask) >>> 0
+                    : p => {
+                        const u8 = arena.Uint8;
+                        let raw = u8[p] | (u8[p + 1] << 8) | (u8[p + 2] << 16);
+                        if (bytes === 4) raw = (raw | (u8[p + 3] << 24)) >>> 0;
+                        return ((raw >>> shift) & mask) >>> 0;
+                    };
+                const writeBit = bytes === 1
+                    ? (p, v) => {
+                        const u8 = arena.Uint8, value = typeof v === 'number' ? v : Number(BigInt.asUintN(bits, v));
+                        u8[p] = (u8[p] & ~packed) | ((value & mask) << shift);
+                    }
+                    : bytes === 2
+                    ? (p, v) => {
+                        const u8 = arena.Uint8, value = typeof v === 'number' ? v : Number(BigInt.asUintN(bits, v));
+                        const raw = (((u8[p] | (u8[p + 1] << 8)) & ~packed) | ((value & mask) << shift)) >>> 0;
+                        u8[p] = raw & 255;
+                        u8[p + 1] = (raw >>> 8) & 255;
+                    }
+                    : (p, v) => {
+                        const u8 = arena.Uint8, value = typeof v === 'number' ? v : Number(BigInt.asUintN(bits, v));
+                        let old = u8[p] | (u8[p + 1] << 8) | (u8[p + 2] << 16);
+                        if (bytes === 4) old = (old | (u8[p + 3] << 24)) >>> 0;
+                        const raw = ((old & ~packed) | ((value & mask) << shift)) >>> 0;
+                        u8[p] = raw & 255;
+                        u8[p + 1] = (raw >>> 8) & 255;
+                        u8[p + 2] = (raw >>> 16) & 255;
+                        if (bytes === 4) u8[p + 3] = (raw >>> 24) & 255;
+                    };
                 return {
                     address,
                     nativeRead: nativeReader(bytes, p => {
-                        memory.bounds(p, bytes);
-                        let raw = 0;
-                        for (let i = 0; i < bytes; i++) raw += arena.Uint8[p + i] *
-                            2 ** (i * 8);
-                        return ((raw >>> field.shift) & mask) >>> 0;
+                        if (p < 16 || p + bytes > memory.buffer.byteLength) memory.bounds(p, bytes);
+                        return readBit(p);
                     }),
                     nativeWrite: nativeWriter(bytes, (p, v) => {
-                        memory.bounds(p, bytes);
-                        const packed = mask << field.shift,
-                            value = typeof v === 'number' ? v : Number(BigInt.asUintN(
-                                field.bits, v));
-                        let old = 0;
-                        for (let i = 0; i < bytes; i++) old += arena.Uint8[p + i] *
-                            2 ** (i * 8);
-                        const raw = ((old & ~packed) | ((value & mask) << field
-                            .shift)) >>> 0;
-                        for (let i = 0; i < bytes; i++) arena.Uint8[p + i] = raw /
-                            2 ** (i * 8) & 255;
+                        if (p < 16 || p + bytes > memory.buffer.byteLength) memory.bounds(p, bytes);
+                        writeBit(p, v);
                     }),
                     read: base => {
                         const p = at(base) + field.offset;
@@ -311,11 +332,15 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
                 write: (base, v) => ctypes.store(type, at(base) + field.offset, v)
             };
             const method = pointer ? 'BigUint64' : scalarMethods[type],
-                bytes = Number(method.match(/\d+/)[0]) / 8;
+                bytes = Number(method.match(/\d+/)[0]) / 8,
+                shift = bytes === 1 ? 0 : bytes === 2 ? 1 : bytes === 4 ? 2 : 3,
+                alignMask = bytes - 1;
             const nativeRead = pointer ? nativeReader(bytes, p => arena.pointer(p)) : bytes <=
                 4 && !method.startsWith('Float') ? nativeReader(bytes, p => {
-                    const value = littleHost ? arena[method][p / bytes] : undefined;
-                    if (value !== undefined) return value;
+                    if (littleHost && (p & alignMask) === 0) {
+                        const value = arena[method][p >>> shift];
+                        if (value !== undefined) return value;
+                    }
                     memory.bounds(p, bytes);
                     return memory.view['get' + method](p, true);
                 }) : undefined;
@@ -325,13 +350,16 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
                     if (typeof v !== 'bigint') v = BigInt(v);
                 } else if (typeof v === 'bigint') v = Number(BigInt[method.startsWith(
                     'Uint') ? 'asUintN' : 'asIntN'](bytes * 8, v));
-                const index = p / bytes;
-                if (littleHost && Number.isInteger(index) && index >= 0 && index <
-                    arena[method].length) arena[method][index] = v;
-                else {
-                    memory.bounds(p, bytes);
-                    memory.view['set' + method](p, v, true);
+                const view = arena[method];
+                if (littleHost && (p & alignMask) === 0) {
+                    const index = bytes === 8 ? p / 8 : p >>> shift;
+                    if (index >= 0 && index < view.length) {
+                        view[index] = v;
+                        return;
+                    }
                 }
+                memory.bounds(p, bytes);
+                memory.view['set' + method](p, v, true);
             }) : undefined;
             return {
                 address,

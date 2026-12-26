@@ -132,6 +132,7 @@ export function enableStatus(environment, layouts) {
             v => v?.varargSite === undefined).map(v => v?.address ?? v)),
     });
     local.money_cnt = inventory => environment.restoringStatusGold ?? environment.resolve('money_cnt')(inventory?.address ?? inventory);
+    local.near_capacity = () => environment.restoringStatusBurden ?? environment.resolve('near_capacity')();
     for (const name of ['on_level', 'In_quest', 'depth']) local[name] = (...args) => environment.resolve(name)
         (...args.map(v => v?.address ?? v));
     for (const name of ['strlen', 'strcpy', 'strcat', 'strcmp', 'strchr', 'strrchr', 'strstr']) local[name] =

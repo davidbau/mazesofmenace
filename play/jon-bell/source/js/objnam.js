@@ -989,19 +989,14 @@ export function xname_potion(obj) {
 export function doname_potion(obj) {
     const g = game;
     let bp = xname_potion(obj);
-    /* objnam.c:1488-1490 — POTION_CLASS: lit potion of oil. */
-    if (obj.otyp === 321 /* POT_OIL */ && obj.lamplit)
+    if (obj.otyp === 321 && !obj.mod_id && obj.lamplit)
         bp += ' (lit)';
     const known = !!obj.known;
     const bknown = !!obj.bknown;
-    /* prefix: quantity (quan != 1) or the "a "/"an " article (objnam.c:1282-1299). */
     let prefix = (obj.quan !== 1) ? (String(obj.quan) + ' ') : 'a ';
-    /* BUC prefix (objnam.c:1318-1349).  For potions oc_charged is false, so the
-     * "uncursed" clause's guard is always satisfied when bknown and not b/c;
-     * the hero (Healer) is not a Cleric, and POT_WATER handling is inert here. */
     const potWaterKnown = !!(g._oc_name_known && g._oc_name_known[POT_WATER]);
     if (bknown
-        && (obj.otyp !== POT_WATER || !potWaterKnown
+        && (obj.otyp !== POT_WATER || !!obj.mod_id || !potWaterKnown
             || (!obj.cursed && !obj.blessed))) {
         if (obj.cursed) prefix += 'cursed ';
         else if (obj.blessed) prefix += 'blessed ';
@@ -2896,6 +2891,7 @@ const THE_UNIQUE_AMULET_OF_YENDOR = 213;
 const THE_UNIQUE_FAKE_AMULET_OF_YENDOR = 212;
 
 export function the_unique_obj(obj) {
+    if (obj.mod_id) return false;
     const known = !!(obj.known || game.iflags?.override_ID);
 
     if (!obj.dknown && !game.iflags?.override_ID)
@@ -3853,7 +3849,7 @@ export function killer_xname(obj) {
     try {
         obj.known = obj.dknown = 1;
         obj.bknown = obj.rknown = obj.greased = 0;
-        if (otyp !== POT_WATER)
+        if (otyp !== POT_WATER || obj.mod_id)
             obj.blessed = obj.cursed = 0;
         else
             obj.bknown = 1;
@@ -3863,9 +3859,9 @@ export function killer_xname(obj) {
         g._oc_name_known[otyp] = 1;
         g._oc_uname[otyp] = null;
 
-        if (otyp === CORPSE)
+        if (otyp === CORPSE && !obj.mod_id)
             buf = corpse_xname(obj, null, CXN_NORMAL);
-        else if (otyp === SLIME_MOLD)
+        else if (otyp === SLIME_MOLD && !obj.mod_id)
             buf = `deadly slime mold${obj.quan === 1 ? '' : 's'}`;
         else
             buf = xname(obj);
@@ -4061,7 +4057,7 @@ export function not_fully_identified(otmp) {
     if (!otmp.known || !otmp.dknown || (!otmp.bknown && otyp !== SCR_MAIL_OTYP) || !nn)
         return true;
     /* C: (!cknown && (Is_container || STATUE)) || (!lknown && Is_box) */
-    if ((!otmp.cknown && (ext.Is_container(otmp) || otyp === STATUE))
+    if ((!otmp.cknown && (ext.Is_container(otmp) || (otyp === STATUE && !otmp.mod_id)))
         || (!otmp.lknown && ext.Is_box(otmp)))
         return true;
     /* C invent.c: oartifact && undiscovered_artifact(oartifact) (artifact.c:1131);
@@ -4138,16 +4134,14 @@ export function is_poisonable(otmp) {
 }
 
 
-/* C obj.h:256 is_wet_towel(o) — ((o)->otyp == TOWEL && (o)->spe > 0) */
 function is_wet_towel(o) {
-    return (o.otyp | 0) === TOWEL && (o.spe | 0) > 0;
+    return (o.otyp | 0) === TOWEL && !o.mod_id && (o.spe | 0) > 0;
 }
 
-/* C objnam.c:97-103 GemStone(typ) — gems/rocks that get " stone" appended. */
-function GemStone(typ) {
+function GemStone(typ, mat = MKOBJ_OC_MATERIAL[typ]) {
     if (typ === FLINT)
         return true;
-    return (MKOBJ_OC_MATERIAL[typ] | 0) === GEMSTONE
+    return (mat | 0) === GEMSTONE
         && typ !== DILITHIUM_CRYSTAL && typ !== RUBY && typ !== DIAMOND
         && typ !== SAPPHIRE && typ !== BLACK_OPAL && typ !== EMERALD
         && typ !== OPAL;
@@ -4187,36 +4181,33 @@ function xcalled(buf, siz, pfx, sfx) {
  * have xname() set dknown for a far-away object; js/pickup_container.js:265
  * likewise), which is exactly the `gd.distantname` guard C uses at :627. */
 function _xn_ctx(obj, cxn_flags, side_effects) {
-    const typ = obj.otyp | 0;
+    const rawTyp = obj.otyp | 0;
+    const modType = ext.obj(obj);
+    const typ = modType ? (modType.like === SPE_NOVEL ? SPE_NOVEL : modType.otyp) : rawTyp;
     const c = {
         typ,
         omndx: (obj.corpsenm != null) ? (obj.corpsenm | 0) : NON_PM,
-        nn: !!(game._oc_name_known && game._oc_name_known[typ]),
-        actualn: _objName(typ),
-        dn: getObjDescr(typ),
-        un: (game._oc_uname && game._oc_uname[typ]) || null,
+        nn: !!(game._oc_name_known && game._oc_name_known[rawTyp]),
+        actualn: _objName(rawTyp),
+        dn: getObjDescr(rawTyp),
+        un: (game._oc_uname && game._oc_uname[rawTyp]) || null,
         pluralize: (clong(obj.quan) !== 1n) && !((cxn_flags | 0) & CXN_SINGULAR),
         known: false, dknown: false, bknown: false,
     };
-    /* An extension module's type is always known by its own name. */
-    const modType = ext.obj(obj);
     if (modType) Object.assign(c, { nn: true, actualn: modType.name, dn: null, un: null });
-    /* C:605-609 */
     if (!modType && _Role_if(ROLE_IDX_SAMURAI)) {
-        const j = Japanese_item_name(typ);
+        const j = Japanese_item_name(rawTyp);
         if (j != null)
             c.actualn = j;
-        if (typ === WOODEN_HARP || typ === MAGIC_HARP)
+        if (rawTyp === WOODEN_HARP || rawTyp === MAGIC_HARP)
             c.dn = 'koto';
     }
-    /* C:610-613 — generic items don't have an actual-name */
     if (!c.actualn)
         c.actualn = (typ > 0 && typ < MAXOCLASSES) ? 'generic' : 'object?';
-    /* C:616-617 — this must come after possibly overriding 'actualn' */
     if (!c.dn)
         c.dn = c.actualn;
 
-    if (!c.nn && OC_USES_KNOWN[typ] && game._oc_unique?.[typ]) obj.known = 0; // C:625-626
+    if (!c.nn && OC_USES_KNOWN[rawTyp] && game._oc_unique?.[rawTyp]) obj.known = 0;
 
     if (side_effects) {
         /* C:627-628 — `if (!Blind && !gd.distantname) observe_object(obj);`
@@ -4300,7 +4291,7 @@ function _xname_arm(obj, c, bufptr = null) {
         if (typ >= GRAY_DRAGON_SCALES && typ <= YELLOW_DRAGON_SCALES) {
             buf = `set of ${c.actualn}`;
             break;
-        } else if (_is_boots_otyp(typ) || _is_gloves_otyp(typ)) {
+        } else if (_is_boots_otyp(obj.otyp | 0) || _is_gloves_otyp(obj.otyp | 0)) {
             buf = 'pair of ';
             /* FALLTHRU */
         } else if (_is_shield_otyp(typ) && !c.dknown) {
@@ -4480,7 +4471,8 @@ function _xname_arm(obj, c, bufptr = null) {
          * renders "rock" / "luckstone".  Closing it needs the objects.h nmkn
          * column as a data table (js/mkobj_data.js's job, not this file's).
          * C draws NO RNG on either branch. */
-        const rock = ((MKOBJ_OC_MATERIAL[typ] | 0) === MINERAL) ? 'stone' : 'gem';
+        const mat = ext.material(obj);
+        const rock = (mat | 0) === MINERAL ? 'stone' : 'gem';
         if (!c.dknown) {
             buf = rock;
         } else if (!c.nn) {
@@ -4490,7 +4482,7 @@ function _xname_arm(obj, c, bufptr = null) {
                 buf = `${c.dn} ${rock}`;
         } else {
             buf = c.actualn;
-            if (GemStone(typ))
+            if (GemStone(typ, mat))
                 buf += ' stone';
         }
         break;
@@ -4612,7 +4604,7 @@ export function mshot_xname(obj) {
  * Format with quan temporarily forced to 1, then restore it. */
 export async function singular(otmp, func) {
     // C objnam.c:2096-2098: xname alone omits a corpse's monster type.
-    if (otmp.otyp === CORPSE && func === xname)
+    if (otmp.otyp === CORPSE && !otmp.mod_id && func === xname)
         func = cxname;
     const savequan = otmp.quan;
     otmp.quan = 1;
@@ -4701,7 +4693,7 @@ function _erosion_matters(o) {
  * instead of appending in place (JS strings are immutable). */
 function add_erosion_words(obj) {
     const CRYSKNIFE = 43;
-    const iscrys = (obj.otyp | 0) === CRYSKNIFE;
+    const iscrys = (obj.otyp | 0) === CRYSKNIFE && !obj.mod_id;
     const rknown = (game.iflags && game.iflags.override_ID)
         ? true : !!(obj.rknown | 0);
     return erosion_words(obj, iscrys, rknown && (obj.oerodeproof | 0));
@@ -4762,7 +4754,8 @@ async function doname_base(obj, doname_flags) {
     const vague_quan = ((doname_flags | 0) & DONAME_VAGUE_QUAN) !== 0;
     const omndx = (obj.corpsenm != null) ? (obj.corpsenm | 0) : NON_PM;
     const oclass = obj.oclass | 0;
-    const otyp = obj.otyp | 0;
+    const modType = ext.obj(obj);
+    const otyp = modType ? modType.otyp : (obj.otyp | 0);
     const quan = obj.quan ?? 1;
     let ispoisoned = false;
 
@@ -4846,9 +4839,9 @@ async function doname_base(obj, doname_flags) {
     }
 
     /* C:1355-1371 — box/trap/lock words, then greased. */
-    if (Is_box_otyp(otyp) && (obj.otrapped | 0) && (obj.tknown | 0) && obj.dknown)
+    if (ext.Is_box(obj) && (obj.otrapped | 0) && (obj.tknown | 0) && obj.dknown)
         prefix += 'trapped ';
-    if (lknown && Is_box_otyp(otyp)) {
+    if (lknown && ext.Is_box(obj)) {
         if (obj.obroken | 0) prefix += 'broken ';
         else if (obj.olocked | 0) prefix += 'locked ';
         else prefix += 'unlocked ';
@@ -5044,7 +5037,7 @@ async function doname_base(obj, doname_flags) {
         switch (oclass) {
         case WEAPON_CLASS:
             Qtyp = !_is_ammo_dn(obj) ? 3
-                 : ((MKOBJ_OC_SKILL[otyp] | 0) !== -P_BOW) ? 2
+                 : ((MKOBJ_OC_SKILL[obj.otyp | 0] | 0) !== -P_BOW) ? 2
                  : 1;
             break;
         case RING_CLASS: case AMULET_CLASS: case WAND_CLASS:
@@ -5074,11 +5067,11 @@ async function doname_base(obj, doname_flags) {
                 ConcatF(0, ` (${nochrg.value ? 'contents' : 'for sale'}, ${price} ${currency(price)})`);
             } else if (nochrg.value > 0) {
                 Concat(0, ' (no charge)');
-            } else if (g.iflags?.pricequotes && !g._oc_name_known?.[otyp]) {
+            } else if (g.iflags?.pricequotes && !modType && !g._oc_name_known?.[otyp]) {
                 bp = quote();
             }
             if (price > 0) record_price_quote(obj, Math.trunc(price / quan), true);
-        } else if (g.iflags?.pricequotes && !g._oc_name_known?.[otyp]) {
+        } else if (g.iflags?.pricequotes && !modType && !g._oc_name_known?.[otyp]) {
             bp = quote();
         }
     }
@@ -5233,21 +5226,20 @@ function _xname_flags_body(obj, cxn_flags, side_effects) {
          * minimal_xname so it is skipped there).
          * T_SHIRT " with text" and CANDY_BAR " labeled" follow (C:983-990). */
         if (buf.length < 175) { // C:966: only disclose when buffer space remains.
-        if (game.program_state?.gameover && obj.o_id && (obj.otyp | 0) === 136) {
+        if (game.program_state?.gameover && obj.o_id && c.typ === 136) {
             const motif = (((obj.o_id | 0) ^ ((game.u?.ubirthday ?? 0) | 0)) >>> 0)
                 % HAWAIIAN_MOTIFS_XN.length;
             buf += ` with ${an(HAWAIIAN_MOTIFS_XN[motif])} motif`;
         }
         if (game.program_state?.gameover && obj.o_id
-            && (obj.otyp | 0) === ALCHEMY_SMOCK) {
-            // C objnam.c:978-982; read.c:254-280 includes erosion of the text.
+            && c.typ === ALCHEMY_SMOCK) {
             buf += ` with text "${apron_text(obj)}"`;
         }
 
-        if (game.program_state?.gameover && obj.o_id && (obj.otyp | 0) === 137) {
+        if (game.program_state?.gameover && obj.o_id && c.typ === 137) {
             buf += ` with text "${tshirt_text(obj)}"`;
         }
-        if (game.program_state?.gameover && obj.o_id && (obj.otyp | 0) === 288) {
+        if (game.program_state?.gameover && obj.o_id && c.typ === 288) {
             const lbl = candy_wrapper_text(obj);
             if (lbl) buf += ` labeled "${lbl}"`;
         }

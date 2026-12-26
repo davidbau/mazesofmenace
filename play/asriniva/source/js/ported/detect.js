@@ -78,7 +78,7 @@ export function map_monst(mtmp, showtail)
 {
     showtail = C.i8(showtail);
     const symbol = C.def_monsyms + C.field(C.field(mtmp, "monst", "data").value, "permonst", "mlet").value * C.sizes["struct class_sym"];
-    const glyph = C.field(symbol, "class_sym", "sym").value === 32
+    const glyph = C.field(symbol, "class_sym", "sym").value === ' '.charCodeAt(0)
         ? C.monsterGlyph(mtmp, C.GLYPH_DETECT_MALE_OFF, C.GLYPH_DETECT_FEM_OFF)
         : C.field(mtmp, "monst", "mtame").value ? C.monsterGlyph(mtmp, C.GLYPH_PET_MALE_OFF, C.GLYPH_PET_FEM_OFF) : C.monsterGlyph(mtmp);
     C.show_glyph(C.field(mtmp, "monst", "mx").value, C.field(mtmp, "monst", "my").value, glyph);

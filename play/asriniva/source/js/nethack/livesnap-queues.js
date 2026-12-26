@@ -1,4 +1,4 @@
-import { refId, entityLink, lookup, writeList, enumKey, enumIndex } from './livesnap-state.js';
+import { refId, entityLink, lookup, writeList, enumKey, enumIndex, invalid } from './livesnap-state.js';
 
 const maxTimerId = 0xffffffffffffffffn;
 
@@ -18,13 +18,22 @@ export function collectTimers(global,batches) {
     }
 }
 
-// A used-up bill item, and anything inside it, travels in its shopkeeper's level file.
-function shopBillLevels(objects, levels) {
+// A shop-bill item, and anything inside it, travels in its referenced shopkeeper's level file.
+function shopBillLevels(parts, objects, billIds) {
     const billed = new Map();
-    for (const level of levels)
-        for (const monster of Object.values(level.entities.monsters ?? {}))
-            for (const entry of monster.extra?.shopkeeper?.bill ?? [])
-                if (entry.usedUp) billed.set(entry.objectId, level);
+    const resolveShopkeeper = object => {
+        const ref = object?.placement?.kind === 'shop-bill' ? object.placement.shopkeeper?.$ref : null;
+        if (typeof ref !== 'string') invalid('bill object shopkeeper');
+        const [scope, id] = ref.split('#/entities/monsters/');
+        const level = scope && parts[scope];
+        const monster = id && level?.format === 'nethack-livesnap-level-1' ? level.entities?.monsters?.[id] : null;
+        if (!monster?.statuses?.shopkeeper) invalid('bill object shopkeeper ' + ref);
+        return level;
+    };
+    for (const id of billIds) billed.set(id, resolveShopkeeper(objects[id]));
+    for (const object of Object.values(objects))
+        if (object.placement?.kind === 'shop-bill' && !billed.has(object.id))
+            billed.set(object.id, resolveShopkeeper(object));
     for (const [id, level] of billed)
         for (const child of objects[id]?.contents ?? []) billed.set(child, level);
     return billed;
@@ -36,8 +45,9 @@ export function queueBatches(parts, levels, currentLevel) {
     const {global} = parts, objects = global.entities.objects ?? {};
     const batches = new Map(levels.map(level => [level.levelId, {timers:[],lights:[],sources:[],billObjects:[],billRecords:{}}]));
     const batchFor = part => batches.get(part === global ? currentLevel : part.levelId);
-    const billed = shopBillLevels(objects, levels);
-    for (const id of global.ordering.billObjects ?? []) batchFor(billed.get(id)).billObjects.push(id);
+    const billIds = global.ordering.billObjects ?? [];
+    const billed = shopBillLevels(parts, objects, billIds);
+    for (const id of billIds) batchFor(billed.get(id)).billObjects.push(id);
     for (const object of Object.values(objects))
         batches.get(billed.get(object.id)?.levelId ?? currentLevel).billRecords[object.id] = object;
     const timers = global.entities.timers ?? {};

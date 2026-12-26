@@ -7,6 +7,7 @@ export function createNativeVision(C) {
 /* Copyright (c) Dean Luick, with acknowledgements to Dave Cohrs, 1990. */
 /* NetHack may be freely redistributed.  See license for details.       */
 
+
 /* Circles
  * ==================================================================*/
 
@@ -80,11 +81,22 @@ const circle_start = [
 
  /* vision work space */
 
+
+
+
  /* vision clear/blocked map */
+
 
  /* LOS algorithm helpers */
 
+
 /* Forward declarations. */
+
+
+
+
+
+
 
 /* Macro definitions that I can't find anywhere. */
 /* don't use abs -- it may exist */
@@ -406,6 +418,7 @@ function rogue_vision(next, rmin, rmax)
 
 /*
  * vision_recalc()
+
  *
  * Do all of the heavy vision work.  Recalculate all locations that could
  * possibly be seen by the hero --- if the location were lit, etc.  Note
@@ -995,6 +1008,7 @@ function fill_point(row, col)
 {
     let i;
 
+
     if (!C.viz_clear[row][col])
         return;
 
@@ -1081,6 +1095,15 @@ function fill_point(row, col)
  * Algorithm C uses the following macros:
  *
  *      good_row(z)       - Return TRUE if the argument is a legal row.
+
+
+
+
+
+
+
+
+
  *      set_cs(rowp,col)  - Set the local could see array.
  *      set_min(z)        - Save the min value of the argument and the current
  *                            row minimum.
@@ -1364,6 +1387,8 @@ function clear_path(col1, row1, col2, row2)
 
 function view_init()
 {
+
+
 }
 
 /*

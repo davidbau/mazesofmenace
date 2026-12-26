@@ -1635,7 +1635,7 @@ const PM_ERINYS = 292;                   /* was 308 = Baalzebub */
 
 export const NUM_MGENDERS = 3;
 
-export function name_to_monplus(in_str, remainder_p, gender_name_var) {
+export function name_to_monplus(in_str, remainder_p, gender_name_var, includeModules = false) {
     let mntmp = NON_PM;
     let matchgend = -1;
     let exact_match = false;
@@ -1748,9 +1748,8 @@ export function name_to_monplus(in_str, remainder_p, gender_name_var) {
         }
     }
 
-    // Main loop through mons
-    const NUMMONS = MONS_CT.length;
-    for (let i = LOW_PM; i < NUMMONS; i++) {
+    const limit = includeModules ? MONS_CT.length : NUMMONS;
+    for (let i = LOW_PM; i < limit; i++) {
         for (let mgend = MALE; mgend < NUM_MGENDERS; mgend++) {
             let mname;
             try {
@@ -1995,9 +1994,9 @@ function monMattk(mndx) {
 /* C mondata.c:883-886: name_to_mon is a wrapper around name_to_monplus.
  * The JS calling convention returns the monster index and gender together;
  * name_to_monplus uses boxes for C's out-parameters. */
-export function name_to_mon(in_str, gender_name_var) {
+export function name_to_mon(in_str, gender_name_var, includeModules = false) {
     const gender_name = { value: gender_name_var ?? NEUTRAL };
-    const mntmp = name_to_monplus(String(in_str), null, gender_name);
+    const mntmp = name_to_monplus(String(in_str), null, gender_name, includeModules);
     return { mntmp, gender: gender_name.value };
 }
 

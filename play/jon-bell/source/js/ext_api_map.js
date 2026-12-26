@@ -215,7 +215,7 @@ export function buildMapApi() {
             y += inBuilder() ? game.gy.ystart : 0;
             checkSquare(x, y);
             const key = mapdescKey(x, y);
-            if ((game.level.mapdesc ??= {})[key]) throw new Error(`map_description: ${key} exists`);
+            if ((game.level.mapdesc ??= {})[key]) throw new TypeError(`map_description: ${key} exists`);
             game.level.mapdesc[key] = checkDescription(text, color, glyph);
         },
     };

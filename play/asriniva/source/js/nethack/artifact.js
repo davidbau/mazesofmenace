@@ -8,6 +8,7 @@ import abi from './artifact-abi.json' with { type: 'json' };
 import publicFunctions from './public-functions.json' with { type: 'json' };
 import * as source from '../ported/artifact.js';
 import { createArtifactEnvironment } from './bindings/artifact.js';
+import { replacementBranchName } from './extension-dungeon.js';
 
 const descriptorScalar = d => d.t ? {
     i8: 'signed char',
@@ -57,6 +58,7 @@ export function upgradeArtifact(environment, layouts, legacy) {
     });
     local.useExtensionObject = obj => environment.extensionUseObject?.(address(obj), 'invoke');
     local.extensionInvokable = index => environment.extensionInvokable?.(index);
+    local.branchDisplayName = dnum => replacementBranchName(environment, dnum);
     const schemas = Object.values(abi.schemas),
         locate = (kind, p, index) => {
             const row = schemas[kind],

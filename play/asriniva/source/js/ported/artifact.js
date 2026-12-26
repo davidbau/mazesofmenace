@@ -1717,7 +1717,7 @@ export function invoke_create_portal(obj)
         if (i == C.tutorial_dnum) continue;
         any.a_int = i + 1;
         C.add_menu(tmpwin, C.nul_glyphinfo, any, 0, 0, C.ATR_NONE, clr,
-            C.svd.dungeons[i].dname, C.MENU_ITEMFLAGS_NONE);
+            C.branchDisplayName?.(i) ?? C.svd.dungeons[i].dname, C.MENU_ITEMFLAGS_NONE);
         num_ok_dungeons++;
         last_ok_dungeon = i;
     }

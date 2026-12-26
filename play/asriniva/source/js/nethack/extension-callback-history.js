@@ -16,10 +16,11 @@ export function canReplayEffect(op) {
 }
 
 const squareQueries = ['objects_at', 'monsterAt', 'map.isLit', 'map.canSee'];
+const squareQuerySet = new Set(squareQueries);
 const queries = new Set([...squareQueries, 'hero', 'moves', 'monsters', 'monster.current',
     'monster.inventory', 'map.getmap', 'rn2', 'displayRn2', 'markPrize', ...recordedAsyncActions]);
 
-const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
+const integer = n => typeof n === 'number' && ((n | 0) === n ? (n !== 0 || 1 / n > 0) : Number.isSafeInteger(n));
 
 const {stringify} = JSON;
 
@@ -62,8 +63,10 @@ export function callbackArguments(args, depth) {
     // Builders have already validated and normalized their operations.
     if (depth === undefined) return stringify(args);
     if (args.length === 2) {
-        const [x, y] = args;
-        if (integer(x) && x >= 0 && x < 80 && integer(y) && y >= 0 && y < 21)
+        const x = args[0], y = args[1];
+        if (typeof x === 'number' && (x | 0) === x && x >= 0 && x < 80
+            && typeof y === 'number' && (y | 0) === y && y >= 0 && y < 21
+            && (x !== 0 || 1 / x > 0) && (y !== 0 || 1 / y > 0))
             return y * 80 + x;
     }
     // The outer list consumes one level before the method-specific depth.
@@ -186,7 +189,7 @@ export function createCallbackHistory() {
                 if (typeof key !== 'string' && !integer(key)) return discard();
                 // Native map views have scalar fields and one flat flag record.
                 const tile = method === 'map.getmap' && value?.flags;
-                const scan = tile || squareQueries.includes(method);
+                const scan = tile || squareQuerySet.has(method);
                 let text = value, inventory;
                 // Floor scans usually return an empty array. Its wire form is constant.
                 if (tile || method === 'get' || method === 'set') text = jsonKey(value);

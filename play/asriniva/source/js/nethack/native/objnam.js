@@ -1,3 +1,4 @@
+import { CORPSTAT_FEMALE, CORPSTAT_MALE } from '../../const.js';
 // Shared implementation. The standalone game binds its own C context.
 export function createNativeObjnam(C){
 
@@ -180,6 +181,7 @@ function obj_typename(otyp) {
 
 /* less verbose result than obj_typename(); either the actual name
    or the description (but not both); user-assigned name is ignored */
+const DONAME_FORCE_GENDER = 8, CXN_ADDGNDR = 32;
 const objectClass = id => C.deref(C.ptrAdd(C.objects, id, "struct objclass"), "struct objclass");
 
 function simple_typename(otyp) {
@@ -1370,7 +1372,7 @@ function doname_base(obj, doname_flags) /* object to format */
                (quan != 1) => already have count or "some" as prefix;
                "corpse" is already in the buffer returned by xname() */
             let cxarg = C.uint((C.int((((((Number((obj).quan != 1n))) ? 0 : C.CXN_ARTICLE)) | C.CXN_NOCORPSE))));
-            if (doname_flags & 8) cxarg |= 32; /* DONAME_FORCE_GENDER -> CXN_ADDGNDR */
+            if (doname_flags & DONAME_FORCE_GENDER) cxarg |= CXN_ADDGNDR;
             let cxstr;
             let save_xnamep;
 /* corpse_xname() sets xnamep; callers other than doname_base()
@@ -1746,7 +1748,8 @@ function corpse_xname(otmp, adjective, cxn_flags) /* bitmask of CXN_xxx values *
 /* note: over time, various instances of the(mon_name()) have crept
        into the code, so the() has been modified to deal with capitalized
        monster names; we could switch to using it below like an() */
-    const gender = !(cxn_flags & 32) ? "" : otmp.spe & 2 ? "male " : otmp.spe & 1 ? "female " : "";
+    const gender = !(cxn_flags & CXN_ADDGNDR) ? "" : otmp.spe & CORPSTAT_MALE ? "male "
+        : otmp.spe & CORPSTAT_FEMALE ? "female " : "";
     if (Number(!!(Number(!(adjective)) || Number(!(C.deref(adjective, "const char")))))) {
 /* normal case:  newt corpse */
         if (gender) C.strcat(nambuf, C.literal(gender));

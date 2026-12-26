@@ -2,6 +2,7 @@
 // The tty presentation extensions live only in parts.presentation, which
 // FIELDS.md compares on reload rather than on export.
 export const snap = Object.freeze({
+    displayedBurden: 'org.nethack.tty-displayed-burden',
     displayedGold: 'org.nethack.tty-displayed-gold',
     displayedPower: 'org.nethack.tty-displayed-power',
     inactiveRow: 'org.nethack.tty-inactive-message-row',

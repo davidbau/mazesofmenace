@@ -4,7 +4,7 @@ import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
 import { record, coord, bits, store } from './livesnap-codec.js';
 import {
     refId, entityLink, snap, nativeSpelling, decodeNativeText, entityNumber, enums,
-    enumMask, maskKeys, objectTypes, enumIndex, enumKey, nativeLevel, transferLevel
+    enumMask, maskKeys, objectTypes, enumIndex, enumKey, nativeLevel, transferLevel, invalid
 } from './livesnap-state.js';
 
 // mextra records. Each also names its owner in parentMonster.
@@ -139,79 +139,101 @@ const maxSpe = {corpse:3, figurine:3, statue:7, egg:2, tin:1, 'candy wrapper':en
 function objectState(env, obj, row, placement, importing) {
     const type = importing ? row.type : obj.otyp;
     const def = env.extensionTypes?.find('object', type) ?? (importing ? objectTypes.byKey : objectTypes.byIndex).get(type);
-    if (importing) {
-        obj.otyp = def.cIndex;
-        obj.oclass = enumIndex('objectClass', def.class);
-        obj.where = where.indexOf(placement.kind);
-        obj.o_id = entityNumber(row.id, 'object');
-        obj.how_lost = losses.indexOf(row.lossReason);
-        obj.invlet = row.inventoryLetter.charCodeAt(0) || 0;
-        obj.oartifact = row.artifact ? typeIndex(env, 'artifact', row.artifact) : 0;
-        [obj.ox, obj.oy] = row.position ?? [0, 0];
-        const {extra} = row, name = writeGivenName(env, extra.givenName);
-        if (name || extra.associatedIdentity || extra.billingWeight || extra.attachedMonster) {
-            obj.oextra = env.invoke('newoextra');
-            if (extra.attachedMonster) {
-                env.invoke('newomonst', obj.address);
-                monsterState(env, obj.oextra.omonst, extra.attachedMonster, true, 'remnant');
-            }
-            if (name) obj.oextra.oname = name;
-            // omid: the monster a corpse or figurine remembers, or a glob's billing weight.
-            obj.oextra.omid = extra.associatedIdentity ? entityNumber(extra.associatedIdentity, 'monster') : extra.billingWeight ?? 0;
-        }
-    } else {
-        Object.assign(row, {id:objId(obj), type:def.key, placement, inventoryLetter:obj.invlet ? String.fromCharCode(obj.invlet & 255) : '',
-            lossReason:losses[obj.how_lost], propertiesMask:'0', condition:{}, extra:{}});
-        if (placement.kind === 'floor' || placement.kind === 'buried') row.position = [obj.ox, obj.oy];
-        if (obj.oartifact) row.artifact = typeKey(env, 'artifact', obj.oartifact);
-        const {oextra} = obj;
-        if (oextra?.omonst) monsterState(env, oextra.omonst, row.extra.attachedMonster = {}, false, 'remnant');
-        if (oextra?.oname) row.extra.givenName = readGivenName(env, oextra.oname);
-        if (oextra?.omid) {
-            if (obj.globby) row.extra.billingWeight = oextra.omid;
-            else row.extra.associatedIdentity = 'monster:' + oextra.omid;
-        }
-    }
+    if (importing) importObjectIdentity(env, obj, row, def);
+    else exportObjectIdentity(env, obj, row, def, placement);
     record(obj, row, objectFields, importing);
     if (!importing) row.nameSource = row.extra.givenName == null ? 'none' : row.artifact ? 'artifact' : row.ghostly ? 'bones' : 'player';
     record(obj, row.condition, conditionFields, importing);
-    const kind = def.stateKind, migrating = placement.kind === 'migrating';
+    const migrating = placement.kind === 'migrating';
     if (!importing && migrating) {
         migrateObject(env, obj, placement, false);
         row.wornMask = '0';
     }
     // Species-targeted delivery owns corpsenm until the object reaches its recipient.
-    const residue = row.unmodeledState, history = row.extensions?.[snap.saddleHistory];
-    const {toSpecies} = placement, required = requiredSpecies.includes(kind);
-    const corpsenm = importing ? residue?.corpsenm : toSpecies ? -1 : obj.corpsenm;
-    const residual = name => { (row.unmodeledState ??= {})[name] = obj[name]; };
-    // modeled[field] is true when the kind gives the field a named wire value.
-    const modeled = {spe:kind === 'enchantment' || kind === 'charges', usecount:kind === 'novel' || kind === 'spellbook study',
-        corpsenm:kind === 'novel' || row.leashedMonster, bypass:false};
-    if (!importing) {
-        if (obj.bypass) residual('bypass');
-        if (obj.usecount && !modeled.usecount) residual('usecount');
-    }
+    const {toSpecies} = placement;
+    const corpsenm = importing ? row.unmodeledState?.corpsenm : toSpecies ? -1 : obj.corpsenm;
     const baseType = def.baseIndex == null ? def.key : enumKey('object', def.baseIndex);
+    if (!importing) exportUnmodeledConditions(obj, row, def, baseType);
+    const stored = transferObjectKind(env, obj, row, def, baseType, corpsenm, importing);
+    const saddle = baseType === 'saddle' && !toSpecies && !migrating;
+    const carrier = transferSaddleHistory(obj, row, saddle, corpsenm, importing);
+    if (importing) {
+        store(obj, 'corpsenm', carrier ?? stored);
+        for (const [key, value] of Object.entries(row.unmodeledState ?? {})) {
+            // next_boulder is a push-time flag that must be clear at a checkpoint.
+            if (key === 'corpsenm' && baseType === 'boulder' && value) invalid('boulder push flag');
+            store(obj, key, value);
+        }
+        if (migrating) migrateObject(env, obj, placement, true);
+    } else if (!toSpecies && baseType !== 'boulder' && corpsenm !== (carrier ?? stored)) {
+        // Migration traits and the temporary next_boulder flag have no raw wire value.
+        preserveRaw(obj, row, 'corpsenm');
+    }
+}
+
+function importObjectIdentity(env, obj, row, def) {
+    obj.otyp = def.cIndex;
+    obj.oclass = enumIndex('objectClass', def.class);
+    obj.where = where.indexOf(row.placement.kind);
+    obj.o_id = entityNumber(row.id, 'object');
+    obj.how_lost = losses.indexOf(row.lossReason);
+    obj.invlet = row.inventoryLetter.charCodeAt(0) || 0;
+    obj.oartifact = row.artifact ? typeIndex(env, 'artifact', row.artifact) : 0;
+    [obj.ox, obj.oy] = row.position ?? [0, 0];
+    const {extra} = row, name = writeGivenName(env, extra.givenName);
+    if (!name && !extra.associatedIdentity && !extra.billingWeight && !extra.attachedMonster) return;
+    obj.oextra = env.invoke('newoextra');
+    if (extra.attachedMonster) {
+        env.invoke('newomonst', obj.address);
+        monsterState(env, obj.oextra.omonst, extra.attachedMonster, true, 'remnant');
+    }
+    if (name) obj.oextra.oname = name;
+    obj.oextra.omid = extra.associatedIdentity ? entityNumber(extra.associatedIdentity, 'monster') : extra.billingWeight ?? 0;
+}
+
+function exportObjectIdentity(env, obj, row, def, placement) {
+    Object.assign(row, {id:objId(obj), type:def.key, placement,
+        inventoryLetter:obj.invlet ? String.fromCharCode(obj.invlet & 255) : '',
+        lossReason:losses[obj.how_lost], propertiesMask:'0', condition:{}, extra:{}});
+    if (placement.kind === 'floor' || placement.kind === 'buried') row.position = [obj.ox, obj.oy];
+    if (obj.oartifact) row.artifact = typeKey(env, 'artifact', obj.oartifact);
+    const {oextra} = obj;
+    if (oextra?.omonst) monsterState(env, oextra.omonst, row.extra.attachedMonster = {}, false, 'remnant');
+    if (oextra?.oname) row.extra.givenName = readGivenName(env, oextra.oname);
+    if (oextra?.omid) {
+        if (obj.globby) row.extra.billingWeight = oextra.omid;
+        else row.extra.associatedIdentity = 'monster:' + oextra.omid;
+    }
+}
+
+const hasStudyCount = kind => kind === 'novel' || kind === 'spellbook study';
+function preserveRaw(obj, row, field) {
+    (row.unmodeledState ??= {})[field] = obj[field];
+}
+function exportUnmodeledConditions(obj, row, def, baseType) {
+    if (obj.bypass) preserveRaw(obj, row, 'bypass');
+    if (obj.usecount && !hasStudyCount(def.stateKind)) preserveRaw(obj, row, 'usecount');
     for (const [name, field, meaningful] of [
         ['locked', 'olocked', ['large box', 'chest', 'ice box'].includes(baseType)],
         ['broken', 'obroken', def.conditionSemantics.broken !== 'none'],
         ['hazardActive', 'otrapped', def.conditionSemantics.hazard !== 'none'],
     ]) {
-        modeled[field] = meaningful;
-        if (!importing && !meaningful && obj[field]) {
+        if (!meaningful && obj[field]) {
             delete row.condition[name];
-            residual(field);
+            preserveRaw(obj, row, field);
         }
     }
-    // corpsenm: the value a kind stores there, reconstructed from the same defaults both ways.
+}
+
+function transferObjectKind(env, obj, row, def, baseType, corpsenm, importing) {
+    const kind = def.stateKind, required = requiredSpecies.includes(kind);
+    const {toSpecies} = row.placement;
     let stored = -1;
     if (speciesObjects.includes(kind)) {
         // Module objects can start at NON_PM even when the wire requires a species.
         const fallback = required && def.baseIndex != null ? 0 : -1;
         if (importing) {
             if (row.species) stored = typeIndex(env, 'monster', row.species);
-            modeled.corpsenm = corpsenm >= 0 || stored !== fallback;
         } else {
             stored = corpsenm >= 0 ? corpsenm : fallback;
             if (stored >= 0) row.species = typeKey(env, 'monster', stored);
@@ -221,12 +243,13 @@ function objectState(env, obj, row, placement, importing) {
     else if (baseType === 'boulder' || baseType === 'loadstone'
         || (baseType === row.type && def.class === 'gem' && (importing || corpsenm === 0))) stored = 0;
     // spe: a debug wish can exceed the kind's range. Out-of-range values keep the default.
-    const choice = speChoices[kind], raw = importing ? residue?.spe : obj.spe;
+    const choice = speChoices[kind], raw = importing ? row.unmodeledState?.spe : obj.spe;
     const defaultSpe = Number(kind === 'candy wrapper');
     const low = kind === 'tin' && row.species ? -enums.tinPreparation.length : defaultSpe;
     const high = choice ? choice[1].length - 1 : maxSpe[kind] ?? 0;
     const spe = raw >= low && raw <= high ? raw : defaultSpe;
-    if (modeled.spe) {
+    const numericSpe = kind === 'enchantment' || kind === 'charges';
+    if (numericSpe) {
         if (importing) store(obj, 'spe', row[kind] ?? 0);
         else if (obj.spe) row[kind] = obj.spe;
     } else if (kind === 'egg') {
@@ -240,7 +263,7 @@ function objectState(env, obj, row, placement, importing) {
             if (kind === 'statue' && spe & 4) row.historic = true;
             if (kind === 'corpse' && obj.recharged) row.condition.onIce = true;
         }
-    } else if (modeled.usecount) {
+    } else if (hasStudyCount(kind)) {
         if (importing) obj.usecount = row.studyCount ?? 0;
         else if (obj.usecount) row.studyCount = obj.usecount;
         if (kind === 'novel') {
@@ -248,7 +271,6 @@ function objectState(env, obj, row, placement, importing) {
             stored = row.novelIndex ?? 0;
         }
     } else if (kind === 'potion origin') {
-        modeled.corpsenm = row.fromSink || corpsenm === 1;
         if (!importing && corpsenm === 1) row.fromSink = true;
         stored = Number(!!row.fromSink);
     } else if (kind === 'tin') {
@@ -263,7 +285,7 @@ function objectState(env, obj, row, placement, importing) {
         else if (env.invoke('fruit_from_indx', obj.spe)) row.fruit = 'fruit:' + obj.spe;
         else {
             row.fruit = 'fruit:' + env.globals.svc.context.current_fruit;
-            residual('spe');
+            preserveRaw(obj, row, 'spe');
         }
     } else if (kind === 'candy wrapper') {
         if (importing) obj.spe = enumIndex('candyWrapper', row.wrapper);
@@ -278,26 +300,20 @@ function objectState(env, obj, row, placement, importing) {
         if (importing) obj.spe = values.indexOf(row[key] ?? fallback);
         else if (values[spe] !== fallback) row[key] = values[spe];
     }
-    if (!importing && !modeled.spe && kind !== 'fruit' && raw !== spe) residual('spe');
-    // A saddle's corpsenm remembers its former carrier (org.nethack.saddle-carrier-history).
-    const saddle = baseType === 'saddle' && !toSpecies && !migrating;
-    const wornBy = saddle && placement.kind === 'monster-inventory' && (obj.owornmask & 0x100000n) && placement.monster.$ref;
-    if (importing && history) stored = entityNumber(history.formerCarrier, 'monster') | 0;
-    else if (!importing && saddle && corpsenm && corpsenm !== -1) {
-        const formerCarrier = 'monster:' + (corpsenm >>> 0);
-        if (!wornBy || wornBy === '#/entities/monsters/' + formerCarrier) {
-            (row.extensions ??= {})[snap.saddleHistory] = {formerCarrier};
-            stored = corpsenm;
-        }
-    }
-    if (importing) {
-        store(obj, 'corpsenm', stored);
-        for (const [key, value] of Object.entries(residue ?? {})) store(obj, key, value);
-        if (migrating) migrateObject(env, obj, placement, true);
-    } else if (!toSpecies && baseType !== 'boulder' && corpsenm !== stored) {
-        // Migration traits and the temporary next_boulder flag have no raw wire value.
-        residual('corpsenm');
-    }
+    if (!importing && !numericSpe && kind !== 'fruit' && raw !== spe) preserveRaw(obj, row, 'spe');
+    return stored;
+}
+
+const W_SADDLE = 0x100000n;
+function transferSaddleHistory(obj, row, saddle, corpsenm, importing) {
+    const {placement} = row, history = row.extensions?.[snap.saddleHistory];
+    const wornBy = saddle && placement.kind === 'monster-inventory' && (obj.owornmask & W_SADDLE) && placement.monster.$ref;
+    if (importing) return history ? entityNumber(history.formerCarrier, 'monster') | 0 : undefined;
+    if (!saddle || !corpsenm || corpsenm === -1) return;
+    const formerCarrier = 'monster:' + (corpsenm >>> 0);
+    if (wornBy && wornBy !== '#/entities/monsters/' + formerCarrier) return;
+    (row.extensions ??= {})[snap.saddleHistory] = {formerCarrier};
+    return corpsenm;
 }
 
 function monsterData(env, mon) {
@@ -492,11 +508,11 @@ function monsterState(env, mon, row, importing, chainKind = 'floor') {
     monsterExtra(env, mon, row, importing);
     record(mon, row, monsterFields, importing);
     record(mon, row.statuses, monsterStatuses, importing);
-    // misc_worn_check I_SPECIAL: the monster must recheck its gear.
-    if (importing && row.gearRecheckPending) mon.misc_worn_check |= 0x20000000n;
-    else if (!importing && mon.misc_worn_check & 0x20000000n) {
+    const I_SPECIAL = 0x20000000n;
+    if (importing && row.gearRecheckPending) mon.misc_worn_check |= I_SPECIAL;
+    else if (!importing && mon.misc_worn_check & I_SPECIAL) {
         row.gearRecheckPending = true;
-        row.wornMask = String(mon.misc_worn_check & ~0x20000000n);
+        row.wornMask = String(mon.misc_worn_check & ~I_SPECIAL);
     }
 }
 
@@ -608,6 +624,16 @@ export function readEntities(env, levelId, {stashFilter, levelOnly = !!stashFilt
             if (levelOnly && globals.iflags.purge_monsters && mon.mhp < 1 && !mon.isgd) continue;
             const row = {};
             monsterState(env, mon, row, false, placement);
+            if (levelOnly) {
+                // savelev zeroes mtemplit in savemon and clears priest visit times in savemonchn.
+                delete row.statuses.temporarilyLit;
+                if (mon.ispriest && row.extra.priest) {
+                    row.extra.priest.lastIntoneMove = '0';
+                    row.extra.priest.lastEnterMove = '0';
+                    row.extra.priest.lastHostileMove = '0';
+                    row.extra.priest.lastPeacefulMove = '0';
+                }
+            }
             (entities.monsters ??= {})[row.id] = row;
             if (row.wormState.kind === 'level worm') {
                 const id = row.wormState.wormId, slot = mon.wormno;
@@ -713,10 +739,11 @@ export function writeEntities(env, saved, levelPart) {
         if (onMap) level.monsters[mon.mx][mon.my] = mon;
         if (row.wormState.kind === 'level worm') restoreWorm(mon, part.worms[row.wormState.wormId], onMap);
         if (part === levelPart.entities) {
-            if (row.placement === 'deleted') globals.iflags.purge_monsters++;
+            if (row.placement === 'deleted' && !mon.isgd) globals.iflags.purge_monsters++;
             globals.gp.pending_terrain_effects |= Number(mon.mstate) & 0x70000000;
         }
     });
+    globals.iflags.purge_monsters = 0;
     globals.gp.pending_terrain_effects = 0;
     level.monlist = chainMonsters(levelPart.ordering.monsters, levelPart.entities);
     gm.migrating_mons = chainMonsters(ordering.migratingMonsters, entities);

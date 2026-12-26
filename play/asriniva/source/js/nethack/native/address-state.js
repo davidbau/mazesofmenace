@@ -28,15 +28,16 @@ export function connectNativeAddressState(env, services) {
         return call;
     };
     const prototype = Object.getPrototypeOf(env);
+    const hasArena = Boolean(owner.nativeArena);
     Object.setPrototypeOf(env, new Proxy(prototype, {
         get(target, key, receiver) {
-            if (typeof key === 'string' && heapViews.test(key)) {
+            if (!hasArena && typeof key === 'string' && heapViews.test(key)) {
                 owner.flush();
                 owner.invalidate();
             }
-            const value = Reflect.get(target, key, receiver);
+            const value = target[key];
             if (typeof value !== 'function' || pure.has(key) || transport.has(key))
-            return value;
+                return value;
             return wrap(value.nativeEntry ?? value);
         }
     }));
@@ -123,7 +124,7 @@ export function connectNativeAddressState(env, services) {
                         break;
                     }
                 }
-            if (record && Object.hasOwn(record, field.name)) lastRecord = record;
+            if (record && (field.name in record)) lastRecord = record;
             return lastRecord;
         };
     }

@@ -8,7 +8,7 @@ import { setMapDescription } from './map-descriptions.js';
 import { runtimeDes, runtimeMapBuilderApi, runtimeTrap } from './extension-build.js';
 import { extensionMap } from './extension-map.js';
 import { permuteRectangles } from './extension-permute.js';
-import { sameJson, decodeNativeText, encodeNativeText, enumKey, enumIndex, inMap } from './livesnap-state.js';
+import { sameJson, decodeNativeText, encodeNativeText, enumKey, enumIndex, inMap, globalRecord } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
 
 const MAP_COLUMNS = 80;
@@ -25,17 +25,16 @@ function linkedList(head, nextField) {
     return list;
 }
 
-export function extensionGame(env, scope = {}) {
-    const globals = env.globals, views = env.views;
-    const u = globals.u, level = globals.svl.level;
-    const floorGrid = level.objects.address, pointerSize = env.ctypes.size('struct obj *');
+function gameViews(env) {
+    const globals = env.globals, u = globals.u, level = globals.svl.level;
     const installed = () => env.extensions.installed;
+    function moduleObject(index) {
+        const key = env.extensionTypes?.find('object', index)?.key;
+        return key && installed().type('object', key);
+    }
     const text = p => p ? decodeNativeText(env.memory.readString(Number(p))) : null;
     const call = env.invoke;
-    function table(name,type) {
-        const base=env.requireGlobal(name), size=env.ctypes.size(type);
-        return i=>views.record(type,base+i*size);
-    }
+    const table = (name, type) => index => globalRecord(env, name, type, index);
     const objectClass=table('objects','struct objclass'), descriptor=table('obj_descr','struct objdescr');
     const classSymbol=table('def_oc_syms','struct class_sym');
     function objectViewOf(obj) {
@@ -96,7 +95,7 @@ export function extensionGame(env, scope = {}) {
         }
     }
     env.extensionHeroPosition = () => ({x:u.ux, y:u.uy, level:floorId(currentBranch())});
-    function hero(oid) {
+    function hero(oid, findIn) {
         const {dnum,dlevel} = u.uz, svd = globals.svd, topology = svd.dungeon_topology;
         const def = currentBranch();
         const inventory = globals.gi.invent;
@@ -113,6 +112,12 @@ export function extensionGame(env, scope = {}) {
             level:floorId(def),dungeon:name,
             place:`dungeon:${dnum}:${dlevel}`,zone, ...(oid!=null&&{carries:!!findIn(inventory,oid)})};
     }
+    return {hero, objectViewOf, monsterViewOf, moduleObject, monsterKey, livingMonsterById, ownedMonster,
+        levelState, currentBranch, floorId, installed};
+}
+
+function monsterMovement(env, livingMonsterById) {
+    const {globals, invoke:call} = env, u = globals.u, level = globals.svl.level;
     function refreshMovedLight(mon) {
         const lights = globals.gl.light_base;
         if (lights && (linkedList(mon.minvent,'nobj').some(item => item.lamplit)
@@ -171,6 +176,11 @@ export function extensionGame(env, scope = {}) {
         refreshMovedLight(mon);
         return true;
     }
+    return {refreshMovedLight, stepMonsterToward, shoveMonsterTo};
+}
+
+function installReflections(env, levelState) {
+    const {globals, invoke:call} = env, u = globals.u, level = globals.svl.level;
     let reflections = new Map();
     const squareKey = (x, y) => y * MAP_COLUMNS + x;
     const actorAt = (x,y) => (u.ux===x && u.uy===y) || level.monsters[x][y];
@@ -270,23 +280,34 @@ export function extensionGame(env, scope = {}) {
         drawReflection(targetX,targetY,entry);
         return !!occupied(sourceX,sourceY);
     }
-    function passageLines(text) {
-        if (typeof text !== 'string' || text.length > PASSAGE_MAX_BYTES || /[^\x20-\x7e\n]/.test(text))
-            throw TypeError('A passage must be printable ASCII and newlines, at most 65536 bytes');
-        const lines = [];
-        for (let line of text.replace(/\n$/, '').split('\n')) {
-            while (line.length > PASSAGE_LINE_WIDTH) {
-                const space = line.lastIndexOf(' ', PASSAGE_LINE_WIDTH);
-                const end = space < 0 ? PASSAGE_LINE_WIDTH : space;
-                lines.push(line.slice(0, end));
-                line = line.slice(space < 0 ? PASSAGE_LINE_WIDTH : end + 1);
-            }
-            lines.push(line);
-        }
-        return lines;
+    function unreflect(x,y) {
+        reflections.delete(reflectionKey(x,y,x,y));
+        call('newsym',x,y);
+        return true;
     }
-    const {findIn,prepareMonster,take,stow,...objectActions} = extensionObjectActions(env,globals,views,objectViewOf,monsterViewOf);
-    const {floatingAt,isLit,getmap,canSee,...mapActions}=extensionMap(env,levelState);
+    return {reflect, unreflect, clear:() => reflections.clear()};
+}
+
+function passageLines(text) {
+    if (typeof text !== 'string' || text.length > PASSAGE_MAX_BYTES || /[^\x20-\x7e\n]/.test(text))
+        throw TypeError('A passage must be printable ASCII and newlines, at most 65536 bytes');
+    const lines = [];
+    for (let line of text.replace(/\n$/, '').split('\n')) {
+        while (line.length > PASSAGE_LINE_WIDTH) {
+            const space = line.lastIndexOf(' ', PASSAGE_LINE_WIDTH);
+            const end = space < 0 ? PASSAGE_LINE_WIDTH : space;
+            lines.push(line.slice(0, end));
+            line = line.slice(space < 0 ? PASSAGE_LINE_WIDTH : end + 1);
+        }
+        lines.push(line);
+    }
+    return lines;
+}
+
+function nativeGameEffects(env, actors, {reflect, unreflect}, {take, stow, ...objectActions}) {
+    const {globals, views, invoke:call} = env, level = globals.svl.level;
+    const {installed, ownedMonster, monsterKey, livingMonsterById} = actors;
+    const {refreshMovedLight, stepMonsterToward, shoveMonsterTo} = monsterMovement(env, livingMonsterById);
     const ops = {
         runtimeDes:op=>runtimeDes(env,globals,op),
         trap:(...args)=>runtimeTrap(env,globals,...args),
@@ -350,11 +371,7 @@ export function extensionGame(env, scope = {}) {
             call('teleds',x,y,0);
             return true;
         },
-        unreflect(x,y) {
-            reflections.delete(reflectionKey(x,y,x,y));
-            call('newsym',x,y);
-            return true;
-        },
+        unreflect,
         permuteRectangles:(...args)=>permuteRectangles(env,...args),
         rn2: limit => env.services.rn2(limit),
         displayRn2: limit => env.services.rn2_on_display_rng(limit),
@@ -419,6 +436,10 @@ export function extensionGame(env, scope = {}) {
             return mon ? monsterActions[name](mon,...args) : false;
         };
     }
+    return ops;
+}
+
+function callbackJournal(env, scope, ops, clearReflections) {
     const journals = scope.journals ??= [], suspended = scope.suspended ??= new WeakMap();
     const history = scope.history;
     function replayEffects(journal) {
@@ -444,7 +465,11 @@ export function extensionGame(env, scope = {}) {
         const op = {name,args:structuredClone(args)};
         journal.hero = undefined;
         journal.ops.push(op);
-        try { return (journal.opsForResume ?? ops)[name](...args); }
+        try {
+            const out = (journal.opsForResume ?? ops)[name](...args);
+            if (out && typeof out.then === 'function') journal.asyncOp = true;
+            return out;
+        }
         catch (error) {
             if (!env.isExtensionSuspension?.(error)) {
                 op.failed = true;
@@ -458,6 +483,135 @@ export function extensionGame(env, scope = {}) {
             return journal.effect.promise;
         }
     };
+    function recordStateWrite(id, key, value) {
+        const journal = journals.at(-1);
+        if (!journal) return;
+        const last = journal.ops.at(-1);
+        if (last?.name === 'stateWrite' && last.args[0] === id) last.args[1].push(key, value);
+        else journal.ops.push({name:'stateWrite', args:[id, [key, value]]});
+    }
+    function dispatch(event, payload) {
+        const store = env.extensions.installed;
+        if (!store?.hasListeners(event)) {
+            if (event === 'level_leave') clearReflections();
+            return;
+        }
+        const result = env.runExtensionBoundary('event:'+event,entry=>{
+            let journal = suspended.get(entry);
+            if (journal) {
+                // Builders already awaiting a prompt can finish through their original effect closure.
+                journal.opsForResume = ops;
+                const value = replayEffects(journal.ops);
+                journal.boundary = Promise.withResolvers();
+                journals.push(journal);
+                history?.resume(entry);
+                journal.effect.resolve(value);
+            } else {
+                // Native views are needed only for the first invocation, never for journal replay.
+                if (typeof payload === 'function') payload = payload();
+                journal = {ops:[], boundary:Promise.withResolvers()};
+                if (entry) suspended.set(entry,journal);
+                journals.push(journal);
+                history?.begin(entry, payload);
+                const finish = () => {
+                    const idx = journals.indexOf(journal);
+                    if (idx >= 0) journals.splice(idx, 1);
+                    suspended.delete(entry);
+                    history?.end(entry);
+                };
+                let dispatched;
+                try { dispatched = store.dispatch(event, payload); }
+                catch (error) {
+                    finish();
+                    journal.boundary.reject(error);
+                    return journal.boundary.promise;
+                }
+                if (!(dispatched && typeof dispatched.then === 'function') && !journal.effect && !journal.asyncOp) {
+                    finish();
+                    return { sync: true, value: { ops: journal.ops, result: dispatched } };
+                }
+                Promise.resolve(dispatched).then(result => {
+                    journal.boundary.resolve({ops:journal.ops,result});
+                }, error => journal.boundary.reject(error)).finally(finish);
+            }
+            return journal.boundary.promise;
+        },entry=>{
+            replayEffects(entry.ops);
+            return entry.result;
+        });
+        if (event === 'level_leave') clearReflections();
+        return result;
+    }
+    return {effect, journals, dispatch, recordStateWrite};
+}
+
+function installNativeEvents(env, actors, dispatch) {
+    const {installed, monsterKey, moduleObject, objectViewOf, monsterViewOf, floorId, currentBranch} = actors;
+    const views = env.views;
+    const liveMonster = ptr => views.record('struct monst',env.address(ptr));
+    const objectViewAt = ptr => objectViewOf(views.record('struct obj',ptr));
+    const monsterViewAt = ptr => monsterViewOf(liveMonster(ptr));
+    env.extensionPickup = (ptr,count) => dispatch('pickup',()=>({...objectViewAt(ptr),quantity:Number(count)}));
+    env.extensionChat = ptr => dispatch('chat',()=>monsterViewAt(ptr)) === true;
+    env.extensionDoorMessage = (x,y,command,action,message) => dispatch('door_message',
+        ()=>({x,y,level:floorId(currentBranch()),command,action,message}));
+    env.extensionPickLock = (tool,box,x,y) => dispatch('pick_lock',
+        ()=>({tool:tool?objectViewAt(tool):null,target:box?'box':'door',x,y,...box&&{object:objectViewAt(box)}}));
+    const state = nativeStateFor(env);
+    state.extensionMonsterTurn = (target,run,offMap) => {
+        if (!installed()?.hasListeners('monster_action')) return run(target);
+        const mon = liveMonster(target);
+        if (!monsterKey(mon)) return run(target);
+        if (dispatch('monster_action',{...monsterViewOf(mon),phase:'before'}) === false) return 0;
+        if (mon.mhp <= 0 || offMap(target)) return 1;
+        const result = run(target);
+        if (mon.mhp > 0 && !offMap(target)) dispatch('monster_action',{...monsterViewOf(mon),phase:'after'});
+        return result;
+    };
+    state.extensionAttackMonster = (target,kind,heroAttack=true) => {
+        const mon = liveMonster(target);
+        const view = () => ({...monsterViewOf(mon),kind});
+        if (monsterKey(mon) && dispatch('attack_monster',view) === false) return false;
+        if (heroAttack) return dispatch('hero_attack_monster',view);
+    };
+    env.extensionModuleAttack = (target,kind) => state.extensionAttackMonster(env.address(target),kind,false);
+    state.extensionMonsterAttackHero = (target,slot) => {
+        if (!installed()?.hasListeners('monster_attack_hero')) return;
+        const mon=liveMonster(target);
+        if (!monsterKey(mon)) return;
+        const allowed=dispatch('monster_attack_hero',{...monsterViewOf(mon),slot});
+        return mon.mhp<=0 ? 'dead' : allowed;
+    };
+    state.extensionMonsterKilled = (target,how) => dispatch('monster_killed',()=>({...monsterViewAt(target),how}));
+    state.extensionMonsterLifesave = target => dispatch('monster_lifesave',()=>monsterViewAt(target));
+    state.extensionObjectType = env.extensionObjectType = moduleObject;
+    env.extensionBox = index => ['large box','chest'].includes(moduleObject(index)?.like);
+    env.builderEntityView = (kind,ptr) => kind === 'object'
+        ? objectViewAt(ptr) : monsterViewAt(ptr);
+    env.extensionInvokable = index => !!moduleObject(index)?.invokable;
+    env.extensionUseObject = (ptr, how) => {
+        if (!installed()?.hasListeners('object_used') && !env.extensionTypes?.groups.object.length) return;
+        const obj = views.record('struct obj', ptr), spec = moduleObject(obj.otyp);
+        if (how === 'loot' && (obj.where === OBJ_FREE || obj.where === OBJ_DELETED)) return;
+        if (how !== 'apply' && (!spec || (how === 'invoke' && !spec.invokable))) return;
+        const result = dispatch('object_used', ()=>({...objectViewOf(obj), how}));
+        if (result === true || result === 'used_up') return result;
+        if (!spec) return;
+        return how === 'apply' && ['large box','chest'].includes(spec.like) ? 'box' : false;
+    };
+    return state;
+}
+
+export function extensionGame(env, scope = {}) {
+    const {globals, views, invoke:call} = env, level = globals.svl.level;
+    const floorGrid = level.objects.address, pointerSize = env.ctypes.size('struct obj *');
+    const actors = gameViews(env);
+    const {objectViewOf, monsterViewOf, hero, ownedMonster, levelState} = actors;
+    const mirrors = installReflections(env, levelState);
+    const {findIn, prepareMonster, ...objects} = extensionObjectActions(env, globals, views, objectViewOf, monsterViewOf);
+    const {floatingAt, isLit, getmap, canSee, ...mapActions} = extensionMap(env, levelState);
+    const ops = nativeGameEffects(env, actors, mirrors, objects);
+    const {effect, journals, dispatch, recordStateWrite} = callbackJournal(env, scope, ops, mirrors.clear);
     const builderApi = runtimeMapBuilderApi(effect('runtimeDes'),env);
     const passage = text => effect('passage')(passageLines(text));
     env.extensionWaterSupport=(x,y)=>floatingAt(x,y) && !!call('is_pool',x,y);
@@ -465,7 +619,7 @@ export function extensionGame(env, scope = {}) {
         // State writes leave the hero unchanged. Game effects invalidate the view before entering C.
         hero(oid) {
             const journal = journals.at(-1);
-            if (oid != null || !journal || journal.opsForResume) return hero(oid);
+            if (oid != null || !journal || journal.opsForResume) return hero(oid, findIn);
             return copyHero(journal.hero ??= hero());
         },
         moves:()=>Number(globals.svm.moves),
@@ -496,84 +650,10 @@ export function extensionGame(env, scope = {}) {
         ...Object.fromEntries(['reflect','unreflect','permuteRectangles','rn2','displayRn2',
             'hurtle','teleport','yn','pline','step','shove','moveObject'].map(name=>[name,effect(name)]))
     };
-    Object.assign(ops,mapActions);
-    function dispatch(event,payload) {
-        const store=installed();
-        if(!store?.hasListeners(event)){
-            if(event==='level_leave')reflections.clear();
-            return;
-        }
-        const result = env.runExtensionBoundary('event:'+event,entry=>{
-            let journal = suspended.get(entry);
-            if (journal) {
-                // Builders already awaiting a prompt can finish through their original effect closure.
-                journal.opsForResume = ops;
-                const value = replayEffects(journal.ops);
-                journal.boundary = Promise.withResolvers();
-                journals.push(journal);
-                history?.resume(entry);
-                journal.effect.resolve(value);
-            } else {
-                // Native views are needed only for the first invocation, never for journal replay.
-                if (typeof payload === 'function') payload = payload();
-                journal = {ops:[], boundary:Promise.withResolvers()};
-                if (entry) suspended.set(entry,journal);
-                journals.push(journal);
-                history?.begin(entry, payload);
-                store.dispatch(event,payload).then(result => {
-                    journal.boundary.resolve({ops:journal.ops,result});
-                }, error => journal.boundary.reject(error)).finally(() => {
-                    journals.splice(journals.indexOf(journal),1);
-                    suspended.delete(entry);
-                    history?.end(entry);
-                });
-            }
-            return journal.boundary.promise;
-        },entry=>{
-            replayEffects(entry.ops);
-            return entry.result;
-        });
-        if (event === 'level_leave') reflections.clear();
-        return result;
-    }
-    const liveMonster = ptr => views.record('struct monst',env.address(ptr));
-    const objectViewAt = ptr => objectViewOf(views.record('struct obj',ptr));
-    const monsterViewAt = ptr => monsterViewOf(liveMonster(ptr));
-    env.extensionPickup = (ptr,count) => dispatch('pickup',()=>({...objectViewAt(ptr),quantity:Number(count)}));
-    env.extensionChat = ptr => dispatch('chat',()=>monsterViewAt(ptr)) === true;
-    env.extensionDoorMessage = (x,y,command,action,message) => dispatch('door_message',
-        ()=>({x,y,level:floorId(currentBranch()),command,action,message}));
-    env.extensionPickLock = (tool,box,x,y) => dispatch('pick_lock',
-        ()=>({tool:tool?objectViewAt(tool):null,target:box?'box':'door',x,y,...box&&{object:objectViewAt(box)}}));
-    const state = nativeStateFor(env);
-    state.extensionMonsterTurn = (target,run,offMap) => {
-        if (!installed()?.hasListeners('monster_action')) return run(target);
-        const mon = liveMonster(target);
-        if (!monsterKey(mon)) return run(target);
-        if (dispatch('monster_action',{...monsterViewOf(mon),phase:'before'}) === false) return 0;
-        if (mon.mhp <= 0) return 1;
-        const result = run(target);
-        if (mon.mhp > 0 && !offMap(target)) dispatch('monster_action',{...monsterViewOf(mon),phase:'after'});
-        return result;
-    };
-    state.extensionAttackMonster = (target,kind,heroAttack=true) => {
-        const mon = liveMonster(target);
-        const view = () => ({...monsterViewOf(mon),kind});
-        if (monsterKey(mon) && dispatch('attack_monster',view) === false) return false;
-        if (heroAttack) return dispatch('hero_attack_monster',view);
-    };
-    env.extensionModuleAttack = (target,kind) => state.extensionAttackMonster(env.address(target),kind,false);
-    state.extensionMonsterAttackHero = (target,slot) => {
-        if (!installed()?.hasListeners('monster_attack_hero')) return;
-        const mon=liveMonster(target);
-        if (!monsterKey(mon)) return;
-        const allowed=dispatch('monster_attack_hero',{...monsterViewOf(mon),slot});
-        return mon.mhp<=0 ? 'dead' : allowed;
-    };
-    state.extensionMonsterKilled = (target,how) => dispatch('monster_killed',()=>({...monsterViewAt(target),how}));
-    state.extensionMonsterLifesave = target => dispatch('monster_lifesave',()=>monsterViewAt(target));
+    Object.assign(ops, mapActions);
+    const state = installNativeEvents(env, actors, dispatch);
     function captureCommand() {
-        const saved = env.captureReflections(), restore = installed()?.captureCommand();
+        const saved = env.captureReflections(), restore = actors.installed()?.captureCommand();
         // Scheduling copies the landing square. Arrival clears the whole request.
         const transfer = env.pendingExtensionTransfer;
         return () => {
@@ -582,25 +662,6 @@ export function extensionGame(env, scope = {}) {
             restore?.();
         };
     }
-    const moduleObject = index => {
-        const key = env.extensionTypes?.find('object', index)?.key;
-        return key && installed().type('object', key);
-    };
-    state.extensionObjectType = env.extensionObjectType = moduleObject;
-    env.extensionBox = index => ['large box','chest'].includes(moduleObject(index)?.like);
-    env.builderEntityView = (kind,ptr) => kind === 'object'
-        ? objectViewAt(ptr) : monsterViewAt(ptr);
-    env.extensionInvokable = index => !!moduleObject(index)?.invokable;
-    env.extensionUseObject = (ptr, how) => {
-        if (!installed()?.hasListeners('object_used') && !env.extensionTypes?.groups.object.length) return;
-        const obj = views.record('struct obj', ptr), spec = moduleObject(obj.otyp);
-        if (how === 'loot' && (obj.where === OBJ_FREE || obj.where === OBJ_DELETED)) return;
-        if (how !== 'apply' && (!spec || (how === 'invoke' && !spec.invokable))) return;
-        const result = dispatch('object_used', ()=>({...objectViewOf(obj), how}));
-        if (result === true || result === 'used_up') return result;
-        if (!spec) return;
-        return how === 'apply' && ['large box','chest'].includes(spec.like) ? 'box' : false;
-    };
     function apiFor(owner, namespace=owner) {
         // The string "null" is a valid namespace. An absent one owns no types.
         namespace ??= '';
@@ -629,12 +690,5 @@ export function extensionGame(env, scope = {}) {
             actions.monster[name] = effect('monster.' + name).bind(null,namespace);
         return actions;
     }
-    function recordStateWrite(id, key, value) {
-        const journal = journals.at(-1);
-        if (!journal) return;
-        const last = journal.ops.at(-1);
-        if (last?.name === 'stateWrite' && last.args[0] === id) last.args[1].push(key, value);
-        else journal.ops.push({name:'stateWrite', args:[id, [key, value]]});
-    }
-    return {apiFor,dispatch,captureCommand,recordStateWrite};
+    return {apiFor, dispatch, captureCommand, recordStateWrite};
 }

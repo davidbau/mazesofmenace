@@ -6,6 +6,8 @@ export function installDirectDisplayFields(env,memory,ptr,arena){
  const base=at=>{at=ptr(at);if(at<0)throw new RangeError('Unrepresentable C address');return at;};
  const scalarMethods={char:'getInt8','signed char':'getInt8','unsigned char':'getUint8',short:'getInt16','unsigned short':'getUint16',int:'getInt32','unsigned int':'getUint32',unsigned:'getUint32',long:'getBigInt64','unsigned long':'getBigUint64','long long':'getBigInt64','unsigned long long':'getBigUint64'};
  const normalize={getInt8:v=>Number(v)<<24>>24,getUint8:v=>Number(v)&255,getInt16:v=>Number(v)<<16>>16,getUint16:v=>Number(v)&65535,getInt32:v=>Number(v)|0,getUint32:v=>Number(v)>>>0,getBigInt64:v=>BigInt.asIntN(64,BigInt(v)),getBigUint64:v=>BigInt.asUintN(64,BigInt(v))};
+ const littleHost=new Uint8Array(new Uint16Array([1]).buffer)[0]===1;
+ const shifts={Int8:0,Uint8:0,Int16:1,Uint16:1,Int32:2,Uint32:2};
  for(const row of fields){
   const record=metadata.records[row.kind],field=record?.fields[row.field];
   if(!field||field.bits!==undefined)throw Error('Unmeasured direct DISPLAY field '+row.kind+'.'+row.field);
@@ -17,7 +19,14 @@ export function installDirectDisplayFields(env,memory,ptr,arena){
   const method=pointer?'getBigUint64':enumeration?'get'+(enumeration.signed?'Int':'Uint')+enumeration.size*8:scalarMethods[t];
   if(!method)throw Error('Unsupported direct DISPLAY scalar '+t);
   const bytes=pointer?8:enumeration?enumeration.size:Number(method.match(/\d+/)[0])/8;
-  const load=(at)=>{
+  const kind=method.slice(3),shift=shifts[kind],alignMask=bytes-1;
+  const load=arena&&littleHost&&shift!==undefined?at=>{
+   at=base(at);
+   const pos=at+offset,end=arena.memory.buffer.byteLength;
+   if(!Number.isSafeInteger(pos)||pos<0)throw new RangeError('Unrepresentable C address');
+   if(pos<16||pos+bytes>end)throw new RangeError('C memory access outside addressable range');
+   return (pos&alignMask)?arena.memory.view[method](pos,true):arena[kind][pos>>>shift];
+  }:at=>{
    at=base(at);
    const pos=at+offset,dv=arena?.memory.view??memory();
    if(!Number.isSafeInteger(pos)||pos<0)throw new RangeError('Unrepresentable C address');

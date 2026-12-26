@@ -63,7 +63,7 @@ export function createNativeDescriptorViews({
         // Own descriptors retain header-macro reflection rules; their accessor
         // functions are shared between all records of this type.
         for (const field of schema.fields)
-            if (!Object.hasOwn(result, field.name)) Object.defineProperty(result, field.name, Object
+            if (!(field.name in result)) Object.defineProperty(result, field.name, Object
                 .getOwnPropertyDescriptor(prototype, field.name));
         try {
             decorate(name, record);

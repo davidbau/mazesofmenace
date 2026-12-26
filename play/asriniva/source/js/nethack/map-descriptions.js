@@ -1,4 +1,5 @@
 import { colornames } from '../ported/coloratt.js';
+import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { snap } from './livesnap-extensions.js';
 import { enums, inMap, levelId } from './livesnap-state.js';
 import { terrainSymbols } from './livesnap-symbol-options.js';
@@ -85,12 +86,24 @@ function changeMapDescription(env, levelId, spec, replace, preserveColor) {
     return true;
 }
 
+function dirtyDisplayedCell(env, x, y) {
+    const globals = env.globals, state = globals.program_state;
+    if (globals.gi.in_mklev || state.saving || state.restoring || state.done_hup) return;
+    const cell = globals.gg.gbuf[y][x];
+    if (!shownLandmark(env, x, y, cell.glyphinfo.glyph, true)) return;
+    cell.gnew = 1;
+    if (globals.gg.gbuf_start[y] > x) globals.gg.gbuf_start[y] = x;
+    if (globals.gg.gbuf_stop[y] < x) globals.gg.gbuf_stop[y] = x;
+}
+
 export function setMapDescription(env, spec, {replace = false, refresh = false} = {}) {
     // A replacement without a repaint moves an existing row during a permutation.
     const changed = changeMapDescription(env, levelId(env), spec, replace, replace && !refresh);
-    // The logical drawn glyph is unchanged. Repaint even when the display
-    // buffer sees the same glyph, without rerolling a hallucinated actor.
-    if (changed && refresh) env.resolve('row_refresh')(spec.x, spec.x, spec.y);
+    if (changed && refresh) {
+        env.invoke('newsym', spec.x, spec.y);
+        // The logical glyph is unchanged when only the landmark glyph or color changed.
+        dirtyDisplayedCell(env, spec.x, spec.y);
+    }
     return changed;
 }
 
@@ -147,7 +160,18 @@ function descriptionDrawing(env, x, y, glyphInfo) {
     const drawing = {};
     // A named map symbol also carries its cmap index for encoded glyph text.
     if (row.glyph?.length === 1) drawing.ch = row.glyph.charCodeAt(0);
-    else if (row.glyph) drawing.ch = landmarks.symbolsShown[drawing.symbol = terrainSymbols.get(row.glyph)];
+    else if (row.glyph) {
+        const symbol = terrainSymbols.get(row.glyph);
+        drawing.symbol = symbol;
+        drawing.ch = landmarks.symbolsShown[symbol];
+        if (env.globals.gs.symset[env.globals.gc.currentgraphics].handling === layouts.wintty.H_UTF8) {
+            const glyph = env.invoke('fn_cmap_to_glyph', symbol);
+            const entry = env.requireGlobal('glyphmap') + glyph * env.ctypes.size('struct glyph_map_entry');
+            const unicode = env.transport.pointer(entry + layouts.wintty.offset_struct_glyph_map_entry_u);
+            const utf8 = unicode && env.transport.pointer(unicode + layouts.wintty.offset_struct_unicode_representation_utf8str);
+            if (utf8) drawing.utf8 = utf8;
+        }
+    }
     if (row.color) drawing.color = namedMapColor(row.color).cIndex;
     return drawing;
 }

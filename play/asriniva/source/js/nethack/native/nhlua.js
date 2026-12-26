@@ -1261,7 +1261,7 @@ function get_table_boolean(L, name)
     if (C.truth(Number(ltyp === 4)))
     {
         (ret = C.cast("i32",C.api(211,L,C.unary("i32","-",1),C.cast({"pointer":"char"},(C.cast({"pointer":"void"},0))),C.data("get_table_boolean__boolstr"))));
-        ret = [1, 0, 1, 0][ret];
+        ret = Number(["true", "yes"].includes(["true", "false", "yes", "no"][ret]));
     }
     else
     if (C.truth(Number(ltyp === 1)))

@@ -51,6 +51,7 @@ const R169=NF.readers[169],W169=NF.writers[169],A169=NF.addresses[169];
 const R170=NF.readers[170],W170=NF.writers[170],A170=NF.addresses[170];
 const R172=NF.readers[172],W172=NF.writers[172],A172=NF.addresses[172];
 
+const NO_COLOR = 8, GMAP_ROGUELEVEL = 2n;
 /* NetHack 5.0	display.c	$NHDT-Date: 1777000050 2026/04/23 19:07:30 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.263 $ */
 /* Copyright (c) Dean Luick, with acknowledgements to Kevin Darcy */
 /* and Dave Cohrs, 1990.                                          */
@@ -1920,7 +1921,7 @@ function flush_screen(cursor_on_u)
                 let frame;
                 if (nativeFrame) {
                     // TTY displays the frame color. Other ports receive the full background glyph.
-                    frame = map.arena.Uint32[map.index] === 8 ? 8 : backgroundFrameColor(x, y);
+                    frame = map.arena.Uint32[map.index] === NO_COLOR ? NO_COLOR : backgroundFrameColor(x, y);
                 } else {
                     get_bkglyph_and_framecolor(x, y, glyphSlot, frameColor);
                     frame = C.display_read_glyphinfo_framecolor(background);
@@ -2343,7 +2344,8 @@ function glyphAppearance(x, y, glyph, mgflags)
             + C.MAXPCHARS + C.MAXOCLASSES;
     }
     if (monster && !isYou && C.extensionMonsterColor &&
-        !(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg) & 2n)) {
+        C.display_read_instance_flags_wc_color(C.iflags) &&
+        !(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg) & GMAP_ROGUELEVEL)) {
         // Only the invisible glyph breaks the alignment of NUMMONS-sized banks.
         const first = glyph < C.GLYPH_DETECT_MALE_OFF ? C.GLYPH_MON_MALE_OFF : C.GLYPH_DETECT_MALE_OFF;
         color = C.extensionMonsterColor(x, y, (glyph - first) % C.NUMMONS) ?? color;

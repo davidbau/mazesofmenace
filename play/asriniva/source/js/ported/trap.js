@@ -8245,7 +8245,7 @@ export function lava_effects()
         var nextobj;
         var usurvive;
         var boil_away;
-        const protectedIds = [];
+        const protectedIds = [], maxProtectedIds = 4;
         var burncount = 0;
         var burnmesgcount = 0;
         var dmg = ((C.truth(C.cast("i32", C.api(1909))) ? ((C.api(1910, C.literal("trap.c"), 6800, (C.literal("lava_effects"))), C.api(1911, (6), (6)))) : C.api(1912, (6), (6))));
@@ -8297,7 +8297,7 @@ export function lava_effects()
                 {
                     /* remove_worn_item() sets in_use */
                     /* Callers can still hold several items, including boots and the scroll destroying them. */
-                    if (protectedIds.length < 4)
+                    if (protectedIds.length < maxProtectedIds)
                     {
                         protectedIds.push(C.read(C.field(obj, "obj", "o_id"), "u32"));
                         C.setBit(C.field(obj, "obj", "in_use"), 2, 1, C.cast("u32", 0));

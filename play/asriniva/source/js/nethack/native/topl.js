@@ -6,6 +6,16 @@ export function createNativeTopl(C){
 /*-Copyright (c) Michael Allison, 2009. */
 /* NetHack may be freely redistributed.  See license for details. */
 
+
+
+
+
+
+
+
+
+
+
 function tty_doprev_message()
 {
     let cw = C.wins[C.WIN_MESSAGE];
@@ -107,6 +117,7 @@ function tty_doprev_message()
             }
             if (cw.maxcol == cw.maxrow)
                 redotoplin(C.text(C.gt.toplines));
+
             else if (cw.data[cw.maxcol])
                 redotoplin(C.text(cw.data[cw.maxcol]));
             cw.maxcol--;
@@ -180,6 +191,7 @@ function remember_topl()
     C.historyStorage?.commitLine(len > 1 ? idx : null, C.program_state.in_checkpoint);
     if (len === 1) return;
 
+
     if (len > C.uint(cw.datlen[idx])) {
         if (cw.data[idx])
             C.free(cw.data[idx]);
@@ -189,6 +201,7 @@ function remember_topl()
         cw.datlen[idx] = C.short(len);
     }
     C.Strcpy(cw.data[idx], C.gt.toplines);
+
     if (!C.program_state.in_checkpoint) {
         C.byte(C.gt.toplines).value = 0;
         cw.maxcol = cw.maxrow = (C.long(idx + 1)) % cw.rows;
@@ -234,6 +247,7 @@ function more()
 
     if (C.morc == 27) {
         if (!(cw.flags & C.WIN_NOSTOP))
+
             cw.flags |= C.WIN_STOP;
     }
 
@@ -287,6 +301,7 @@ function update_topl(bp)
 
     for (tl = C.gt.toplines; n0 >= C.CO; ) {
         otl = tl;
+
         for (tl += C.CO - 1; tl != otl; --tl)
             if (C.byte(tl).value == 32)
                 break;
@@ -326,12 +341,14 @@ function topl_putsym(c)
         C.ttyDisplay.curx = 0;
         C.ttyDisplay.cury++;
         cw.cury = C.ttyDisplay.cury;
+
         break;
     default:
         if (C.ttyDisplay.curx == C.CO - 1)
             topl_putsym(C.char(10)); /* 1 <= curx < CO; avoid CO */
         C.ttyDisplay.curx++;
     }
+
     cw.curx = C.ttyDisplay.curx;
     if (cw.curx == 0)
         C.cl_end();
@@ -508,6 +525,7 @@ function tty_yn_function(query, resp, def)
                         break;
                     } else {
                         value /= C.long(10);
+
                         removetopl(C.int(1)), n_len--;
                     }
                 } else {
@@ -528,6 +546,7 @@ function tty_yn_function(query, resp, def)
     } while (!q);
     }
     if (C.yn_number)
+
         C.Sprintf(rtmp, "#%ld", C.yn_number);
     else
         C.key2txt(q, rtmp);
@@ -613,6 +632,7 @@ function free_msghistory_snapshot(purged)
         C.free(C.snapshot_mesgs), C.snapshot_mesgs = 0;
 
         /* history can resume being updated at will now... */
+
         if (!purged)
             C.wins[C.WIN_MESSAGE].flags &= ~C.WIN_LOCKHISTORY;
     }
@@ -652,6 +672,7 @@ function tty_getmsghistory(init)
 
 /*
  * This is called by the core savefile restore routines.
+
  * Each time we are called, we stuff the string into our message
  * history recall buffer. The core will send the oldest message
  * first (actually it sends them in the order they exist in the

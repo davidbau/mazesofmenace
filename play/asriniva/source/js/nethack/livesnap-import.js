@@ -299,14 +299,17 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     writeContext(env,global,actors,presentation,command);
     delete env.levelAddresses;
     const notices=globals.a11y;
-    const {[snap.displayedPower]:power,[snap.displayedGold]:gold}=presentation?.extensions??{};
+    const {[snap.displayedPower]:power,[snap.displayedGold]:gold,[snap.displayedBurden]:burden}=presentation?.extensions??{};
     if (gold!==undefined) env.restoringStatusGold=BigInt(gold.current);
+    if (burden!==undefined) env.restoringStatusBurden=burden.current;
+    if (saved.enabledModules.length && presentation?.drawnGlyphs == null) env.restoreReflections();
     notices.mon_notices_blocked++;
     try {
         if (power) globals.u.uen=power.current;
         importPresentation(env,presentation,global,program.commandState.turn);
     } finally {
         delete env.restoringStatusGold;
+        delete env.restoringStatusBurden;
         if (power) globals.u.uen=global.hero.energy.current;
         notices.mon_notices_blocked--;
     }
@@ -317,7 +320,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     }
     env.restoreConfigOptions(undefined, toggles, parsed, presentation?.displayOptions?.statusConditions);
     env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]=Number(messages);
+    if (saved.enabledModules.length && presentation?.drawnGlyphs != null) env.restoreReflections();
     env.invoke('nomux_capture_write_input_boundary');
-    if (saved.enabledModules.length) env.restoreReflections();
     return program.terminal.frames.at(-1);
 }

@@ -42,8 +42,20 @@ export function createArrayView(target,{read,write,allowLeadingZeroes=false,oneP
     checked=true,length:declaredLength,exposeLength=false,reflectMissingWriter=false,fallbackRead,fallbackWrite,
     propertyCount,cacheReads=false}) {
     const length=declaredLength!==undefined?declaredLength:checked?target.length:undefined;
-    const pattern=allowLeadingZeroes?/^\d+$/:/^(0|[1-9]\d*)$/;
-    const index=key=>typeof key==='string'&&pattern.test(key)?Number(key):null;
+    const index=key=>{
+        if(typeof key!=='string'||!key.length)return null;
+        const c0=key.charCodeAt(0);
+        if(c0<48||c0>57)return null;
+        if(key.length===1)return c0-48;
+        if(!allowLeadingZeroes&&c0===48)return null;
+        let n=c0-48;
+        for(let i=1;i<key.length;i++){
+            const c=key.charCodeAt(i);
+            if(c<48||c>57)return null;
+            n=n*10+(c-48);
+        }
+        return n;
+    };
     const handler={
         get(object,key) {
             if(exposeLength&&key==='length')return length;

@@ -2230,6 +2230,7 @@ function split_clridx(idx, coloridx, attrib)
  * and configure the hilite.
  */
 
+const LIVESNAP_HILITE = 2, LIVESNAP_LITERAL_HILITE = 3;
 function parse_status_hl1(op, from_configfile)
 {
 const MAX_THRESH = 21;
@@ -2244,7 +2245,7 @@ const MAX_THRESH = 21;
     }
     while ((+!!((+!!(C.loadChar(op) && fldnum < MAX_THRESH)) && ccount < (C.QBUFSZ - 2)))) {
         // Livesnap keeps selector spelling. Source 3 marks literal menu text, including embedded slashes.
-        c = from_configfile >= 2 && (fldnum & 1) ? C.loadChar(op) : C.lowc(C.loadChar(op));
+        c = from_configfile >= LIVESNAP_HILITE && (fldnum & 1) ? C.loadChar(op) : C.lowc(C.loadChar(op));
         if (c == 32) {
             if (fldnum >= 1) {
                 if ((+!!(fldnum == 1 && C.strcmpi(hsbuf[0], "title") == 0))) {
@@ -2265,7 +2266,8 @@ const MAX_THRESH = 21;
             }
             fldnum = 0;
             ccount = 0;
-        } else if (c == 47 && !(from_configfile === 3 && fldnum === 1 && C.strchr(op + 1, 47))) {
+        } else if (c == '/'.charCodeAt(0)
+                   && !(from_configfile === LIVESNAP_LITERAL_HILITE && fldnum === 1 && C.strchr(op + 1, '/'.charCodeAt(0)))) {
             fldnum++;
             ccount = 0;
         } else {
@@ -2508,7 +2510,7 @@ function parse_status_hl2(s, from_configfile)
         hilite.set = 0; /* mark it "unset" */
         hilite.fld = fld;
 
-        if (from_configfile === 3 && C.initblstats[fld].anytype === C.ANY_STR) {
+        if (from_configfile === LIVESNAP_LITERAL_HILITE && C.initblstats[fld].anytype === C.ANY_STR) {
             txt = s[sidx];
             txtval = 1;
         } else if ((+!!(C.loadChar(s[sidx + 1]) == 0 || !C.strcmpi(s[sidx], "always")))) {
@@ -2547,7 +2549,7 @@ function parse_status_hl2(s, from_configfile)
             changed = 1;
         } else if ((+!!(fld == C.BL_HP && !C.strcmpi(s[sidx], "criticalhp")))) {
             criticalhp = 1;
-        } else if (!(from_configfile === 2 && C.initblstats[fld].anytype === C.ANY_STR)
+        } else if (!(from_configfile === LIVESNAP_HILITE && C.initblstats[fld].anytype === C.ANY_STR)
                    && C.callLocal(is_ltgt_percentnumber, s[sidx])) {
             let op;
 

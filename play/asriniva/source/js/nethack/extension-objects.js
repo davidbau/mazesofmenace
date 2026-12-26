@@ -1,6 +1,6 @@
 // Gameplay object operations use the same native instances as inventory and Livesnap.
 import { resolveBranchLevel } from './extension-travel.js';
-import { enums, objectTypes, inMap, levelId } from './livesnap-state.js';
+import { enums, objectTypes, inMap, levelId, globalRecord } from './livesnap-state.js';
 import { objectTree, speciesObjects } from './livesnap-entities.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
@@ -80,9 +80,7 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
         return false;
     };
     const originFlags = ['gift','wish','named','viadip','lvldef','bones','rndm'];
-    function artifactState(index) {
-        return views.record('struct arti_info',env.requireGlobal('artiexist') + env.ctypes.size('struct arti_info') * index);
-    }
+    const artifactState = index => globalRecord(env, 'artiexist', 'struct arti_info', index);
     // api.monster.take: the monster picks up an object from the hero's pack or the floor.
     function take(mon, id) {
         const obj = accessibleObject(id);
@@ -148,9 +146,8 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
         let type=types?.find('object','mod:'+spec.id)
             ?? objectTypes.byKey.get(spec.id);
         if (!type && spec.id && !spec.id.includes(':')) {
-            const descriptors=env.requireGlobal('obj_descr'), size=env.ctypes.size('struct objdescr');
             type=enums.object.find(({cIndex})=>{
-                const name=views.record('struct objdescr',descriptors+cIndex*size).oc_name;
+                const name=globalRecord(env,'obj_descr','struct objdescr',cIndex).oc_name;
                 return name && env.memory.readString(name)===spec.id;
             });
         }

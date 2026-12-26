@@ -71,17 +71,39 @@ function entryURL({ files, entry, id }, parsed) {
     return visit(entry);
 }
 
-// An ESM registry keeps imported URLs for the process lifetime. Repeated games
-// with the same static tree can instead run its declarations in fresh scopes.
+// An ESM registry keeps imported data: URLs for the process lifetime. Compile
+// clean static trees directly into fresh-scope factories so repeated or varied
+// module loads leave no permanent ESM entries behind, falling back to ESM only
+// for unsupported syntax.
 const identifier = /^[A-Za-z_]\w*$/;
 let previousTrees = [];
 
-async function compileTree(record, parsed, entryNames) {
+function parseTree({ files, entry, id }) {
+    const seen = new Map(), parsed = [];
+    function visit(path) {
+        const state = seen.get(path);
+        if (state === 1) return;
+        if (state === 0) throw Error(id + ': cyclic import at ' + path);
+        if (!Object.hasOwn(files, path)) throw Error(id + ': missing import ' + path);
+        seen.set(path, 0);
+        const [imports, exports] = parse(files[path], path);
+        for (const { d: kind, n: specifier } of imports) {
+            if (kind === IMPORT_META) continue;
+            visit(resolvePath(path, specifier));
+        }
+        seen.set(path, 1);
+        parsed.push([path, imports, exports]);
+    }
+    visit(entry);
+    return parsed;
+}
+
+function compileTree(record, parsed) {
     const files = new Map();
     for (const [path, imports, exports] of parsed) {
         const source = record.files[path];
         if (/\\u|\b(?:arguments|eval|__dependencies)\b/.test(source)) return;
-        const bindings = [], edits = [], declarations = [];
+        const bindings = [], edits = [], declarations = [], exported = new Set();
         for (const { ss: statementStart, se: statementEnd, d: kind, n: specifier, a: assertion } of imports) {
             const statement = source.slice(statementStart, statementEnd);
             const match = /^import\s*(?:\{([\s\w,]*)\}\s*from\s*)?['"]/.exec(statement);
@@ -90,13 +112,14 @@ async function compileTree(record, parsed, entryNames) {
             if (!match[1]?.trim()) continue; // Side effects still run in the ordered factory pass.
             const target = files.get(resolvePath(path, specifier));
             const props = match[1].trim().replace(/,\s*$/, '').split(',').map(s => s.trim().split(/\s+as\s+/));
-            if (props.some(pair => pair.length > 2 || !pair.every(name => identifier.test(name)))) return;
+            if (props.some(pair => pair.length > 2 || !pair.every(name => identifier.test(name)) || !target.exported.has(pair[0]))) return;
             for (const [name] of props) target.names.add(name);
             bindings.push('const {' + props.map(pair => pair.join(':')).join(',') + '}=__dependencies[' + target.index + '];');
         }
         for (const { s: nameStart, e: nameEnd, n: exportedName } of exports) {
             const match = /\bexport\s+((?:async\s+)?function\s+|const\s+)$/.exec(source.slice(0, nameStart));
-            if (!match || !identifier.test(exportedName) || exportedName === 'then') return;
+            if (!match || !identifier.test(exportedName) || exportedName === 'then' || exported.has(exportedName)) return;
+            exported.add(exportedName);
             edits.push([match.index, nameStart, match[1]]);
             if (match[1].includes('function')) declarations.push({start: nameStart, end: nameEnd, name: exportedName});
         }
@@ -116,8 +139,9 @@ async function compileTree(record, parsed, entryNames) {
             const used = new RegExp('\\b(?:' + declarations.map(declaration => declaration.name).join('|') + ')\\b', 'g');
             proof = '(function(){' + rewrite([...edits, ...renames]).replace(used, 'eval') + '\n});';
         }
-        files.set(path, {index:files.size, bindings, body:rewrite(edits), proof, names:new Set()});
+        files.set(path, {index:files.size, bindings, body:rewrite(edits), proof, exported, names:new Set()});
     }
+    const entryNames = [...files.get(record.entry).exported].sort();
     const factories = [];
     for (const [path, {bindings, body, proof, names:requested}] of files) {
         const names = path === record.entry ? entryNames : [...requested];
@@ -127,7 +151,7 @@ async function compileTree(record, parsed, entryNames) {
     }
     let compiled;
     try {
-        compiled = (await import(moduleURL('export default [' + factories.join(',\n') + ']'))).default;
+        compiled = new Function('"use strict";return [' + factories.join(',\n') + '];')();
     } catch (error) {
         if (error instanceof SyntaxError) return;
         throw error;
@@ -156,19 +180,14 @@ export async function buildExtensionImports(records) {
     previousTrees = [...new Set([...current, ...previousTrees])].slice(0, Math.max(8, current.length));
     const result = new Map();
     for (const tree of current) {
-        // Share only the parse plan and factory, never a game namespace.
-        if (tree.plan) {
-            tree.factory = tree.plan.then(plan => plan && compileTree(tree, ...plan));
-            tree.plan = null;
+        // Share only the compiled factory, never a game namespace.
+        if (tree.factory === undefined) {
+            let parsed;
+            try { parsed = parseTree(tree); } catch { parsed = null; }
+            tree.factory = (parsed && compileTree(tree, parsed)) || null;
         }
-        const create = tree.factory && await tree.factory;
-        if (create) result.set(tree.id, create());
-        else {
-            const parsed = [], loading = import(entryURL(tree, parsed));
-            if (!tree.factory) tree.plan = loading.then(ns => Object.prototype.toString.call(ns) === '[object Module]'
-                && [parsed, Object.keys(ns)], () => false);
-            result.set(tree.id, await loading);
-        }
+        if (tree.factory) result.set(tree.id, tree.factory());
+        else result.set(tree.id, await import(entryURL(tree, [])));
     }
     return result;
 }

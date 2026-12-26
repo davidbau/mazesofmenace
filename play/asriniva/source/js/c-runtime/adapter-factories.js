@@ -212,8 +212,7 @@ export function installStringAliases(target, aliases, paths) {
 export function installAliasedFields(target, kind, rows, dynamic) {
     for (const row of rows)
         if (row.kind === kind) {
-            if (row.onlyIfOwnTargetMissingAlias && (Object.hasOwn(target, row.key) || !Object.hasOwn(target,
-                    row.path[0]))) continue;
+            if (row.onlyIfOwnTargetMissingAlias && ((row.key in target) || !(row.path[0] in target))) continue;
             if (row.onlyIfInTargetMissingAlias && (!(row.path[0] in target) || row.key in target)) continue;
             const descriptor = dynamic ? {
                 get() {
@@ -401,7 +400,12 @@ export function createDescriptorMemory({
             a: d.a.slice(1),
             e: d.e
         },
-        keyOf = d => arrays.keyOf ? arrays.keyOf(d) : JSON.stringify(d);
+        keyCache = new WeakMap(),
+        keyOf = d => {
+            let cached = keyCache.get(d);
+            if (cached === undefined) keyCache.set(d, cached = arrays.keyOf ? arrays.keyOf(d) : JSON.stringify(d));
+            return cached;
+        };
 
     function array(d, at) {
         if (arrays.profile !== undefined && arrays.profile !== 'identity' && arrays.profile !== 'structural')

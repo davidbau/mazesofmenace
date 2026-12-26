@@ -60,7 +60,7 @@ export function createNativeDescriptorViews({
         // Complete native records already own every measured field. Still
         // register this view and its aliases for later schema providers.
         if (!owner.completeRecordTypes?.has(type)) for (const f of row.fields) {
-            if (Object.hasOwn(out, f.name)) continue;
+            if (f.name in out) continue;
             const field = definitions.get(name).fields[f.name],
                 p = at + field.offset;
             if (f.d.s || f.d.a) {

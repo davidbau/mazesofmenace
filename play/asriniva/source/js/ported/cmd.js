@@ -1,5 +1,6 @@
 import { addHereActions, queueHereAction } from './here-actions.js';
 import { containerType } from './container.js';
+const EXTENSION_HANDLED_COMMAND = -1;
 import { C, bindAddress } from '../c-runtime/context.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/cmd.js';
 /* NetHack 5.0	cmd.c	$NHDT-Date: 1762680996 2025/11/09 01:36:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.755 $ */
@@ -479,7 +480,7 @@ export function can_do_extcmd(extcmd)
     }
     const extension = C.extensionBeforeCommand?.(C.field(extcmd, "ext_func_tab", "ef_txt").value);
     if (extension === false) return 0;
-    if (extension === 'handled') return -1;
+    if (extension === 'handled') return EXTENSION_HANDLED_COMMAND;
     if (Number(!!(Number(!(C.field(C.flags, "flag", "debug").value)) && (C.i32((ecflags & 4)))))) {
         C.variadic(0, C.unavailcmd, C.field(extcmd, "ext_func_tab", "ef_txt").value);
         return (C.i8(0));
@@ -513,7 +514,7 @@ export function doextcmd()
         }
         /* tell rhack() what command is actually executing */
         (C.field(C.ge, "instance_globals_e", "ext_tlist").value = (C.extcmdlist + Number(idx) * C.sizes["struct ext_func_tab"]));
-        if (allowed === -1) return 1;
+        if (allowed === EXTENSION_HANDLED_COMMAND) return 1;
         (retval = C.callProc((func), "int (void)"));
     } while (Number(func == C.functionPointer("doextlist")));
     return retval;
@@ -4330,7 +4331,7 @@ export function rhack(key, commandInput)
                     /* can_do_extcmd() already gave a message */
                     reset_cmd_vars((C.i8(1)));
                     (res = 0);
-                } else if (allowed === -1) {
+                } else if (allowed === EXTENSION_HANDLED_COMMAND) {
                     res = 1;
                 } else if (Number(!!(Number(!!(prefix_seen
                     && Number(!((C.u32((C.field(tlist, "ext_func_tab", "flags").value & C.u32(512))))))))

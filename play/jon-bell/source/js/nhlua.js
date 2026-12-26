@@ -270,7 +270,7 @@ const char2typ = [
 ];
 
 function splev_chr2typ(c) {
-    for (let i = 0; char2typ[i].ch; i++) {
+    for (let i = 0; i < char2typ.length && char2typ[i].ch !== '\0'; i++) {
         if (c === char2typ[i].ch)
             return char2typ[i].typ;
     }

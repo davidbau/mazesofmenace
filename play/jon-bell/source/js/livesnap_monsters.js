@@ -208,7 +208,7 @@ export const MONSTER = C.fieldsOf(C.int, {
     id: ["m_id", C.prefixed('monster')],
     species: ["mnum", C.monsterKey],
     originalShapechangerSpecies: ["cham", C.species, null],
-    position: ["", { enc: mon => mon.mx || mon.my ? [mon.mx, mon.my] : null, dec: (wire, ctx, mon) => { [mon.mx, mon.my] = wire ?? [0, 0]; } }, null],
+    position: ["", { enc: (mon, ctx) => placementOf(mon, ctx) === 'floor' || mon.mx || mon.my ? [mon.mx | 0, mon.my | 0] : null, dec: (wire, ctx, mon) => { [mon.mx, mon.my] = wire ?? [0, 0]; } }, null],
     believedHeroPosition: ["", C.derived(mon => hasMigrationRoute(mon) ? [0, 0] : [mon.mux | 0, mon.muy | 0])],
     track: ["", C.derived(mon => hasMigrationRoute(mon) ? [] : trackSlots((_, i) => C.point.enc(mon.mtrack?.[i]))), []],
     goal: ["mgoal", C.point],

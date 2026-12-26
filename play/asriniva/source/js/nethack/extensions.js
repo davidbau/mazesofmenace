@@ -42,17 +42,33 @@ function readManifest(record) {
 
 // An installed module may retain either the API or an individual method.
 // Route both to the native game currently replaying this session.
-function routeMethods(api, current, scope, id, prefix = '') {
+function routeMethods(api, scope, id, path = []) {
+    const prefix = path.length ? path.join('.') + '.' : '';
+    const resolve = () => {
+        let obj = scope.hosts.get(id);
+        for (let i = 0; i < path.length; i++) obj = obj[path[i]];
+        return obj;
+    };
     return Object.fromEntries(Object.entries(api).map(([name, value]) => {
         const method = prefix + name;
         if (typeof value !== 'function')
-            return [name, routeMethods(value, () => current()[name], scope, id, method + '.')];
+            return [name, routeMethods(value, scope, id, [...path, name])];
         const asynchronous = recordedAsyncActions.includes(method);
         const depth = argumentDepth(method);
         const creates = method === 'monster.create' || method === 'createObject';
-        const waits = creates || ['yn','pline','passage','hurtle'].includes(name);
+        const waits = creates || name === 'yn' || name === 'pline' || name === 'passage' || name === 'hurtle';
+        let cachedRoot, cachedHost, cachedFn;
+        const callHost = args => {
+            const root = scope.hosts.get(id);
+            if (root !== cachedRoot) {
+                cachedRoot = root;
+                cachedHost = resolve();
+                cachedFn = cachedHost[name];
+            }
+            return cachedFn.apply(cachedHost, args);
+        };
         async function action(args, history, callback, key) {
-            let result = current()[name](...args);
+            let result = callHost(args);
             if (!callback) return result;
             if (waits && result instanceof Promise) result = await result;
             if (history.recording === callback) {
@@ -75,9 +91,9 @@ function routeMethods(api, current, scope, id, prefix = '') {
             }
             if (callback && key === undefined) history.discard();
             if (asynchronous && (history || method !== 'monster.create')) return action(args,history,callback,key);
-            if (!callback) return current()[name](...args);
+            if (!callback) return callHost(args);
             let result;
-            try { result = current()[name](...args); }
+            try { result = callHost(args); }
             catch (error) { history.discard(); throw error; }
             // An animated permutation can suspend to acknowledge the previous message.
             if (method === 'map.permuteRectangles' && result instanceof Promise) {
@@ -91,7 +107,7 @@ function routeMethods(api, current, scope, id, prefix = '') {
 }
 
 function installSessionScope(scope, selected, namespaces) {
-    const apiFor = id => routeMethods(scope.hosts.get(id), () => scope.hosts.get(id), scope, id);
+    const apiFor = id => routeMethods(scope.hosts.get(id), scope, id);
     const recordStateWrite = (...args) => scope.recordStateWrite?.(...args);
     function recordRegistration(id, method, key, value) {
         if (!scope.installed) return;

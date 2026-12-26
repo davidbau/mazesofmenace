@@ -1,5 +1,5 @@
 import { C, bindAddress } from '../c-runtime/context.js';
-import { DISP_END } from '../const.js';
+import { DISP_END, IN_SIGHT, W_QUIVER } from '../const.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/dothrow.js';
 /* NetHack 5.0	dothrow.c	$NHDT-Date: 1737343372 2025/01/19 19:22:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.300 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -1855,13 +1855,13 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
                 const restoreSlot = () => {
                     (obj.value = C.addinv_before(obj.value, oldslot));
                     C.encumber_msg();
-                    if (C.i64((C.field(obj.value, "obj", "owornmask").value & 512n))) C.setuqwep(0);
+                    if (C.field(obj.value, "obj", "owornmask").value & BigInt(W_QUIVER)) C.setuqwep(0);
                 };
                 const redrawTarget = () => {
                     const pos = C.field(C.gb, "instance_globals_b", "bhitpos").address;
                     const x = C.field(pos, "nhcoord", "x").value, y = C.field(pos, "nhcoord", "y").value;
                     const row = C.cell(C.field(C.gv, "instance_globals_v", "viz_array").value + y * 8, "unsigned char *").value;
-                    if (C.cell(row + x, "unsigned char").value & 2) C.newsym(x, y);
+                    if (C.cell(row + x, "unsigned char").value & IN_SIGHT) C.newsym(x, y);
                 };
                 if (tethered_weapon) C.tmp_at(C.i16((C.i32((-7)))), C.i16((C.i32((-1)))));
                     else sho_obj_return_to_u(obj.value);

@@ -201,6 +201,11 @@ export function writeList(views, type, rows, fill, link='next') {
     return head;
 }
 
+// Row `index` of a native global array of records.
+export function globalRecord(env, name, type, index) {
+    return env.views.record(type, env.requireGlobal(name) + env.ctypes.size(type) * index);
+}
+
 // Explicit record types remain available to low-level callers.
 export function gameGlobals(env) {
     return (name, type) => type ? env.views.record(type, env.requireGlobal(name)) : env.globals[name];

@@ -1,4 +1,5 @@
 import { containerType } from './container.js';
+import { QBUFSZ } from '../const.js';
 import { C, bindAddress } from '../c-runtime/context.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/invent.js';
 /* NetHack 5.0	invent.c	$NHDT-Date: 1762680996 2025/11/09 01:36:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.543 $ */
@@ -5168,7 +5169,7 @@ export function cinv_doname(obj)
        assume that there is at least QBUFSZ available when reusing it */
     // doname already includes the trap adjective for an identified box.
     if (C.field(obj, "obj", "otrapped").value && !C.boxTrapNamed(obj)
-        && C.strlen(result) + 9n <= 128n) {
+        && C.strlen(result) + BigInt("trapped ".length + 1) <= BigInt(QBUFSZ)) {
         /* obj->lknown has been set before calling us so either "locked" or
            "unlocked" should always be present (for a trapped container) */
         let p = C.strstri(result, C.literal(" locked"));

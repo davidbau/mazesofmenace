@@ -434,7 +434,9 @@ function find_branch(s,pd)
         let dnam;
         for((br=R94(C.svb));br;(br=R4(br))) {
             (dnam=A71(A95(C.svd)+Number(R25(A8(br)))*C.sizes["struct dungeon"]));
-            if(Number(!!(Number(!(C.strncmpi((dnam),(s),C.i32((-1)))))||(Number(!!(Number(!(C.strncmpi(dnam,C.literal("The "),4)))&&Number(!(C.strncmpi(((dnam+Number(4)*1)),(s),C.i32((-1))))))))))) break;
+            const label=C.extensionLabel?.(dnam)??dnam;
+            const matchName=name=>!C.strncmpi(name,s,C.i32(-1))||(!C.strncmpi(name,C.literal("The "),4)&&!C.strncmpi(name+4,s,C.i32(-1)));
+            if(matchName(label)||(label!==dnam&&matchName(dnam))) break;
         }
         (i=(br?(C.i32(((C.i32((C.i32(ledger_no(A7(br)))<<8)))|C.i32(ledger_no(A8(br)))))):C.i32((-1))));
     }

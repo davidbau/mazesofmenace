@@ -78,10 +78,10 @@ export function enableOptions(environment, layouts) {
     // Rebinding alone leaves the prompt unchanged until reset_commands runs.
     let pad = 0, rebound = false, promptPad = 0;
     const layout = () => flags.num_pad ? flags.num_pad_mode + 1 : -flags.num_pad_mode;
-    environment.promptKey = () => layout() === promptPad ? 35
+    environment.promptKey = () => layout() === promptPad ? '#'.charCodeAt(0)
         : environment.resolve('cmd_from_func')(environment.functionPointer('doextcmd', 'i')) & 255;
     local.bind_key = (key, command, user) => {
-        if (user && environment.phase2 && !environment.configCaptured && (key === 35 || memory.readString(command) === '#'))
+        if (user && environment.phase2 && !environment.configCaptured && (key === '#'.charCodeAt(0) || memory.readString(command) === '#'))
             rebound = true;
         return environment.restoringConfig && user ? 1 : environment.resolve('bind_key')(key, command, user);
     };
@@ -190,11 +190,11 @@ export function enableOptions(environment, layouts) {
     const cmd = G.gc.Cmd;
     // Identify only the layout switches which affect this key in reset_commands.
     environment.commandBindingLayout = key => {
-        if (key === 32) return 'space';
+        if (key === ' '.charCodeAt(0)) return 'space';
         const ascii = key & 127;
         // Meta-Ctrl-Y, Meta-Y and Meta-y swap with Z but are never keypad directions.
         if (cmd.num_pad && !zKeys.includes(key) && directionBinding(key)) {
-            if (key === 176 && cmd.pcHack_compat) return 'pc meta-0';
+            if (key === (0x80 | '0'.charCodeAt(0)) && cmd.pcHack_compat) return 'pc meta-0';
             if (cmd.phone_layout && '123789'.includes(String.fromCharCode(ascii))) return 'phone digit';
             return 'keypad';
         }

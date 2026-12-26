@@ -675,7 +675,7 @@ function monsterTurn(mtmp)
 {
     let mdat;
     let status = C.int(C.MMOVE_NOTHING);
-    const inrange=C.intLocal(), nearby=C.intLocal(), scared=C.intLocal(); let res;
+    let res;
     let otmp;
     let panicattk = ((0)<<24>>24);
 
@@ -772,6 +772,7 @@ function monsterTurn(mtmp)
     }
 
     /* check distance and scariness of attacks */
+    const inrange=C.intLocal(), nearby=C.intLocal(), scared=C.intLocal();
     distfleeck(mtmp, inrange, nearby, scared);
 
     /* search for and potentially use defensive or miscellaneous items. */

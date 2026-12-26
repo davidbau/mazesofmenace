@@ -15,6 +15,12 @@ for(const {range,idx,name} of loadsyms){
 }
 
 const symbolSets=['primarySymbolSet','rogueSymbolSet'];
+function desiredOverrides(display,slot){
+    const desired=new Uint8Array(layout.SYM_MAX);
+    if(display.boulderCodePoint!=null && display.boulderCodePoint!==96)desired[boulder]=display.boulderCodePoint;
+    for(const {symbol,codePoint} of display[overrideFields[slot]]??[])desired[symbolNames.indexOf(symbol)]=codePoint;
+    return desired;
+}
 export function transferSymbolOptions(env,display,importing){
     const globals=env.globals, slots=[globals.go.ov_primary_syms,globals.go.ov_rogue_syms];
     let changed=false;
@@ -26,9 +32,10 @@ export function transferSymbolOptions(env,display,importing){
         }
         // init_*_symbols uses get_othersym() for these six slots. Clear the prior
         // set's fallback bytes and overrides before it builds the new named base.
-        const name=display[key],over=slots[slot];
+        // The base is already right when the set and these slots' overrides match.
+        const name=display[key],over=slots[slot],desired=desiredOverrides(display,slot);
         let reload=current!==(name??null);
-        for(let sym=layout.SYM_OFF_X;sym<layout.SYM_MAX;sym++)if(over[sym])reload=true;
+        for(let sym=layout.SYM_OFF_X;sym<layout.SYM_MAX;sym++)if(over[sym]!==desired[sym])reload=true;
         if(!reload)continue;
         const base=slot?globals.gr.rogue_syms:globals.gp.primary_syms;
         for(let sym=layout.SYM_OFF_X;sym<layout.SYM_MAX;sym++)base[sym]=over[sym]=0;
@@ -44,9 +51,7 @@ export function transferSymbolOptions(env,display,importing){
     for(const [slot,table] of slots.entries()){
         const field=overrideFields[slot];
         if(importing){
-            const desired=new Uint8Array(layout.SYM_MAX);
-            if(display.boulderCodePoint!=null && display.boulderCodePoint!==96)desired[boulder]=display.boulderCodePoint;
-            for(const {symbol,codePoint} of display[field]??[])desired[symbolNames.indexOf(symbol)]=codePoint;
+            const desired=desiredOverrides(display,slot);
             for(let sym=0;sym<layout.SYM_MAX;sym++)if(table[sym]!==desired[sym]){
                 table[sym]=desired[sym];
                 changed=true;

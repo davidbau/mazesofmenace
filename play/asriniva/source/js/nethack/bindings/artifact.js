@@ -259,6 +259,7 @@ export function createArtifactEnvironment(services,layout,namespace) {
     env.In_endgame=(x)=>Number(Boolean(((x).dnum == env.astral_level.dnum)));
     Object.defineProperty(env,"Inhell",{get:()=>env.In_hell(env.u.uz)});
     env.Is_container=o=>Number(Boolean((o.otyp >= env.LARGE_BOX && o.otyp <= env.BAG_OF_TRICKS) || services.extensionBox?.(o.otyp)));
+    env.branchDisplayName=dnum=>services.branchDisplayName?.(dnum);
     env.Is_dragon_scales=(obj)=>Number(Boolean(((obj).otyp >= env.GRAY_DRAGON_SCALES && (obj).otyp <= env.YELLOW_DRAGON_SCALES)));
     env.Is_dragon_mail=(obj)=>Number(Boolean(((obj).otyp >= env.GRAY_DRAGON_SCALE_MAIL && (obj).otyp <= env.YELLOW_DRAGON_SCALE_MAIL)));
     env.Is_dragon_armor=(obj)=>Number(Boolean((env.Is_dragon_scales(obj) || env.Is_dragon_mail(obj))));

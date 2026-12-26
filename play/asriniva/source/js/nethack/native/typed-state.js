@@ -61,20 +61,22 @@ export class NativeTypedState {
         return raw <= 9007199254740991n ? Number(raw) : raw;
     }
     pointer(at) {
-        if (littleHost && typeof at === 'number' && Number.isInteger(at) && at % 4 === 0) {
-            const lo = this.Uint32[at / 4],
-                hi = this.Uint32[at / 4 + 1];
+        if (littleHost && (at | 0) === at && (at & 3) === 0 && at >= 0) {
+            const i = at >>> 2, u32 = this.Uint32, lo = u32[i], hi = u32[i + 1];
+            if (hi === 0) return lo;
             if (lo !== undefined && hi !== undefined && hi < 0x200000) return hi * 4294967296 + lo;
         }
         return this.handle(this.memory.view.getBigUint64(at, true));
     }
     storePointer(at, value) {
         value = this.handle(value);
-        if (littleHost && typeof value === 'number' && typeof at === 'number' && Number.isInteger(at) &&
-            at % 4 === 0 && this.Uint32[at / 4] !== undefined && this.Uint32[at / 4 + 1] !== undefined) {
-            this.Uint32[at / 4] = value >>> 0;
-            this.Uint32[at / 4 + 1] = Math.floor(value / 4294967296);
-            return;
+        if (littleHost && typeof value === 'number' && (at | 0) === at && (at & 3) === 0 && at >= 0) {
+            const i = at >>> 2, u32 = this.Uint32;
+            if (i + 1 < u32.length) {
+                u32[i] = value >>> 0;
+                u32[i + 1] = value >= 4294967296 ? Math.floor(value / 4294967296) : 0;
+                return;
+            }
         }
         this.memory.view.setBigUint64(at, BigInt(value), true);
     }

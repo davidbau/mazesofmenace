@@ -84,6 +84,7 @@ export async function load() {
             const mod = { ...await import(module_entry_url(listed)), ...listed, listeners: {} };
             if (typeof mod.install !== 'function') invalid('no install(api)');
             if (mod.definition) check_definition(mod);
+            else if (mod.replaces) invalid('replaces requires definition');
             for (const [name, build] of entries(mod.levels ?? {}))
                 if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
             // Seed state and push to `loaded` before install(api) so install can

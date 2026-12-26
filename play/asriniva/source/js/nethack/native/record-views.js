@@ -40,6 +40,7 @@ export function createNativeRecordViews(environment) {
     // Each game installs its own field accessors. Keep their cache key local so
     // restored games can share a record shape within each game.
     const projectionCache = Symbol('native record projections'),
+        enrichedKey = owner.enrichedVersion,
         records = new Map(),
         arrays = new Map(),
         definitions = new Map(),
@@ -73,14 +74,22 @@ export function createNativeRecordViews(environment) {
             const child = match[1] + match[3],
                 length = Number(match[2]),
                 stride = ctypes.size(child),
+                totalLength = Math.max(length, extensionLength(child, p) ?? 0),
                 aggregate = child.includes('[') && length <= 80,
                 kind = scalars[ctypes.abiType(child)],
                 pointer = child.endsWith('*'),
                 pointee = pointer ? child.slice(0, -1).trim() : undefined,
-                pointerRecord = pointer && isRecord(pointee);
+                pointerRecord = pointer && isRecord(pointee),
+                childRecord = !pointer && !kind && isRecord(child),
+                inlineRecord = childRecord && totalLength <= 32;
             const aligned = littleHost && kind && p >= 16 && p % stride === 0 && p + length * stride <= memory
                 .buffer.byteLength;
             const cells = aligned && kind.startsWith('Big') ? new Map() : undefined;
+            const inlineCache = inlineRecord ? Array(totalLength) : undefined;
+            const inlineShared = inlineRecord ? (() => {
+                const name = 'struct ' + definition(child).type;
+                return owner.sharedTypes.has(name) ? name : undefined;
+            })() : undefined;
             const read = aligned ? (cells ? i => {
                 let cell = cells.get(i);
                 if (!cell) {
@@ -93,7 +102,13 @@ export function createNativeRecordViews(environment) {
                 memory.bounds(at, 8);
                 const raw = arena.pointer(at);
                 return pointerRecord ? record(pointee, raw) : raw;
-            } : isRecord(child) ? i => record(child, p + i * stride) : i => value(child, p + i * stride);
+            } : inlineRecord ? i => {
+                let item = inlineCache[i];
+                if (item === undefined) item = inlineCache[i] = record(child, p + i * stride);
+                else if (inlineShared && item[enrichedKey] !== owner.schemaVersion)
+                    owner.enrich(item, inlineShared, p + i * stride);
+                return item;
+            } : childRecord ? i => record(child, p + i * stride) : i => value(child, p + i * stride);
             const target = {
                 address: p,
                 length,
@@ -103,11 +118,11 @@ export function createNativeRecordViews(environment) {
                 }
             };
             const out = createArrayView(target, {
-                length: Math.max(length, extensionLength(child, p) ?? 0),
+                length: totalLength,
                 allowLeadingZeroes: true,
                 // Cache only nested arrays. Fetch records through the indexed reader
                 // so late field providers still run after a restore.
-                propertyCount: aggregate ? length : undefined,
+                propertyCount: aggregate ? length : inlineRecord ? totalLength : undefined,
                 cacheReads: aggregate,
                 read,
                 write: (i, v) => {
@@ -150,41 +165,75 @@ export function createNativeRecordViews(environment) {
         let result;
         if (field.bits !== undefined && field.shift + field.bits <= 32) {
             const bytes = Math.ceil((field.shift + field.bits) / 8),
-                mask = 2 ** field.bits - 1,
+                mask = (1 << field.bits) - 1 >>> 0 || 0xffffffff,
                 packed = mask << field.shift,
-                shift = field.shift;
-            result = {
-                enumerable: true,
-                get() {
-                    const at = this[storageAddress] + offset;
-                    let raw = 0;
-                    for (let i = 0; i < bytes; i++) raw += arena.Uint8[at + i] * 2 ** (i * 8);
-                    return ((raw >>> shift) & mask) >>> 0;
-                },
-                set(v) {
-                    const at = this[storageAddress] + offset;
-                    v = typeof v === 'number' && Number.isInteger(v) ? v : Number(BigInt.asUintN(field
-                        .bits, BigInt(v)));
-                    let raw = 0;
-                    for (let i = 0; i < bytes; i++) raw += arena.Uint8[at + i] * 2 ** (i * 8);
-                    raw = ((raw & ~packed) | ((v & mask) << shift)) >>> 0;
-                    for (let i = 0; i < bytes; i++) arena.Uint8[at + i] = raw / 2 ** (i * 8) & 255;
-                }
-            };
+                shift = field.shift,
+                bits = field.bits;
+            const normBit = v => typeof v === 'number' && Number.isInteger(v) ? v : Number(BigInt.asUintN(bits, BigInt(v)));
+            if (bytes === 1) {
+                result = {
+                    enumerable: true,
+                    get: shift ? function() {
+                        return (arena.Uint8[this[storageAddress] + offset] >>> shift) & mask;
+                    } : function() {
+                        return arena.Uint8[this[storageAddress] + offset] & mask;
+                    },
+                    set(v) {
+                        const at = this[storageAddress] + offset, u8 = arena.Uint8;
+                        u8[at] = (u8[at] & ~packed) | ((normBit(v) & mask) << shift);
+                    }
+                };
+            } else if (bytes === 2) {
+                result = {
+                    enumerable: true,
+                    get() {
+                        const at = this[storageAddress] + offset, u8 = arena.Uint8;
+                        return (((u8[at] | (u8[at + 1] << 8)) >>> shift) & mask) >>> 0;
+                    },
+                    set(v) {
+                        const at = this[storageAddress] + offset, u8 = arena.Uint8;
+                        const raw = (((u8[at] | (u8[at + 1] << 8)) & ~packed) | ((normBit(v) & mask) << shift)) >>> 0;
+                        u8[at] = raw & 255;
+                        u8[at + 1] = (raw >>> 8) & 255;
+                    }
+                };
+            } else {
+                result = {
+                    enumerable: true,
+                    get() {
+                        const at = this[storageAddress] + offset, u8 = arena.Uint8;
+                        let raw = u8[at] | (u8[at + 1] << 8) | (u8[at + 2] << 16);
+                        if (bytes === 4) raw = (raw | (u8[at + 3] << 24)) >>> 0;
+                        return ((raw >>> shift) & mask) >>> 0;
+                    },
+                    set(v) {
+                        const at = this[storageAddress] + offset, u8 = arena.Uint8;
+                        let raw = u8[at] | (u8[at + 1] << 8) | (u8[at + 2] << 16);
+                        if (bytes === 4) raw = (raw | (u8[at + 3] << 24)) >>> 0;
+                        raw = ((raw & ~packed) | ((normBit(v) & mask) << shift)) >>> 0;
+                        u8[at] = raw & 255;
+                        u8[at + 1] = (raw >>> 8) & 255;
+                        u8[at + 2] = (raw >>> 16) & 255;
+                        if (bytes === 4) u8[at + 3] = (raw >>> 24) & 255;
+                    }
+                };
+            }
         } else if (field.bits === undefined) {
             if (field.record || scalar.includes('[') || isRecord(scalar)) {
                 const slot = slots.next++;
                 const nested = field.record ?? scalar,
-                    size = field.record ? definition(field.record).size : undefined;
+                    size = field.record ? definition(field.record).size : undefined,
+                    nestedShared = !scalar.includes('[') && owner.sharedTypes.has('struct ' + definition(nested).type);
                 result = {
                     enumerable: true,
-                    get() {
-                        const cache = this[projectionCache];
-                        // Only shared records carry a provider version. Arrays and private records stay cached.
-                        if (!(slot in cache) || (owner.enriched.get(cache[slot]) ?? Infinity) < owner.schemaVersion)
-                            cache[slot] = value(nested, this[storageAddress] +
-                            offset);
-                        return cache[slot];
+                    get: nestedShared ? function() {
+                        const cache = this[projectionCache], cached = cache[slot];
+                        if (cached === undefined || cached[enrichedKey] !== owner.schemaVersion)
+                            return cache[slot] = value(nested, this[storageAddress] + offset);
+                        return cached;
+                    } : function() {
+                        const cache = this[projectionCache], cached = cache[slot];
+                        return cached !== undefined ? cached : (cache[slot] = value(nested, this[storageAddress] + offset));
                     },
                     set(v) {
                         const at = this[storageAddress] + offset;
@@ -226,16 +275,49 @@ export function createNativeRecordViews(environment) {
                         'string' && declared.includes('*') ? environment.services.literal(v) : v
                         ?.address ?? v ?? 0)) : normalizers[kind];
                     const read = DataView.prototype['get' + kind], write = DataView.prototype['set' + kind];
-                    result = {
-                        enumerable: true,
-                        get() {
-                            return read.call(memory.view, this[storageAddress] + offset, true);
-                        },
-                        set(v) {
-                            v = normalize(v);
-                            write.call(memory.view, this[storageAddress] + offset, v, true);
-                        }
-                    };
+                    const shift = kind === 'Int8' || kind === 'Uint8' ? 0 : kind === 'Int16' || kind === 'Uint16' ? 1 : kind === 'Int32' || kind === 'Uint32' ? 2 : kind === 'BigInt64' || kind === 'BigUint64' ? 3 : -1;
+                    const mask = shift >= 0 ? (1 << shift) - 1 : 0;
+                    if (littleHost && shift === 0) {
+                        result = {
+                            enumerable: true,
+                            get() { return arena[kind][this[storageAddress] + offset]; },
+                            set(v) { arena[kind][this[storageAddress] + offset] = normalize(v); }
+                        };
+                    } else if (littleHost && (shift === 1 || shift === 2)) {
+                        result = {
+                            enumerable: true,
+                            get() {
+                                const at = this[storageAddress] + offset;
+                                return (at & mask) ? read.call(memory.view, at, true) : arena[kind][at >>> shift];
+                            },
+                            set(v) {
+                                v = normalize(v);
+                                const at = this[storageAddress] + offset;
+                                if (at & mask) write.call(memory.view, at, v, true);
+                                else arena[kind][at >>> shift] = v;
+                            }
+                        };
+                    } else if (littleHost && shift === 3) {
+                        result = {
+                            enumerable: true,
+                            get() {
+                                const at = this[storageAddress] + offset;
+                                return (at & 7) ? read.call(memory.view, at, true) : arena[kind][at / 8];
+                            },
+                            set(v) {
+                                v = normalize(v);
+                                const at = this[storageAddress] + offset;
+                                if (at & 7) write.call(memory.view, at, v, true);
+                                else arena[kind][at / 8] = v;
+                            }
+                        };
+                    } else {
+                        result = {
+                            enumerable: true,
+                            get() { return read.call(memory.view, this[storageAddress] + offset, true); },
+                            set(v) { write.call(memory.view, this[storageAddress] + offset, normalize(v), true); }
+                        };
+                    }
                 } else if (scalar === 'float' || scalar === 'double') {
                     const kind = scalar === 'float' ? 'Float32' : 'Float64';
                     result = {
@@ -254,8 +336,16 @@ export function createNativeRecordViews(environment) {
         return result;
     }
 
+    function stripFieldName(ctype, name) {
+        if (!ctype.endsWith(name)) return ctype;
+        let i = ctype.length - name.length;
+        if (i <= 0 || ctype.charCodeAt(i - 1) > 32) return ctype;
+        while (i > 0 && ctype.charCodeAt(i - 1) <= 32) i--;
+        return ctype.slice(0, i);
+    }
+
     function descriptor(type, p, name, field) {
-        const declared = field.ctype.replace(new RegExp('\\s+' + name + '$'), ''),
+        const declared = stripFieldName(field.ctype, name),
             scalar = ctypes.abiType(declared),
             at = p + field.offset;
         if (field.bits !== undefined) {
@@ -276,14 +366,24 @@ export function createNativeRecordViews(environment) {
         if (shapes.has(row.type)) return shapes.get(row.type);
         // Only aggregate and pointer fields need projection slots.
         const slots = { next: 0 };
+        const proto = Object.create(Object.prototype);
+        Object.defineProperty(proto, Symbol.toPrimitive, { value: nativeStorageAddress });
+        const unshared = [];
+        let counted = 0;
         const fields = Object.entries(row.fields).map(([name, field]) => {
-            const scalar = ctypes.abiType(field.ctype.replace(new RegExp('\\s+' + name + '$'), ''));
+            const scalar = ctypes.abiType(stripFieldName(field.ctype, name));
+            const shared = sharedDescriptor(field, slots, field.ctype, scalar);
+            const isCounted = field.bits === undefined && !field.record && !scalar.includes('[') && !
+                isRecord(scalar) && scalar !== 'float' && scalar !== 'double';
+            if (shared) {
+                Object.defineProperty(proto, name, shared);
+                if (isCounted) counted++;
+            } else unshared.push({ name, field });
             return {
                 name,
                 field,
-                shared: sharedDescriptor(field, slots, field.ctype, scalar),
-                counted: field.bits === undefined && !field.record && !scalar.includes('[') && !
-                    isRecord(scalar) && scalar !== 'float' && scalar !== 'double'
+                shared,
+                counted: isCounted
             };
         });
         const aliases = Object.entries(fieldAliases[row.type] ?? {}).map(([alias, name]) => ({
@@ -298,7 +398,10 @@ export function createNativeRecordViews(environment) {
                 }
             }
         }));
-        const result = { fields, aliases, slots: slots.next };
+        for (const { alias, name, descriptor: desc } of aliases)
+            if (!Object.hasOwn(proto, alias) && Object.hasOwn(proto, name))
+                Object.defineProperty(proto, alias, desc);
+        const result = { fields, aliases, slots: slots.next, proto, unshared, counted };
         shapes.set(row.type, result);
         return result;
     }
@@ -323,25 +426,39 @@ export function createNativeRecordViews(environment) {
         }
         const { row, sharedType, byAddress } = plan;
         const identity = typeof pointer === 'object' && viewDefinitions.get(pointer)?.type === row.type;
-        const at = typeof pointer === 'number' && Number.isSafeInteger(pointer) && pointer > 0 ? pointer :
+        const at = typeof pointer === 'number' && (pointer | 0) === pointer && pointer > 0 ? pointer :
             address(pointer);
         if (!at) return 0;
         if (identity && pointer[storageAddress] === at) {
-            if (sharedType) owner.enrich(pointer, sharedType, at);
+            if (sharedType && pointer[enrichedKey] !== owner.schemaVersion) owner.enrich(pointer, sharedType, at);
             return pointer;
         }
         const old = byAddress.get(at);
         if (old) {
-            if (sharedType) owner.enrich(old, sharedType, at);
+            if (sharedType && old[enrichedKey] !== owner.schemaVersion) owner.enrich(old, sharedType, at);
             return old;
         }
         memory.bounds(at, row.size);
-        const out = (sharedType ? owner.records.get(sharedType + ':' + at) : undefined) ?? { address: at };
+        const recordShape = shape(row);
+        let out = sharedType ? owner.records.get(sharedType + ':' + at) : undefined;
+        if (!out) {
+            out = Object.create(recordShape.proto);
+            out.address = at;
+            out[storageAddress] = at;
+            out[projectionCache] = recordShape.slots ? Array(recordShape.slots) : null;
+            owner.fields += recordShape.counted;
+            for (const { name, field } of recordShape.unshared)
+                Object.defineProperty(out, name, descriptor(type, at, name, field));
+            byAddress.set(at, out);
+            if (sharedType) owner.records.set(sharedType + ':' + at, out);
+            viewDefinitions.set(out, row);
+            if (sharedType) owner.enrich(out, sharedType, at);
+            return out;
+        }
         byAddress.set(at, out);
         if (sharedType) owner.records.set(sharedType + ':' + at, out);
         viewDefinitions.set(out, row);
         if (!Object.hasOwn(out, storageAddress)) Object.defineProperty(out, storageAddress, { value: at });
-        const recordShape = shape(row);
         // Even slotless rows need the game-local key before their game-specific accessors.
         if (!Object.hasOwn(out, projectionCache)) Object.defineProperty(out, projectionCache, {
             value: recordShape.slots ? [] : null
