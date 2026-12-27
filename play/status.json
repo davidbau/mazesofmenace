@@ -171,11 +171,11 @@
       "startMs": null
     },
     "jon-bell": {
-      "commit": "96c36bf1b71c08972fa6403bbac734c2ee491c63",
+      "commit": "a4ba224994fe815928e17182a3469d193614430d",
       "sourceSha256": "010391517778274edb422d1c4c378942f694c95cf2acbe6a0e36cd16c6a4c45a",
       "playable": true,
-      "startMs": 24196,
-      "checkedAt": "2026-12-27T15:26:34.374Z"
+      "startMs": 32604,
+      "checkedAt": "2026-12-27T18:43:48.949Z"
     },
     "vtjeng": {
       "commit": "226a605c8d5bb8c07f14a4cbc36a05668911355e",
