@@ -1,3 +1,4 @@
+import { ext, pline_started } from './play.js';
 import { nh_qsort } from './nhsort.js';
 import { unturn_dead, spell_damage_bonus } from './zap.js';
 // spell.js — Spell casting RNG path.
@@ -52,7 +53,6 @@ import { explode } from './explode.js';
 import { m_at } from './uhitm.js';
 import { cansee } from './vision.js';
 import { canspotmon } from './display.js';
-import { ext, pline_started } from './play.js';
 import { distmin, upstart } from './hacklib.js';
 import { isok, Is_waterlevel, ZAP_POS, IS_DOOR, D_ISOPEN, EXPL_FIERY, EXPL_FROSTY } from './const.js';
 import { yn_function } from './cmd.js';

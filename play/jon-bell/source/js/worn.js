@@ -1,4 +1,5 @@
 import ext from './ext.js';
+import { MONS_AC } from './mondata.js';
 // @ts-nocheck
 // C ref: nethack-c-v5/upstream/src/worn.c — shared worn-gear bookkeeping.
 import { game } from './gstate.js';
@@ -7,7 +8,6 @@ import { MKOBJ_OC_OPROP, MKOBJ_OC_MERGE } from './mkobj_erosion_meta.js';
 import './trap.js';
 import { is_weptool, monstunseesu } from './mhitm.js';
 import { cvt_prop_to_mseenres, raceptr } from './mondata.js';
-import { MONS_AC } from './mondata.js';
 import { update_inventory } from './invent.js';
 import { set_twoweap } from './wield.js';
 import { set_artifact_intrinsic } from './artifact.js';

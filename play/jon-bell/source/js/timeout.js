@@ -64,6 +64,7 @@ import { LS_MONSTER, I_SPECIAL, TIMEOUT, LOW_PM, TURNED_SLIME, GENOCIDED, KILLED
 import { OC_WEIGHT } from './oc_weight.generated.js';
 import { new_light_source, del_light_source, arti_light_radius, candle_light_range } from './light.js';
 import { artifact_light } from './artifact.js';
+import { monst_to_any } from './hack.js';
 import { get_obj_location } from './zap.js';
 import { update_inventory } from './mhitm.js';
 import { stop_occupation } from './allmain.js';

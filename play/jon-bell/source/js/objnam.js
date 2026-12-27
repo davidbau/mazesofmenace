@@ -4656,7 +4656,7 @@ export async function doname(obj) {
 export const DONAME_WITH_PRICE = 0x1;
 export const DONAME_VAGUE_QUAN = 0x2;
 export const DONAME_FOR_MENU = 0x4;
-const DONAME_FORCE_GENDER = 0x8; /* always add male or female */
+const DONAME_MIXED_CORPSE_GENDER = 0x8;
 export async function doname_vague_quan(obj) {
     return await doname_base(obj, DONAME_VAGUE_QUAN);
 }
@@ -4666,7 +4666,7 @@ export async function doname_with_price(obj) {
 }
 /* Object lists distinguish corpse genders, even when omitting prices. */
 export async function doname_for_list(obj, withPrice) {
-    const flags = DONAME_FORCE_GENDER | (withPrice ? DONAME_WITH_PRICE : 0);
+    const flags = DONAME_MIXED_CORPSE_GENDER | (withPrice ? DONAME_WITH_PRICE : 0);
     return await doname_base(obj, flags);
 }
 
@@ -4957,7 +4957,7 @@ async function doname_base(obj, doname_flags) {
         if (obj.oeaten) prefix += 'partly eaten ';
         if (otyp === CORPSE) {
             let cxarg = ((quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE;
-            if ((doname_flags & DONAME_FORCE_GENDER)
+            if ((doname_flags & DONAME_MIXED_CORPSE_GENDER)
                 && g.gp?.puzzling_ilets?.[puzzling_index(obj.invlet)])
                 cxarg |= NH.CXN_ADDGNDR;
             const cxstr = corpse_xname(obj, prefix, cxarg);

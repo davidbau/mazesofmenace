@@ -1,5 +1,5 @@
 // Cursor targeting helpers from NetHack 5.0 getpos.c.
-import { refresh_reflections, tty_cliparound, map_curs_row, msgtype_suppressed } from './display.js';
+import { tty_cliparound, map_curs_row, msgtype_suppressed } from './display.js';
 import { docrt_flags, docrtRefresh } from './display.js';
 import { GPCOORDS_COMFULL, GPCOORDS_COMPASS, GPCOORDS_MAP, GPCOORDS_SCREEN, TIP_GETPOS, _GETPOS_VIEW_FILTERS, _GLOC_DESCR, _GLOC_DOOR, _GLOC_EXPLORE, _GLOC_FILTERTXT, _GLOC_INTERESTING, _GLOC_MONS, _GLOC_OBJS, _NUM_GLOCS, _QUITCHARS, _WHAT_IS_A_LOCATION, _autodescribe_firstmatch, _gather_locs, _getpos_menu, _getpos_symbol_search, _glyph_ident, _levlAt, cmd_from_func, cmdq_add_key, cmdq_clear, cmdq_pop, create_nhwindow, destroy_nhwindow, display_nhwindow, do_run, do_rush, movecmd, putstr, readchar_poskey, redraw_cmd, spkey_of, xytodir } from './cmd.js';
 import { findtravelpath, handle_tip } from './hack.js'; // relocate-fns
@@ -7,12 +7,13 @@ import { visctrl as _binds_visctrl } from './cmd_binds.js'; // relocate-fns
 import { CMDQ_DIR, CMDQ_KEY, COLNO, CQ_CANNED, CQ_REPEAT, DIR_ERR, MV_RUN, MV_RUSH, MV_WALK, NHKF_GETPOS_AUTODESC, NHKF_GETPOS_LIMITVIEW, NHKF_GETPOS_MENU, NHKF_GETPOS_MOVESKIP, NHKF_GETPOS_PICK, NHKF_GETPOS_PICK_O, NHKF_GETPOS_PICK_Q, NHKF_GETPOS_PICK_V, NHKF_GETPOS_SELF, NHKF_GETPOS_SHOWVALID, NHKF_GETPOS_VALID_NEXT, NHKF_GETPOS_VALID_PREV, NUM_GFILTER, OVERRIDE_MSGTYPE, ROWNO, TRAVP_VALID, isok } from './const.js'; // relocate-fns
 import { GLYPHCLS_CMAP, _topl_joins_snapshot, _topl_more_pages, flush_screen, force_more_lone_frame, last_flush_forced_cursor, last_flush_status_end } from './display.js'; // relocate-fns
 import { game } from './gstate.js'; // relocate-fns
-import stateRoot from './state.js';
 import { visctrl } from './hacklib.js'; // relocate-fns
 import { pline } from './pline.js'; // relocate-fns
 import { set_cursor } from './read.js'; // relocate-fns
 import { selection_force_newsyms, selection_free, selection_new, selection_setpoint } from './selvar.js';
 import { NO_COLOR } from './terminal.js'; // relocate-fns
+import { refresh_reflections } from './display.js';
+import stateRoot from './state.js';
 
 // C getpos.c:30-38: HiliteNormalMap, HiliteGoodposSymbol, HiliteBackground.
 export const HiliteNormalMap = 0;

@@ -30,6 +30,8 @@
 //
 // `longest` is options.c:8507 longest_option_name(set_gameview, set_in_game),
 // the %-Ns field width of options.c:8826 fmtstr_doset.
+import { perminv_mode_val } from './options.js';
+import { mdlib_version_string } from './mdlib.js';
 import { game } from './gstate.js';
 import { gs, PRIMARYSET, Is_rogue_level } from './const.js';
 import { aligns, genders } from './roles.js';
@@ -39,13 +41,11 @@ import { oc_to_str } from './options.js';
 import { menutype } from './menustyle.js';
 import { feature_notice_version } from './feature_alert.js';
 import { BURDENTYPE, cond_enabled_count } from './options.js';
-import { perminv_mode_val } from './options.js';
 import { count_status_hilites } from './botl.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import { clr2colorname, attr2attrname, color_attr_to_str, count_menucolors } from './coloratt.js';
 import { _threeStatusLines } from './display.js';
 import { count_bind_keys } from './cmd.js'; // relocate-fns
-import { mdlib_version_string } from './mdlib.js';
 
 /* C ref: src/symbols.c:376 known_handling[] */
 const KNOWN_HANDLING = ['UNKNOWN', 'IBM', 'DEC', 'CURS', 'MAC', 'UTF8'];

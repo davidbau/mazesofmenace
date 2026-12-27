@@ -1,4 +1,8 @@
 import ext from './ext.js';
+import { prepare_mon_detach } from './mon.js';
+import { o_on } from './invent.js';
+import { is_rottable as _is_rottable } from './mkobj.js';
+import { is_rustprone as _is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable } from './mklev.js';
 import { M1_ANIMAL, M1_MINDLESS } from './mhitm.js';
 import { nh_delay_output } from './animframes.js';
 import { noit_Monnam } from './do_name.js';
@@ -64,7 +68,6 @@ import { acurr, exercise, change_luck, adjalign, adjattrib, minuhpmax, setuhpmax
 import { losexp } from './exper.js';
 /* dofiretrap's Underwater/Drain_resistance guards (trap.c:4247, :4291). */
 import { HALF_PHDAM, DRAIN_RES, MON_DETACH, SHOPBASE, UTOTYPE_FALLING, UTOTYPE_NONE } from './const.js';
-import { prepare_mon_detach } from './mon.js';
 import { canseemon, canspotmon, newsym, map_trap, tmp_at, obj_to_glyph, remembered_glyph_is_invisible, unmap_object, Unaware as _trap_Unaware, feel_newsym, map_invisible, shieldeff, topl_force_break_now, flush_pending_messages } from './display.js';
 import { bot } from './botl.js';
 import { pline, pline_xy, Norep, You_hear, You_hear as _trap_You_hear, livelog_printf } from './pline.js';
@@ -77,9 +80,6 @@ import { makemon } from './makemon.js';
 import { engr_at } from './engrave.js';
 import { mpickobj } from './steal.js';
 import { sobj_at } from './invent.js';
-import { o_on } from './invent.js';
-import { is_rottable as _is_rottable } from './mkobj.js';
-import { is_rustprone as _is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable } from './mklev.js';
 import { single_level_branch } from './dungeon.js';
 import { ordin } from './hacklib.js';
 import { maybe_unhide_at, wake_nearto } from './mon.js';
@@ -5644,6 +5644,7 @@ const _DWARVISH_CLOAK_OTYP = 141;
 const _W_ARMOR = W_ARM | W_ARMC | W_ARMH | W_ARMS | W_ARMG | W_ARMF | W_ARMU;
 const _W_ACCESSORY = W_RINGL | W_RINGR | W_AMUL | W_TOOL;
 const _W_WEP = W_WEP, _W_ART = 0x00001000;
+function _erode_material(otyp) { return MKOBJ_OC_MATERIAL[otyp | 0] | 0; }
 function _is_weptool(otmp) {
     /* C obj.h is_weptool: TOOL_CLASS && oc_skill != P_NONE (0). */
     return (otmp.oclass | 0) === _ERODE_TOOL_CLASS
@@ -5916,6 +5917,8 @@ const _IMM_M1_BREATHLESS = 0x00000400;
 const _IMM_SCROLL_CLASS = 9, _IMM_POTION_CLASS = 8, _IMM_SPBOOK_CLASS = 10;
 const _IMM_SCR_FIRE = 339, _IMM_SPE_FIREBALL = 368;
 const _IMM_AT_MAGC = 255, _IMM_AT_BREA = 12;
+const _IMM_MAT_IRON = 11;
+function _imm_is_rustprone(otmp) { return (MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) === _IMM_MAT_IRON; }
 function _imm_is_floater(pm) { return pm.mlet === _IMM_S_EYE || pm.mlet === _IMM_S_LIGHT; }
 const is_floater = _imm_is_floater;
 function is_animal(ptr) { return !!((ptr?.mflags1 | 0) & M1_ANIMAL); }
@@ -6706,9 +6709,10 @@ export function m_harmless_trap(mtmp, ttmp) {
         case T_LANDMINE:
             break;
         case T_ROLLBOULDER:
-            /* the Sokoban rolling boulder traps are not dangerous */
-            if (In_sokoban(game.u.uz))
-                return true;
+            if (In_sokoban(game.u.uz)) {
+                const trapIsHarmless = true;
+                return trapIsHarmless;
+            }
             break;
         case T_BEAR:
             /* msize <= MZ_SMALL || amorphous || is_whirly || unsolid */

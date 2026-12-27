@@ -2,8 +2,6 @@
 import * as C from './livesnap_codecs.js';
 import { glyph as rememberedGlyph } from './livesnap_map_levels.js';
 import { appearance } from './livesnap_monsters.js';
-import * as NH from './const.js';
-import { MAXSPELL } from './spell.js';
 
 // ── 3.3 Attributes: six parallel arrays indexed A_STR..A_CHA ───────────────
 // The port indexes its attribute arrays in status-line order, except that
@@ -38,19 +36,20 @@ const readSlot = (table, row, ctx) => row ? C.decode(table, {}, row, ctx)
 const PROPERTY_SLOTS = [...C.vocabulary.property.toValue];
 const SKILL_SLOTS = [...C.vocabulary.skill.toValue];
 const PROPERTY = C.fieldsOf(C.int64, { intrinsic: true, extrinsic: true, blocked: true });
-/** C's one HDeaf is two words in the port: u.uprops[NH.DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
+const DEAF = 16, TIMEOUT = 0xffffff;
+/** C's one HDeaf is two words in the port: u.uprops[DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
 const properties = {
     enc: (u, ctx) => {
         const props = C.mapEntries(PROPERTY_SLOTS, ([key, index]) => [key, C.encode(PROPERTY, u.uprops[index], ctx)]);
-        const deaf = u.uprops[NH.DEAF]?.intrinsic;
-        const sources = (deaf | u.HDeaf) & ~NH.TIMEOUT;
-        const timeout = Math.max(deaf & NH.TIMEOUT, u.HDeaf & NH.TIMEOUT);
-        props[C.vocabulary.property.enc(NH.DEAF)].intrinsic = C.int64.enc(sources | timeout);
+        const deaf = u.uprops[DEAF]?.intrinsic;
+        const sources = (deaf | u.HDeaf) & ~TIMEOUT;
+        const timeout = Math.max(deaf & TIMEOUT, u.HDeaf & TIMEOUT);
+        props[C.vocabulary.property.enc(DEAF)].intrinsic = C.int64.enc(sources | timeout);
         return props;
     },
     dec: (wire, ctx, state, u) => {
         for (const [key, index] of PROPERTY_SLOTS) u.uprops[index] = readSlot(PROPERTY, wire?.[key], ctx);
-        u.HDeaf = u.uprops[NH.DEAF].intrinsic;
+        u.HDeaf = u.uprops[DEAF].intrinsic;
     },
 };
 
@@ -79,6 +78,7 @@ const skillMap = {
 // Save occupied slots in order. Knowledge is remaining retention time
 // in turns. Only the menu converts it to a percentage. Rebuild the full
 // book, including the spare slot initialized by u_init, for later learning.
+const MAXSPELL = 42;
 const SPELL = C.fields({
     spell: ["sp_id", C.objectKey],
     level: ["sp_lev", C.int],

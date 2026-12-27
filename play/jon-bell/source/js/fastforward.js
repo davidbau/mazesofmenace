@@ -4,6 +4,7 @@
 //
 import { rn1, pushRngLogEntry } from "./rng.js";
 import { NH, stateRoot } from './runtime.js';
+import { run_pending_terrain_effects } from './mon.js';
 import { rn2, rnd, d, rnl } from './rnd.js';
 import { m_canseeu } from "./dochug.js";
 import { dochug } from './monmove.js';
@@ -34,7 +35,7 @@ import { u_wipe_engr } from "./engrave.js";
  * declaration called only at runtime, so this cycle resolves. */
 import { stop_occupation, interrupt_multi } from "./allmain.js";
 import { nomul } from './hack.js';
-import { night } from './calendar.js';
+import { night, phase_of_the_moon, friday_13th } from './calendar.js';
 import { pooleffects_breathless, body_part, cmdq_clear } from "./cmd.js";
 import { check_leash } from './apply.js';
 import { obj_here } from './invent.js';
@@ -64,7 +65,6 @@ import { restrap, mcalcdistress, hideunder as hideunder_ff } from './mon.js';
  * as the mklev/monmove imports above). */
 import { movebubbles, fumaroles } from "./mkmaze.js";
 import { dmonsfree } from './mon.js';
-import { run_pending_terrain_effects } from './mon.js';
 import { vision_recalc, Blind } from "./vision.js";
 import { any_light_source } from "./light.js";
 /* C prop.h:44 I_SPECIAL — mon.c:1269 borrows the bit in misc_worn_check as the

@@ -4,30 +4,31 @@ import {
     dungeonName, encode, enums, fields, fieldsOf, highestPriorityFlag, flag, idOrNull, int, int64,
     levelId, linked, listOf, mapEntries, mapSymbol, maskBit, moduleObjectTypeByKey, monsterKey,
     monsterRef, nativeText, objectKey, objectRef, objectSlot, objectType, optionalText, orNull, point,
-    prefixed, record, recordOf, ROOMOFFSET, roomNumber, same, terrain, text, vocabulary,
+    prefixed, record, recordOf, ROOMOFFSET, roomNumber, terrain, text, vocabulary,
 } from './livesnap_codecs.js';
-import { remembered_glyph_cell as remember, GLYPH_OBJ_OFF, S_ROOM_C, S_STONE_C, WALL_NAMES } from './display.js';
+import { remembered_glyph_cell as remember, WALL_NAMES } from './display.js';
 import { bubbles_state } from './mkmaze.js';
 import { cmap_to_glyph } from './region.js';
 import { engr_text_prefix } from './mklev.js';
-import { NH, game } from './runtime.js';
+import { game } from './runtime.js';
 
-const zeroAsNull = codec => ({ enc: value => codec.enc(value) ?? null, dec: wire => wire === null ? 0 : codec.dec(wire) });
+const unmappedAsNull = codec => ({ enc: value => codec.enc(value) ?? null, dec: wire => wire === null ? 0 : codec.dec(wire) });
 const WALL_BITS = [['wallNonDiggable', 8, bool], ['wallNonPassable', 16, bool]];
-const WALL_FLAGS = [['wallMode', 7, same], ...WALL_BITS];
+const wallMode = { enc: v => v <= 6 ? v : null, dec: v => v ?? 0 };
+const WALL_FLAGS = [['wallMode', 7, wallMode], ...WALL_BITS];
 // A door's highest set state bit wins, so test them in descending order.
 const DOOR_STATE_MASK = 15;
 const doorState = highestPriorityFlag({ locked: 8, closed: 4, open: 2, broken: 1 }, 'doorway');
-const maskEnum = (name, bits) => [name, bits, zeroAsNull(vocabulary[name])];
+const maskEnum = (name, bits) => [name, bits, unmappedAsNull(vocabulary[name])];
 const ICE_ORIGIN_BITS = { pool: 8, moat: 16 };
 const TERRAIN_FLAGS = {
     'stone': WALL_BITS,
     'iron bars': WALL_BITS,
     'tree': [['treeLooted', 1, bool], ['treeSwarmReleased', 2, bool], ['wallNonDiggable', 8, bool], ['wallNonPassable', 16, bool]],
-    'secret door': [['wallMode', 7, same], ['doorState', 8, zeroAsNull(choicePairs([['locked', 8]]))], ['doorTrapped', 16, bool]],
+    'secret door': [['wallMode', 7, wallMode], ['doorState', 8, unmappedAsNull(choicePairs([['locked', 8]]))], ['doorTrapped', 16, bool]],
     'door': [['doorState', DOOR_STATE_MASK, doorState], ['doorTrapped', 16, bool]],
     'drawbridge up': [maskEnum('drawbridgeDirection', 3), maskEnum('drawbridgeSubstrate', 0x1c)],
-    'altar': [['altarAlignment', 7, zeroAsNull(alignMask)], ['altarShrine', 8, bool], ['altarSanctum', 16, bool]],
+    'altar': [['altarAlignment', 7, unmappedAsNull(alignMask)], ['altarShrine', 8, bool], ['altarSanctum', 16, bool]],
     'sink': [['sinkLootedPudding', 1, bool], ['sinkLootedDishwasher', 2, bool], ['sinkLootedRing', 4, bool]],
     'fountain': [['fountainLooted', 1, bool], ['fountainWarned', 2, bool]],
     'ladder': [maskEnum('ladderDirection', 3)],
@@ -44,9 +45,9 @@ const terrainFlags = {
         const cell = { terrain: key, terrainTransitionResidue: 0 };
         let modeledBits = 0;
         for (const [field, bitMask, codec] of rows) {
-            const encoded = codec.enc(flags & bitMask);
-            cell[field] = encoded;
-            if (encoded !== null && encoded !== undefined) modeledBits |= bitMask;
+            const exactMatch = codec.enc(flags & bitMask);
+            cell[field] = exactMatch;
+            if (exactMatch !== null && exactMatch !== undefined) modeledBits |= bitMask;
         }
         cell.terrainTransitionResidue = (flags & 31) & ~modeledBits;
         return cell;
@@ -82,7 +83,7 @@ export const TERRAIN_DEFAULTS = {
     altarSanctum: false,
 };
 
-export function savedTerrain(typ) {
+export function savedVaultCorridorTerrain(typ) {
     return {
         wireDefaults: TERRAIN_DEFAULTS,
         enc: owner => Object.fromEntries(Object.entries(terrainFlags.enc(owner[typ], owner.flags))
@@ -99,7 +100,7 @@ function orientation(key, horizontal) {
     const structural = TERRAIN_FLAGS[key] === WALL_FLAGS || /door|bars|drawbridge/.test(key);
     return key in TERRAIN_FLAGS && structural ? 'vertical' : null;
 }
-const neighborSearch = zeroAsNull(vocabulary.roomMembershipSearch);
+const neighborSearch = unmappedAsNull(vocabulary.roomMembershipSearch);
 export const mapCell = {
     enc: loc => {
         const cell = terrainFlags.enc(loc.typ, loc.flags | 0), key = cell.terrain;
@@ -128,7 +129,7 @@ export const mapCell = {
 // ── remembered and drawn glyphs ────────────────────────────────────────────
 // The port keeps a glyph as a descriptor {cls, cmap | otyp, corpsenm, female,
 // objpile | pm, kind | trap | level}; the wire names the same facts.
-const CORR = terrain.dec('corridor'), S_ENGROOM = 21, S_ENGRCORR = 24;
+const CORR = terrain.dec('corridor'), ROOM = 25, S_STONE_C = 0, S_ROOM_C = 19, S_ENGROOM = 21, S_ENGRCORR = 24, GLYPH_OBJ_OFF = 3448;
 const S_ALTAR = 33, FIRST_TRAP = 49, LAST_TRAP = 71, FIRST_OBJECT = 18;
 const trapKey = vocabulary.trap;
 /**
@@ -165,7 +166,7 @@ export const glyph = {
             // The remembered engraving symbol can outlive the square's current terrain.
             case 'engr': return { kind: 'terrain', symbol: mapSymbol.enc((desc.bwengr ?? (ctx.loc?.typ === CORR)) ? S_ENGRCORR : S_ENGROOM) };
             case 'cmap': {
-                const cmap = desc.cmap != null && desc.cmap >= 0 ? desc.cmap : desc.wallSymbol ? WALL_NAMES.indexOf(desc.wallSymbol) : (ctx.loc?.typ === NH.ROOM ? S_ROOM_C : S_STONE_C);
+                const cmap = desc.cmap != null && desc.cmap >= 0 ? desc.cmap : desc.wallSymbol ? WALL_NAMES.indexOf(desc.wallSymbol) : (ctx.loc?.typ === ROOM ? S_ROOM_C : S_STONE_C);
                 if (cmap >= FIRST_TRAP && cmap <= LAST_TRAP) return { kind: 'trap', trap: trapKey.enc(cmap - FIRST_TRAP + 1) };
                 return {
                     kind: 'terrain', symbol: mapSymbol.enc(cmap),
@@ -304,7 +305,7 @@ export const stairs = linked(record(fieldsOf(flag, {
     traversedByHero: "u_traversed",
 }), () => ({ tolev: {} })));
 export const HERO_TRACK = fields({
-    capacity: ["utrack.length", int],
+    capacity: ["utrack.length", derived(n => n ?? 100)],
     count: ["utcnt", int],
     nextIndex: ["utpnt", int],
     slots: ["utrack", listOf(point)],
@@ -430,7 +431,7 @@ export const shopDamage = linked(recordOf(int64, {
     createdMove: "when",
     repairCost: "cost",
     position: ["place", point],
-    originalTerrain: ["", savedTerrain('typ')],
+    originalTerrain: ["", savedVaultCorridorTerrain('typ')],
 }));
 export const LEVEL_MEMORY = fields({
     level: ["lev", levelId],

@@ -3,7 +3,6 @@ import { NH, game } from './runtime.js';
 import * as Display from './display.js';
 import * as Vision from './vision.js';
 import * as Glyphs from './glyphs.js';
-import { NO_COLOR } from './terminal.js';
 import { assign_graphics } from './symbols.js';
 import { reset_customsymbols } from './utf8map.js';
 import { _engr_map } from './mklev.js';
@@ -17,6 +16,7 @@ import { resumableCommandWork } from './livesnap_command_context.js';
 
 const { entries, assign } = Object;
 export const TTY_FIRST_X = 1;
+const COLNO = 80, ROWNO = 21, TERMINAL_ROWS = 24, NO_COLOR = 8;
 const TTY_FIELDS = [
     '_messageStarts', '_msg_semantics', '_ckptToplSlot', '_ckptToplHistoryLength', '_ckptToplMove',
     'bl_hilite_moves', '_goldLabelCache', '_hpbarPlain', '_hpbarTitleHl', '_ttyDismissMore',
@@ -144,7 +144,7 @@ export function presentationDocument(level, topline, history, ctx) {
     const { _botlPaintedMoves: paintedMoves, _glyphColorSlot: colorSlot } = game;
     return {
         format: 'nethack-livesnap-presentation-1', schemaVersion: 1, partId: 'presentation',
-        terminal: { columns: NH.COLNO, rows: NH.ROWNO + 3 },
+        terminal: { columns: COLNO, rows: TERMINAL_ROWS },
         messageWindow: {
             currentMessages: topline ? [topline] : [],
             requiresAcknowledgement: !!topline && (topline === standing || topline === game._recalledTopline),
@@ -275,7 +275,7 @@ export function restorePrivateTty(savedTty, history, historyLength, ctx) {
                 loc.disp_mon_pm = null; [loc.disp_mon_kind, loc.disp_mon_female] = monster;
                 if (paint) loc.disp_glyphmap_color = paint[1];
             }
-            if (painted) bufferedPaint.set(y * NH.COLNO + x, paint ?? bufferPaint(loc));
+            if (painted) bufferedPaint.set(y * COLNO + x, paint ?? bufferPaint(loc));
         }
     });
     const backdrops = new Map(tty.backdrops ?? []);

@@ -2,6 +2,7 @@
 // steed.js — Riding a steed (monster).
 // C ref: steed.c
 
+import * as NH from './const.js';
 import { game } from './gstate.js';
 import { YMonnam } from './do_name.js';
 import { impossible_sync as impossible } from './display.js';
@@ -10,7 +11,6 @@ import { MONS_NAMES, m_at as monster_at } from './uhitm.js';
 import { use_skill } from './weapon.js';
 import { isok, MON_FLOOR, W_SADDLE, P_RIDING, DISMOUNT_FELL,
          ARTICLE_YOUR, SUPPRESS_SADDLE, NON_PM } from './const.js';
-import * as NH from './const.js';
 import { PM_LONG_WORM, PM_LONG_WORM_TAIL } from './pm.generated.js';
 import { monPmname } from './makemon.js';
 import { which_armor } from './worn.js';

@@ -4,6 +4,8 @@
 //     when mlifesaver() finds no amulet; mondead() / xkilled() invoke `monster_killed`.
 //   - Livesnap derivation: adj_erinys(abuse) is called by js/livesnap.js importRecord().
 import { NH, ext, stateRoot } from './runtime.js';
+import { Flying, Levitation } from './do_wear.js';
+import { monkilled_dies } from './trap.js';
 import { discard_minvent, obj_nexto } from './mkobj.js';
 // mon.js — C ref: mon.c.
 import { obj_resists } from './zap.js';
@@ -20,7 +22,6 @@ import { mwelded } from './wield.js';
 import { flooreffects } from './do.js';
 import { ALLOW_ALL, ALLOW_BARS, ALLOW_DIG, ALLOW_M, ALLOW_MDISP, ALLOW_ROCK, ALLOW_SANCT, ALLOW_SSM, ALLOW_TM, ALLOW_TRAPS, ALLOW_U, ALLOW_WALL, ARTICLE_A, ARTICLE_NONE, ARTICLE_THE, ARTICLE_YOUR, BOLT_LIM, BUSTDOOR, COLNO, CORPSTAT_BURIED, CORPSTAT_FEMALE, CORPSTAT_INIT, CORPSTAT_MALE, CORPSTAT_NONE, CORPSTAT_SPE_VAL, DB_LAVA, DB_MOAT, DB_UNDER, DISMOUNT_GENERIC, DISPLACED, DRAWBRIDGE_UP, D_BROKEN, D_CLOSED, D_LOCKED, EXPL_FIERY, FIRE_RES, FLYING, FOUNTAIN, HATCH_EGG, HEADSTONE, INVIS, IRONBARS, IS_DOOR, IS_OBSTRUCTED, IS_TREE, IS_WATERWALL, In_endgame, Is_earthlevel, Is_juiblex_level, Is_rogue_level, Is_stronghold, Is_waterlevel, LAVAPOOL, LAVAWALL, LEVITATION, LOW_PM, LS_MONSTER, MAGICAL_BREATHING, M_AP_MONSTER, M_AP_NOTHING, M_AP_TYPMASK, HALLUC as MK_HALLUC, INVIS as MK_INVIS, TELEPAT as MK_TELEPAT, MOAT, MON_DETACH, MON_ENDGAME_FREE, MON_FLOOR, M_POISONGAS_BAD, M_POISONGAS_MINOR, M_POISONGAS_OK, NC_SHOW_MSG, NC_VIA_WAND_OR_SPELL, NO_NC_FLAGS, NEED_WEAPON, NOGARLIC, NOTONL, NO_WEAPON_WANTED, OPENDOOR, PLNMSG_GROWL, PLNMSG_HIDE_UNDER, POISON_RES, POOL, RLOC_NOMSG, ROOM, ROWNO, SHOPBASE, STONE, STONE_RES, STRAT_CLOSE, STRAT_WAITFORU, SUPPRESS_SADDLE, TAINT_AGE, TELEP_TRAP, TEMPLE, TRAPNUM, UNLOCKDOOR, Upolyd, WATER, W_AMUL, W_ARM, W_ARMG, W_ARMS, W_NONDIGGABLE, XKILL_NOMSG, engulfing_u, is_pit, ismnum, isok, u_at, MSLOW } from './const.js';
 import { bury_an_obj, is_pick } from './dig.js';
-import { Flying, Levitation } from './do_wear.js';
 import { unpunish } from './read.js';
 import { Deaf as Deaf_live, GLYPHCLS_INVIS, canseemon, canspotmon, newsym, sensemon, swallowed, unmap_object } from './display.js';
 import { You_feel, You_hear, You_see, pline, pline_mon } from './pline.js';
@@ -74,6 +75,7 @@ import { discover_object as lifesave_discover_object, objdescr_is } from './o_in
 import { The as The_rc, ansimpleoname, distant_name as distant_name_nc, doname as doname_nc, makeplural, vtense, xname } from './objnam.js';
 import { oname } from './do_name.js';
 import { is_quest_artifact, quest_info } from './questpgr.js';
+import { OC_WEIGHT } from './oc_weight.generated.js';
 import { impossible as lifecycle_impossible } from './pline.js';
 import { PM_SCORPIUS, PM_SCORPION, PM_AIR_ELEMENTAL, PM_ASMODEUS, PM_BABY_PURPLE_WORM, PM_BALROG, PM_BARBARIAN, PM_BLACK_UNICORN, PM_BLACK_UNICORN as PM_BLACK_UNICORN_MC, PM_CAVEMAN, PM_CHICKATRICE, PM_COCKATRICE, PM_DISPATER, PM_DWARF, PM_ELF, PM_FIRE_ELEMENTAL, PM_FLOATING_EYE, PM_FOG_CLOUD, PM_GELATINOUS_CUBE, PM_GIANT, PM_GNOME, PM_GRAY_DRAGON, PM_GRAY_OOZE as PM_GRAY_OOZE_MK, PM_GRAY_UNICORN, PM_GREEN_SLIME, PM_GREMLIN as PM_GREMLIN_ML, PM_GRID_BUG, PM_HEZROU, PM_HORNED_DEVIL, PM_HUMAN_WEREJACKAL, PM_HUMAN_WERERAT, PM_HUMAN_WEREWOLF, PM_IRON_GOLEM as PM_IRON_GOLEM_ML, PM_JELLYFISH, PM_KOBOLD, PM_LONG_WORM, PM_MAIL_DAEMON, PM_MANES, PM_MINOTAUR, PM_NEANDERTHAL, PM_NURSE, PM_ORC, PM_ORCUS, PM_OWLBEAR, PM_PONY, PM_PURPLE_WORM as PM_PURPLE_WORM_MK, PM_PYROLISK, PM_ROTHE, PM_SALAMANDER, PM_SHRIEKER, PM_STEAM_VORTEX, PM_VAMPIRE, PM_VAMPIRE_BAT, PM_VAMPIRE_LORD, PM_VIOLET_FUNGUS, PM_VLAD_THE_IMPALER, PM_VROCK, PM_WATCHMAN, PM_WATCH_CAPTAIN, PM_WEREJACKAL, PM_WERERAT, PM_WEREWOLF, PM_WHITE_UNICORN, PM_WHITE_UNICORN as PM_WHITE_UNICORN_MC, PM_WOLF, PM_YEENOGHU, PM_YELLOW_DRAGON as PM_YELLOW_DRAGON_MC } from './pm.generated.js';
 import { healup } from './potion.js';
@@ -5334,7 +5336,7 @@ import { PM_DEATH, PM_FLESH_GOLEM, PM_IRON_GOLEM, PM_LIZARD } from './pm.generat
 import { d } from './rnd.js'; // relocate-fns
 import { costly_spot } from './shk.js'; // relocate-fns
 import { dismount_steed } from './steed.js'; // relocate-fns
-import { monkilled_dies } from './trap.js'; // relocate-fns
+import { monkilled_trap } from './trap.js'; // relocate-fns
 import { AD_COLD, AD_DCAY, AD_DGST, AD_ELEC, AD_FIRE, AD_RUST, DEADMONSTER, M2_UNDEAD, MONS_MATTK, MZ_LARGE, NATTK_UH, POTION_CLASS, You_feel_uh, _LL_CONDUCT_UHITM, _ac_blind, _uh_dealloc_and_bump, _xk_hallu, completelyburns, completelyrots, completelyrusts, is_vampshifter_uh, sh_oc_bimanual } from './uhitm.js'; // relocate-fns
 import { wormgone } from './worm.js'; // relocate-fns
 import { mon_adjust_speed } from './worn.js'; // relocate-fns

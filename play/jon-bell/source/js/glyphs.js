@@ -1,14 +1,14 @@
 // glyphs.c — glyph cache and glyphmap management.
 // @ts-nocheck
 
-import { game } from './gstate.js';
 import { stateRoot, stateShared, copyGraph, IMMUTABLE } from './state.js';
+import { clr2colorname } from './coloratt.js';
+import { game } from './gstate.js';
 import { config_error_add } from './cfgfiles.js';
 import { gs, H_UTF8, SYM_PCHAR, SYM_OC, SYM_MON } from './const.js';
 import { glyphid_table, glyph_is_monster, glyph_to_mon, glyph_is_object, glyph_to_obj, glyph_to_explosion, NUM_OBJECTS, MON_MLET, GLYPH_OBJ_OFF, GLYPH_OBJ_PILETOP_OFF } from './display.js';
 import { LOADSYMS, customize_s_glyph_utf8, apply_pending_s_utf8 } from './symbols.js';
 import { rgbstr_to_int32 } from './coloratt.js';
-import { clr2colorname } from './coloratt.js';
 import { set_map_u, unicode_val, add_custom_urep_entry } from './utf8map.js'; // relocate-fns
 import { PRIMARYSET } from './const.js'; // relocate-fns
 import { primary_showsym } from './symbols.js'; // relocate-fns

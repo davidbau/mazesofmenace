@@ -2,13 +2,14 @@
 // Phase II Livesnap hook (FIELDS.md 11.3):
 //   - `oracle_keys()` gets/sets remaining oracle indices for `progress.remainingOracles`
 //     (called by js/livesnap.js `progressState()` and `importKnowledge()`).
+import { stateShared } from './state.js';
+import { says } from './shk.js';
 import { exercise } from './attrib.js';
 import { display_text_window, verbalize, SetVoice } from './cmd.js';
 import { A_WIS } from './const.js';
 import { rumor_file_open, rumor_rnd_line } from './display.js';
 import { is_fainted } from './eat.js';
 import { game } from './gstate.js';
-import { stateShared } from './state.js';
 import { BY_COOKIE, BY_ORACLE, BY_PAPER, _Blind_mk } from './mklev.js';
 import { impossible as lifecycle_impossible, pline } from './pline.js';
 import { rn2, rnd } from './rnd.js';
@@ -18,7 +19,6 @@ import { rumor_couldnt_open_file, rumor_fgets } from './display.js'; // relocate
 import { xcrypt } from './hacklib.js'; // relocate-fns
 import { yn_function } from './cmd.js';
 import { currency } from './invent.js';
-import { says } from './shk.js';
 import { record_achievement } from './insight.js'; // relocate-fns
 import { ACH_ORCL, ECMD_OK, ECMD_TIME } from './const.js'; // relocate-fns
 import { money_cnt } from './hack.js'; // relocate-fns

@@ -9,8 +9,6 @@ import { CQ_CANNED, ECMD_OK, HANDS_SYM, Has_contents, IS_ALTAR, ONAME, PICK_ONE,
 import { ia_checkfile } from './pager.js';
 import { _threeStatusLines, await_menu_key, docorner_blank_utf8_captures, docrt, flush_screen, force_more } from './display.js';
 import { call_ok, name_ok } from './do_name.js';
-import { some_mon_nam } from './do_name.js';
-import { find_mid } from './light.js';
 import { is_edible } from './eat.js';
 import { game } from './gstate.js';
 import { object_tough } from './o_init.js';
@@ -20,6 +18,8 @@ import { in_rooms as shk_in_rooms } from './hack.js';
 import { menu_heading_text } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
 import { NH, Is_container as _ia_is_container } from './runtime.js';
+import { some_mon_nam } from './do_name.js';
+import { find_mid } from './light.js';
 
 
 // C iactions.c:itemactions_pushkeys. Function-pointer arguments use the same

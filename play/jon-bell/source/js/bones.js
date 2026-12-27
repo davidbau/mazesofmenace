@@ -1,3 +1,6 @@
+import { NH, ext } from './runtime.js';
+import { yn_function } from './cmd.js';
+import { delete_contents } from './shk.js';
 import { forget_engravings, sanitize_engravings } from './engrave.js';
 import { obj_attach_mid, curse as curse_obj, free_omid, next_ident } from './mkobj.js';
 import { weight } from './weight.js';
@@ -40,7 +43,6 @@ import { weight } from './weight.js';
 import { rn2 } from './rnd.js';
 import { game, wizard } from './gstate.js';
 import { paranoid_query } from './cmd.js';
-import { yn_function } from './cmd.js';
 import { vfsReadFile, vfsWriteFile, vfsDeleteFile } from './storage.js';
 import { savelev } from './save.js';
 import { encode_save_graph, decode_save_graph } from './save_graph.js';
@@ -76,7 +78,6 @@ import { yyyymmddhhmmss } from './calendar.js';
 import { age_is_relative } from './timeout.js';
 import { permonstTemplate } from './makemon.js';
 import { safe_oname } from './do_name.js';
-import { NH, ext } from './runtime.js';
 
 /* monflag.h G_UNIQ — the geno bit unique_corpstat() tests (see resetobjs). */
 const G_UNIQ = 0x1000;
@@ -298,7 +299,6 @@ async function resetobjs(ochain, restore) {
  * bones.c:258; importing rather than re-deriving keeps one body, per the
  * two-real-bodies rule. */
 import { fix_shop_damage, goodfruit_fp as goodfruit, inside_shop, tended_shop } from './shk.js';
-import { delete_contents } from './shk.js';
 import { unleash_all } from './apply.js';
 import { create_bonesfile, delete_bonesfile, open_bonesfile } from './files.js'; // relocate-fns
 import { is_mines_prize, is_soko_prize } from './cmd.js';

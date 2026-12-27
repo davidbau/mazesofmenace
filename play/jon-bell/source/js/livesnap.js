@@ -182,7 +182,7 @@ function validateModules(savedSources, savedState, launchModules) {
 }
 
 const MAX_COMMAND_PARAMETER_LENGTH = 30;
-const CMD_PARAM = 0x4000;
+const CMD_PARAM = 0x4000, INTERNALCMD = 64, SUBROOM_BASE = 41, VISITED = 1, LFILE_EXISTS = 4, MV_KNOWS_EGG = 8;
 
 function validateCommandBindings(bindings) {
     const boundKeys = new Set();
@@ -194,7 +194,7 @@ function validateCommandBindings(bindings) {
         boundKeys.add(code);
         if (command === 'nothing' || spkeys_binds.some(binding => binding.name === command)) continue;
         const [, name, parameter] = /^([^()]+)(?:\((.+)\))?$/.exec(command) ?? [];
-        const entry = EXTCMDLIST.find(e => e.name === name && !(e.flags & NH.INTERNALCMD));
+        const entry = EXTCMDLIST.find(e => e.name === name && !(e.flags & INTERNALCMD));
         if (!entry || (!(entry.flags & CMD_PARAM) && parameter !== undefined) || parameter?.length > MAX_COMMAND_PARAMETER_LENGTH)
             refuse(`invalid command binding ${command}`);
     }
@@ -232,6 +232,7 @@ function entityAt(parts, ref, part = 'global') {
     return parts[C.refPart(ref, part)]?.entities[kind]?.[id];
 }
 
+const W_ARM = 1, W_ARMOR = 127, W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024, W_AMUL = 65536, W_SADDLE = 1048576, I_SPECIAL = 536870912;
 function validatePortableWornMasks(parts) {
     const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
     const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
@@ -252,14 +253,14 @@ function validatePortableWornMasks(parts) {
         checkSlots(hero.equipment, rules.heroEquipmentSlots, inventory, 'global');
         checkSlots(hero.punishment, rules.punishmentSlots, inventory, 'global');
     }
-    const aggregateMask = bits(rules.monsterAggregateFlags);
+    const monsterNonWeaponWornMask = BigInt(W_ARMOR | W_AMUL | W_SADDLE);
     for (const [part, body] of entries(parts)) {
         for (const object of values(body.entities?.objects ?? {}))
-            if (mask(object) & ~BigInt(rules.objectWornMask.allowedMask)) refuse('unknown worn bit');
+            if (mask(object) & ~545208191n) refuse('unknown worn bit');
         for (const monster of values(body.entities?.monsters ?? {})) {
             const inventory = (monster.inventory ?? []).map(id => body.entities.objects[id]);
             checkSlots({ primaryWeapon: monster.wielded }, { primaryWeapon: ['primary weapon'] }, inventory, part);
-            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & aggregateMask), 0n))
+            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & monsterNonWeaponWornMask), 0n))
                 refuse('monster worn aggregate differs');
         }
     }
@@ -316,7 +317,7 @@ export async function importPortableSave(record) {
     u.uprops[0] = { intrinsic: 0, extrinsic: 0, blocked: 0 };
     for (const [mask, slot] of worn) {
         const owner = u[slot];
-        if (owner && (mask & ~(NH.W_SWAPWEP | NH.W_QUIVER)) && !MKOBJ_OC_OPROP[owner.otyp] && (mask !== NH.W_WEP || owner.oclass === NH.WEAPON_CLASS || is_weptool(owner)))
+        if (owner && (mask & ~(W_SWAPWEP | W_QUIVER)) && !MKOBJ_OC_OPROP[owner.otyp] && (mask !== W_WEP || owner.oclass === NH.WEAPON_CLASS || is_weptool(owner)))
             u.uprops[0].extrinsic |= mask;
     }
     // derivations.json rebuilds on import: `adj_erinys`, `align_shift_cache`, `tux_penalty` (Monk
@@ -343,7 +344,7 @@ export async function importPortableSave(record) {
     // the current level leaves the store and becomes the level in play
     const current = ledger_no(u.uz), view = views.get(current);
     views.delete(current);
-    game.level_info[current].flags &= ~NH.LFILE_EXISTS;   // do.c:1651: a level is filed when it is left
+    game.level_info[current].flags &= ~LFILE_EXISTS;   // do.c:1651: a level is filed when it is left
     for (const stored of views.values()) stored.level.flags.stasis_until -= stored.omoves;   // save.c:570
     clear_level_structures();
     game.gx.xstart = game.gy.ystart = 0;    // mklev.c:1555 leaves the map origin zero; nhlobj.c:424 still reads it
@@ -356,7 +357,7 @@ export async function importPortableSave(record) {
     Worm.worms_rest_snapshot(view.worms);
     Region.regions_rest_snapshot(view.regions, 0, true);
     const activeMons = listNodes(game.fmon, 'nmon');
-    for (const mon of activeMons) if (levelWorm(mon)) await Worm.place_wsegs(mon, null);
+    for (const mon of activeMons) if (onLevelWormNumber(mon)) await Worm.place_wsegs(mon, null);
     iflags.purge_monsters = activeMons.filter(m => (m.mstate & NH.MON_DETACH) && m.mhp <= 0).length;
     game.pending_terrain_effects = activeMons.reduce((mask, m) => mask | (m.mstate & (NH.nonflyer_vs_liquid | NH.candrown_vs_liquid)), 0);
     restoreTimerQueueAndLightSourceOrder(parts, views, currentLevel, ctx);
@@ -539,7 +540,7 @@ function ownedEntities(ctx) {
 }
 const partLights = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
 
-const LEVEL_FIRST_X = 0;
+const COLNO = 80, ROWNO = 21, MAP_CELLS = 1680, LEVEL_FIRST_X = 0;
 
 // A column covers the entire map (80 × 21 cells), one value per y * width + x.
 // Compress whole columns only. Default cells inside a present column stay.
@@ -547,7 +548,7 @@ const LEVEL_FIRST_X = 0;
 // decomposed fields have no independent source. Empty object and
 // objectColor columns both use null, even for a colored remembered glyph.
 function compressMapColumns(level, ctx) {
-    const mapColumn = value => Array(NH.COLNO * NH.ROWNO).fill(value);
+    const mapColumn = value => Array(MAP_CELLS).fill(value);
     const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
     C.forEachCell(level.locations, LEVEL_FIRST_X, (loc, cellIndex) => {
         const cell = mapCell.enc(loc);
@@ -570,7 +571,7 @@ function compressMapColumns(level, ctx) {
     const presentInImport = level._livesnapDefaultColumnsPresentInImport;
     for (const f of presentInImport?.columns ?? []) columns[f] ??= mapColumn(columnDefault(f));
     return {
-        width: NH.COLNO, height: NH.ROWNO, cellOrder: 'row-major-yx', columns,
+        width: COLNO, height: ROWNO, cellOrder: 'row-major-yx', columns,
         memory: {
             ...mapEntries((presentInImport?.memory ?? []).filter(f => f !== 'rememberedGlyph'),
                 f => [f, mapColumn(columnDefault(f, 'cellMemoryColumns'))]),
@@ -585,7 +586,7 @@ const wallSet = uz => NH.In_mines(uz) ? 'Mines' : In_hell(uz) ? 'Gehennom' : NH.
     : NH.In_sokoban(uz) ? 'Sokoban' : 'main';
 
 // On the level chain a limbo worm carries a detached segment count.
-const levelWorm = mon => !(mon.mstate & NH.MON_MIGRATING) && mon.wormno;
+const onLevelWormNumber = mon => !(mon.mstate & NH.MON_MIGRATING) && mon.wormno;
 
 // For each chain keep the records keyed by id and the traversal order
 // separately. In particular piles and floorObjects link the same objects
@@ -596,7 +597,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     const ctx = { ...base, part, wallSet: wallSet(uz) };
     // The sentinel after the 40 main slots puts the first subroom at room:41.
     const rooms = [...level.rooms.slice(0, level.nroom), ...(level._subrooms ?? []).slice(0, level._nsubroom | 0)];
-    ctx.roomIds = new Map(rooms.map((record, i) => [record, `room:${i < level.nroom ? i : NH.SUBROOM_BASE + i - level.nroom}`]));
+    ctx.roomIds = new Map(rooms.map((record, i) => [record, `room:${i < level.nroom ? i : SUBROOM_BASE + i - level.nroom}`]));
     const roomRecords = rooms.map(record => ({ id: ctx.roomIds.get(record), ...levelRoom.enc(record, ctx) }));
     const stairs = stairChain.enc(view.stairs, ctx);
     const traps = listNodes(view.ftrap, 'ntrap').map(t => encode(TRAP, t, ctx));
@@ -606,7 +607,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         return encode(ENGRAVING, { ...engr, engr_x, engr_y }, ctx);
     });
     const worms = (view.worms?.wtails ?? []).flatMap((tail, n) => tail ? [{
-        id: `worm:${n}`, monster: C.monsterRef.enc(listNodes(view.fmon, 'nmon').find(m => levelWorm(m) === n), ctx),
+        id: `worm:${n}`, monster: C.monsterRef.enc(listNodes(view.fmon, 'nmon').find(m => onLevelWormNumber(m) === n), ctx),
         segments: listNodes(tail, 'nseg').map(seg => [seg.wx, seg.wy]), nextGrowthMove: int64.enc(view.worms.wgrowtime[n]),
     }] : []);
     const live = view.regions?.regions?.slice(0, view.regions.n_regions) ?? [];
@@ -676,7 +677,7 @@ function exportDungeonState(ctx) {
     const branchRecords = unchanged ? game._livesnapBranchKeys.map(id => branches.find(entry => entry.id === id)) : branches;
     const specialLevels = mapEntries(game._sp_levchn, (s, i) => [`special:${i + 1}`, encode(SPECIAL_LEVEL, s, ctx)]);
     const generated = new Set([...ctx.views.keys(),
-        ...keys(game.level_info ?? {}).filter(l => game.level_info[l].flags & NH.VISITED).map(Number),
+        ...keys(game.level_info ?? {}).filter(l => game.level_info[l].flags & VISITED).map(Number),
         ...(game._mapseen_entries ?? []).map(ledger_no)]);
     return {
         dungeons: mapEntries(game.dungeons, (d, dnum) => [C.dungeonName(dnum), {
@@ -691,7 +692,7 @@ function exportDungeonState(ctx) {
         specialLevels, specialLevelOrder: keys(specialLevels),
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: levelAddress.enc(C.ledgerLevel(ledger), ctx),
-            visited: !!(game.level_info?.[ledger]?.flags & NH.VISITED), partExists: ctx.views.has(ledger),
+            visited: !!(game.level_info?.[ledger]?.flags & VISITED), partExists: ctx.views.has(ledger),
             annotation: C.optionalText.enc(game._level_custom?.[levelKey(C.ledgerLevel(ledger))]),
         }]),
         ...encode(DUNGEON_META, game, ctx),
@@ -751,7 +752,7 @@ const progressTable = (types, fields) => ({
         const table = {};
         for (const [key, i] of types.all()) {
             const row = rows[key] ? decode(fields, {}, rows[key], ctx) : {};
-            if (eggs?.[key]) row.mvflags |= NH.MV_KNOWS_EGG;
+            if (eggs?.[key]) row.mvflags |= MV_KNOWS_EGG;
             if (values(row).some(Boolean)) table[i] = row;
         }
         return table;
@@ -759,7 +760,7 @@ const progressTable = (types, fields) => ({
 });
 const artifacts = progressTable(C.artifactKey, ARTIFACT);
 const vitality = progressTable(C.monsterKey, MONSTER_VITALITY);
-const eggKnowledge = vitals => mapEntries(C.monsterKey.all().filter(([, mndx]) => vitals?.[mndx]?.mvflags & NH.MV_KNOWS_EGG), ([key]) => [key, true]);
+const eggKnowledge = vitals => mapEntries(C.monsterKey.all().filter(([, mndx]) => vitals?.[mndx]?.mvflags & MV_KNOWS_EGG), ([key]) => [key, true]);
 /** The suspended ordinary game shares the active game's entity registry. */
 const suspendedRealGame = () => ({ ...game, u: copy_you(game.gg.gmst_ubak ?? game.u), invent: game.gg.gmst_invent,
     spl_book: game.gg.gmst_spl_book, context: { travel: false }, unweapon: false, youmonst: { cham: -1 } });
@@ -768,7 +769,7 @@ function exportTutorialState(ctx) {
     let suspension = null;
     if (gg.gmst_stored) {
         const parked = suspendedRealGame(), inv = listNodes(parked.invent, 'nobj');
-        const isEmbeddedSkin = o => (o.owornmask & (NH.W_ARM | NH.I_SPECIAL)) === (NH.W_ARM | NH.I_SPECIAL);
+        const isEmbeddedSkin = o => (o.owornmask & (W_ARM | I_SPECIAL)) === (W_ARM | I_SPECIAL);
         parked.u.uskin = inv.find(isEmbeddedSkin) ?? null;
         for (const [mask, slot] of worn)
             parked.u[slot] = inv.find(o => (o.owornmask & mask) && !(slot === 'uarm' && isEmbeddedSkin(o))) ?? null;
@@ -982,7 +983,7 @@ function restoreDungeonMetadata(ctx) {
     decode(DUNGEON_META, game, dungeon, ctx);
     quest_text_loaded(ctx.global.scriptState.data.questTextLoaded);
     const genLevels = values(dungeon.generatedLevels);
-    game.level_info = mapEntries(genLevels, l => [l.address.ledger, { flags: (l.visited && NH.VISITED) | (l.partExists && NH.LFILE_EXISTS) }]);
+    game.level_info = mapEntries(genLevels, l => [l.address.ledger, { flags: (l.visited && VISITED) | (l.partExists && LFILE_EXISTS) }]);
     game._mapseen_features = {};
     game._level_msrooms = {};
     game._level_custom = {};
@@ -1068,12 +1069,12 @@ function restoreLevelView(part, base) {
     };
     const rooms = part.roomOrder.map(id => assign(
         levelRoom.dec(part.rooms[id], ctx, null, ctx.room(id)), { roomnoidx: idNum(id) }));
-    const firstSubroom = rooms.findIndex(room => room.roomnoidx >= NH.SUBROOM_BASE);
+    const firstSubroom = rooms.findIndex(room => room.roomnoidx >= SUBROOM_BASE);
     level.nroom = firstSubroom < 0 ? rooms.length : firstSubroom;
     level.rooms = [...rooms.slice(0, level.nroom), { hx: -1 }];
     level._subrooms = [...rooms.slice(level.nroom), { hx: -1 }];
     level._nsubroom = rooms.length - level.nroom;
-    if (level._nsubroom) level._subrooms.forEach((record, i) => { level.rooms[NH.SUBROOM_BASE + i] = record; });
+    if (level._nsubroom) level._subrooms.forEach((record, i) => { level.rooms[SUBROOM_BASE + i] = record; });
     for (const record of rooms) record.nsubrooms = record.sbrooms.length;
     const described = part.extensions?.[MAP_DESCRIPTIONS]?.descriptions;
     if (described) level.mapdesc = mapEntries(described, ({ position, ...desc }) => [String(position), desc]);
@@ -1144,7 +1145,7 @@ function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
 // its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
 // list keeps the redraw.  Also called by `restoreLevelView()` with `x0 = 0, drawnGlyphs = null`.
 function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = Tty.TTY_FIRST_X) {
-    const colEntries = entries(columns), drawn = drawnGlyphs && new Map(drawnGlyphs.map(e => [e.y * NH.COLNO + e.x, e.glyph]));
+    const colEntries = entries(columns), drawn = drawnGlyphs && new Map(drawnGlyphs.map(e => [e.y * COLNO + e.x, e.glyph]));
     // mapCell.dec consumes these scalars immediately; reuse the row across cells.
     const cell = { terrain: 'stone' };
     C.forEachCell(level.locations, startX, (loc, cellIndex, x, y) => {

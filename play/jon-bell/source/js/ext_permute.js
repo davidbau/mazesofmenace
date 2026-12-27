@@ -14,7 +14,7 @@ import * as Vision from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { _engr_map, refile_engr_at } from './mklev.js';
 
-const EXCLUSION_PREFIX = 'n';
+const COLNO = 80, ROWNO = 21, DB_DIR = 3, EXCLUSION_PREFIX = 'n';
 const PORTCULLIS_OFFSET = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 const squaresOf = ({ x, y, width, height }) =>
     Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
@@ -43,10 +43,10 @@ function* structures() {
     }
     for (const worm of listNodes(game.fmon, 'nmon'))
         if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...Worm.worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
-    for (let x = 1; x < NH.COLNO; x++) for (let y = 0; y < NH.ROWNO; y++) {
+    for (let x = 1; x < COLNO; x++) for (let y = 0; y < ROWNO; y++) {
         const loc = level.at(x, y);
         if (NH.IS_DRAWBRIDGE(loc.typ))
-            yield ['split_drawbridge', [[x, y], add_xy([x, y], PORTCULLIS_OFFSET[loc.drawbridgemask & NH.DB_DIR])]];
+            yield ['split_drawbridge', [[x, y], add_xy([x, y], PORTCULLIS_OFFSET[loc.drawbridgemask & DB_DIR])]];
     }
 }
 
@@ -124,7 +124,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     // Creation and save/load must preserve the supplied rectangles intact.
     game.exclusion_zones = (game.exclusion_zones ?? []).flatMap(zone =>
         oneRowRuns(squaresWithin(zone).map(shift)).map(run => ({ ...zone, ...run })));
-    fix_wall_spines(1, 0, NH.COLNO - 1, NH.ROWNO - 1);
+    fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
     Display.set_wall_state();
     Vision.vision_reset();
     // The final cls() pages a pending message even without animation
@@ -156,8 +156,8 @@ const OPEN_GROUND = [Display.S_STONE_C, Display.S_ROOM_C, Display.S_DARKROOM_C, 
 function check_arguments(rectangles, order, options) {
     const validRectangles = Array.isArray(rectangles) && rectangles.length > 0
         && rectangles.every(r => exactKeys(r, 'height,width,x,y')
-            && intRange(r.width, 1, NH.COLNO) && intRange(r.height, 1, NH.ROWNO)
-            && intRange(r.x, 1, NH.COLNO - 1) && intRange(r.y, 0, NH.ROWNO - 1)
+            && intRange(r.width, 1, COLNO) && intRange(r.height, 1, ROWNO)
+            && intRange(r.x, 1, COLNO - 1) && intRange(r.y, 0, ROWNO - 1)
             && NH.isok(r.x + r.width - 1, r.y + r.height - 1)
             && r.width === rectangles[0].width && r.height === rectangles[0].height)
         && distinct(rectangles.flatMap(squaresOf).map(String));

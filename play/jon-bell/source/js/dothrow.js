@@ -1,4 +1,6 @@
 import { pline_more, msgtype_is_stop, ext } from './play.js';
+import { simpleonames } from './objnam.js';
+import { check_caitiff as checkKnightSamuraiConduct } from './uhitm.js';
 // dothrow.js — C ref: dothrow.c.
 import { nh_qsort } from './nhsort.js';
 import { stop_occupation } from './allmain.js';
@@ -13,7 +15,6 @@ import { drown } from './trap.js';
 import { ceiling, surface } from './dungeon.js';
 import { HEAD } from './const.js';
 import { Yname2 } from './objnam.js';
-import { simpleonames } from './objnam.js';
 import { dry_a_towel } from './weapon.js';
 import { align_gname } from './pray.js';
 import { doquiver_core, set_twoweap, setuqwep, setuswapwep, setuwep, welded, weldmsg } from './wield.js';
@@ -52,7 +53,6 @@ import { helpless, s_suffix, wakeup_attack } from './mhitm.js';
 import { Some_Monnam, x_monnam } from './do_name.js';
 import { seemimic } from './mon.js';
 import { hmon, passive_obj, shade_miss } from './uhitm.js';
-import { check_caitiff as checkKnightSamuraiConduct } from './uhitm.js';
 import { hits_bars_mu } from './mhitu.js';
 import { is_crackable as is_crackable_bo } from './mklev.js';
 import { add_to_minv, is_flammable, place_object } from './mkobj.js';

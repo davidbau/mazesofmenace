@@ -1,3 +1,6 @@
+import { says } from './shk.js';
+import { Deaf_mu, mhis_mon } from './mhitu.js';
+import { MS_ANIMAL } from './cmd.js';
 import { retouch_object_hero } from './display.js';
 // wield.js — C ref: wield.c.
 import { arti_speak, is_art } from './artifact.js';
@@ -26,9 +29,6 @@ import { CORPSE, humanoid, permonstTemplate, splitobj } from './makemon.js';
 import { unsplitobj } from './mkobj.js';
 import { clear_splitobjs, set_bknown } from './mkobj.js';
 import { inside_shop } from './shk.js';
-import { says } from './shk.js';
-import { Deaf_mu, mhis_mon } from './mhitu.js';
-import { MS_ANIMAL } from './cmd.js';
 
 
 import { The, Yobjnam2, simpleonames as _ia_simpleonames, Tobjnam as _objnam_Tobjnam, aobjnam, corpse_xname, doname, killer_xname, makeplural as makeplural_objnam, otense, vtense, yobjnam } from './objnam.js';

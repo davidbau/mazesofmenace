@@ -1,9 +1,9 @@
 {
   "fork": "jon-bell/teleport-contest-soln",
   "owner": "jon-bell",
-  "commit": "932ed50920001bc0ef8ddb16beb9665d9a7e4286",
-  "snapshotAt": "2026-12-27T01:23:32.110Z",
-  "sourceSha256": "45d9cc8f27f57a9033bc8e3b26b5ff35ca33bfbfb02e1247d7613f3e949cce6e",
+  "commit": "841b125bd1ae8b7ee3b14538478fa5ab3dddcfcb",
+  "snapshotAt": "2026-12-27T13:08:35.537Z",
+  "sourceSha256": "c566ac355e70e569fc381fc0a37cc23bf153303a4a6cd7103aeb02dd2abd6f0d",
   "sourcePaths": [
     "js",
     "package.json",

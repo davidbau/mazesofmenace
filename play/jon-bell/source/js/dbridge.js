@@ -10,6 +10,7 @@ import { Deaf as Deaf_real, Unaware as Unaware_real, canseemon, canspotmon, news
 import { flooreffects } from './do.js'; // relocate-fns
 import { done } from './end.js'; // relocate-fns
 import { del_engr_at } from './engrave.js'; // relocate-fns
+import { rloc_to as relocateWormHeadAndTail } from './teleport.js';
 import { scatter } from './explode.js'; // relocate-fns
 import { spoteffects } from './hack.js'; // relocate-fns
 import { sobj_at } from './invent.js'; // relocate-fns
@@ -25,7 +26,7 @@ import { PM_FIRE_ELEMENTAL, PM_LONG_WORM_TAIL, PM_SALAMANDER } from './pm.genera
 import { update_monster_region } from './region.js'; // relocate-fns
 import { rn2, rnd } from './rnd.js'; // relocate-fns
 import { place_monster } from './steed.js'; // relocate-fns
-import { enexto_out, rloc_to as relocateWormHeadAndTail, teleds } from './teleport.js';
+import { enexto_out, teleds } from './teleport.js';
 import { deltrap, t_at } from './trap.js'; // relocate-fns
 import { m_at, mon_nam } from './uhitm.js';
 import { monkilled, xkilled } from './mon.js';

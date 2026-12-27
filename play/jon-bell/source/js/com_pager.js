@@ -36,6 +36,9 @@ const ANSI_DEFAULT = 39;
 // C ref: nethack-c/src/role.c roles[] — [lgod, ngod, cgod] in role order.
 // Leading '_' indicates goddess (align_gtitle → "goddess").
 // Index order: Arc Bar Cav Hea Kni Mon Pri Rog Ran Sam Tou Val Wiz
+const ANSI_COLOR = [
+    90, 31, 32, 33, 34, 35, 36, 39, 39, 91, 92, 93, 94, 95, 96, 97,
+];
 const ROLE_GODS = [
     ['Quetzalcoatl', 'Camaxtli', 'Huhetotl'], // 0 Arc
     ['Mitra', 'Crom', 'Set'], // 1 Bar

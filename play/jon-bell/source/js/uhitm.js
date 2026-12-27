@@ -2,7 +2,6 @@
 //   - `cleave_clockwise()` exposes Cleaver sweep direction for js/livesnap_history.js
 //     `HISTORY.nextCleaverSweepDirection` (`moduleStatic()`) and `stateValue()`.
 //   - `ext.attack_refused()` checks `attack_monster` / `hero_attack_monster`.
-import { ext, stateValue } from './runtime.js';
 import { Your, pline_The, verbalize, pline_mon, You } from './pline.js';
 import { nh_delay_output } from './animframes.js';
 import { SR_DART, SR_BOW, SR_ELVEN_BOW, SR_ORCISH_BOW, SR_YUMI, SR_SLING, SR_CROSSBOW, SR_LUCKSTONE, SR_LOADSTONE, SR_FLINT, SR_BOULDER, SR_CORPSE, SR_EGG, SR_CREAM_PIE, SR_GEM_CLASS, SR_S_KOP, SR_NON_PM, SR_NO_WEAPON_WANTED, SR_W_ARMS, SR_W_WEP, SR_SILVER, SR_ART_SNICKERSNEE, SR_P_BOW, SR_P_SLING, SR_P_CROSSBOW, SR_M1_MINDLESS, SR_M1_ANIMAL, SR_M2_STRONG, SR_M2_ROCKTHROW, SR_M2_JEWELS, SR_rwep, SR_pwep, SR_arwep, SR_BIMANUAL, SH_DWARVISH_MATTOCK, SH_BATTLE_AXE, SH_AXE, SH_BULLWHIP, SH_CLUB, SH_PICK_AXE, SH_W_ARMG, SH_M2_GIANT, SH_NO_WEAPON_WANTED, SH_NEED_WEAPON, SH_NEED_HTH_WEAPON, SH_NEED_RANGED_WEAPON, SH_NEED_PICK_AXE, SH_NEED_AXE, SH_NEED_PICK_OR_AXE, SH_hwep, SH_BIMANUAL } from './weapon.js'; // weapon.c object-type tables
@@ -10,6 +9,7 @@ import { Mgender, hcolor } from './do_name.js';
 import { quest_monster_died } from './quest.js';
 import { find_mac } from './worn.js';
 import { artifact_exists } from './artifact.js';
+import { ext, stateValue } from './runtime.js';
 import { safe_oname } from './do_name.js';
 import { create_gas_cloud } from './region.js';
 import { xdir, ydir, A_CON, A_DEX, A_STR, A_WIS, HAND, M_ATTK_DEF_DIED, M_ATTK_HIT } from './const.js';
@@ -345,6 +345,7 @@ const POTION_CLASS = 8;         /* potion objects (objclass.h) */
 export const GEM_CLASS = 13;          /* gem/stone/orb objects */
 import { MZ_HUMAN } from './mon.js'; /* monflag.h MZ_HUMAN (== MZ_MEDIUM) */
 const M2_UNDEAD = 0x00000002;  /* monflag.h M2_UNDEAD — mondata.h is_undead(ptr) */
+const MONS_AC = [3,-1,3,3,4,-4,8,8,8,8,6,6,7,7,7,7,6,5,5,4,4,4,4,4,4,4,2,10,9,4,4,4,6,5,6,6,6,4,6,-10,2,-4,-2,10,10,5,10,10,5,0,7,6,2,7,2,5,8,8,8,10,10,10,6,8,7,7,7,9,9,9,10,10,10,10,10,10,5,10,3,0,0,7,0,4,2,6,5,5,7,7,6,6,0,0,3,3,4,3,3,3,6,2,2,2,5,4,0,2,2,2,2,2,5,5,5,6,9,-4,0,0,3,5,0,-4,-5,-6,8,7,6,6,4,3,2,2,2,2,2,2,2,2,2,2,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,3,2,2,2,2,9,9,9,9,9,7,7,10,10,4,10,0,0,6,4,3,3,3,-3,6,-2,10,10,10,10,0,-2,-4,-6,6,6,5,5,4,4,4,3,6,6,6,6,4,2,2,0,5,3,4,8,8,6,6,3,3,2,-10,8,3,3,5,2,2,4,2,0,4,-4,2,1,0,-6,5,4,0,-2,6,6,5,6,6,6,10,10,9,9,9,8,6,10,6,4,10,10,8,6,6,4,9,7,5,1,3,10,10,10,10,10,10,10,10,10,10,5,0,10,10,0,10,7,10,10,0,10,10,10,10,2,-8,0,-5,10,-4,0,-5,2,0,-6,0,-2,-1,-4,-1,-3,4,-2,-7,-5,-6,-3,-2,-5,-7,-8,-5,-5,-5,10,4,6,4,2,-1,-3,6,8,8,7,7,6,6,5,-1,0,10,10,10,10,10,10,10,10,10,10,10,10,10,0,0,0,0,0,0,7,0,0,0,10,0,0,-2,0,0,0,-1,-10,-2,10,0,0,2,0,10,10,10,10,10,10,10,10,10,10,10,10,10,10];
 /* Monster species names, indexed by PM_xxx constant value.
  * Generated from js/pm.generated.js: PM_FOO = N → MONS_NAMES[N] = "foo".
  * C ref: monsters.h NAM() macro — same order as C mons[] array.
@@ -6845,6 +6846,9 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
 
 
 /* uhitm.c:1071 hmon_hitmon_weapon — dispatch melee vs ranged */
+async function _hmon_hitmon_do_hit(hmd, mon, obj, u, uwep) {
+    await hmon_hitmon_do_hit(hmd, mon, obj, _hmon_hitmon_weapon, _hmon_hitmon_misc_obj);
+}
 async function _hmon_hitmon_weapon(hmd, mon, obj, u, uwep) {
     if (_is_launcher_hmon(obj)
         || (!hmd.thrown && (_is_missile_hmon(obj) || _is_ammo_hmon(obj)))
@@ -7309,6 +7313,9 @@ function sticks_dm(ptr) { return sticks(ptr); }
  * exactly as C does before any of the disqualifying checks. */
 const ART_OGRESMASHER = 16; /* artilist.h */
 
+const LEATHER = 7;
+const is_flimsy_dm = (otmp) => (MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) <= LEATHER
+    || (otmp.otyp | 0) === 78 ;
 export async function mhitm_knockback(magr, mdef, mattk, mhm, weapon_used) {
     const knockdistance = rn2(3) ? 1 : 2;
     let chance = 6;

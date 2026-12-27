@@ -1,4 +1,6 @@
 import { message_started, pline_more, menu_count_digit, ext, NH } from './play.js';
+import { reset_raw_mode } from './rawterm.js';
+import { OPTION_DEFINITIONS } from './options_data.js';
 // @ts-nocheck
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
@@ -46,7 +48,6 @@ import { getlin, menuitem_invert_test, choose_windows } from './windows.js';
 import { c_eos, mungspaces, fuzzymatch, str_end_is, lowc } from './hacklib.js';
 import { nh_sprintf, docorner_status_rows, docorner_blank_utf8_captures, _threeStatusLines } from './display.js';
 import { pline } from './pline.js';
-import { reset_raw_mode } from './rawterm.js';
 import { optfn_sortdiscoveries_set, get_sortdisco } from './o_init.js';
 // C options.c:6768 match_optname compares names case-insensitively; keep
 // the native storage field (for example, flags.goldX) from the matched row.
@@ -2345,7 +2346,6 @@ export async function handler_autopickup_exception(preserveStatus = false) {
 // "Other settings" names, then the epilog — and display_nhwindow()s it.
 // GENERALCMD, display channel only: no turn, no RNG.
 import { ALLOPT } from './optlist.js';
-import { OPTION_DEFINITIONS } from './options_data.js';
 import { get_configfile } from './cfgfiles.js';
 import { game } from './gstate.js';
 import { display_text_window } from './com_pager.js';
@@ -4532,10 +4532,10 @@ const perminv_modes = [
 /* C options.c:3115-3133 optfn_perminv_mode(get_val); `op` is null when
  * handler_perminv_mode() reports the mode it has just set. */
 const PERMINV_IN_USE = 8;
-export function perminv_mode_val(op) {
+export function perminv_mode_val(noteWhenOff) {
     const { iflags } = game, mode = iflags.perminv_mode | 0;
     const [, , description] = perminv_modes[mode];
-    if (!mode || iflags.perm_invent || !op) return description;
+    if (!mode || iflags.perm_invent || !noteWhenOff) return description;
     const shortened = mode === PERMINV_IN_USE
         ? description.replace(' currently', '') : description.replace(' inventory', ' invent');
     return shortened + " ('perm_invent' is Off)";
@@ -5663,7 +5663,7 @@ export function escapes(cp) {
 export function txt2key(txt) {
     let makemeta = false;
     // key2txt() writes meta-space with a significant trailing space.
-    if (txt === 'M- ') return 160;
+    if (txt === 'M- ') return M(' '.charCodeAt(0));
     txt = trimspaces(txt.split('\0', 1)[0]);
     if (!txt) return 0;
     if (!txt[1]) return at(txt, 0);

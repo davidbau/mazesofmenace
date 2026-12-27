@@ -4,6 +4,8 @@ import { S_HUMAN_MLET } from './const.js';
 // C ref: nethack-c/src/monmove.c
 // @ts-nocheck — js sibling imports.
 import ext from './ext.js';
+import { impossible } from './pline.js';
+import { mon_offmap } from './const.js';
 import { HALLUC, HALLUC_RES, PROT_FROM_SHAPE_CHANGERS } from "./const.js";
 import { stop_occupation } from './allmain.js';
 import { rn1, pushRngLogEntry } from './rng.js';
@@ -44,7 +46,6 @@ import { OBJ_FLOOR, OBJ_DELETED, is_pit, IS_STWALL, IS_TREE, Is_rogue_level, NEE
          /* maybe_spin_web (monmove.c:1267) */ IS_OBSTRUCTED, STAIRS, LADDER, IRONBARS, WEB, In_sokoban } from './const.js';
 import { newsym, canspotmon, canseemon, topl_force_break_now, capture_flushed_cells, flush_pending_messages, _topline_more_pending, _more_never_dismissed, sensemon, Unaware, swallowed, Deaf } from './display.js';
 import { pline, Norep, You_hear, You_see } from './pline.js';
-import { impossible } from './pline.js';
 import { cansee, vision_recalc, recalc_block_point, clear_path, couldsee } from './vision.js';
 import { could_reach_item, dmgtype, obj_extract_floor, distant_obj_name, Monnam_dm, finish_meating as finish_meating_real, obj_resists } from './dogmove.js';
 import { curr_mon_load, max_mon_load, can_carry } from './mon.js';
@@ -67,7 +68,6 @@ import { artifact_light } from './artifact.js';
  * cycle is fine, they are hoisted function declarations). */
 import { rloc } from './teleport.js';
 import { mnexto } from './mon.js';
-import { mon_offmap } from './const.js';
 import { RLOC_MSG, has_edog, SHOPBASE } from './const.js';
 import { y_monnam, YMonnam, Adjmonnam, Amonnam } from './do_name.js';
 import { wakeup } from './mon.js';

@@ -17,9 +17,9 @@
 // caller shares com_pager's C-derived geometry/map compositor; menustyle uses
 // it with the status clipping left by the dismissed full options window.
 // General multi-page overlay dismissal remains separate work.
+import * as Display from './display.js';
 import { game } from './gstate.js';
 import { overlay_flushed_cells } from './display.js';
-import * as Display from './display.js';
 import { PICK_ONE } from './const.js';
 import { nhgetch } from './input.js';
 /* C ref: wintty.c:1704 MENU_SEARCH → tty_getlin("Search for:", tmpbuf), and

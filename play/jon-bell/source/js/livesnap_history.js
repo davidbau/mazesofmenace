@@ -16,13 +16,13 @@ import { msgmv, set_msgmv } from './mon.js';
 const nullableInt64 = C.orNull(C.int64, null);
 const FARLOOK_GLYPH_TAG = /^[\x0e\x0f]([\s\S])\x0f/;
 const ENCODED_FARLOOK_GLYPH = /^([\x80-\xff]) {8}/;
-const MESSAGE_HISTORY_WRAP_COLS = 80;
+const MESSAGE_HISTORY_WRAP_COLS = 80, H_UTF8 = 5;
 
-function wrapRecallText(text, semantic = text, unwrapped = game._getlin_hist?.has(text)) {
+function wrapRecallText(text, semantic = text, wrap = !game._getlin_hist?.has(text)) {
     let wire = semantic.replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(Number(n)));
     const farlookGlyph = FARLOOK_GLYPH_TAG.exec(wire);
     if (farlookGlyph) wire = String.fromCharCode(0x80 | farlookGlyph[1].charCodeAt(0)) + wire.slice(farlookGlyph[0].length);
-    if (!unwrapped) {
+    if (wrap) {
         const rows = [], maxLineLen = MESSAGE_HISTORY_WRAP_COLS - 1;
         while (wire.length >= MESSAGE_HISTORY_WRAP_COLS) {
             let i = wire.lastIndexOf(' ', maxLineLen);
@@ -40,7 +40,7 @@ function wrapRecallText(text, semantic = text, unwrapped = game._getlin_hist?.ha
 function decodeRecallText(wire) {
     if (wire?.bytes != null) return wire.bytes;
     const farlookGlyph = ENCODED_FARLOOK_GLYPH.exec(wire ?? '');
-    const isUtf8Symset = game.gs?.symset?.[game.gc?.currentgraphics ?? 0]?.handling === 5;
+    const isUtf8Symset = game.gs?.symset?.[game.gc?.currentgraphics ?? 0]?.handling === H_UTF8;
     if (!farlookGlyph || isUtf8Symset) return C.nativeText.dec(wire);
     const tag = Display.dec_mode() ? '\x0e' : '\x0f';
     const ch = String.fromCharCode(farlookGlyph[1].charCodeAt(0) & 0x7f);
@@ -106,7 +106,7 @@ export const HISTORY = C.fields({
     lastCannibalismCheckMove: ["", C.moduleVariable(cannibal_check_move, C.int64), "0"],
     lastMentionedDecor: ["iflags.prev_decor", C.vocabulary.terrain, "stone"],
     gameLog: ["gamelog", gameLog, []],
-    wishHistory: ["", C.moduleVariable(wish_history_list, C.listOf(C.nativeText)), []],
+    wishHistory: ["", C.moduleVariable(s => wish_history_list(s)?.slice(0, 20), C.listOf(C.nativeText)), []],
 });
 
 export function restoreMessageHistory(history, messageWindow, checkpointDisplaced) {
@@ -128,10 +128,10 @@ export function restoreMessageHistory(history, messageWindow, checkpointDisplace
     if (pendingMessage) lines.push(pendingMessage);
     // Hard wrapping is keyed by text. Flattening a newline onto a verbatim
     // long line would give both entries the same recall and export behavior.
-    const longLines = new Set([...checkpointCopied ? [savedMessages[0]] : [], ...lines].map(l => l.text).filter(t => Display._topl_visualLen(t) >= 80));
+    const longLines = new Set([...checkpointCopied ? [savedMessages[0]] : [], ...lines].map(l => l.text).filter(t => Display._topl_visualLen(t) >= MESSAGE_HISTORY_WRAP_COLS));
     const unwrap = s => {
         const flat = s.replace(/\n/g, ' ');
-        return !longLines.has(flat) && String(wrapRecallText(flat, flat, false)) === String(wrapRecallText(s, s, true)) ? flat : s;
+        return !longLines.has(flat) && String(wrapRecallText(flat, flat, true)) === String(wrapRecallText(s, s, false)) ? flat : s;
     };
     Object.assign(game, {
         _ckptToplSlot: checkpointCopied ? unwrap(savedMessages[0].text) : null,

@@ -3,6 +3,7 @@ import { change_luck } from './attrib.js';
 
 import { game } from './gstate.js';
 import { copyGraph } from './state.js';
+import { regions_copy_snapshot } from './region.js';
 import { getnow } from './calendar.js';
 import { yyyymmddhhmmss } from './calendar.js';
 import { pline, There } from './pline.js';
@@ -16,12 +17,11 @@ import { maxledgerno } from './dungeon.js';
 import { dmonsfree } from './mon.js';
 import { forget_temple_entry } from './priest.js';
 import { regions_save_snapshot } from './region.js';
-import { regions_copy_snapshot } from './region.js';
 import { worms_save_snapshot } from './worm.js';
 import { object_runtime_save_snapshot } from './o_init.js';
 import { bubbles_save_snapshot, bubbles_clear_level, bubbles_copy_snapshot } from './mkmaze.js';
 import { save_timers_level, restore_timer_order } from './timeout.js';
-import { vfsWriteFile, vfsReadFile } from './storage.js';
+import { vfsWriteFile, vfsReadFile, vfsListFiles } from './storage.js';
 import { force_more_pages, _topl_more_pages, _topl_joins_snapshot } from './display.js';
 /* The save-file error path terminates through the shared end-game machinery;
  * keep this import aliased because save.js is also reached by bones.js. */

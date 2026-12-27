@@ -2,6 +2,9 @@
 //   - `wish_history_list()` exposes wish history for js/livesnap_fields.js `HISTORY.wishHistory` (`held()`).
 //   - `ext.attack_refused()` checks `attack_monster`/`hero_attack_monster`; `ext.door()` wraps door lines.
 import { pline_started, NH, ext, stateRoot } from './play.js';
+import { OC_NAME } from './oc_name_data.js';
+import { copy_mextra } from './mon.js';
+import { YMonnam, noit_mon_nam } from './do_name.js';
 import { msgtype_type } from './options.js';
 import { nh_delay_output } from './animframes.js';
 import { fixup_oil, get_mtraits, free_omid, free_omonst, recreate_pile_at, replace_object, stone_object_type, stone_furniture_type, corpse_revive_type } from './mkobj.js';
@@ -10,7 +13,6 @@ import { sp_levchn_lookup, pline_mon } from './mklev.js';
 import { add_to_minv, set_corpsenm } from './mkobj.js';
 import { neweshk } from './shknam.js';
 import { dead_species, restore_cham, mongone, can_be_hatched } from './mon.js';
-import { copy_mextra } from './mon.js';
 import { monhp_per_lvl, container_weight, emits_light } from './makemon.js';
 import { dmgtype_fromattack } from './mondata.js';
 import { mcureblindness } from './muse.js';
@@ -108,7 +110,6 @@ import { NO_COLOR } from './terminal.js';
 import { flush_screen, newsym, feel_newsym, canspotmon, canseemon, _topl_joins_snapshot, _topline_more_pending, _defer_until_more_dismissed, tmp_at, zapdir_to_glyph, map_invisible, unmap_invisible, DISP_BEAM, DISP_CHANGE, DISP_END, DISP_FLASH, newsym_force, _topl_merge_result, shieldeff as shieldeff_real, explode_shield_effect, Deaf as _live_deaf_reading } from './display.js';
 import { pline, Norep } from './pline.js';
 import { topl_park_cursor, _topl_stash_result, flush_pending_messages, _more_never_dismissed } from './display.js';
-import { OC_NAME } from './oc_name_data.js';
 import { see_monsters, force_more, GLYPHCLS_INVIS, Unaware } from './display.js';
 import { Sting_effects } from './artifact.js';
 import { bot } from './botl.js';
@@ -237,7 +238,7 @@ import { DEAF, INVULNERABLE, PLNMSG_CAUGHT_IN_EXPLOSION, PLNMSG_TOWER_OF_FLAME,
          M_SEEN_COLD, M_SEEN_SLEEP, M_SEEN_DISINT, M_SEEN_ELEC, M_SEEN_REFL, LOST_EXPLODING,
          HALF_SPDAM } from './const.js';
 import { upstart } from './hacklib.js';
-import { YMonnam, noit_mon_nam } from './do_name.js';
+import { noname_monnam } from './do_name.js';
 import { ARTICLE_THE } from './const.js';
 import { cxname_singular } from './objnam.js';
 import { bare_artifactname, ansimpleoname } from './objnam.js';
@@ -1392,7 +1393,7 @@ export async function revive(corpse, by_hero) {
         }
         free_omid(corpse);
     }
-    if (use_corpse_name && has_oname(corpse) && !(mon.data.geno & 0x1000 /* G_UNIQ */))
+    if (use_corpse_name && has_oname(corpse) && !(mon.data.geno & G_UNIQ))
         mon = christen_monst(mon, ONAME(corpse));
     if (corpse.oeaten) mon.mhp = eaten_stat(mon.mhp, corpse);
     mon.mrevived = 1;

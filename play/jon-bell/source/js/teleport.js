@@ -2,6 +2,7 @@
 // teleport.c — collect_coords, enexto_core (C ref: teleport.c:86-275, 578-713).
 // @ts-nocheck — js sibling imports.
 import { NH, ext } from './runtime.js';
+import { find_level } from './dungeon.js';
 import { BOULDER } from './const.js';
 import { pushRngLogEntry } from './rng.js';
 import { rn2, rnd } from './rnd.js';
@@ -11,7 +12,6 @@ import { db_under_typ } from './dbridge.js';
 /* C ref: dungeon.c on_level/In_tutorial — domagicportal's landed-from-another-
  * portal check and its tutorial-exit arm. */
 import { on_level, In_tutorial, assign_level } from './dungeon.js';
-import { find_level } from './dungeon.js';
 import { ledger_no } from './dungeon.js';
 /* C ref: potion.c:106 make_stunned — domagicportal's dizzy-on-arrival stun. */
 import { make_stunned } from './potion.js';

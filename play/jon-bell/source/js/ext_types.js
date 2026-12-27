@@ -42,17 +42,16 @@
 //     importPortableSave() decodes monster/artifact keys (livesnap_codecs.js).
 import corpsePack from './eat_corpse_data.json' with { type: 'json' };
 // Load constants via runtime before terminal enters the state import cycle.
-import { NH, types, emptyTypes, invalid, distinct, intRange, isString } from './runtime.js';
-import { NO_COLOR } from './terminal.js';
+import { types, emptyTypes, invalid, distinct, intRange, isString } from './runtime.js';
 import { colornames } from './coloratt.js';
 import { mstrength, MONS_AC } from './mondata.js';
-import { NUMMONS, MONS, MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MATTK, MONS_MSOUND, MONS_PMNAMES, MONS_MCONVEYS } from './makemon.js';
+import { MONS, MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MATTK, MONS_MSOUND, MONS_PMNAMES, MONS_MCONVEYS } from './makemon.js';
 import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN, OC_NAME, MKOBJ_OC_CLASS, OC_COST } from './objnam.js';
 import './artifact.js';
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 
-const NROFARTIFACTS = ARTILIST.length;
+const NUM_OBJECTS = 481, NUMMONS = 383, NROFARTIFACTS = 33, NATTK = 6, NO_COLOR = 8;
 
 // The spec words of API.md, in the order of the C enums they name.
 const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7, spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
@@ -66,7 +65,7 @@ const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk
     hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
 export const MATERIAL_NAMES = registry.enums.material.map((m) => m.key);
 const MATERIAL = Object.fromEntries(MATERIAL_NAMES.map((k, i) => [k, i]));
-const BALL_CLASS = 15, CHAIN_CLASS = 16, VENOM_CLASS = 17;   // objclass.h
+const SPBOOK_CLASS = 10, COIN_CLASS = 12, BALL_CLASS = 15, CHAIN_CLASS = 16, VENOM_CLASS = 17;   // objclass.h
 // C bitmasks (monflag.h) and tuple indexes inside makemon_mons.json rows.
 // DIET occupies the top 3 bits of mflags1 (0xe0000000), so writes use `>>> 0`.
 const G_UNIQ = 0x1000, G_NOGEN = 0x0200, G_GENO = 0x0020, G_NOCORPSE = 0x0010;
@@ -85,14 +84,14 @@ const MODULE_SPEC_LIMITS = {
 };
 const inSpecLimits = (spec, kind) => Object.entries(MODULE_SPEC_LIMITS[kind]).every(([field, [low, high]]) =>
     spec[field] === undefined || intRange(spec[field], low, high));
-const REFUSED_OBJECT_CLASSES = [NH.COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS];
+const REFUSED_OBJECT_CLASSES = [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS];
 
 function object_type(spec) {
     const like = find_objtype(spec.like, 0) || unknownName(spec.like, 'object');
     const oclass = MKOBJ_OC_CLASS[like];
     const defaultName = spec.id.slice(spec.id.indexOf(':') + 1).replaceAll('_', ' ');
     const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultName };
-    const refusedSpellbookLike = oclass === NH.SPBOOK_CLASS && spec.like !== 'novel';
+    const refusedSpellbookLike = oclass === SPBOOK_CLASS && spec.like !== 'novel';
     if (refusedSpellbookLike || REFUSED_OBJECT_CLASSES.includes(oclass))
         invalid(`${spec.id} may not be like ${spec.like}`);
     type.isBoxContainer = ['large box', 'chest'].includes(spec.like);
@@ -163,9 +162,9 @@ function monster_type(spec) {
     if (spec.sound !== undefined) type.sound = named(SOUND, spec.sound, 'sound');
     if (spec.color !== undefined) type.mcolor = color_of(spec.color);
     const none = { aatyp: 0, adtyp: 0, damn: 0, damd: 0 };
-    if (attacks !== undefined && (!Array.isArray(attacks) || attacks.length > NH.NATTK))
+    if (attacks !== undefined && (!Array.isArray(attacks) || attacks.length > NATTK))
         invalid(`${spec.id} has too many attacks`);
-    type.mattk = !attacks ? MONS_MATTK[like] : Array.from({ length: NH.NATTK }, (unused, slot) => {
+    type.mattk = !attacks ? MONS_MATTK[like] : Array.from({ length: NATTK }, (unused, slot) => {
         const attack = attacks[slot];
         if (attack && (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100)))
             invalid(`${spec.id} has an attack out of range`);
@@ -220,7 +219,7 @@ export function ext_build_types(loaded) {
                 }
             };
             addAll(objects, (id) => types.objects[id], (s) => {
-                types.objects[s.id] = { ...object_type(s), otyp: MKOBJ_OC_CLASS.length + Object.keys(types.objects).length };
+                types.objects[s.id] = { ...object_type(s), otyp: NUM_OBJECTS + Object.keys(types.objects).length };
             });
             addAll(monsters, monster_named, (s) => {
                 const mndx = MONS.length, type = { ...monster_type(s), mndx };

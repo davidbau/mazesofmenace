@@ -15,6 +15,9 @@ import {
 //     `ext.obj(obj)?.holds === false` and use `Is_box`/`Is_container`.
 import { _IA_EXPENSIVE_CAMERA_OTYP } from './const.js';
 import * as Undo from './undo.js';
+import { o_on, mark_corpse_pairs, doname_for_list, menu_symbol } from './invent.js';
+import { tty_menu_text, show_obj_syms, menu_heads_tagged } from './tty_menu.js';
+import { erosion_words } from './objnam.js';
 import { encumber_msg } from './pickup.js';
 export { _interesting_to_discover, _disco_typename, _disco_append_price_quote, _sortloot_classify, OCLASS_NAME, INV_ORDER };
 import { finish_quest, MS_NEMESIS } from './quest.js';
@@ -24,7 +27,6 @@ import { DEFAULT_MENU_CMDS, glyph_matches_monster_at, glyph_matches_hero_at, men
 import { glow_color, glow_verb } from './artifact.js';
 import { pline_The, There as There_real, You_cant as You_cant_real, Your as Your_real, verbalize as verbalize_real, pline_The as pline_The_real, You_cant, Your, verbalize } from './pline.js';
 import { delobj, assigninvlet } from './invent.js';
-import { o_on, mark_corpse_pairs, doname_for_list, menu_symbol } from './invent.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { unpunish as unpunish_invent } from './read.js';
 import { noveltitle, bogusmon, Mgender, Monnam } from './do_name.js';
@@ -181,7 +183,7 @@ import { exit_nhwindows } from './rawterm.js';
 import { ROLE_RANKS, rank_of_roleidx, role_index_by_name } from './rank_data.js';
 import { qt_pager, com_pager, find_quest_artifact, ldrname, bind_cmdmod } from './questpgr.js';
 import { checkfile_lookup, dbase_entry_lines, checkfile_entries } from './data_base.js';
-import './pager.js';
+import { ia_checkfile } from './pager.js';
 import { howmonseen } from './vision.js';
 import { collectScreenDescriptionClasses } from './display.js';
 import { pager_warning_classes } from './display.js';
@@ -397,7 +399,7 @@ import { Yobjnam2, objName as _objName_full, thesimpleoname } from './objnam.js'
 import { dec_mode, generic_symset, see_monsters, see_objects, see_traps } from './display.js';
 import { Norep as _Norep } from './pline.js';
 import { PICK_NONE, PICK_ONE, PICK_ANY } from './const.js';
-import { TtyMenu, tty_menu_text, menu_heading_text, show_obj_syms, menu_heads_tagged } from './tty_menu.js';
+import { TtyMenu, menu_heading_text, menu_heading_attr_text } from './tty_menu.js';
 import { prepare_discoveries, get_sortdisco, discovery_line, disco_output_sorted, discovery_entries, discovery_special_rows, show_special_discoveries, discovery_class_title } from './o_init.js';
 import { def_oc_syms_chars, def_char_to_objclass, MAXOCLASSES } from './drawing.js';
 import { SYM_BOULDER } from './const.js';
@@ -432,7 +434,7 @@ import { Tobjnam, Tobjnam as _objnam_Tobjnam, The as _objnam_The } from './objna
 import { arti_light_radius, light_sources_list } from './light.js';
 import { maybe_adjust_light } from './mkobj.js';
 import { obj_is_burning } from './light.js';
-import { erosion_words } from './objnam.js';
+import { is_flammable } from './mkobj.js';
 import { MKOBJ_SVB_BASES } from './mkobj_data.js';
 import { the as _the_objnam } from './objnam.js';
 /* itemactions (iactions.c) formats its title with the(cxname(otmp)) and four of
@@ -3376,6 +3378,10 @@ const _LD_LARGE_BOX = 214, _LD_CHEST = 215, _LD_ICE_BOX = 216,
       _LD_SPE_FIREBALL = 368, _LD_SPE_BOOK_OF_THE_DEAD = 409,
       _LD_FIRE_HORN = 251, _LD_WAN_FIRE = 430, _LD_STATUE = 476;
 const _LD_OBJ_INVENT = 3;
+function _ld_Is_container(o) {
+    const t = o.otyp | 0;
+    return t >= _LD_LARGE_BOX && t <= _LD_BAG_OF_TRICKS;
+}
 function _ld_carried(o) { return (o.where | 0) === _LD_OBJ_INVENT; }
 /* C zap.c:5778-5787 destroy_strings[][3] = {singular, plural, killer_reason}.
  * fire_damage uses dindx 1 (boiling potion), 2 (exploding potion / POT_OIL),

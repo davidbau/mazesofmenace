@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { is_flimsy } from './do_wear.js';
 import { There, pline_The } from './pline.js';
 // polyself.c — hero polymorph (poly_self / polyself / polymon / newman / set_uasmon).
 // C ref: nethack-c/src/polyself.c
@@ -44,7 +45,6 @@ import { newhp, newpw } from './exper.js';
 import {
     find_ac, donning, encumber_msg, Shield_off, Armor_gone, Boots_off, Blindf_off, Cloak_off, Gloves_off, Helmet_off, worn_invent_obj, cancel_don,
 } from './do_wear.js';
-import { is_flimsy } from './do_wear.js';
 import { could_twoweap, yname, You_cant, youhiding_enlightenment } from './cmd.js';
 import { useup } from './invent.js';
 import { surface, ceiling } from './dungeon.js';

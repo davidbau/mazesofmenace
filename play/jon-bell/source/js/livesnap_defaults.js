@@ -38,7 +38,7 @@ export const COLUMN_DEFAULTS = {
 // In this schema every reference goes straight to a local definition.
 // Sibling annotations describe defaults and target kinds, never the shape.
 // schemaProperties reads x-livesnap-default from the original property before this lookup.
-const resolveRef = node => node?.$ref ? schemaDefs[node.$ref.slice(8)] : node;
+const resolveRef = node => node?.$ref ? schemaDefs[node.$ref.slice('#/$defs/'.length)] : node;
 const jsonValueType = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
 const EMPTY_PROPS = {}, propertyRows = new WeakMap();
 function schemaProperties(props) {

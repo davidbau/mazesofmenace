@@ -1,4 +1,5 @@
 import { Is_container, own_object_hook, stateRoot } from './runtime.js';
+import { mark_corpse_pairs, doname_for_list, show_obj_syms } from './invent.js';
 import { sortloot_objs, SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK } from './cmd.js';
 import { body_part } from './polyself.js';
 // @ts-nocheck
@@ -42,7 +43,6 @@ const COIN_CLASS = 12; /* objclass.h COIN_CLASS — gold */
 import { strncmpi, upstart } from './hacklib.js';
 import { game } from './gstate.js';
 import { update_inventory } from './invent.js';
-import { mark_corpse_pairs, doname_for_list, menu_heading_text, show_obj_syms } from './invent.js';
 import { chest_trap } from './trap.js';
 import { nomul } from './hack.js';
 import { obj_to_glyph, flush_screen, force_more, canspotmon, docorner_blank_utf8_captures, docrt, status_r1_menu_docrt, DEFAULT_MENU_CMDS, _threeStatusLines, menu_item_marker } from './display.js';
@@ -52,6 +52,7 @@ import { impossible } from './pline.js';
 import { topl_force_break_now, flush_pending_messages } from './display.js';
 import { build_window_screen, tty_window_offx, menu_search_getlin, display_text_window } from './com_pager.js';
 import { pmatchi } from './strutil.js';
+import { menu_heading_text, ATR_NONE } from './tty_menu.js';
 import { menucolor_row, menucolor_text } from './coloratt.js';
 import { menuitem_invert_test } from './windows.js';
 import { nhgetch } from './input.js';

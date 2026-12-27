@@ -2,6 +2,7 @@
 // caller-local diagnostic stubs are not silently enabled across the game.
 import { game } from './gstate.js';
 import ext from './ext.js';
+import { panic } from './dog.js';
 import { BUFSZ, DEVTEAM_EMAIL, PLINE_NOREPEAT, DUMPLOG_MSG_COUNT } from './const.js';
 import { nh_sprintf } from './display.js';
 import { paniclog } from './files.js';
@@ -14,7 +15,6 @@ import { ENV } from './hostenv.js'; // relocate-fns
 import { is_youmonst } from './mhitm.js'; // relocate-fns
 import { pushRngLogEntry } from './rng.js'; // relocate-fns
 import { raw_print } from './rawterm.js';
-import { panic } from './dog.js';
 
 // C pline.c:22-60: this ring is independent of the tty's joined history and
 // contains even messages later hidden by MSGTYPE or Norep.

@@ -14,6 +14,8 @@
 // RNG parity is the #1 correctness signal (Cardinal Rule 2).  Every rn2/rnd
 // call in this file must match C's sp_lev.c in order and argument.
 import { ext, stateRoot } from './runtime.js';
+import { engravings_list } from './mklev.js';
+import { isCoreNovel } from './objnam.js';
 import { game } from './gstate.js';
 import { okdoor } from './mklev.js';
 import { Can_dig_down } from './dungeon.js';
@@ -34,7 +36,6 @@ import { u_on_newpos } from './dungeon.js';
 import { newcham } from './mon.js';
 import { flip_worm_segs_vertical, flip_worm_segs_horizontal, worm_seg_swap, wormgone } from './worm.js';
 import { mktrap, resists_ston, refile_engr_at, count_level_features, makecorridors, mkstairs, add_room, topologize, occupied } from './mklev.js';
-import { engravings_list } from './mklev.js';
 import { mksobj_at, mkobj_at, mksobj, mk_tt_object, mkcorpstat, set_corpsenm } from './mkobj.js';
 import { makemon, BOULDER } from './makemon.js';
 import { del_engr_at, engr_at, make_engr_at } from './engrave.js';
@@ -78,7 +79,7 @@ import { m_dowear } from './worn.js';
 import { pick_vibrasquare_location, place_lregion } from './mkmaze.js';
 import { mergable } from './invent.js';
 import { on_level, describe_level_buf } from './dungeon.js';
-import { isCoreNovel, simpleonames } from './objnam.js';
+import { simpleonames } from './objnam.js';
 import { m_at } from './uhitm.js';
 import { monmightthrowwep } from './weapon.js';
 import { christen_monst } from './mhitm.js';

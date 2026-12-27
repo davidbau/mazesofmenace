@@ -1,4 +1,5 @@
 import { Display, ext } from './play.js';
+import { cmdq_answer } from './cmd.js';
 // @ts-nocheck
 // lock.js — Door and lock operations.
 // C ref: nethack-c-v5/upstream/src/lock.c.
@@ -38,7 +39,6 @@ import { canspotmon, map_invisible, display_glyph_number } from './display.js';
 import { update_mapseen_for } from './dungeon.js';
 import { s_suffix } from './hacklib.js';
 import { Some_Monnam } from './do_name.js';
-import { cmdq_answer } from './cmd.js';
 import { set_occupation, confdir, movecmd, cmdq_pop, cmdq_clear, cmdq_add_key, redraw_cmd, dxdy_moveok, xytodir, readchar, show_direction_keys } from './cmd.js';
 import { getpos } from './getpos.js';
 import { useup } from './invent.js';
@@ -566,6 +566,7 @@ function _an(str) {
  * tty_yn_function writes "<query> [ynq] (q)" to the topline, parks the cursor
  * one column past the prompt, then reads one key (lowercased).  Mirrors the
  * y_n helper in potion.js but with the [ynq] response set and 'q' default. */
+function _yname(pick) { return yname(pick); }
 async function _ynq(query) {
     const g = game;
     /* C cmd.c:5496-5508 — ynq() passes addcmdq=TRUE: a queued CMDQ_KEY (e.g.

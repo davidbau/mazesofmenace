@@ -31,7 +31,7 @@ function prizeType(prefix, oid = prefix + '_oid') {
 /** lock.c xlock; picktyp is the unlocking tool's object type, or for #force 0 (a blunt weapon) or 1 (a blade). */
 const lockAttempt = {
     enc: (xlock, ctx) => !xlock || !(xlock.box || xlock.door || xlock.usedtime) ? null : {
-        usedTurns: xlock.usedtime | 0, successChance: xlock.chance | 0, magicKey: !!xlock.magic_key,
+        usedTurns: Math.min(xlock.usedtime | 0, 50), successChance: xlock.chance | 0, magicKey: !!xlock.magic_key,
         method: xlock.picktyp > 1 ? { kind: 'picking', tool: C.objectKey.enc(xlock.picktyp) }
             : { kind: 'forcing', force: xlock.picktyp ? 'blade' : 'blunt' },
         box: C.objectRef.enc(xlock.box, ctx), door: xlock.door ? C.point.enc(xlock.door) : null,

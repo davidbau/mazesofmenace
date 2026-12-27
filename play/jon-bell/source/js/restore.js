@@ -1,3 +1,9 @@
+import { NH, copyGraph, checkpoint_topline } from './play.js';
+import { clear_no_charge_outside_shop } from './mkobj.js';
+import * as Level from './mklev.js';
+import { regions_copy_snapshot } from './region.js';
+import { _remember_and_clear_topl } from './save.js';
+import { costly_spot } from './shk.js';
 import { encumber_msg } from './pickup.js';
 import { msgtype_type } from './options.js';
 import { object_runtime_rest_snapshot } from './o_init.js';
@@ -22,25 +28,19 @@ import { init_rect } from './rect.js';
 import { align_str } from './insight.js';
 import { setuwep } from './wield.js';
 import { rnd } from './rnd.js';
-import { clear_no_charge_outside_shop } from './mkobj.js';
+import { obj_no_longer_held } from './do.js';
 import { _gm_migrating } from './mklev.js';
-import * as Level from './mklev.js';
 import { rest_engravings } from './engrave.js';
 import { In_hell, Is_branchlev, on_level, assign_level, ledger_no } from './dungeon.js';
 import { deltrap } from './trap.js';
 import { restore_cham, hide_monst, hideunder, set_ustuck } from './mon.js';
 import { restore_luadata, l_nhcore_call, NHCORE_RESTORE_OLD_GAME } from './nhlua.js';
 import { regions_rest_snapshot } from './region.js';
-import { regions_copy_snapshot } from './region.js';
 import { restore_timer_order, restore_timers_level, run_timers } from './timeout.js';
 import { mon_catchup_elapsed_time } from './dog.js';
-import {
-    stored_level, savefile_name, isSavedGameKey, merge_c_struct, SAVED_CONTAINER_FIELDS, C_FLAG_FIELDS,
-    C_CONTEXT_FIELDS, _remember_and_clear_topl,
-} from './save.js';
+import { stored_level, saved_state_for, savefile_name, NOT_SAVED, isSavedGameKey, merge_c_struct, SAVED_CONTAINER_FIELDS, C_FLAG_FIELDS, C_CONTEXT_FIELDS } from './save.js';
 import { vfsReadFile, vfsDeleteFile, vfsWriteFile } from './storage.js';
 import { docrt, cls, clear_glyph_buffer, see_monsters, _topline_more_pending, flush_screen, reglyph_darkroom, reset_glyphmap } from './display.js';
-import { NH, copyGraph, checkpoint_topline } from './play.js';
 import { max_rank_sz } from './botl.js';
 import { assign_graphics } from './symbols.js';
 import { pline, You } from './pline.js';
@@ -57,7 +57,6 @@ const _I_SPECIAL = 0x20000000, _SPFX_HALRES = 0x00000800;
 export const SAVE_MODE0 = 'NHSAVE MODE 0000\n';
 import { HALLUC, HALLUC_RES, OBJ_FREE, W_BALL, W_CHAIN, MAXNROFROOMS, MAGIC_PORTAL, BR_STAIR, BR_NO_END1, BR_NO_END2, BR_PORTAL, Is_rogue_level, REST_GSTATE, REST_LEVELS, REST_CURRENT_LEVEL } from './const.js';
 import { set_residency, restshk } from './shk.js';
-import { costly_spot } from './shk.js';
 import { setworn } from './worn.js';
 import { PM_MONK } from './pm.generated.js';
 import { ugenocided, udeadinside, set_uasmon } from './polyself.js';
@@ -105,6 +104,16 @@ function restobjchn_clear_level_bypass(fmon, fobj, buried, billobjs, shift = 0) 
  * svl.level.damagelist while savedamage() wrote the list head -> tail, so
  * every level read reverses the pending shop-repair chain (which damage a
  * shopkeeper repairs first, via find_damage()). */
+function rest_trapchn_reverse(head) {
+    let prev = null, cur = head;
+    while (cur) {
+        const nxt = cur.ntrap ?? null;
+        cur.ntrap = prev;
+        prev = cur;
+        cur = nxt;
+    }
+    return prev;
+}
 function restdamage_reverse(level, shift = 0) {
     let prev = null, cur = level?.damagelist || null;
     while (cur) {

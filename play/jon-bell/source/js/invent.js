@@ -1,4 +1,7 @@
 import { Display, NH, ext, stateRoot } from './play.js';
+import { doname_for_list, isCoreNovel, puzzling_index } from './objnam.js';
+import { show_obj_syms, menu_heads_tagged } from './tty_menu.js';
+import { NUMMONS } from './pm.generated.js';
 // invent.js — C ref: invent.c.
 import { nh_qsort } from './nhsort.js';
 import { obj_extract_self_general } from './cmd.js';
@@ -32,11 +35,9 @@ import { build_window_screen, menu_search_case, tty_window_offx, menu_search_cor
 import { _topl_joins_committed, docorner_blank_utf8_captures, docrt, flush_screen, obj_to_glyph, status_r1_menu_docrt, use_last_flush_snapshot } from './display.js'; // relocate-fns
 import { nhgetch } from './input.js'; // relocate-fns
 import { doname_with_price, not_fully_identified } from './objnam.js'; // relocate-fns
-import { doname_for_list, isCoreNovel, puzzling_index } from './objnam.js';
 import { map_menu_cmd } from './options.js'; // relocate-fns
 import { set_cursor, topline_more_loop } from './read.js'; // relocate-fns
 import { menu_heading_text } from './tty_menu.js';
-import { show_obj_syms } from './tty_menu.js'; // relocate-fns
 import { getObjFromGetobj, instapetrify as instapetrify_eat } from './cmd.js'; // relocate-fns
 import { body_part } from './polyself.js';
 import { HAND } from './const.js'; // relocate-fns
@@ -95,7 +96,6 @@ import { ing_suffix, letter } from './hacklib.js'; // relocate-fns
 import { itemactions } from './iactions.js'; // relocate-fns
 import { align_str, record_achievement } from './insight.js'; // relocate-fns
 import { makeknown, permonstTemplate } from './makemon.js'; // relocate-fns
-import { NUMMONS } from './pm.generated.js';
 import monsPack from './makemon_mons.json' with { type: 'json' }; // relocate-fns
 import { in_rooms, shtype_name } from './mklev.js';
 import { erosion_matters } from './objnam.js'; // relocate-fns
@@ -2431,8 +2431,7 @@ export async function dotypeinv() {
     for (const oc of carried) {
         /* C pickup.c:1362-1364: let_to_name(.., how != PICK_NONE && menu_head_objsym) */
         let cname = OCLASS_NAME[oc];
-        const MENUOBJSYMS_HEAD_BIT = 1;
-        if (g.iflags?.menuobjsyms & MENUOBJSYMS_HEAD_BIT)
+        if (menu_heads_tagged())
             cname += ' '.repeat(Math.max(0, 7 - cname.length)) + `  ('${def_oc_syms_chars[oc]}')`;
         windowLines.push(menucolor_row(`${String.fromCharCode(invlet++)} - ${cname}`));
     }

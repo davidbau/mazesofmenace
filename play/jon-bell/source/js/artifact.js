@@ -1,5 +1,4 @@
 // artifact.js — C ref: artifact.c.
-import ext from './ext.js';
 import { ART_NONARTIFACT, arti_cary_adtyp, arti_cspfx, arti_defn_adtyp, arti_inv_prop, arti_spfx, exercise, LUCKSTONE, SPFX_LUCK } from './attrib.js';
 import { AD_COLD_ART, AD_DISN_ART, AD_DRLI_ART, AD_DRST_ART, AD_ELEC_ART, AD_FIRE_ART, AD_MAGM_ART, ART_SUNSWORD, BLND_RES_ART, CRYSTAL_BALL_OTYP, DEADMONSTER, ENERGY_REGENERATION_ART, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, HALF_PHDAM_ART, HALF_SPDAM_ART, LAST_PROP_ART, MS_NEMESIS, OTYP_ARROW, PROTECTION_ART, REGENERATION_ART, Role_if, SPFX_EREGEN_ART, SPFX_ESP_ART, SPFX_HALRES_ART, SPFX_HPHDAM_ART, SPFX_HSPDAM_ART, SPFX_PROTECT_ART, SPFX_REFLECT_ART, SPFX_REGEN_ART, SPFX_SEARCH_ART, SPFX_STLTH_ART, SPFX_TCTRL_ART, SPFX_WARN_ART, SPFX_XRAY_ART, W_WEP_C, Your, _Blind_cmd, _IA_BELL_OF_OPENING_OTYP, _You_feel, _hero_Blind, _is_demon, _ld_carried, _retouch_ag, _retouch_dmg, _uprop_active, enlightenment_menu, getObjFromGetobj, ledger_no_cmd, spelleffects, tty_menu_pick_one_ext, untrap_at, verbalize } from './cmd.js';
 import { invocation_pos } from './hack.js';
@@ -9,7 +8,6 @@ import { use_crystal_ball } from './detect.js';
 import { ANTIMAGIC, A_CON, BLINDED, COLD_RES, CONFLICT, DISINT_RES, DRAIN_RES, ECMD_CANCEL, ECMD_OK, ECMD_TIME, FIRE_RES, GETOBJ_ALLOWCNT, GETOBJ_PROMPT, HALLUC, INVIS, I_SPECIAL, In_endgame, In_quest, KILLED_BY, LEVITATION, MAGICENLIGHTENMENT, MIGR_RANDOM, POISON_RES, REFLECTING, SEARCHING, SHOCK_RES, SICK, SICK_ALL, SLIMED, STEALTH, TELEPAT, TELEPORT_CONTROL, TIMEOUT, Upolyd, WARNING, WARN_OF_MON, W_ART, W_ARTI as W_ARTI_FW, isok, nothing_seems_to_happen } from './const.js';
 import * as _PROPIDS from './const.js';
 import { force_more, newsym, see_monsters } from './display.js';
-import { pline_more } from './display.js';
 import { pline } from './pline.js';
 import { goto_level } from './do.js';
 import { xname } from './objnam.js';
@@ -23,6 +21,8 @@ import { throwit } from './dothrow.js';
 import { game } from './gstate.js';
 import { depth } from './dungeon.js';
 import { hold_another_object } from './invent.js';
+import ext from './ext.js';
+import { pline_more } from './display.js';
 import { ext_object_used } from './invent.js';
 import { update_inventory } from './invent.js';
 import { spoteffects } from './hack.js';

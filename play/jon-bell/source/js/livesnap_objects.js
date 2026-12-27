@@ -3,7 +3,7 @@
 // remaining fields, then type-conditioned fields before raw overrides.
 import * as C from './livesnap_codecs.js';
 import { levelAt, arrival, MONSTER, restoreMonster } from './livesnap_monsters.js';
-import { NH, ext } from './runtime.js';
+import { ext } from './runtime.js';
 
 function conditionWhen(appliesToType, codec) {
     return { enc: (value, ctx, obj) => !!value && appliesToType(C.objectType(obj.otyp).conditionSemantics), dec: codec.dec };
@@ -43,6 +43,7 @@ const objectExtra = {
     },
 };
 
+const OBJ_FLOOR = 1, OBJ_MIGRATING = 5, OBJ_BURIED = 6;
 const LOST_NONE = 0, LOST_THROWN = 1, LOST_DROPPED = 2, LOST_STOLEN = 3;
 const LOST_EXPLODING = 4, LOST_USED = 5, LOST_SOLD = 6, LOST_MIGRATED = 7;
 const OBJECT_LOSS_REASONS = [
@@ -76,8 +77,8 @@ export const OBJECT = C.fieldsOf(C.flag, {
     artifact: ["oartifact", C.orNull(C.artifactKey, 0), null],
     age: C.int64,
     wornMask: ["owornmask", {
-        enc: (mask, ctx, obj) => obj.where === NH.OBJ_MIGRATING ? '0' : C.int64.enc(mask),
-        dec: (wire, ctx, obj) => obj.where === NH.OBJ_MIGRATING ? undefined : Number(wire),
+        enc: (mask, ctx, obj) => obj.where === OBJ_MIGRATING ? '0' : C.int64.enc(mask),
+        dec: (wire, ctx, obj) => obj.where === OBJ_MIGRATING ? undefined : Number(wire),
     }],
     propertiesMask: ["", C.constant('0')],
     nutritionRemaining: ["oeaten", C.int],
@@ -103,7 +104,7 @@ export const OBJECT = C.fieldsOf(C.flag, {
     nameSource: ["", C.derived(nameSourceOf)],
     contents: ["cobj", C.objChain, []],
     extra: ["", objectExtra],
-    extensions: ["", C.derived(obj => obj.otyp === SADDLE && obj.where !== NH.OBJ_MIGRATING && obj.corpsenm > 0
+    extensions: ["", C.derived(obj => obj.otyp === SADDLE && obj.where !== OBJ_MIGRATING && obj.corpsenm > 0
         ? { [SADDLE_HISTORY]: { formerCarrier: `monster:${obj.corpsenm}` } } : {}), {}],
     type: ["", C.derived(obj => C.moduleKey(ext.obj(obj)) ?? C.objectKey.enc(obj.otyp))],
 });
@@ -218,7 +219,7 @@ const OBJECT_STATE_FIELDS = {
     'light origin': [['transformedFromSpecialLight', 'spe', { enc: spe => spe !== 1, dec: wire => wire ? 0 : 1 }, false]],
 };
 
-const migratingToSpecies = obj => obj.where === NH.OBJ_MIGRATING && (obj.owornmask & MIGR_TO_SPECIES);
+const migratingToSpecies = obj => obj.where === OBJ_MIGRATING && (obj.owornmask & MIGR_TO_SPECIES);
 function decodeTypeFields(wire, ctx, obj) {
     const { stateKind, key } = C.objectType(obj.otyp);
     const traits = migratingToSpecies(obj) ? obj.corpsenm : null;
@@ -230,7 +231,7 @@ function decodeTypeFields(wire, ctx, obj) {
     if (traits !== null) obj.corpsenm = traits;
 }
 const SADDLE = C.objectKey.dec('saddle');
-const onMap = obj => obj.where === NH.OBJ_FLOOR || obj.where === NH.OBJ_BURIED;
+const onMap = obj => obj.where === OBJ_FLOOR || obj.where === OBJ_BURIED;
 const SADDLE_HISTORY = 'org.nethack.saddle-carrier-history';
 
 /** Where an object is: obj.where plus whichever owner pointer goes with it. */

@@ -1,4 +1,3 @@
-import ext from './ext.js';
 // @ts-nocheck
 // mkobj.js — Container-fill helpers that mirror nethack-c/src/mklev.c and
 // nethack-c/src/mkobj.c logic that mklev.js cannot carry without merge conflicts.
@@ -12,6 +11,7 @@ import { newsym } from './display.js';
 import { assign_candy_wrapper } from './read.js';
 import { costly_spot, costly_adjacent, find_objowner, billable, stolen_value, globby_bill_fixup } from './shk.js';
 import { SHOPBASE } from './const.js';
+import ext from './ext.js';
 import { in_rooms } from './hack.js';
 import './mklev.js';
 import { verbalize } from './pline.js';

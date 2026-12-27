@@ -6,6 +6,8 @@
 //     skips `holds === false` boxes as `#tip` targets.
 //   - Box/container checks use Is_box / Is_container (js/ext_host.js).
 import ext from './ext.js';
+import { menu_heads_tagged } from './tty_menu.js';
+import * as Invent from './invent.js';
 import { nh_qsort } from './nhsort.js';
 import { set_cursor } from './read.js';
 import { body_part } from './polyself.js';
@@ -35,7 +37,7 @@ import { _topl_stash_result, newsym, newsym_force, flush_screen, obj_to_glyph, m
 import { pline, Norep, You_see, You, Your, You_cant } from './pline.js';
 import { pline_with_more, build_window_screen, tty_window_offx, menu_search_case, menu_fullscreen_frame } from './com_pager.js';
 import { money_cnt } from './hack.js';
-import { menu_heading_text, menu_heads_tagged } from './tty_menu.js';
+import { menu_heading_text } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
 import { autokey, pick_lock, u_have_forceable_weapon } from './lock.js';
 import { getdir } from './cmd.js';
@@ -76,7 +78,7 @@ import {
     DUST, ENGRAVE, HEADSTONE, BURN, MARK, ENGR_BLOOD,
     IS_AIR, IS_ALTAR, IS_GRAVE, IS_FOUNTAIN, IS_WALL, IS_DOOR, IS_ROOM,
     SDOOR, CLOUD, Is_waterlevel, Is_earthlevel,
-    HAND, P_RIDING, P_BASIC,
+    In_sokoban, HAND, P_RIDING, P_BASIC,
     SHOPBASE, ESHK, STONE_RES, KILLED_BY_AN, PARANOID_AUTOALL, A_WIS,
     IS_THRONE, T_LOOTED,
 } from './const.js';
@@ -89,7 +91,6 @@ import { hliquid, x_monnam } from './do_name.js';
  * bodies from their owning files, imported read-only. */
 import { is_pool } from './dbridge.js';
 import { will_feel_cockatrice, look_here } from './invent.js';
-import * as Invent from './invent.js';
 import { t_at } from './trap.js';
 import { extract_from_minvent } from './worn.js';
 import { can_reach_floor } from './engrave.js';
@@ -767,6 +768,11 @@ const _M1_NOHANDS_PU = 0x00002000; /* monflag.h:98 */
 function _loot_nohands() {
     const d = game.youmonst && game.youmonst.data;
     return !!(d && ((d.mflags1 >>> 0) & _M1_NOHANDS_PU) !== 0);
+}
+function _isContainerObj(obj) {
+    if (!obj) return false;
+    const otyp = obj.otyp | 0;
+    return otyp >= 214 && otyp <= 220;
 }
 
 
@@ -3298,7 +3304,7 @@ async function _tip_carried_contents(box, target) {
             livelog_printf(LL_ACHIEVE, 'just blew up %s bag of holding via tipping', game.flags?.female ? 'her' : 'his');
             await urgent_pline(`As ${await doname(obj)} ${otense(obj, 'tumble')} inside, you are blasted by a magical explosion!`);
             /* keep the bag until it's used up below */
-            target.in_use = 1;
+            target.in_use = PROTECT_EXPLODING_BAG_OVER_HOLE;
             if (obj.otyp === 219)
                 await do_boh_explosion(obj, !srcheld);
             await obfree(obj, null);

@@ -1,4 +1,8 @@
 import { NH, ext } from './runtime.js';
+import { noit_The_Monnam } from './do_name.js';
+import { extract_from_minvent as stripWornExtrinsicsAndExtract } from './worn.js';
+import { prepare_mon_detach } from './mon.js';
+import { MONS_CWT } from './mklev.js';
 import { xname } from './do_wear.js'; // re-export of objnam.js
 import { Monnam, mon_nam } from './do_name.js';
 import { You_feel, You, pline_mon } from './pline.js';
@@ -78,7 +82,6 @@ import { select_rwep } from './weapon.js';
 import { ammo_and_launcher as ammo_and_launcher_dm } from './hold_another_object.js';
 import { nomul as nomul_dm } from './hack.js';
 import { x_monnam, hliquid, noit_Monnam, some_mon_nam } from './do_name.js';
-import { noit_or_your_Monnam } from './do_name.js';
 import { game, wizard } from './gstate.js';
 /* C do_name.c Mgender()/pmname(): the real bodies, not file-local copies. */
 import { Mgender as Mgender_dm, pmname as pmname_dm } from './do_name.js';
@@ -88,8 +91,7 @@ import { dist2, s_suffix, upstart } from './hacklib.js';
 import { couldsee as couldsee_vision, clear_path, do_clear_area, cansee, recalc_block_point } from './vision.js';
 import { gettrack, hastrack } from './track.js';
 import { t_at } from './trap.js';
-import { find_mac as find_mac_mon, extract_from_minvent as extract_from_minvent_tp,
-    extract_from_minvent as stripWornExtrinsicsAndExtract } from './worn.js';
+import { find_mac as find_mac_mon, extract_from_minvent as extract_from_minvent_tp } from './worn.js';
 import { pushRngLogEntry } from './rng.js';
 import { obj_stop_timers, obj_split_timers, end_burn } from './timeout.js';
 import { IS_ROOM, OBJ_FREE, OBJ_DELETED, OBJ_MINVENT, OBJ_FLOOR, W_WEP, W_ARMS, W_SADDLE, SHOPBASE, IRONBARS, IS_OBSTRUCTED, IS_TREE, ERODE_NONE, ERODE_CORRODE, ERODE_RUST, ERODE_BURN, EF_GREASE, EF_VERBOSE, PASSES_WALLS } from './const.js';
@@ -151,10 +153,8 @@ import { Adjmonnam as Adjmonnam_gz } from './do_name.js';
 import { resists_blnd as resists_blnd_gz } from './mondata.js';
 import { mhitm_ad_blnd as mhitm_ad_blnd_gz } from './uhitm.js';
 import { seemimic } from './mon.js';
-import { prepare_mon_detach } from './mon.js';
 import { resists_magm as resists_magm_dm, defended as defended_dm, Resists_Elem } from './mondata.js';
 import { slimeproof, M2_NEUTER, ROCK_CLASS, G_NOCORPSE, G_GENOD } from './mklev.js';
-import { MONS_CWT } from './mklev.js';
 import { erosion_matters } from './objnam.js';
 import { PM_GREEN_SLIME } from './pm.generated.js';
 import { is_rustprone, clone_mon_ml as clone_mon, split_mon_ml } from './mklev.js';
@@ -187,6 +187,7 @@ const MZ_GIGANTIC = 7;
  * constant VALUES.  (The file-local G_NOCORPSE copy that used to live here went
  * away with the inlined corpse path — js/mklev.js's make_corpse owns that test
  * now, on the correct side of C's special-species switch.) */
+const MONS_AC = [3,-1,3,3,4,-4,8,8,8,8,6,6,7,7,7,7,6,5,5,4,4,4,4,4,4,4,2,10,9,4,4,4,6,5,6,6,6,4,6,-10,2,-4,-2,10,10,5,10,10,5,0,7,6,2,7,2,5,8,8,8,10,10,10,6,8,7,7,7,9,9,9,10,10,10,10,10,10,5,10,3,0,0,7,0,4,2,6,5,5,7,7,6,6,0,0,3,3,4,3,3,3,6,2,2,2,5,4,0,2,2,2,2,2,5,5,5,6,9,-4,0,0,3,5,0,-4,-5,-6,8,7,6,6,4,3,2,2,2,2,2,2,2,2,2,2,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,3,2,2,2,2,9,9,9,9,9,7,7,10,10,4,10,0,0,6,4,3,3,3,-3,6,-2,10,10,10,10,0,-2,-4,-6,6,6,5,5,4,4,4,3,6,6,6,6,4,2,2,0,5,3,4,8,8,6,6,3,3,2,-10,8,3,3,5,2,2,4,2,0,4,-4,2,1,0,-6,5,4,0,-2,6,6,5,6,6,6,10,10,9,9,9,8,6,10,6,4,10,10,8,6,6,4,9,7,5,1,3,10,10,10,10,10,10,10,10,10,10,5,0,10,10,0,10,7,10,10,0,10,10,10,10,2,-8,0,-5,10,-4,0,-5,2,0,-6,0,-2,-1,-4,-1,-3,4,-2,-7,-5,-6,-3,-2,-5,-7,-8,-5,-5,-5,10,4,6,4,2,-1,-3,6,8,8,7,7,6,6,5,-1,0,10,10,10,10,10,10,10,10,10,10,10,10,10,0,0,0,0,0,0,7,0,0,0,10,0,0,-2,0,0,0,-1,-10,-2,10,0,0,2,0,10,10,10,10,10,10,10,10,10,10,10,10,10,10];
 /* x_monnam(do_name.c:943-945) "saddled " adjective: prepended to the base monster
  * name when the monster is wearing a saddle and the hero can perceive it normally:
  *   do_saddle && (mtmp->misc_worn_check & W_SADDLE) && !Blind && !Hallucination
@@ -1065,7 +1066,7 @@ export async function dog_eat(mtmp, obj, x, y, devour) {
         if (_tunnels)
             await pline_mon(mtmp, `${noit_Monnam(mtmp)} digs in.`);
         else if (devour)
-            await pline_mon(mtmp, `${noit_or_your_Monnam(mtmp)} devours ${objName}.`);
+            await pline_mon(mtmp, `${noit_The_Monnam(mtmp)} devours ${objName}.`);
         else
             await pline_mon(mtmp, `${noit_Monnam(mtmp)} eats ${objName}.`);
     } else if (seeobj) {

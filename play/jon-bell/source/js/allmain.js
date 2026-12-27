@@ -9,6 +9,10 @@ import { Display, ext } from './play.js';
 import { reroll_menu } from './invent.js';
 import { tty_cliparound } from './display.js';
 import { historyRequested } from './undo.js';
+import { run_pending_terrain_effects } from './mon.js';
+import { reset_raw_mode } from './rawterm.js';
+import { config_error_init, config_error_done } from './cfgfiles.js';
+import { parseNethackrc } from './options.js';
 import { u_init_inventory_attrs } from './u_init.js';
 import { nhlib_com_pager_rng } from './nhlib.js';
 // @ts-nocheck
@@ -40,7 +44,6 @@ import { mklev, l_nhcore_init, engr_reset_text_pointers } from './mklev.js';
 import { u_on_upstairs } from './stairs.js';
 import { upstart } from './hacklib.js';
 import { mon_sanity_check, restartcham, dmonsfree } from './mon.js';
-import { run_pending_terrain_effects } from './mon.js';
 import { l_nhcore_call, NHCORE_START_NEW_GAME, NHCORE_MOVELOOP_TURN,
     nh_callback_run, NHCB_END_TURN } from './nhlua.js';
 import { sink_into_lava } from './trap.js';
@@ -175,9 +178,7 @@ import { which_armor } from './worn.js';
 import { ENV } from './hostenv.js';
 import { nhgetch } from './input.js';
 import { raw_print } from './rawterm.js';
-import { reset_raw_mode } from './rawterm.js';
 import { get_configfile, config_error_secure } from './cfgfiles.js';
-import { config_error_init, config_error_done } from './cfgfiles.js';
 import { dobjsfree, clear_splitobjs } from './mkobj.js';
 import { see_nearby_monsters } from './mon.js';
 import { maybe_shuffle_customizations } from './glyphs.js';
@@ -190,7 +191,6 @@ import { mcalcmove } from './mon.js'; // relocate-fns
 import { depth as dungeon_depth } from './dungeon.js'; // relocate-fns
 import { makemon } from './makemon.js'; // relocate-fns
 import { msgtype_type } from './options.js';
-import { parseNethackrc } from './options.js';
 import { obj_sanity_check } from './mkobj.js'; // relocate-fns
 import { levl_sanity_check, you_sanity_check } from './wizcmds.js'; // relocate-fns
 import { levitation_dialogue, slip_or_trip } from './timeout.js'; // relocate-fns

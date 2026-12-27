@@ -4,6 +4,7 @@
 import { game } from './gstate.js';
 import { CONFLICT, STRAT_APPEARMSG } from './const.js';
 import { PARKEDMONSTER } from './const.js';
+import { says } from './shk.js';
 import { PM_ANGEL } from './pm.generated.js';
 import { rn1 } from './rng.js';
 import { rnd, d } from './rnd.js';
@@ -15,7 +16,6 @@ import { is_fainted, reset_faint } from './eat.js';
 import { stop_occupation } from './allmain.js';
 import { nomul, unmul } from './hack.js';
 import { money2mon, currency } from './shk.js';
-import { says } from './shk.js';
 import { getlin } from './windows.js';
 import { acurr } from './attrib.js';
 import { A_CHA, RLOC_MSG, LL_UMONST } from './const.js';

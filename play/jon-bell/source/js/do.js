@@ -11,6 +11,8 @@ import { pline_started, pline_more, checkpoint_topline, NH, ext, immutableCopy }
 //     back to enexto_out() (logging impossible() if none), then printing dfr_post_msg.
 //   - `hero_climb` hook: doup() ('<') calls ext.hook('hero_climb', ...) before "You can't go up here.".
 import { add_to_migration, extract_nobj } from './mkobj.js';
+import { maybe_set_terrain_effects } from './mon.js';
+import { menu_heads_tagged } from './tty_menu.js';
 import { Soundeffect } from './mon.js';
 import { on_level } from './dungeon.js';
 // do.js — C ref: do.c.
@@ -35,7 +37,6 @@ import { visctrl as _binds_visctrl } from './cmd_binds.js';
 import { menucolor_row } from './coloratt.js';
 import { build_window_screen, menu_search_case, tty_window_offx, menu_search_apply_corners } from './com_pager.js';
 import { money_cnt } from './hack.js';
-import { PLNMSG_UNKNOWN } from './const.js';
 import { ACH_BGRM, ACH_ENDG, ACH_HELL, ACH_MINE, ACH_SOKO, A_DEX, A_STR, COLNO, CORR, COST_DEGRD, CQ_REPEAT, DB_FLOOR, DB_UNDER, DIR_DOWN, DIR_UP, DISMOUNT_FELL, DRAWBRIDGE_UP, ECMD_FAIL, ECMD_OK, ECMD_TIME, ER_DESTROYED, ESCAPED, GETOBJ_ALLOWCNT, HMON_THROWN, HOLE, Has_contents, IS_ALTAR, IS_SINK, IS_WATERWALL, I_SPECIAL, In_endgame, In_mines, In_quest, In_sokoban, Is_airlevel, Is_knox_level, Is_rogue_level, Is_stronghold, Is_waterlevel, KILLED_BY, LADDER, LEVITATION, LFILE_EXISTS, LL_CONDUCT, LL_DEBUG, LOST_DROPPED, MENU_COMBINATION, MENU_PARTIAL, NC_SHOW_MSG, NO_KILLER_PREFIX, OBJ_FREE, PARANOID_AUTOALL, PARANOID_CONFIRM, PICK_ANY, ROOM, ROWNO, UTOTYPE_RMPORTAL, SELL_DELIBERATE, SELL_NORMAL, SICK, SLIMED, SLT_ENCUMBER, STAIRS, STONED, STRANGLED, TIMEOUT, TRAPDOOR, TT_BURIEDBALL, TT_PIT, Upolyd, VIBRATING_SQUARE, VISITED, WOUNDED_LEGS, WT_SPLASH_THRESHOLD, W_ART, W_ARTI as W_ARTI_FW, EMIN as _fl_EMIN, has_mgivenname, is_hole, is_pit, u_at } from './const.js';
 import { is_pick, use_pick_axe2 } from './dig.js';
 import { GLYPHCLS_CMAP, _pline_flush_frame_record, _threeStatusLines, _topl_joins_snapshot, _topl_merge_result, _topl_stash_result, await_menu_key, canspotmon, capture_flushed_cells, capture_painted_frame, cls as display_cls, docorner_blank_utf8_captures, docorner_status_rows, docrt, flush_screen, force_more, getobj_never_mind, impossible_sync, level_transition_arrival_more, level_transition_capture_old_paint, map_background, map_object, newsym, nh_sprintf, pline_flush_point, putmsghistory, reglyph_darkroom, reset_glyphmap, status_r1_menu_docrt, tty_repaint, use_last_flush_snapshot } from './display.js';
@@ -87,7 +88,6 @@ import { fumaroles, movebubbles } from './mkmaze.js';
 import { dmonsfree } from './mon.js';
 import { MKOBJ_OC_MATERIAL, MKOBJ_OC_OPROP, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js';
 import { healmon, iter_mons as iter_mons_real, kill_genocided_monsters, newcham, set_ustuck } from './mon.js';
-import { maybe_set_terrain_effects } from './mon.js';
 import { NHCB_LVL_LEAVE, nh_callback_run, tutorial } from './nhlua.js';
 import { oinit } from './o_init.js';
 import { an, doname, otense, vtense, yobjnam } from './objnam.js';
@@ -118,7 +118,7 @@ import { run_timers } from './timeout.js';
 import { initrack } from './track.js';
 import { selftouch as _gl_selftouch, clamp_hole_destination, climb_pit, delfloortrap, deltrap, dotrap, fill_pit, reset_utrap, seetrap, t_at, water_damage } from './trap.js';
 import { m_dowear as _fl_m_dowear, bypass_objlist, nxt_unbypassed_obj } from './worn.js';
-import { menu_heading_text, menu_heads_tagged } from './tty_menu.js';
+import { menu_heading_text } from './tty_menu.js';
 import { m_at, mon_nam, more_experienced } from './uhitm.js';
 import { monmightthrowwep as _fl_monmightthrowwep, dmgval } from './weapon.js';
 import { minstapetrify } from './trap.js';
@@ -863,7 +863,7 @@ async function dodrop_body() {
          * answer (do.c:669 "You cannot drop something you are wearing.") is not
          * read as a repeat the second time round. */
         g._prevmsg = prompt + ' ';
-        g.iflags.last_msg = PLNMSG_UNKNOWN;
+        g.iflags.last_msg = NH.PLNMSG_UNKNOWN;
         await flush_screen(1);
         park_prompt_cursor(prompt);
         /* C topl.c:537-539 — tty_yn_function rewrites gt.toplines as
@@ -3582,8 +3582,8 @@ export async function doup() {
     if (!stway || (stway && !stway.up)) {
         /* do.c:1314: no way up here; an extension module's hero_climb
          * listener may make something of the attempt, for a turn. */
-        const keepNativeClimbRefusal = await ext.hook('hero_climb', { at: { x: u.ux, y: u.uy }, level: ext.level_id() }) !== false;
-        if (!keepNativeClimbRefusal) {
+        const climbHandledByExtension = await ext.hook('hero_climb', { at: { x: u.ux, y: u.uy }, level: ext.level_id() }) === false;
+        if (climbHandledByExtension) {
             g.context.move = 1;
             return ECMD_TIME;
         }

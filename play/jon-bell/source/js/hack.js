@@ -9,6 +9,7 @@
 //      and js/ext_api.js map.setStructure & teleport.)
 //   - Branch name text: passwall refusal in a replacement branch uses ext.branch_name(true).
 import { ext, stateRoot } from './runtime.js';
+import * as Invent from './invent.js';
 import { nh_qsort } from './nhsort.js';
 import './allmain.js';
 import { pooleffects_is_flyer } from './cmd.js';
@@ -93,7 +94,6 @@ import { A_DEX, FROMFORM, FROMOUTSIDE, NO_KILLER_PREFIX, W_ARTI } from './const.
 import { Boots_off, LEVITATION_BOOTS_OTYP_DW, RIN_LEVITATION_OTYP, Ring_off, off_msg, stop_donning } from './do_wear.js'; // relocate-fns
 import { is_weptool } from './mhitm.js'; // relocate-fns
 import { doname } from './objnam.js'; // relocate-fns
-import * as Invent from './invent.js';
 import { rn1 } from './rng.js'; // relocate-fns
 import { selftouch } from './trap.js'; // relocate-fns
 import { _fumble_hallucinating, stop_occupation } from './allmain.js'; // relocate-fns

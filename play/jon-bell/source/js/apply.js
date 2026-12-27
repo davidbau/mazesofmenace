@@ -8,6 +8,9 @@ import { update_inventory } from './invent.js';
 import { ext_object_used } from './invent.js';
 import { obj_extract_self } from './mkobj.js';
 import { clear_splitobjs } from './mkobj.js';
+import { can_do_extcmd } from './cmd.js';
+import { end_turn_callbacks } from './allmain.js';
+import * as Mon from './mon.js';
 import { sobj_at } from './invent.js';
 import { change_luck } from './attrib.js'; // relocate-fns
 import { BUFSZ, ECMD_TIME, HALLUC, HALLUC_RES, M_AP_TYPMASK, NO_TRAP_FLAGS, PLNMSG_MON_TAKES_OFF_ITEM, RLOC_MSG, RLOC_NONE } from './const.js'; // relocate-fns
@@ -30,13 +33,12 @@ import { Monnam, monverbself } from './do_name.js'; // relocate-fns
 import { pronoun_gender } from './mondata.js'; // relocate-fns
 import { _cnutritE } from './eat.js'; // relocate-fns
 import { currentmbuf } from './do_name.js';
-import { can_do_extcmd } from './cmd.js';
+import './cmd.js';
 import { dist2 } from './hacklib.js'; // relocate-fns
 import { impossible as rloc_impossible } from './pline.js'; // relocate-fns
 import { RLOC_NOMSG } from './teleport.js'; // relocate-fns
 import { mon_has_amulet } from './wizard.js'; // relocate-fns
 import { faithful_input_redraw, nh_timeout_wield_turn, seer_turn_check } from './allmain.js';
-import { end_turn_callbacks } from './allmain.js';
 import { nomul, unmul, immobile_runmode_delay_output } from './hack.js'; // relocate-fns
 import { arti_speak, is_art } from './artifact.js'; // relocate-fns
 import { acurr } from './attrib.js'; // relocate-fns
@@ -83,7 +85,6 @@ import { MKOBJ_OC_COLOR } from './mkobj_data.js'; // relocate-fns
 import { MKOBJ_OC_MAGIC, MKOBJ_OC_MATERIAL, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js'; // relocate-fns
 import { mkundead } from './mkroom.js'; // relocate-fns
 import { killed, see_monster_closeup, set_ustuck, wake_nearto, wakeup } from './mon.js'; // relocate-fns
-import * as Mon from './mon.js';
 import { can_blow as can_blow_real, can_blnd, poly_when_stoned } from './mondata.js'; // relocate-fns
 import { accessible, closed_door, monflee } from './monmove.js'; // relocate-fns
 import { observe_object } from './o_init.js'; // relocate-fns
@@ -2886,7 +2887,7 @@ export async function doapply() {
         g.context.move = 1;
         return ECMD_TIME;
     }
-    if (ext.obj(selObj) && !ext.obj(selObj).box) {
+    if (ext.obj(selObj) && !ext.obj(selObj).isBoxContainer) {
         await pline("Sorry, I don't know how to use that.");
         g.context.move = 0;
         return ECMD_OK;

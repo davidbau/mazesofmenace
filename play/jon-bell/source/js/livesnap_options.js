@@ -88,7 +88,7 @@ const MENU_INVERT_BEHAVIORS = [
     "never toggle protected rows",
 ];
 /** options.c:3021: pray, trap and swim are confirmed unless the rc says otherwise. */
-const PARANOID_PRAY = 0x20, PARANOID_SWIM = 0x400, PARANOID_TRAP = 0x800;
+const PARANOID_PRAY = 32, PARANOID_SWIM = 1024, PARANOID_TRAP = 2048;
 const AUTOUNLOCK_APPLY_KEY = 2;
 const PARANOID_DEFAULT = PARANOID_PRAY | PARANOID_SWIM | PARANOID_TRAP;
 

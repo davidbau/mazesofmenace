@@ -13,7 +13,7 @@
 
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { frameTextUtf8 } from './frame_utf8.js';
-import { NH, game, listNodes, ext } from './runtime.js';
+import { game, listNodes, ext } from './runtime.js';
 import { ledger_no } from './dungeon.js';
 
 export { registry };
@@ -38,15 +38,16 @@ export const moduleObjectTypeByKey = key => Object.values(ext.types.objects).fin
 export const mapEntries = (items, transform) => Object.fromEntries(items.map(transform));
 export const idNum = id => Number(id.slice(id.lastIndexOf(':') + 1));
 export const refPart = (ref, current = 'global') => ref?.$ref?.split('#')[0] || current;
-export const cellXY = index => [index % NH.COLNO, Math.floor(index / NH.COLNO)];
+const COLNO = 80, ROWNO = 21;
+export const cellXY = index => [index % COLNO, Math.floor(index / COLNO)];
 export const pick = (source, fields) => mapEntries(fields, key => [key, source[key]]);
 export const definedFields = (source, fields) => pick(source, fields.filter(key => source[key] !== undefined));
 export const jsonEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export function forEachCell(grid, startX, visit, afterRow) {
-    for (let y = 0; y < NH.ROWNO; y++) {
-        for (let x = startX; x < NH.COLNO; x++)
-            visit(grid[x][y], y * NH.COLNO + x, x, y);
+    for (let y = 0; y < ROWNO; y++) {
+        for (let x = startX; x < COLNO; x++)
+            visit(grid[x][y], y * COLNO + x, x, y);
         afterRow?.(y);
     }
 }

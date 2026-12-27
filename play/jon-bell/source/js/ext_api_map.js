@@ -35,16 +35,17 @@ const MAPCHR_BY_TYP = { [NH.STONE]: ' ', [NH.VWALL]: '|', [NH.SDOOR]: 'S', [NH.S
     [NH.SINK]: 'K', [NH.AIR]: 'A', [NH.CLOUD]: 'C', [NH.ICE]: 'I', [NH.WATER]: 'W', [NH.LAVAWALL]: 'Z' };
 const UNSUPPORTED_MAPCHR = 'x';
 const mapchr = typ => MAPCHR_BY_TYP[typ] ?? (typ >= NH.HWALL && typ <= NH.DBWALL ? '-' : UNSUPPORTED_MAPCHR);
+const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8, D_TRAPPED = 16;
 const TERRAIN_FLAGS = {
-    [NH.DOOR]: { broken: NH.D_BROKEN, isopen: NH.D_ISOPEN, closed: NH.D_CLOSED, locked: NH.D_LOCKED, trapped: NH.D_TRAPPED },
+    [NH.DOOR]: { broken: D_BROKEN, isopen: D_ISOPEN, closed: D_CLOSED, locked: D_LOCKED, trapped: D_TRAPPED },
     [NH.ALTAR]: { shrine: 8 }, [NH.THRONE]: { looted: 1 }, [NH.TREE]: { looted: 1, swarm: 2 },
     [NH.FOUNTAIN]: { looted: 1, warned: 2 }, [NH.SINK]: { pudding: 1, dishwasher: 2, ring: 4 },
 };
 const EDITABLE_TERRAIN = [NH.STONE, NH.ROOM, NH.CORR, NH.POOL, NH.MOAT, NH.VWALL, NH.HWALL];
 const TERRAIN = { floor: NH.ROOM, pool: NH.POOL, moat: NH.MOAT };
 const STRUCTURES = { 'vertical wall': [NH.VWALL, 0], 'horizontal wall': [NH.HWALL, 0], 'iron bars': [NH.IRONBARS, 0],
-    'secret door': [NH.SDOOR, 0], 'closed door': [NH.DOOR, NH.D_CLOSED],
-    'locked door': [NH.DOOR, NH.D_LOCKED], 'open door': [NH.DOOR, NH.D_ISOPEN] };
+    'secret door': [NH.SDOOR, 0], 'closed door': [NH.DOOR, D_CLOSED],
+    'locked door': [NH.DOOR, D_LOCKED], 'open door': [NH.DOOR, D_ISOPEN] };
 const PLAIN_DES_FUNCTIONS = 'door engraving exclusion feature ladder level_flags level_init levregion map non_diggable non_passwall region stair teleport_region terrain'.split(' ');
 
 export function buildMapApi() {
@@ -52,7 +53,7 @@ export function buildMapApi() {
     map.getmap = function getmap(x, y) {
         const loc = requireMapSquareOrThrowTypeError(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
         for (const [k, bit] of entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
-        if (typ === NH.DOOR) flags.nodoor = bits === NH.D_NODOOR;
+        if (typ === NH.DOOR) flags.nodoor = bits === D_NODOOR;
         const stair = (typ === NH.STAIRS || typ === NH.LADDER) && Makemon.stairway_at(x, y);
         if (stair) flags.up = !!stair.up;
         return {

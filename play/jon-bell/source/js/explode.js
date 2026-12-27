@@ -1,17 +1,14 @@
-import { NH, ext } from './runtime.js';
 // explode.js — C ref: explode.c.
 import { nh_delay_output } from './animframes.js';
 import { exercise } from './attrib.js';
 import { ACID_RES, A_STR, BURNING_OIL, COLD_RES, DISINT_RES, EXPL_DARK, EXPL_FIERY, EXPL_FROSTY, EXPL_MAGICAL, EXPL_NOXIOUS, FEMALE, FIRE_RES, INVULNERABLE, KILLED_BY, KILLED_BY_AN, LOST_EXPLODING, MALE, MAXEXPCHARS, MON_EXPLODE, M_AP_TYPE, PLNMSG_CAUGHT_IN_EXPLOSION, PLNMSG_TOWER_OF_FLAME, POISON_RES, SHOCK_RES, TRAP_EXPLODE, Upolyd, engulfing_u, isok, u_at } from './const.js';
 import { DISP_BEAM, DISP_CHANGE, DISP_END, _more_never_dismissed, _topline_more_pending, canspotmon, explode_shield_effect, flush_pending_messages, flush_screen, map_invisible, tmp_at, unmap_invisible } from './display.js';
-import { flush_screen_point } from './display.js';
 import { sticks } from './dog.js';
 import { deadhero, pending_death_is_final } from './end.js';
 import { drain_pending_death_in_place } from './fastforward.js';
 import { game } from './gstate.js';
 import { dist2, lowc } from './hacklib.js';
 import { is_demon, monPmname, nonliving, nonlivingMon } from './makemon.js';
-import { permonstTemplate } from './makemon.js';
 import { Monnam, cvt_adtyp_to_mseenres, monstseesu, monstunseesu } from './mcastu.js';
 import { is_youmonst, s_suffix, ugolemeffects } from './mhitm.js';
 import { seemimic } from './mon.js';
@@ -42,14 +39,17 @@ import { sobj_at } from './invent.js'; // relocate-fns
 import { splitobj } from './makemon.js'; // relocate-fns
 import { ohitmon } from './mthrowu.js'; // relocate-fns
 import { STATUE } from './mklev.js';
+import { NH, ext } from './runtime.js';
+import { flush_screen_point } from './display.js';
+import { permonstTemplate } from './makemon.js';
 import { is_shapeshifter_nc } from './mklev.js';
+import { an } from './objnam.js';
 import { place_object } from './mkobj.js'; // relocate-fns
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js'; // relocate-fns
 import { hideunder, maybe_unhide_at } from './mon.js'; // relocate-fns
 import { closed_door } from './monmove.js'; // relocate-fns
 import { thitu } from './mthrowu.js'; // relocate-fns
 import { Tobjnam } from './objnam.js';
-import { an } from './objnam.js'; // relocate-fns
 import { unpunish } from './read.js'; // relocate-fns
 import { rn2, rnd } from './rnd.js'; // relocate-fns
 import { addtobill as shk_addtobill, costly_spot as shk_costly_spot, shop_keeper } from './shk.js';

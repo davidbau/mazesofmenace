@@ -1,10 +1,10 @@
 // C invent.c look_here: NHW_MENU putstr window and blocking display_nhwindow.
+import { note_pline_cursor } from './display.js';
 import { game } from './gstate.js';
 import { nhgetch } from './input.js';
 import { build_window_screen, tty_window_offx, build_text_window_screen, tty_text_window_utf8_line } from './com_pager.js';
 import { keyhelp_compress_str } from './cmd.js';
 import { force_more, _topl_more_pages, _topl_joins_snapshot, docrt_flags, flush_screen, docorner_blank_utf8_captures, await_more_dismiss } from './display.js';
-import { note_pline_cursor } from './display.js';
 
 export async function displayLookWindow(putstrLines) {
     const g = game;

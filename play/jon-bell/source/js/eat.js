@@ -1,5 +1,6 @@
 import { CANDELABRUM_OF_INVOCATION, BELL_OF_OPENING } from './objclass_ranges.js';
 import { message_started, NH, ext, stateValue } from './play.js';
+import { cmdq_answer } from './cmd.js';
 // @ts-nocheck
 // eat.ts — Hunger and digestion.
 // Phase II Livesnap & undo hook (FIELDS.md 12.2):
@@ -70,7 +71,6 @@ import { pluslvl } from './exper.js';
 import { nhgetch } from './input.js';
 import { savelife, deadhero, pending_death_is_final, do_death_sequence, done as done_end, delayed_killer } from './end.js';
 import { yn_function, doprev_message } from './cmd.js';
-import { cmdq_answer } from './cmd.js';
 import { set_cursor } from './read.js';
 /* C trap.c:1046 reset_utrap(msg) — real body lives in js/trap.js (which
  * already imports You from this file, so this is also a circular import,
@@ -160,6 +160,7 @@ import { s_suffix } from './mhitm.js';
 import { SICK_VOMITABLE } from './const.js';
 import { corpse_xname, CXN_SINGULAR, CXN_PFX_THE, CXN_ARTICLE, xname as xname_eat, singular, objName, Tobjnam as Tobjnam_eat, an as an_eat } from './objnam.js';
 import { mondied } from './mon.js';
+import { OC_WEIGHT } from './oc_weight.generated.js';
 import { obj_is_pname, getObjDescr } from './objnam.js';
 import { Ring_gone } from './do_wear.js';
 import { float_up } from './trap.js';
@@ -565,7 +566,7 @@ function nonfood_nutrition(otmp) {
     switch (otmp.oclass) {
     case 4: return 15; // RING
     case 5: return typ === FAKE_AMULET_OF_YENDOR ? 1 : 20;
-    case 6:
+    case NH.TOOL_CLASS:
         if (otmp.mod_id) return ext.unit_weight(otmp);
         return typ === CANDELABRUM_OF_INVOCATION ? 200 : typ === BELL_OF_OPENING ? 50 : ext.unit_weight(otmp);
     case 8: return 10; // POTION

@@ -1,3 +1,4 @@
+import ext from './ext.js';
 import { ROLE_ALIGNMASK, ROLE_GENDMASK, ROLE_NONE, ROLE_RACEMASK } from './const.js';
 // @ts-nocheck
 // chargen_ui.js — Render the C chargen UI frames (copyright + askname + role/race/gender/align menus).
@@ -46,7 +47,6 @@ import { an } from './objnam.js';
 import { gr as roleGlobals } from './roles.js';
 import { PORT_ID } from './platform_identity.js';
 import { game } from './gstate.js';
-import ext from './ext.js';
 import { menu_heading_text } from './tty_menu.js'; // wintty.c:2688
 import { tty_menu_overlay, tty_base_window_prompt, tty_base_window_messages, tty_getlin_prompt, putmsghistory, tty_getlin_history, asknameRowText } from './display.js';
 import { pmatchi } from './strutil.js';

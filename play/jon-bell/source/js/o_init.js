@@ -23,7 +23,6 @@ import { exercise } from './attrib.js';
 import { gem_learned } from './shk.js';
 import { MKOBJ_OC_PROB, MKOBJ_SVB_BASES, MKOBJ_OCLASS_PROB_TOTALS, MKOBJ_OC_CLASS, MKOBJ_OC_COLOR, } from './mkobj_data.js';
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
-stateRoot(MKOBJ_OC_PROB, MKOBJ_OCLASS_PROB_TOTALS, MKOBJ_OC_MATERIAL);
 
 /* Pre-shuffle objects[].oc_material.  MKOBJ_OC_MATERIAL stands in for C's
  * global objects[] array, which init_objects() mutates in place (o_init.c:141-146),
@@ -206,6 +205,7 @@ const IMMEDIATE = 2;
 let _wan_nothing_oc_dir = IMMEDIATE; /* default IMMEDIATE until init */
 export const setWandDirection = saved => { _wan_nothing_oc_dir = saved; };
 stateRoot(() => _wan_nothing_oc_dir, setWandDirection);
+stateRoot(MKOBJ_OC_PROB, MKOBJ_OCLASS_PROB_TOTALS, MKOBJ_OC_MATERIAL);
 /** True when WAN_NOTHING was assigned NODIR by init_objects(). */
 export function isWanNothingNodir() {
     return _wan_nothing_oc_dir === NODIR;

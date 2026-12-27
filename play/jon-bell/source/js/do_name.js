@@ -8,6 +8,7 @@
 
 import ext from './ext.js';
 import { fully_identify_obj } from './invent.js';
+import { isCoreNovel } from './objnam.js';
 import { monPmname, permonstTemplate } from './makemon.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import { get_rnd_line_from_section } from './mklev.js';
@@ -38,7 +39,7 @@ import { dealloc_obj } from './mkobj.js';
 import { wipeout_text } from './engrave.js'; // relocate-fns
 import { OC_NAME } from './oc_name_data.js';
 import { discover_object, undiscover_object } from './o_init.js'; // relocate-fns
-import { CXN_NORMAL, Ysimple_name2, simpleonames as _ia_simpleonames, an, getObjDescr, isCoreNovel, xname_flags } from './objnam.js';
+import { CXN_NORMAL, Ysimple_name2, simpleonames as _ia_simpleonames, an, getObjDescr, xname_flags } from './objnam.js';
 import { artifact_name as artifact_name_exported, exist_artifact } from './artifact.js';
 import { pline, There } from './pline.js'; // relocate-fns
 import { NUMMONS, PM_DEATH, PM_FAMINE, PM_GHOST, PM_JUIBLEX, PM_PESTILENCE } from './pm.generated.js'; // relocate-fns
@@ -1270,7 +1271,7 @@ export function noit_Monnam(mtmp) {
 }
 
 /* C do_name.c:1062, 1100 — noit_Monnam() with "The" in place of "Your" */
-export function noit_or_your_Monnam(mtmp) {
+export function noit_The_Monnam(mtmp) {
     const hideSaddleIfNamed = xm_has_mgivenname(mtmp) ? SUPPRESS_SADDLE : 0;
     return xm_highc_first(x_monnam(mtmp, ARTICLE_THE, null,
         SUPPRESS_IT | hideSaddleIfNamed,

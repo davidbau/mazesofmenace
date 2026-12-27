@@ -1,4 +1,6 @@
 import { NH, ext, material, Is_container, stateRoot } from './runtime.js';
+import * as Display from './display.js';
+import { getobj, show_obj_syms } from './invent.js';
 // @ts-nocheck
 // shk.js — Shopkeeper AI and commerce.
 // C ref: nethack-c/src/shk.c
@@ -27,7 +29,6 @@ import { m_canseeu } from './dochug.js';
 import { dochug } from './monmove.js';
 import { newobj } from './game.js';
 import { topl_park_cursor, force_more, impossible_sync } from './display.js';
-import * as Display from './display.js';
 import { pline, You_hear, Norep, pline_The, There, You_cant, Your } from './pline.js';
 /* C pline.c You/Your — use the shared async formatters.  Sale settlement
  * awaits these message boundaries; older unrelated callers retain their
@@ -53,6 +54,7 @@ import { t_at, deltrap } from './trap.js';
 import { block_point } from './vision.js';
 import { newsym, map_invisible } from './display.js';
 import { weight } from './weight.js';
+import { OC_WEIGHT } from './oc_weight.generated.js';
 import { trapname } from './trap.js';
 import { menu_heading_text } from './tty_menu.js'; // wintty.c:2688
 /* C ref: hack.c:4478 money_cnt — the single ported implementation lives in
@@ -78,7 +80,6 @@ import { inv_cnt, check_special_room } from './hack.js';
 import { getpos } from './getpos.js';
 import { um_dist } from './apply.js';
 import { carrying, count_unpaid, currency, merge_choice } from './invent.js';
-import { getobj, show_obj_syms } from './invent.js';
 import { record_achievement } from './insight.js';
 import { dropy, obj_no_longer_held } from './do.js';
 import { dbase_display_window as dbase_display_window_cmd } from './cmd.js';
