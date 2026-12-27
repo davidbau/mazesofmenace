@@ -1,3 +1,18 @@
+const SYM_PCHAR = 2, AT_ENGL = 11;
+const WALL_SETS = ['main', 'Mines', 'Gehennom', 'Fort Ludios', 'Sokoban'];
+const WALL_GLYPHS_PER_SET = 11;
+export function wall_glyph_set() {
+    return WALL_SETS[(_wall_glyph_offset() - GLYPH_CMAP_MAIN_OFF) / WALL_GLYPHS_PER_SET];
+}
+function pet_hilite_attr() {
+    const a = game.iflags?.wc2_petattr ?? 7;
+    return a === 7 ? 1 : a === 1 ? 2 : a === 4 ? 4 : 0;
+}
+const _xl_percentage = (level) => (level ? 100 : 0);
+let _glyphmapResets = 0, _glyphmapVersion = 0;
+stateRoot(() => [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end],
+    s => { [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end] = s; });
+stateRoot(() => [tgfirst, _tglyph], saved => { [tgfirst, _tglyph] = saved; });
 // Phase II display integration (API.md, FIELDS.md 14, UNDO.md):
 //   - Extension map_description landmarks: map_landmark() overrides background
 //     glyph/color after symset remapping, retaining named symbols' DEC flags.
@@ -928,11 +943,6 @@ function _wall_glyph_offset() {
         : Is_knox_level(uz) ? GLYPH_CMAP_KNOX_OFF
         : In_sokoban(uz) ? GLYPH_CMAP_SOKO_OFF : GLYPH_CMAP_MAIN_OFF;
 }
-const WALL_SETS = ['main', 'Mines', 'Gehennom', 'Fort Ludios', 'Sokoban'];
-const WALL_GLYPHS_PER_SET = 11;
-export function wall_glyph_set() {
-    return WALL_SETS[(_wall_glyph_offset() - GLYPH_CMAP_MAIN_OFF) / WALL_GLYPHS_PER_SET];
-}
 function _wall_color(cmap = 1) {
     const offset = _wall_glyph_offset();
     const cc = glyphmap[offset + cmap - 1]?.customcolor;
@@ -1033,7 +1043,6 @@ export function ibm_mode() {
 const _WALL_KEY_CMAP = { stone: 0, vwall: 1, hwall: 2, tlcorn: 3, trcorn: 4, blcorn: 5,
     brcorn: 6, crwall: 7, tuwall: 8, tdwall: 9, tlwall: 10, trwall: 11 };
 // The table follows cmap order. Leave stone (index zero) out of wall symbol lookups.
-export const WALL_NAMES = [, ...Object.keys(_WALL_KEY_CMAP).slice(1)];
 /* The cmap index C's back_to_glyph() (display.c:2340-2440) picked for a cell
  * this port painted with defsyms[idx].sym at loc; -1 when the cell is not
  * that terrain glyph (another glyph was painted instead). */
@@ -1113,6 +1122,7 @@ function _monster_glyph_id(mndx, female, kind) {
     return offset + (mndx | 0);
 }
 
+export const WALL_NAMES = [, ...Object.keys(_WALL_KEY_CMAP).slice(1)];
 const ALTAR_GLYPH_ALIGNMENTS = [null, AM_CHAOTIC, AM_NEUTRAL, AM_LAWFUL];
 const HIGH_ALTAR_GLYPH = ALTAR_GLYPH_ALIGNMENTS.length;
 function _altar_glyph_index(glyph, loc) {
@@ -2474,7 +2484,7 @@ export function map_landmark(loc, x, y, ch, cmap) {
     if (cmap != null ? cmap !== own.cmap && !(isRoom && cmap === S_DARKROOM_C)
         : ch !== own.ch && !(isRoom && ch === cmap_glyph(S_DARKROOM_C).ch)) return;
     const sym = glyph && (glyph.length === 1 ? { ch: glyph, decgfx: false }
-        : cmap_glyph(LOADSYMS.find((entry) => entry.range === NH.SYM_PCHAR && entry.name === glyph).idx));
+        : cmap_glyph(LOADSYMS.find((entry) => entry.range === SYM_PCHAR && entry.name === glyph).idx));
     return { ch: sym?.ch, decgfx: sym?.decgfx, color: color ? match_str2clr(color, true) : undefined };
 }
 
@@ -3712,6 +3722,60 @@ export function unmap_object(x, y) {
 
 // C display.c show_mon_or_warn: showing a monster or warning retires the
 // remembered invisible marker, while preserving a visible object beneath it.
+function _map_location_glyph(x, y, loc, tg) {
+    const obj = game.level?.levelObjects?.[x]?.[y] ?? null;
+    if (obj !== null && !covers_objects(x, y)) {
+        const otyp = (obj.otyp | 0);
+
+        const pileTop = _obj_is_piletop(obj);
+        if (otyp === STATUE) {
+            const scnm = (obj.corpsenm | 0);
+            const smlet = (scnm >= 0 && scnm < MON_MLET.length) ? MON_MLET[scnm] : 53;
+            return { ch: monster_symbol(smlet), color: CLR_WHITE, decgfx: false,
+                     objpile: pileTop, cls: GLYPHCLS_OBJ, otyp,
+                     female: ((obj.spe | 0) & CORPSTAT_GENDER) === CORPSTAT_FEMALE,
+                     corpsenm: scnm };
+        }
+        const oc = (otyp >= 0 && otyp < MKOBJ_OC_CLASS.length)
+            ? MKOBJ_OC_CLASS[otyp] : (obj.oclass | 0);
+        const och = _object_sym(otyp, oc) ?? '?';
+        const isCorpse = (otyp === CORPSE);
+        const corpsenm = (obj.corpsenm | 0);
+
+        const isGeneric = !isCorpse && !(obj.dknown | 0) && !_display_hallucinating()
+            && _obj_is_generic(otyp, oc);
+        const shufCol = game._objColors?.[otyp];
+        const ocol = isGeneric
+            ? (MKOBJ_OC_COLOR[oc] ?? CLR_GRAY)
+            : (isCorpse
+                ? ((corpsenm >= 0 && corpsenm < MON_MCOLOR.length) ? MON_MCOLOR[corpsenm] : 7)
+                : (shufCol !== undefined
+                    ? shufCol
+                    : ((otyp >= 0 && otyp < MKOBJ_OC_COLOR.length)
+                        ? MKOBJ_OC_COLOR[otyp]
+                        : (OCLASS_COLOR[oc] ?? 7))));
+        return { ch: och, color: ocol, decgfx: false, objpile: pileTop,
+                 cls: GLYPHCLS_OBJ, otyp,
+                 corpsenm: isCorpse ? corpsenm : undefined };
+    }
+    const trap = t_at(x, y);
+    if (trap && (trap.tseen | 0) && !covers_traps(x, y)) {
+        const ttyp = (trap.ttyp | 0);
+        const tg2 = trap_table_entry(ttyp);
+        if (tg2) return { ch: tg2.ch, color: tg2.color, decgfx: false, cls: GLYPHCLS_TRAP, ttyp };
+    }
+    const styp = loc.typ;
+
+    if ((styp === ROOM || styp === CORR || styp === ICE) && !covers_traps(x, y)) {
+        const ep = engr_at(x, y);
+        if (ep !== null) {
+            const eCh = engraving_symbol(styp === CORR);
+            return { ch: eCh, color: engraving_color(), decgfx: false,
+                     bwengr: (styp === CORR), cls: GLYPHCLS_ENGR };
+        }
+    }
+    return _terrain_memory_glyph(loc, tg);
+}
 function show_mon_or_warn(x, y, ch, color, decgfx, attr, cls, warning = false, warningLevel = null, monGlyph = -1) {
     /* detect.c:120-134 map_monst calls show_glyph() directly, never
      * show_mon_or_warn(), so a remembered 'I' under a detected monster survives. */
@@ -3729,10 +3793,6 @@ function show_mon_or_warn(x, y, ch, color, decgfx, attr, cls, warning = false, w
 // (x,y) over the terrain, and (when hero_memory) remember the map-location glyph
 // (object/trap/engraving/terrain) beneath, mirroring C's _map_location(x,y,FALSE).
 // not exercise the pet-vs-normal color distinction that pet_to_glyph adds).
-function pet_hilite_attr() {
-    const a = game.iflags?.wc2_petattr ?? 7;
-    return a === 7 ? 1 : a === 1 ? 2 : a === 4 ? 4 : 0;
-}
 function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detectedOnly = false) {
     const _apType = (mon.m_ap_type | 0) & M_AP_TYPMASK;
     const mon_mimic = _apType !== M_AP_NOTHING;
@@ -7532,7 +7592,6 @@ function _exp_percentage(level, uexp) {
     return pc === 0 && value !== 0n ? 1 : pc;
 }
 /* C botl.c:717,1535: BL_XP's percentage is of its own value (idxmax BL_XP). */
-const _xl_percentage = (level) => (level ? 100 : 0);
 /* C botl.c:2363-2550 get_hilite(BL_XP). Keep the selected threshold's
  * identity: two rules with the same color are still distinct C pointers. */
 function _status_xp_rule(level, pc, chg = 0) {
@@ -16110,8 +16169,6 @@ export function last_flush_forced_cursor() {
  * or by curs_on_u(); otherwise it stays where the last write left it, which is
  * after the message when one was plined since (zap.c:5012 "The bolt bounces!"
  * before a tmp_at() over glyphs the beam already drew). */
-stateRoot(() => [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end],
-    s => { [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end] = s; });
 
 /* C display.c:2240-2256: the row-major last cell whose buffered paint differs
  * from what the terminal held at the last flush (gnew), as the screen
@@ -16634,7 +16691,6 @@ function _cmap_to_roguecolor(cmap) {
 
 /* C display.c:2739-3092. Rebuild only the derived symbol/color/flags;
  * customcolor, color256idx, Unicode and tile metadata survive a reset. */
-let _glyphmapResets = 0, _glyphmapVersion = 0;
 export function reset_glyphmap(trigger) {
     const current = game.gc?.currentgraphics ?? (Is_rogue_level(game.u?.uz) ? 1 : 0);
     const symset = (game.gs?.symset ?? gs.symset)?.[current];
@@ -17484,7 +17540,6 @@ let tgfirst = {
  * pre-initialized to tgfirst, which sent the very first call down the alloc() arm —
  * and alloc() throws here.  Any live tmp_at() caller would have crashed. */
 let _tglyph = null;
-stateRoot(() => [tgfirst, _tglyph], saved => { [tgfirst, _tglyph] = saved; });
 
 /* ── zap-beam glyph rendering (C display.c mapglyph() zap branch) ──────────────
  * C keeps a single integer glyph number; this port's display cell carries the
@@ -18367,7 +18422,7 @@ export function glyphid_table(defaultColors = false) {
     for (let i = 0; i < nm; i++)
         for (let j = 0; j < 8; j++) {
             cmap('swallow ' + monNames[i] + ' ' + swallowParts[j], 88 + j, MON_MCOLOR[i]);
-            if (!monMattkPack.mattk[i].some(attack => attack.aatyp === NH.AT_ENGL))
+            if (!monMattkPack.mattk[i].some(attack => attack.aatyp === AT_ENGL))
                 glyphs[glyphs.length - 1].id = null;
         }
     for (const [i, type] of ['dark', 'noxious', 'muddy', 'wet', 'magical', 'fiery', 'frosty'].entries())

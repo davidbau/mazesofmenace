@@ -29,23 +29,24 @@ export const requireMapSquareOrThrowTypeError = (x, y) => {
     assertTypeError(isMapPair([x, y]), `(${x}, ${y}) off map`);
     return game.level.at(x, y);
 };
-export const isWater = typ => typ === NH.POOL || typ === NH.MOAT;
-const MAPCHR_BY_TYP = { [NH.STONE]: ' ', [NH.VWALL]: '|', [NH.SDOOR]: 'S', [NH.SCORR]: 'H', [NH.POOL]: 'P', [NH.MOAT]: '}', [NH.TREE]: 'T',
-    [NH.LAVAPOOL]: 'L', [NH.IRONBARS]: 'F', [NH.DOOR]: '+', [NH.CORR]: '#', [NH.FOUNTAIN]: '{', [NH.ROOM]: '.', [NH.THRONE]: '\\',
+const STONE = 0, VWALL = 1, HWALL = 2, SDOOR = 14, POOL = 16, MOAT = 17, IRONBARS = 22, DOOR = 23, CORR = 24, ROOM = 25;
+export const isWater = typ => typ === POOL || typ === MOAT;
+const MAPCHR_BY_TYP = { [STONE]: ' ', [VWALL]: '|', [SDOOR]: 'S', [NH.SCORR]: 'H', [POOL]: 'P', [MOAT]: '}', [NH.TREE]: 'T',
+    [NH.LAVAPOOL]: 'L', [IRONBARS]: 'F', [DOOR]: '+', [CORR]: '#', [NH.FOUNTAIN]: '{', [ROOM]: '.', [NH.THRONE]: '\\',
     [NH.SINK]: 'K', [NH.AIR]: 'A', [NH.CLOUD]: 'C', [NH.ICE]: 'I', [NH.WATER]: 'W', [NH.LAVAWALL]: 'Z' };
 const UNSUPPORTED_MAPCHR = 'x';
-const mapchr = typ => MAPCHR_BY_TYP[typ] ?? (typ >= NH.HWALL && typ <= NH.DBWALL ? '-' : UNSUPPORTED_MAPCHR);
+const mapchr = typ => MAPCHR_BY_TYP[typ] ?? (typ >= HWALL && typ <= NH.DBWALL ? '-' : UNSUPPORTED_MAPCHR);
 const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8, D_TRAPPED = 16;
 const TERRAIN_FLAGS = {
-    [NH.DOOR]: { broken: D_BROKEN, isopen: D_ISOPEN, closed: D_CLOSED, locked: D_LOCKED, trapped: D_TRAPPED },
+    [DOOR]: { broken: D_BROKEN, isopen: D_ISOPEN, closed: D_CLOSED, locked: D_LOCKED, trapped: D_TRAPPED },
     [NH.ALTAR]: { shrine: 8 }, [NH.THRONE]: { looted: 1 }, [NH.TREE]: { looted: 1, swarm: 2 },
     [NH.FOUNTAIN]: { looted: 1, warned: 2 }, [NH.SINK]: { pudding: 1, dishwasher: 2, ring: 4 },
 };
-const EDITABLE_TERRAIN = [NH.STONE, NH.ROOM, NH.CORR, NH.POOL, NH.MOAT, NH.VWALL, NH.HWALL];
-const TERRAIN = { floor: NH.ROOM, pool: NH.POOL, moat: NH.MOAT };
-const STRUCTURES = { 'vertical wall': [NH.VWALL, 0], 'horizontal wall': [NH.HWALL, 0], 'iron bars': [NH.IRONBARS, 0],
-    'secret door': [NH.SDOOR, 0], 'closed door': [NH.DOOR, D_CLOSED],
-    'locked door': [NH.DOOR, D_LOCKED], 'open door': [NH.DOOR, D_ISOPEN] };
+const EDITABLE_TERRAIN = [STONE, ROOM, CORR, POOL, MOAT, VWALL, HWALL];
+const TERRAIN = { floor: ROOM, pool: POOL, moat: MOAT };
+const STRUCTURES = { 'vertical wall': [VWALL, 0], 'horizontal wall': [HWALL, 0], 'iron bars': [IRONBARS, 0],
+    'secret door': [SDOOR, 0], 'closed door': [DOOR, D_CLOSED],
+    'locked door': [DOOR, D_LOCKED], 'open door': [DOOR, D_ISOPEN] };
 const PLAIN_DES_FUNCTIONS = 'door engraving exclusion feature ladder level_flags level_init levregion map non_diggable non_passwall region stair teleport_region terrain'.split(' ');
 
 export function buildMapApi() {
@@ -53,7 +54,7 @@ export function buildMapApi() {
     map.getmap = function getmap(x, y) {
         const loc = requireMapSquareOrThrowTypeError(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
         for (const [k, bit] of entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
-        if (typ === NH.DOOR) flags.nodoor = bits === D_NODOOR;
+        if (typ === DOOR) flags.nodoor = bits === D_NODOOR;
         const stair = (typ === NH.STAIRS || typ === NH.LADDER) && Makemon.stairway_at(x, y);
         if (stair) flags.up = !!stair.up;
         return {
@@ -78,14 +79,14 @@ export function buildMapApi() {
     map.setStructure = async function setStructure(x, y, kind) {
         const loc = requireMapSquareOrThrowTypeError(x, y);
         const [typ, doormask] = checkKind(STRUCTURES, kind);
-        const editableSquare = [...EDITABLE_TERRAIN, NH.SDOOR, NH.DOOR, NH.IRONBARS].includes(loc.typ);
+        const editableSquare = [...EDITABLE_TERRAIN, SDOOR, DOOR, IRONBARS].includes(loc.typ);
         const occupied = !!m_at(x, y) || !!game.level.levelObjects[x]?.[y], here = NH.u_at(x, y);
         const waterInUse = isWater(loc.typ) && (here || occupied || ext.float_at(x, y));
         if (!editableSquare || waterInUse || (loc.typ === typ && (loc.flags | 0) === doormask)) return false;
         if (kind !== 'open door' && (here || await obstructed(x, y, true))) return false;
         const wall = (dx, dy) => NH.isok(x + dx, y + dy) && NH.IS_WALL(game.level.at(x + dx, y + dy).typ);
-        setSquare(x, y, typ, doormask, typ === NH.HWALL
-            || ((typ === NH.DOOR || typ === NH.SDOOR) && (wall(-1, 0) || wall(1, 0)) && !(wall(0, -1) && wall(0, 1))));
+        setSquare(x, y, typ, doormask, typ === HWALL
+            || ((typ === DOOR || typ === SDOOR) && (wall(-1, 0) || wall(1, 0)) && !(wall(0, -1) && wall(0, 1))));
         await vision_recalc(0);
         newsym(x, y);
         return true;
@@ -103,7 +104,7 @@ export function buildMapApi() {
         if (!EDITABLE_TERRAIN.includes(loc.typ) || loc.typ === typ) return false;
         setSquare(x, y, typ, 0, 0);
         game.vision_full_recalc = 1;
-        if (typ !== NH.ROOM) await liquid_flow_(x, y, typ, t_at(x, y), null);
+        if (typ !== ROOM) await liquid_flow_(x, y, typ, t_at(x, y), null);
         else if (NH.u_at(x, y)) await Cmd.pooleffects(false);
         else if (m_at(x, y)) await minliquid(m_at(x, y));
         await vision_recalc(0);

@@ -38,7 +38,7 @@ const customGlyphOverrides = slot => ({
         for (const symbolSet of [...otherSets, selectedSet]) loadSymbolSet(symbolSet, slot);
     },
 });
-const SYM_CONTROL = 1, SYM_BOULDER = 2, BOULDER_IDX = Symbols.SYM_OFFSETS.X + SYM_BOULDER, BOULDER_DEFAULT = 96;
+const SYM_CONTROL = 1, SYM_BOULDER = 2, SYM_X_OFFSET = 190, BOULDER_IDX = SYM_X_OFFSET + SYM_BOULDER, BOULDER_DEFAULT = 96;
 const boulderCodePoint = state => state._livesnapBoulderCodePoint ?? (state.go?.ov_primary_syms?.[BOULDER_IDX] || BOULDER_DEFAULT);
 const symbols = Symbols.LOADSYMS.filter(sp => sp.range !== SYM_CONTROL);
 export const symbolNames = choice(symbols.map(sp => sp.name), symbols.map(sp => sp.idx));

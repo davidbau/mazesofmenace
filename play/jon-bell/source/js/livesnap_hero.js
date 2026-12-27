@@ -54,7 +54,7 @@ const properties = {
 };
 
 // ── 5 Hero ─────────────────────────────────────────────────────────────────
-const UTOTYPE_ATSTAIRS = 1, UTOTYPE_FALLING = 2, UTOTYPE_PORTAL = 4, UTOTYPE_RMPORTAL = 0x10, UTOTYPE_DEFERRED = 0x20;
+const UTOTYPE_ATSTAIRS = 1, UTOTYPE_FALLING = 2, UTOTYPE_PORTAL = 4, UTOTYPE_RMPORTAL = 16, UTOTYPE_DEFERRED = 32;
 const mechanism = C.highestPriorityFlag({
     stairs: UTOTYPE_ATSTAIRS, falling: UTOTYPE_FALLING, portal: UTOTYPE_PORTAL,
 }, 'ordinary');

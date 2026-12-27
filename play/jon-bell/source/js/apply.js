@@ -1,3 +1,4 @@
+const SUPPRESS_MAPPEARANCE = 16;
 import { message_started, pline_started, flush_pending_messages, NH, ext } from './play.js';
 // apply.js — C ref: apply.c.
 import { BOULDER } from './dig.js';
@@ -664,7 +665,7 @@ async function use_stethoscope(obj) {
         const mnm = x_monnam(mtmp, _ARTICLE_A_STETH, null,
             /* stethoscope reveals true form; seemimic below will clear
                mtmp->mappearance */
-            _SUPPRESS_IT | _SUPPRESS_INVISIBLE | NH.SUPPRESS_MAPPEARANCE, false);
+            _SUPPRESS_IT | _SUPPRESS_INVISIBLE | SUPPRESS_MAPPEARANCE, false);
         /* C apply.c:396-397 — gb.bhitpos is what mstatusline() reads to pick the
          * right segment of a long worm; gn.notonhead likewise. */
         g.bhitpos = (g.gb ||= {}).bhitpos = { x: rx, y: ry };

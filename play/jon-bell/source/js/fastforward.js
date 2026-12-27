@@ -1,10 +1,11 @@
+import { NH, stateRoot } from './runtime.js';
+import { run_pending_terrain_effects } from './mon.js';
+stateRoot(() => mvl_wtcap, saved => { mvl_wtcap = saved; });
 // @ts-nocheck
 // Split into pre-mklev and post-mklev phases.
 // The mklev RNG calls are now consumed by the real mklev.js implementation.
 //
 import { rn1, pushRngLogEntry } from "./rng.js";
-import { NH, stateRoot } from './runtime.js';
-import { run_pending_terrain_effects } from './mon.js';
 import { rn2, rnd, d, rnl } from './rnd.js';
 import { m_canseeu } from "./dochug.js";
 import { dochug } from './monmove.js';
@@ -932,6 +933,46 @@ async function _ff_generic_regen_hp() {
  * movement >= NORMAL_SPEED (allocated in the previous turn's mcalcmove),
  * then allmain.c:274-281 mcalcmove refills monster movement.
  * W24.2: fmon_dochug_dispatch replaces the step-prefix-mmove-pin pattern. */
+async function fastforward_step_generic_turn_nodochug() {
+
+    await fmon_mcalcmove();
+
+    await maybe_generate_rnd_mon();
+
+    const _wtcap = near_capacity();
+    u_calc_moveamt(_wtcap);
+
+    await _ff_generic_regen_hp();
+    regen_pw(_wtcap);
+    await _ff_tele_poly_changes();
+
+    await autosearch_rng();
+
+    if (Warning()) await warnreveal();
+
+    if (game.gw?.were_changes)
+        set_uasmon();
+    await mkot_trap_warn();
+
+    await dosounds_rng();
+
+    await do_storms();
+
+    await gethungry();
+
+    age_spells();
+
+    await exerchk();
+
+    await invault();
+
+    allmain_u_wipe_engr();
+
+    if (Is_waterlevel(game.u.uz) || Is_airlevel(game.u.uz))
+        await movebubbles();
+    else if (game.level?.flags?.fumaroles)
+        await fumaroles();
+}
 async function fastforward_step_generic_turn() {
     /* C ref: allmain.c:253 movemon() loop → dochugw → dochug per monster.
      * Fires before mcalcmove: monsters use movement accumulated in previous turn. */
@@ -1014,7 +1055,6 @@ export async function ff_movemon_phase() {
 }
 
 let mvl_wtcap = 0;
-stateRoot(() => mvl_wtcap, saved => { mvl_wtcap = saved; });
 export async function ff_head_phase_pre() {
     /* C allmain.c:274-281 — reallocate movement rations: one rn2(12) per live mon. */
     await fmon_mcalcmove();

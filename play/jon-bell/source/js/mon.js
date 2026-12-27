@@ -1,3 +1,30 @@
+const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, TERRAIN_FALLOUT_MASK = 1879048192;
+export function maybe_set_terrain_effects(mtmp) {
+    const mdat = mtmp.data;
+    if (!is_pool_or_lava(mtmp.mx, mtmp.my) && !Is_waterlevel(game.u.uz)
+        && game.level.at(mtmp.mx, mtmp.my)?.typ !== FOUNTAIN)
+        return;
+    const staysAloft = ((mdat.mflags1 & M1_FLY_ML) !== 0 || mdat.mlet === S_EYE_ML || mdat.mlet === S_LIGHT_ML)
+        && !(mtmp === game.u.usteed && (Flying() || Levitation()));
+    const cannotDrown = (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0;
+    const atOdds = (staysAloft ? 0 : nonflyer_vs_liquid) | (cannotDrown ? 0 : candrown_vs_liquid);
+    if (atOdds) {
+        game.pending_terrain_effects |= atOdds;
+        mtmp.mstate |= atOdds;
+    }
+}
+
+export async function run_pending_terrain_effects() {
+    if (!game.pending_terrain_effects) return;
+    for (let mtmp = game.fmon, next; mtmp; mtmp = next) {
+        next = mtmp.nmon;
+        if (!(mtmp.mstate & TERRAIN_FALLOUT_MASK)) continue;
+        const atOddsWithLiquid = mtmp.mstate & (nonflyer_vs_liquid | candrown_vs_liquid);
+        if (atOddsWithLiquid && !DEADMONSTER_nc(mtmp)) await minliquid(mtmp);
+        mtmp.mstate &= ~TERRAIN_FALLOUT_MASK;
+    }
+    game.pending_terrain_effects = 0;
+}
 // Phase II extension & Livesnap hooks (API.md Section 2 & 3, FIELDS.md):
 //   - `fixed` module objects: can_carry() returns 0 and meatobj() skips `ext.obj(otmp)?.fixed`.
 //   - `monster_lifesave` / `monster_killed`: lifesaved_monster() invokes `ext.monster_hook('monster_lifesave', mon)`
@@ -3097,32 +3124,6 @@ async function m_calcdistress(mtmp) {
 /* port-gen-minliquid-001: minliquid — check mtmp and water/lava for compatibility */
 /* C mon.c:5561 — flag a polymorphed or revived monster that its liquid
  * square may now harm; terrain_effects() acts on it in the monster phase. */
-export function maybe_set_terrain_effects(mtmp) {
-    const mdat = mtmp.data;
-    if (!is_pool_or_lava(mtmp.mx, mtmp.my) && !Is_waterlevel(game.u.uz)
-        && game.level.at(mtmp.mx, mtmp.my)?.typ !== FOUNTAIN)
-        return;
-    const staysAloft = ((mdat.mflags1 & M1_FLY_ML) !== 0 || mdat.mlet === S_EYE_ML || mdat.mlet === S_LIGHT_ML)
-        && !(mtmp === game.u.usteed && (Flying() || Levitation()));
-    const cannotDrown = (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0;
-    const atOdds = (staysAloft ? 0 : NH.nonflyer_vs_liquid) | (cannotDrown ? 0 : NH.candrown_vs_liquid);
-    if (atOdds) {
-        game.pending_terrain_effects |= atOdds;
-        mtmp.mstate |= atOdds;
-    }
-}
-
-export async function run_pending_terrain_effects() {
-    if (!game.pending_terrain_effects) return;
-    for (let mtmp = game.fmon, next; mtmp; mtmp = next) {
-        next = mtmp.nmon;
-        if (!(mtmp.mstate & NH.TERRAIN_FALLOUT_MASK)) continue;
-        const atOddsWithLiquid = mtmp.mstate & (NH.nonflyer_vs_liquid | NH.candrown_vs_liquid);
-        if (atOddsWithLiquid && !DEADMONSTER_nc(mtmp)) await minliquid(mtmp);
-        mtmp.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
-    }
-    game.pending_terrain_effects = 0;
-}
 
 export async function minliquid(mtmp) {
     let res;
@@ -5382,7 +5383,7 @@ export async function elemental_clog(mon) {
     const victim = foreign || home || weakest || other || pet;
     if (victim) {
         const x = victim.mx | 0, y = victim.my | 0;
-        victim.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
+        victim.mstate &= ~TERRAIN_FALLOUT_MASK;
         victim.mstate = ((victim.mstate | 0) | MON_OBLITERATE) >>> 0;
         await mongone(victim);
         await rloc_to(mon, x, y);
@@ -5497,7 +5498,7 @@ export async function mnearto(mtmp, x, y, move_other, rlocflags) {
            but for the moment it is leaving */
         await mon_leaving_level(othermon);
         othermon.mx = 0; othermon.my = 0; /* 'othermon' is not on the map */
-        othermon.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
+        othermon.mstate &= ~TERRAIN_FALLOUT_MASK;
         othermon.mstate = ((othermon.mstate | 0) | MON_OFFMAP_TP) >>> 0;
     }
 
@@ -5868,7 +5869,7 @@ async function unlink_mon(mtmp, onmap) {
 // Clear deferred terrain effects and set the free flag in the endgame.
 // Callers handle duplicate detachments and the purge count separately.
 export function prepare_mon_detach(mtmp) {
-    mtmp.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
+    mtmp.mstate &= ~TERRAIN_FALLOUT_MASK;
     if (In_endgame(game.u.uz))
         mtmp.mstate = (mtmp.mstate | 0) | MON_ENDGAME_FREE;
 }

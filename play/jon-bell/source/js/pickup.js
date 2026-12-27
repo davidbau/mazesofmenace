@@ -199,6 +199,11 @@ const BAG_OF_TRICKS = 220;
  * C ref: pickup.c:2017-2032 container_at(coordxy x, coordxy y, boolean countem)
  * No RNG. Walks the nexthere chain and counts containers.
  */
+function isContainer(obj) {
+    if (!obj) return false;
+    const otyp = (obj.otyp | 0);
+    return otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS;
+}
 export function container_at(x, y, countem) {
     const lobj = game.level?.levelObjects?.[x | 0]?.[y | 0];
     let containerCount = 0;

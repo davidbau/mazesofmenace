@@ -1,8 +1,8 @@
+import * as NH from './const.js';
 // js/mdlib.js
 // JavaScript port of nethack-c/src/mdlib.c
 
 import { DEV_RANDOM } from './platform_identity.js';
-import * as NH from './const.js';
 
 // SFCTOOL_BIT is defined in nethack-c/include/global.h:578
 const SFCTOOL_BIT = 1n << 30n;

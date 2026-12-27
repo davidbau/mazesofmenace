@@ -14,7 +14,7 @@ import * as Vision from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { _engr_map, refile_engr_at } from './mklev.js';
 
-const COLNO = 80, ROWNO = 21, DB_DIR = 3, EXCLUSION_PREFIX = 'n';
+const COLNO = 80, ROWNO = 21, DB_DIR = 3, EXCLUSION_PREFIX = 'n', S_STONE_C = 0, S_ROOM_C = 19, S_CORR_C = 22;
 const PORTCULLIS_OFFSET = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 const squaresOf = ({ x, y, width, height }) =>
     Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
@@ -151,7 +151,7 @@ function animationOffsets(moves, { animationStep, animationWeights }) {
         offsetsAfter(distance => Math.min(distance, (frame + 1) * animationStep)));
 }
 
-const OPEN_GROUND = [Display.S_STONE_C, Display.S_ROOM_C, Display.S_DARKROOM_C, Display.S_CORR_C, Display.S_LITCORR_C];
+const OPEN_GROUND = [S_STONE_C, S_ROOM_C, Display.S_DARKROOM_C, S_CORR_C, Display.S_LITCORR_C];
 
 function check_arguments(rectangles, order, options) {
     const validRectangles = Array.isArray(rectangles) && rectangles.length > 0
@@ -174,7 +174,7 @@ function check_arguments(rectangles, order, options) {
 const open_ground = cell => cell.disp_cls === Display.GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.disp_cmap);
 const paint = ([x, y], cell) => Display.show_glyph_cell(x, y, cell.disp_ch, cell.disp_color, cell.disp_decgfx,
     cell.disp_attr, cell.disp_cls, false, null, null, null, cell.disp_cmap, false, null, true);
-const BLANK = { disp_ch: ' ', disp_cls: Display.GLYPHCLS_CMAP, disp_cmap: Display.S_STONE_C };
+const BLANK = { disp_ch: ' ', disp_cls: Display.GLYPHCLS_CMAP, disp_cmap: S_STONE_C };
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.

@@ -1,5 +1,5 @@
 import ext from './ext.js';
-import { MON_STILL_ARRIVING, TERRAIN_FALLOUT_MASK, live_on_map } from './const.js';
+import { TERRAIN_FALLOUT_MASK, live_on_map } from './const.js';
 // @ts-nocheck
 import { pline_mon } from './pline.js';
 import { ledger_no } from './dungeon.js';
@@ -541,6 +541,7 @@ import { failed_arrivals, set_failed_arrivals } from './mon.js';
 /* C enum arrival */
 const Before_you = 0;
 const With_you = 1;
+const MON_STILL_ARRIVING = 0x100;
 const After_you = 2;
 
 /* MIGR_EXACT_XY now comes from ./const.js (=2, dungeon.h:152).  The local copy

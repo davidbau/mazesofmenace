@@ -1,5 +1,6 @@
+import { stateRoot, listNodes } from './runtime.js';
 import { is_ice } from './dbridge.js';
-import { stateRoot, game, listNodes } from './runtime.js';
+import { game } from './gstate.js';
 // mkmaze.js — set_levltyp / set_levltyp_lit
 // Livesnap saves the active bubble list via bubbles_state. Stored
 // levels use bubbles_save_snapshot. Water and Air share one traversal

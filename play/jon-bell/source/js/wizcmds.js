@@ -1,3 +1,4 @@
+export { levltyp };
 import { NH, ext, pline_more } from './play.js';
 import { show_obj_syms } from './tty_menu.js';
 import { menucolor_row } from './coloratt.js';
@@ -2786,7 +2787,6 @@ const levltyp = [
     /* padding in case the number of entries above is odd */
     "",
 ];
-export { levltyp };   /* the extension API's getmap names terrain as wizard mode does */
 
 /* wizcmds.c:706-711's int-to-char conversion, shared by wiz_map_levltyp() (on
  * levl[x][y].typ) and wiz_levltyp_legend() (on the levltyp[] index), which is

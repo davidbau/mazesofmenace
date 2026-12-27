@@ -150,6 +150,7 @@ export function newpw() {
     const re = (initrole >= 0 && initrole < ROLE_ENADV.length) ? ROLE_ENADV[initrole] : null;
     const rr = (initrace >= 0 && initrace < RACE_ENADV.length) ? RACE_ENADV[initrace] : null;
     const xlev = (initrole >= 0 && initrole < ROLE_XLEV.length) ? ROLE_XLEV[initrole] : 14;
+    const MAXULEV = 30;
     if ((u.ulevel | 0) === 0) {
         /* C exper.c:49-54: initial spell power.
          *   en = role.enadv.infix + race.enadv.infix;
@@ -205,6 +206,7 @@ export function newpw() {
 export async function pluslvl(incr) {
     const g = game;
     const u = g.u || {};
+    const MAXULEV = 30;
     if (!incr) {
         await pline('You feel more experienced.');
         await flush_screen(1);

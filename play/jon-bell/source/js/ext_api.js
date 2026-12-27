@@ -35,7 +35,7 @@ const BUC = {
 const MAX_GLOBAL_STATE_DEPTH = 256, MODULE_STATE_WRAPPER_DEPTH = 4;
 const MAX_SAVED_VALUE_DEPTH = MAX_GLOBAL_STATE_DEPTH - MODULE_STATE_WRAPPER_DEPTH;
 const MAX_STRING_POINTS = 1048576;
-const PASSAGE_WRAP_WIDTH = 76, DOOR = 23, isAccessibleDoorOrOpen = typ => typ >= DOOR;
+const PASSAGE_WRAP_WIDTH = 76, DOOR = 23, OBJ_FREE = 0, OBJ_FLOOR = 1, OBJ_INVENT = 3, isAccessibleDoorOrOpen = typ => typ >= DOOR;
 
 export function objectView(obj) {
     const customType = ext.obj(obj), nativeName = OC_NAME[obj.otyp], moduleArtifact = ext.artifact(obj);
@@ -129,7 +129,7 @@ export function ext_api(mod) {
     };
     api.moveObject = async function moveObject(oid, x, y) {
         const obj = objChain(game.fobj).find(o => o.o_id === oid);
-        if (!obj || obj.where !== NH.OBJ_FLOOR || OC_NAME[obj.otyp] === 'boulder' || obj === game.uball || obj === game.uchain
+        if (!obj || obj.where !== OBJ_FLOOR || OC_NAME[obj.otyp] === 'boulder' || obj === game.uball || obj === game.uchain
             || !isMapPair([x, y]) || !isAccessibleDoorOrOpen(game.level.at(x, y).typ))
             return false;
         const old = [obj.ox, obj.oy];
@@ -191,7 +191,7 @@ export function ext_api(mod) {
             return objectView(obj);
         }
         obj = await Invent.hold_another_object(obj, 'Oops!  %s out of your grasp!', The(aobjnam(obj, 'slip')), null);
-        return obj?.where === NH.OBJ_INVENT ? objectView(obj) : null;
+        return obj?.where === OBJ_INVENT ? objectView(obj) : null;
     };
     api.consume = async function consume(oid) {
         const held = findNested(game.invent, oid), found = held ?? findNested(game.fobj, oid);
@@ -201,7 +201,7 @@ export function ext_api(mod) {
             if (obj.quan > 1) { obj.quan -= 1; obj.owt = Obj.weight(obj); }
             else Obj.obj_extract_self(obj);
             reweigh(within);
-            if (obj.where === NH.OBJ_FREE) await obfree(obj, null);
+            if (obj.where === OBJ_FREE) await obfree(obj, null);
             if (held) Invent.update_inventory();
         } else if (!held) await Invent.useupf(obj, 1);
         else if (obj.owornmask & ~(NH.W_WEP | NH.W_SWAPWEP | NH.W_QUIVER)) return false;
@@ -216,8 +216,8 @@ export function ext_api(mod) {
         obj.olocked = Number(lock === 'locked');
         obj.obroken = Number(lock === 'broken');
         if (known != null) obj.lknown = Number(known);
-        if (obj.where === NH.OBJ_INVENT) Invent.update_inventory();
-        else if (obj.where === NH.OBJ_FLOOR) newsym(obj.ox, obj.oy);
+        if (obj.where === OBJ_INVENT) Invent.update_inventory();
+        else if (obj.where === OBJ_FLOOR) newsym(obj.ox, obj.oy);
         return true;
     };
     api.markPrize = function markPrize(oid) {
@@ -315,10 +315,10 @@ function reweigh(within) {
 // Take a located object out of whatever holds it; recompute enclosing
 // containers' weights innermost-first so outer containers see updated `owt`.
 export async function extractObject({ obj, within }) {
-    if (obj.where === NH.OBJ_INVENT) await Invent.freeinv(obj);
+    if (obj.where === OBJ_INVENT) await Invent.freeinv(obj);
     else Obj.obj_extract_self(obj);
     reweigh(within);
-    if (within[0]?.where === NH.OBJ_INVENT) Invent.update_inventory();
+    if (within[0]?.where === OBJ_INVENT) Invent.update_inventory();
 }
 
 const SOURCE_TOKEN = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;

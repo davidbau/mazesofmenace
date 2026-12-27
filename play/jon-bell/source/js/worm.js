@@ -1,10 +1,11 @@
+import stateRoot from './state.js';
+stateRoot(() => [wheads, wtails, wgrowtime], saved => { [wheads, wtails, wgrowtime] = saved; });
 // The tail chain ends with an invisible helper at the monster head.
 // Livesnap saves that final segment too. On import, place_wsegs only
 // registers body squares on the active map. Undo captures both the
 // chains and their occupancy through stateRoot.
 
 import { MAX_NUM_WORMS, NON_PM, MCORPSENM, NORMAL_SPEED, MHPMAX } from './const.js';
-import stateRoot from './state.js';
 import { PM_LONG_WORM, PM_LONG_WORM_TAIL, NUMMONS } from './pm.generated.js';
 import { HALLUC, HALLUC_RES } from './const.js';
 import { rnd_nextto_goodpos } from './trap.js';
@@ -30,7 +31,6 @@ import { mcalcmove } from './mon.js';
 let wheads = new Array(MAX_NUM_WORMS).fill(null);
 let wtails = new Array(MAX_NUM_WORMS).fill(null);
 let wgrowtime = new Array(MAX_NUM_WORMS).fill(0);
-stateRoot(() => [wheads, wtails, wgrowtime], saved => { [wheads, wtails, wgrowtime] = saved; });
 
 /* C save.c:543 save_worm() / restore.c:getlev -> rest_worm().  Segment roots
  * and growth deadlines are module state, so a detached whole-save graph must
@@ -72,7 +72,6 @@ export function worms_rest_snapshot(saved) {
 function newseg() { return {}; }
 
 const _seg_occ = new Map();          /* (x<<8|y) -> the worm whose segment is here */
-stateRoot(_seg_occ);
 const _seg_key = (x, y) => (((x | 0) << 8) | (y & 0xff));
 /* C rm.h:533 place_worm_seg(m, x, y) — `svl.level.monsters[x][y] = m`. */
 function place_worm_seg(worm, x, y) { _seg_occ.set(_seg_key(x, y), worm); }
@@ -490,6 +489,7 @@ export function flip_worm_segs_horizontal(worm, minx, maxx) {
 
 /* Move a worm's segments by (dx, dy), as the flips above mirror them (an
  * extension's api.map.permuteRectangles moves the squares under a worm). */
+stateRoot(_seg_occ);
 export function shift_worm_segs(worm, dx, dy) {
     const segments = worm_tail_cells(worm), head = wheads[worm.wormno];
     for (const seg of segments) {

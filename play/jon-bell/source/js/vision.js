@@ -1,9 +1,9 @@
+const TT_PIT = 2;
+import stateRoot from './state.js';
 // @ts-nocheck
 // vision.js — C ref: vision.c Algorithm C shadow-casting
 // Visibility, incremental blocking, sensing, and area callbacks from vision.c.
 import { game } from './gstate.js';
-import stateRoot from './state.js';
-import { TT_PIT } from './const.js';
 import { Is_airlevel } from './const.js';
 import { is_pool } from './look.js';
 import { is_moat } from './dbridge.js';

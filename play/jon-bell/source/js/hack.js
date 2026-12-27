@@ -1,3 +1,4 @@
+stateRoot(() => _travel_unsure_pending, set__travel_unsure_pending);
 // hack.js — C ref: hack.c.
 // Phase II extension hooks (API.md Section 2 & 3):
 //   - `hero_step` / `hero_bump`: domove_core() dispatches `hero_step` after test_move()
@@ -1375,7 +1376,6 @@ export async function dosinkfall() {
 
 export let _travel_unsure_pending = false;
 export function set__travel_unsure_pending(v) { _travel_unsure_pending = v; }
-stateRoot(() => _travel_unsure_pending, set__travel_unsure_pending);
 
 export function nomul(nval) {
     const g = game;

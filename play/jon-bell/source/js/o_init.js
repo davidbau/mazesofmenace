@@ -1,3 +1,7 @@
+import { stateRoot, ext } from './runtime.js';
+function artifact_base_name(art, otyp) {
+    return ext.types.artifactsByIndex[art]?.object.name ?? simple_typename(otyp);
+}
 // @ts-nocheck
 // o_init.c — object init (partial port).
 // Phase II Livesnap StaticOverlays hooks (FIELDS.md 11.4):
@@ -12,7 +16,6 @@
 //
 // Object type ordinals: from nethack-c/include/objects.h enum (post-SCR_MAIL fix).
 import { nh_qsort } from './nhsort.js';
-import { stateRoot, ext } from './runtime.js';
 import { strncmpi } from './hacklib.js';
 import { game, wizard } from './gstate.js';
 import { yn_function } from './cmd.js';
@@ -732,9 +735,6 @@ export function discovery_special_rows() {
 
 // Both discovery menus show the module's own object name when available.
 // registerArtifact indexes it by the same one-based number used in artidisco.
-function artifact_base_name(art, otyp) {
-    return ext.types.artifactsByIndex[art]?.object.name ?? simple_typename(otyp);
-}
 
 // C doclassdisco:1049-1080; artifact.c:1147-1210 supplies the artifact lists.
 export async function show_special_discoveries(key) {

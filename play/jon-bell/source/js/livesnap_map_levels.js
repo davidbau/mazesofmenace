@@ -27,7 +27,7 @@ const TERRAIN_FLAGS = {
     'tree': [['treeLooted', 1, bool], ['treeSwarmReleased', 2, bool], ['wallNonDiggable', 8, bool], ['wallNonPassable', 16, bool]],
     'secret door': [['wallMode', 7, wallMode], ['doorState', 8, unmappedAsNull(choicePairs([['locked', 8]]))], ['doorTrapped', 16, bool]],
     'door': [['doorState', DOOR_STATE_MASK, doorState], ['doorTrapped', 16, bool]],
-    'drawbridge up': [maskEnum('drawbridgeDirection', 3), maskEnum('drawbridgeSubstrate', 0x1c)],
+    'drawbridge up': [maskEnum('drawbridgeDirection', 3), maskEnum('drawbridgeSubstrate', 28)],
     'altar': [['altarAlignment', 7, unmappedAsNull(alignMask)], ['altarShrine', 8, bool], ['altarSanctum', 16, bool]],
     'sink': [['sinkLootedPudding', 1, bool], ['sinkLootedDishwasher', 2, bool], ['sinkLootedRing', 4, bool]],
     'fountain': [['fountainLooted', 1, bool], ['fountainWarned', 2, bool]],
@@ -129,7 +129,7 @@ export const mapCell = {
 // ── remembered and drawn glyphs ────────────────────────────────────────────
 // The port keeps a glyph as a descriptor {cls, cmap | otyp, corpsenm, female,
 // objpile | pm, kind | trap | level}; the wire names the same facts.
-const CORR = terrain.dec('corridor'), ROOM = 25, S_STONE_C = 0, S_ROOM_C = 19, S_ENGROOM = 21, S_ENGRCORR = 24, GLYPH_OBJ_OFF = 3448;
+const CORR = 24, ROOM = 25, S_STONE_C = 0, S_ROOM_C = 19, S_ENGROOM = 21, S_ENGRCORR = 24, GLYPH_OBJ_OFF = 3448;
 const S_ALTAR = 33, FIRST_TRAP = 49, LAST_TRAP = 71, FIRST_OBJECT = 18;
 const trapKey = vocabulary.trap;
 /**
@@ -140,7 +140,7 @@ const CLR_UNALIGNED_ALTAR = 1, CLR_ALIGNED_ALTAR = 7, CLR_SANCTUM_HIGH_ALTAR = 1
 const altarGlyphAlignment = (desc, loc) => desc.color === CLR_UNALIGNED_ALTAR ? 'unaligned'
     : desc.color === CLR_SANCTUM_HIGH_ALTAR ? null
     : alignMask.enc(desc.altarAlign ?? (loc?.flags & AM_MASK));
-const STATUE = objectKey.dec('statue'), CORPSE = objectKey.dec('corpse');
+const STATUE = 476, CORPSE = 265;
 const sex = female => female ? 'female' : 'male';
 // Preserve supplied generic arms and explicit module identities. Newly
 // drawn module objects still use their prototype's glyph (§4.1.1, API §2).

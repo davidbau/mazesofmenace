@@ -1,3 +1,12 @@
+stateRoot(() => empty_shops, saved => { empty_shops = saved; });
+export function says() {
+    return _shk_Deaf() ? 'signs' : 'says';
+}
+async function pline_with_status_flush(fmt, ...args) {
+    if (!Display.msgtype_suppressed(Display.nh_sprintf(fmt, ...args)))
+        await _shk_vpline_flush();
+    await pline(fmt, ...args);
+}
 import { NH, ext, material, Is_container, stateRoot } from './runtime.js';
 import * as Display from './display.js';
 import { getobj, show_obj_syms } from './invent.js';
@@ -1414,9 +1423,6 @@ export async function dopay(purchase = null) {
     return paid ? ECMD_TIME : ECMD_OK;
 }
 
-export function says() {
-    return _shk_Deaf() ? 'signs' : 'says';
-}
 
 /* C win/tty/wintty.c tty_curs() — cursor placement for the menu window.
  * Local, matching the per-file convention this tree already uses
@@ -1484,7 +1490,6 @@ export function sellobj_state(deliberate) {
 
 /* C shk.c:722 deserted_shop(): message when entering an untended shop. */
 let empty_shops = ''; /* C shk.c static char empty_shops[5] */
-stateRoot(() => empty_shops, saved => { empty_shops = saved; });
 function _shk_prop(p) {
     const bp = game.u?.uprops?.[p];
     return !!bp && !!((bp.intrinsic | 0) || (bp.extrinsic | 0)) && !(bp.blocked | 0);
@@ -3712,11 +3717,6 @@ async function _inherits_clear(shkp, taken) {
     if (taken)
         set_repo_loc(shkp);
     return taken;
-}
-async function pline_with_status_flush(fmt, ...args) {
-    if (!Display.msgtype_suppressed(Display.nh_sprintf(fmt, ...args)))
-        await _shk_vpline_flush();
-    await pline(fmt, ...args);
 }
 async function _shk_vpline_flush() {
     const d = game.disp;

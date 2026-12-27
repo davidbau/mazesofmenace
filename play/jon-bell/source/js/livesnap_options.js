@@ -110,7 +110,7 @@ const messageRule = C.record({
     action: ["type", C.choicePairs([["show", "show"], ["hide", "hide"], ["stop for acknowledgement", "stop"], ["suppress repeats", "norep"]])],
 }, () => ({ type: null, regex: null }));
 /** Rebuild the command table from the ruleset defaults, directionKeyLayout and restOnSpace. */
-const AUTOCOMPLETE = 2, AUTOCOMP_ADJ = 0x2000;
+const AUTOCOMPLETE = 2, AUTOCOMP_ADJ = 8192;
 function loadDefaultBindings(state) {
     delete state._command_binding_statics;
     Commands.reset_commands(true);

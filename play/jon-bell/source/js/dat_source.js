@@ -1,3 +1,4 @@
+import { dat_patched } from './dat_patch.js';
 // js/dat_source.js
 // The ONE place the port resolves a `dat/<name>` file at runtime.
 //
@@ -54,7 +55,6 @@
 // point the port had by then, which is exact for the same reason.
 
 import { DAT } from './dat_bundle.js';
-import { dat_patched } from './dat_patch.js';
 export { V5_DIVERGENT } from './dat_divergent.js';
 import { V5_DIVERGENT } from './dat_divergent.js';
 import { TRUE_RUMORS, TRUE_RUMOR_OFFSETS, TRUE_RUMOR_SIZE, FALSE_RUMORS, FALSE_RUMOR_OFFSETS, FALSE_RUMOR_SIZE } from './engrave_data.js';

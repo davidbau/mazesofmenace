@@ -1,3 +1,6 @@
+import stateRoot from './state.js';
+stateRoot(() => light_base, saved => { light_base = saved; });
+export function light_chain() { return light_base; }
 // light.js — port of nethack-c-v5/upstream/src/light.c.
 // Phase II Livesnap & undo hooks (FIELDS.md 10.3):
 //   - `light_chain()` exposes the live light-source linked list (`light_base`) for
@@ -25,7 +28,6 @@
 // so those nine cells fell through to the hero's Warning glyphs and blank
 
 import { nh_delay_output } from './animframes.js';
-import stateRoot from './state.js';
 import { freed_obj_chunks } from './game.js';
 import { game } from './gstate.js';
 import {
@@ -59,7 +61,6 @@ const LSF_NEEDS_FIXUP = 0x2;    /* need oid fixup */
 // C ref: decl.h:539 light_source *light_base; (gl.light_base) — singly
 // linked list of mobile light sources.
 let light_base = null;
-stateRoot(() => light_base, saved => { light_base = saved; });
 
 // C ref: light.c:373 `#define mon_is_local(mon) ((mon)->mx > 0)`
 // (mon->mx == 0 implies migrating).
@@ -466,7 +467,6 @@ export async function save_light_sources(range) {
  * save_light_sources() returned; C's alloc + Sfi_ls_t read is a copy out of
  * the save file, which here is the stored object itself. */
 /** The light-source chain's head (gl.light_base), for a Livesnap export. */
-export function light_chain() { return light_base; }
 
 export function restore_light_sources(saved) {
     if (!saved)

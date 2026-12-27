@@ -1,5 +1,5 @@
 // Owned-species operations and copied monster views (API.md Section 5).
-import { NH, ext, game, listNodes, newsym } from './play.js';
+import { ext, game, listNodes, newsym } from './play.js';
 import { frameTextUtf8 } from './frame_utf8.js';
 import * as Makemon from './makemon.js';
 import { relobj, mpickobj } from './steal.js';
@@ -15,9 +15,10 @@ import { objectView, objChain, checkObjectSpec, makeObject, findNested, extractO
 import { requireMapSquareOrThrowTypeError, isMapPair, nativeText, assertTypeError } from './ext_api_map.js';
 
 const { assign } = Object;
+const MALE = 0, OBJ_FLOOR = 1, NO_MINVENT = 1, MIGR_EXACT_XY = 2, MM_ANGRY = 32, MM_NOMSG = 131072, GP_AVOID_MONPOS = 16777216;
 
 export function monsterView(mon) {
-    const speciesIndex = mon.mnum ?? mon.mndx, maleSpeciesName = Makemon.monPmname(speciesIndex, NH.MALE);
+    const speciesIndex = mon.mnum ?? mon.mndx, maleSpeciesName = Makemon.monPmname(speciesIndex, MALE);
     return {
         mid: mon.m_id, name: maleSpeciesName, type: ext.mon(speciesIndex)?.id ?? maleSpeciesName,
         called: frameTextUtf8(mon.mextra?.mgivenname) ?? null, x: mon.mx, y: mon.my,
@@ -50,8 +51,8 @@ export function buildMonsterApi(mod) {
         assertTypeError(Array.isArray(inventory), 'bad monster inventory');
         for (const spec of inventory) checkObjectSpec(spec);
         if (!goodpos(x, y, { data: Makemon.permonstTemplate(customMonsterMndx), mnum: customMonsterMndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
-            NH.GP_AVOID_MONPOS)) return null;
-        const mon = await Makemon.makemon(customMonsterMndx, x, y, NH.NO_MINVENT | NH.MM_NOMSG | (peaceful === false ? NH.MM_ANGRY : 0));
+            GP_AVOID_MONPOS)) return null;
+        const mon = await Makemon.makemon(customMonsterMndx, x, y, NO_MINVENT | MM_NOMSG | (peaceful === false ? MM_ANGRY : 0));
         if (!mon) return null;
         if (tame === true) {
             if (!await tamedog(mon, null, false)) {
@@ -73,7 +74,7 @@ export function buildMonsterApi(mod) {
         const { ox, oy, where } = found.obj;
         await extractObject(found);
         await mpickobj(mon, found.obj);
-        if (where === NH.OBJ_FLOOR) newsym(ox, oy);
+        if (where === OBJ_FLOOR) newsym(ox, oy);
         return true;
     };
     monster.stow = async function stow(mid, oid, containerOid) {
@@ -93,11 +94,11 @@ export function buildMonsterApi(mod) {
         const level = levelNamed(mod, levelId), mon = ownedMonster(mid);
         const migrating = listNodes(game.migrating_mons, 'nmon').find(m => m.m_id === mid && isOwnSpecies(mod, m));
         if (!isMapPair([x, y]) || !(mon ?? migrating)) return false;
-        if (mon) await migrate_to_level(mon, ledger_no(level), NH.MIGR_EXACT_XY, { x, y });
+        if (mon) await migrate_to_level(mon, ledger_no(level), MIGR_EXACT_XY, { x, y });
         else assign(migrating, {
             mux: level.dnum,
             muy: level.dlevel,
-            mtrack: [{ x: NH.MIGR_EXACT_XY, y: migrating.mtrack[0].y }, { x, y }, ...migrating.mtrack.slice(2)],
+            mtrack: [{ x: MIGR_EXACT_XY, y: migrating.mtrack[0].y }, { x, y }, ...migrating.mtrack.slice(2)],
         });
         return true;
     };

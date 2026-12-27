@@ -1,9 +1,9 @@
+import { copyGraph } from './state.js';
+import { regions_copy_snapshot } from './region.js';
 import { change_luck } from './attrib.js';
 // save.js — C ref: nethack-c/src/save.c
 
 import { game } from './gstate.js';
-import { copyGraph } from './state.js';
-import { regions_copy_snapshot } from './region.js';
 import { getnow } from './calendar.js';
 import { yyyymmddhhmmss } from './calendar.js';
 import { pline, There } from './pline.js';
@@ -165,6 +165,26 @@ export async function tricked_fileremoved(nhfp, whynot) {
 
 
 /* unixunix.c:297-303 regularize(): '.', '/' and ' ' become '_'. */
+function apfs_fold(path) {
+    const bytes = Uint8Array.from(path, c => c.charCodeAt(0) & 0xff);
+    let s;
+    try { s = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch { return path; }
+    let out = '';
+    for (const ch of s.normalize('NFD')) {
+
+        let f = ch, prev;
+        if (ch !== '\u0131')
+            for (let i = 0; i < 4 && f !== prev; i++) { prev = f; f = f.toUpperCase().toLowerCase(); }
+        out += f;
+    }
+    return out.normalize('NFD');
+}
+function apfs_name_ok(path) {
+    const bytes = Uint8Array.from(String(path), c => c.charCodeAt(0) & 0xff);
+    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return true; }
+    catch { return false; }
+}
 function regularize(s) {
     return s.replace(/[./ ]/g, '_');
 }

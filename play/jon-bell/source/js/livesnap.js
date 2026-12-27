@@ -21,7 +21,6 @@ import { regcomp } from './posixregex.js';
 import { NH, game, listNodes, ext, types, idsOf as ids } from './runtime.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
-import { PM_MONK } from './pm.generated.js';
 import { role_init } from './role.js';
 import { GameMap, newobj, copy_you } from './game.js';
 import { permonstTemplate, align_shift_cache } from './makemon.js';
@@ -182,7 +181,9 @@ function validateModules(savedSources, savedState, launchModules) {
 }
 
 const MAX_COMMAND_PARAMETER_LENGTH = 30;
-const CMD_PARAM = 0x4000, INTERNALCMD = 64, SUBROOM_BASE = 41, VISITED = 1, LFILE_EXISTS = 4, MV_KNOWS_EGG = 8;
+const PM_MONK = 336, WEAPON_CLASS = 2, OBJ_FREE = 0, OBJ_DELETED = 9, MAX_TYPE = 37, MAX_NUM_WORMS = 32, MON_DETACH = 2, MON_MIGRATING = 4, MON_LIMBO = 8;
+const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, NHCORE_ENTER_TUTORIAL = 5, NHCORE_LEAVE_TUTORIAL = 6;
+const CMD_PARAM = 16384, INTERNALCMD = 64, SUBROOM_BASE = 41, VISITED = 1, LFILE_EXISTS = 4, MV_KNOWS_EGG = 8;
 
 function validateCommandBindings(bindings) {
     const boundKeys = new Set();
@@ -317,7 +318,7 @@ export async function importPortableSave(record) {
     u.uprops[0] = { intrinsic: 0, extrinsic: 0, blocked: 0 };
     for (const [mask, slot] of worn) {
         const owner = u[slot];
-        if (owner && (mask & ~(W_SWAPWEP | W_QUIVER)) && !MKOBJ_OC_OPROP[owner.otyp] && (mask !== W_WEP || owner.oclass === NH.WEAPON_CLASS || is_weptool(owner)))
+        if (owner && (mask & ~(W_SWAPWEP | W_QUIVER)) && !MKOBJ_OC_OPROP[owner.otyp] && (mask !== W_WEP || owner.oclass === WEAPON_CLASS || is_weptool(owner)))
             u.uprops[0].extrinsic |= mask;
     }
     // derivations.json rebuilds on import: `adj_erinys`, `align_shift_cache`, `tux_penalty` (Monk
@@ -358,8 +359,8 @@ export async function importPortableSave(record) {
     Region.regions_rest_snapshot(view.regions, 0, true);
     const activeMons = listNodes(game.fmon, 'nmon');
     for (const mon of activeMons) if (onLevelWormNumber(mon)) await Worm.place_wsegs(mon, null);
-    iflags.purge_monsters = activeMons.filter(m => (m.mstate & NH.MON_DETACH) && m.mhp <= 0).length;
-    game.pending_terrain_effects = activeMons.reduce((mask, m) => mask | (m.mstate & (NH.nonflyer_vs_liquid | NH.candrown_vs_liquid)), 0);
+    iflags.purge_monsters = activeMons.filter(m => (m.mstate & MON_DETACH) && m.mhp <= 0).length;
+    game.pending_terrain_effects = activeMons.reduce((mask, m) => mask | (m.mstate & (nonflyer_vs_liquid | candrown_vs_liquid)), 0);
     restoreTimerQueueAndLightSourceOrder(parts, views, currentLevel, ctx);
     // derivations.json monster-template-from-species, for the hero's current form
     const mnum = u.umonnum;
@@ -368,7 +369,7 @@ export async function importPortableSave(record) {
     // Restore Lua callbacks and presentation options before redrawing.
     // 11.5: each registered callback is the tutorial's one Lua function for that event (dat/nhlib.lua)
     const script = global.scriptState.data;
-    game.nhcore_call_available[NH.NHCORE_ENTER_TUTORIAL] = game.nhcore_call_available[NH.NHCORE_LEAVE_TUTORIAL]
+    game.nhcore_call_available[NHCORE_ENTER_TUTORIAL] = game.nhcore_call_available[NHCORE_LEAVE_TUTORIAL]
         = script.tutorialTransitionAvailable;
     for (const [i, [name, , luaFunction]] of TUTORIAL_LUA_CALLBACKS.entries()) {
         const enabled = !!script.callbacks[name].length;
@@ -392,7 +393,7 @@ export async function importPortableSave(record) {
     iflags.use_color = iflags.wc_color !== false;
     delete game._gm_use_color;
     delete iflags._blTerrain;
-    iflags.terrain_typ = NH.MAX_TYPE;
+    iflags.terrain_typ = MAX_TYPE;
     // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
     for (const key of keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(key)) delete game[key];
 
@@ -586,7 +587,7 @@ const wallSet = uz => NH.In_mines(uz) ? 'Mines' : In_hell(uz) ? 'Gehennom' : NH.
     : NH.In_sokoban(uz) ? 'Sokoban' : 'main';
 
 // On the level chain a limbo worm carries a detached segment count.
-const onLevelWormNumber = mon => !(mon.mstate & NH.MON_MIGRATING) && mon.wormno;
+const onLevelWormNumber = mon => !(mon.mstate & MON_MIGRATING) && mon.wormno;
 
 // For each chain keep the records keyed by id and the traversal order
 // separately. In particular piles and floorObjects link the same objects
@@ -808,7 +809,7 @@ const PROGRESS = C.fields({
 // Read the wand direction separately, since that scalar changes on each reset.
 const { materials, probabilities, classTotals } = Objects.object_runtime_save_snapshot();
 const colorKey = C.vocabulary.color, materialKey = C.vocabulary.material;
-const WAN_NOTHING = C.objectKey.dec('wand of nothing'), ZAP_CLASSES = ['wand', 'spellbook'];
+const WAN_NOTHING = 416, ZAP_CLASSES = ['wand', 'spellbook'];
 /** The mutable part of one object-table slot (o_init.c shuffles and gem probabilities). */
 function objectDefinition({ cIndex, class: oclass }) {
     const shown = game._objDescrIdx?.[cIndex] ?? cIndex;
@@ -852,7 +853,7 @@ const TUTORIAL_LUA_CALLBACKS = [
 const upstreamScriptState = () => ({ kind: 'upstream-5.0.0',
     data: {
         callbacks: mapEntries(TUTORIAL_LUA_CALLBACKS, ([name, key], i) => [name, game.nhcb_counts?.[i] ? [key] : []]),
-        tutorialTransitionAvailable: !!game.nhcore_call_available?.[NH.NHCORE_ENTER_TUTORIAL],
+        tutorialTransitionAvailable: !!game.nhcore_call_available?.[NHCORE_ENTER_TUTORIAL],
         questTextLoaded: quest_text_loaded(),
     },
 });
@@ -916,7 +917,7 @@ function exportContext(config, current) {
     own('global', game.objs_deleted);
     // Free roots have no ownership index (§10.4). Include their contents.
     for (const obj of game.looseObjects ?? [])
-        if (obj.o_id && obj.where === NH.OBJ_FREE) own('global', obj);
+        if (obj.o_id && obj.where === OBJ_FREE) own('global', obj);
     // Swallowing lifts the ball and chain off the level's object chains.
     for (const obj of [game.u.uball, game.u.uchain])
         if (obj && !owners.has(obj)) owners.set(obj, 'global');
@@ -1014,8 +1015,8 @@ function restoreEntityRecords(part, ctx, parts) {
         ctx.owners.set(obj, part.partId);
         // Bootstrap drains objs_deleted before input. Keep these objects in
         // the first undo checkpoint until the prompt installs the queue.
-        if (obj.where === NH.OBJ_DELETED) (game._pendingDeleted ??= []).push(obj);
-        if (obj.where === NH.OBJ_FREE && obj !== game.u.uball && obj !== game.u.uchain
+        if (obj.where === OBJ_DELETED) (game._pendingDeleted ??= []).push(obj);
+        if (obj.where === OBJ_FREE && obj !== game.u.uball && obj !== game.u.uchain
             && !ctx.global.tutorial.suspension?.hero.inventory.includes(id))
             (game.looseObjects ??= []).push(obj);
     }
@@ -1026,7 +1027,7 @@ function restoreEntityRecords(part, ctx, parts) {
 // The invisible head helper is the last serialized segment. Reuse the
 // node in the tail chain so movement can extend it through either pointer.
 function importWorms(part) {
-    const slots = value => Array(NH.MAX_NUM_WORMS).fill(value);
+    const slots = value => Array(MAX_NUM_WORMS).fill(value);
     const wheads = slots(null), wtails = slots(null), wgrowtime = slots(0);
     for (const { id, segments, nextGrowthMove } of values(part.entities.worms)) {
         const n = idNum(id);
@@ -1043,7 +1044,7 @@ function importWorms(part) {
 function restoreMonsterOccupancy(fmon) {
     const grid = new Map();
     for (const mon of listNodes(fmon, 'nmon')) {
-        if (mon === game.u.usteed || mon.mstate & (NH.MON_LIMBO | NH.MON_DETACH)) {
+        if (mon === game.u.usteed || mon.mstate & (MON_LIMBO | MON_DETACH)) {
             mon._mapRemoved = true;
             continue;
         }

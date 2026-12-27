@@ -1,3 +1,4 @@
+import { topline_started } from './display.js';
 // @ts-nocheck
 // input.js — Keystroke input handling.
 // Provides async nhgetch() that reads from an input queue.
@@ -7,7 +8,6 @@ import { KEY_BINDINGS } from './terminal.js';
 import { pushRngLogEntry } from './rng.js';
 import { ENV } from './hostenv.js';
 import { hold_unfiled_toplines } from './display.js';
-import { topline_started } from './display.js';
 const _inputQueue = [];
 export function pushKey(key) {
     _inputQueue.push(typeof key === 'number' ? key : key.charCodeAt(0));

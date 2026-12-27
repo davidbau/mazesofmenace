@@ -10,6 +10,7 @@ import { quest_monster_died } from './quest.js';
 import { find_mac } from './worn.js';
 import { artifact_exists } from './artifact.js';
 import { ext, stateValue } from './runtime.js';
+export const cleave_clockwise = stateValue((saved = _cleave_clockwise) => (_cleave_clockwise = saved));
 import { safe_oname } from './do_name.js';
 import { create_gas_cloud } from './region.js';
 import { xdir, ydir, A_CON, A_DEX, A_STR, A_WIS, HAND, M_ATTK_DEF_DIED, M_ATTK_HIT } from './const.js';
@@ -1092,7 +1093,6 @@ export function hmon_hitmon_knockback(mon) {
  * at every process start (each restored segment), never saved. */
 let _cleave_clockwise = false;
 /* The static above, for a Livesnap record; given a value, that becomes the static. */
-export const cleave_clockwise = stateValue((saved = _cleave_clockwise) => (_cleave_clockwise = saved));
 export function hitum_cleave_reset_process_state() {
     _cleave_clockwise = false;
 }

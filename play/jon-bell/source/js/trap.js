@@ -5601,6 +5601,14 @@ function _water_damage_Luck() { return (game.u?.uluck | 0) + (game.u?.moreluck |
  */
 const _WD_LARGE_BOX = 214, _WD_CHEST = 215, _WD_ICE_BOX = 216,
       _WD_OILSKIN_SACK = 218, _WD_BAG_OF_TRICKS = 220;
+function _wd_Is_container(o) {
+    const t = o.otyp | 0;
+    return t >= _WD_LARGE_BOX && t <= _WD_BAG_OF_TRICKS;
+}
+function _wd_Is_box(o) {
+    const t = o.otyp | 0;
+    return t === _WD_LARGE_BOX || t === _WD_CHEST;
+}
 function _wd_Waterproof_container(o) {
     const t = o.otyp | 0;
     return t === _WD_OILSKIN_SACK || t === _WD_ICE_BOX || ext.Is_box(o);

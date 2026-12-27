@@ -1,3 +1,8 @@
+export function listNodes(head, next = 'next') {
+    const nodes = [];
+    for (let n = head; n; n = n[next]) nodes.push(n);
+    return nodes;
+}
 // @ts-nocheck
 // gstate.js — Global game state reference.
 // All game modules import `game` from here.
@@ -8,11 +13,6 @@ import { MAXNROFROOMS } from './const.js';
 export let game = {};
 
 /** Nodes of a linked list in head-first order. */
-export function listNodes(head, next = 'next') {
-    const nodes = [];
-    for (let n = head; n; n = n[next]) nodes.push(n);
-    return nodes;
-}
 
 // C ref: include/flag.h:30-33
 //     #define wizard  flags.debug

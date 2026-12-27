@@ -1,3 +1,88 @@
+export const custom_glyph_field = slot => slot ? '_rogueCustomGlyphOverrides' : '_primaryCustomGlyphOverrides';
+const glyphDefaults = new Map();
+let glyphDefinitions;
+const glyphColor = color => color & nonzero_black
+    ? clr2colorname(color & ~nonzero_black) : '#' + color.toString(16).padStart(6, '0');
+
+function custom_glyph_values(slot) {
+    const rows = new Map();
+    for (const chain of gs.sym_customizations?.[slot] ?? []) {
+        for (let detail = chain.details; detail; detail = detail.next) {
+            const { urep, ccolor } = detail.content;
+            const index = (urep ?? ccolor)?.glyphidx;
+            if (index === undefined) continue;
+            const row = rows.get(index) ?? { symbolSet: chain.customization_name };
+            if (urep) row.codePoint = urep.u.utf32ch;
+            if (ccolor) row.color = glyphColor(ccolor.nhcolor);
+            rows.set(index, row);
+        }
+    }
+    return rows;
+}
+
+// The parser has just installed dat/symbols, before player deviations.
+export function remember_glyph_defaults(slot) {
+    glyphDefinitions ||= glyphid_table(true);
+    const name = gs.symset[slot].name;
+    glyphDefaults.set(`${slot}:${name}`, {
+        rows: custom_glyph_values(slot),
+        symbols: (slot ? game.gr.rogue_syms : game.gp.primary_syms).slice(),
+    });
+    for (const row of game[custom_glyph_field(slot)] ?? []) {
+        if (row.symbolSet !== name) continue;
+        const unicode = row.codePoint ? `U+${row.codePoint.toString(16)}` : '';
+        glyphrep_to_custom_map_entries(`G_${row.glyph.slice(2)}:${unicode}/${row.color ?? ''}`, { value: 0 });
+    }
+}
+
+export function custom_glyph_overrides(slot) {
+    const key = row => `${row.symbolSet}:${row.glyph}`;
+    const rows = new Map((game[custom_glyph_field(slot)] ?? []).map(row => [key(row), { ...row }]));
+    for (const [index, value] of custom_glyph_values(slot)) {
+        const definition = glyphDefinitions?.[index];
+        const defaults = glyphDefaults.get(`${slot}:${value.symbolSet}`);
+        if (!definition?.id || !defaults) continue;
+        const glyph = definition.id.toLowerCase();
+        const row = rows.get(key({ ...value, glyph })) ?? { symbolSet: value.symbolSet, glyph };
+        const baseline = defaults.rows.get(index) ?? {};
+        for (const field of ['codePoint', 'color']) {
+            if (value[field] === undefined) continue;
+            const fallback = field === 'codePoint' ? defaults.symbols[definition.symidx] : clr2colorname(definition.color);
+            if (value[field] === (baseline[field] ?? fallback)) delete row[field];
+            else row[field] = value[field];
+        }
+        rows.set(key(row), row);
+    }
+    return [...rows.keys()].sort().map(key => rows.get(key))
+        .filter(row => row.codePoint !== undefined || row.color !== undefined);
+}
+export function mutable_customizations() {
+    if (gs.sym_customizations?.[IMMUTABLE])
+        gs.sym_customizations = copyGraph(gs.sym_customizations);
+}
+stateRoot(() => {
+    stateShared(gs.sym_customizations);
+    if (glyphmapDirty) {
+        const colors = Int32Array.from(glyphmap.flatMap(glyph => [glyph.customcolor, glyph.color256idx]));
+        const unicode = glyphmap.flatMap((glyph, index) => glyph.u ? [[index, { ...glyph.u }]] : []);
+        if (!colors.every((color, i) => color === savedCustomizations?.colors[i])
+            || JSON.stringify(unicode) !== JSON.stringify(savedCustomizations?.unicode))
+            savedCustomizations = { [IMMUTABLE]: true, colors, unicode };
+        glyphmapDirty = false;
+    }
+    return [savedCustomizations, colornag, glyphnag];
+}, ([saved, savedColornag, savedGlyphnag]) => {
+    colornag = savedColornag; glyphnag = savedGlyphnag;
+    if (saved === savedCustomizations && !glyphmapDirty) return;
+    glyphmapDirty = false;
+    glyphmap.forEach((glyph, index) => {
+        glyph.customcolor = saved.colors[2 * index];
+        glyph.color256idx = saved.colors[2 * index + 1];
+        glyph.u = null;
+    });
+    for (const [index, unicode] of saved.unicode) glyphmap[index].u = { ...unicode };
+    savedCustomizations = saved;
+});
 // glyphs.c — glyph cache and glyphmap management.
 // @ts-nocheck
 
@@ -456,64 +541,6 @@ function zero_symset_customization() {
 }
 
 
-export const custom_glyph_field = slot => slot ? '_rogueCustomGlyphOverrides' : '_primaryCustomGlyphOverrides';
-const glyphDefaults = new Map();
-let glyphDefinitions;
-const glyphColor = color => color & nonzero_black
-    ? clr2colorname(color & ~nonzero_black) : '#' + color.toString(16).padStart(6, '0');
-
-function custom_glyph_values(slot) {
-    const rows = new Map();
-    for (const chain of gs.sym_customizations?.[slot] ?? []) {
-        for (let detail = chain.details; detail; detail = detail.next) {
-            const { urep, ccolor } = detail.content;
-            const index = (urep ?? ccolor)?.glyphidx;
-            if (index === undefined) continue;
-            const row = rows.get(index) ?? { symbolSet: chain.customization_name };
-            if (urep) row.codePoint = urep.u.utf32ch;
-            if (ccolor) row.color = glyphColor(ccolor.nhcolor);
-            rows.set(index, row);
-        }
-    }
-    return rows;
-}
-
-// The parser has just installed dat/symbols, before player deviations.
-export function remember_glyph_defaults(slot) {
-    glyphDefinitions ||= glyphid_table(true);
-    const name = gs.symset[slot].name;
-    glyphDefaults.set(`${slot}:${name}`, {
-        rows: custom_glyph_values(slot),
-        symbols: (slot ? game.gr.rogue_syms : game.gp.primary_syms).slice(),
-    });
-    for (const row of game[custom_glyph_field(slot)] ?? []) {
-        if (row.symbolSet !== name) continue;
-        const unicode = row.codePoint ? `U+${row.codePoint.toString(16)}` : '';
-        glyphrep_to_custom_map_entries(`G_${row.glyph.slice(2)}:${unicode}/${row.color ?? ''}`, { value: 0 });
-    }
-}
-
-export function custom_glyph_overrides(slot) {
-    const key = row => `${row.symbolSet}:${row.glyph}`;
-    const rows = new Map((game[custom_glyph_field(slot)] ?? []).map(row => [key(row), { ...row }]));
-    for (const [index, value] of custom_glyph_values(slot)) {
-        const definition = glyphDefinitions?.[index];
-        const defaults = glyphDefaults.get(`${slot}:${value.symbolSet}`);
-        if (!definition?.id || !defaults) continue;
-        const glyph = definition.id.toLowerCase();
-        const row = rows.get(key({ ...value, glyph })) ?? { symbolSet: value.symbolSet, glyph };
-        const baseline = defaults.rows.get(index) ?? {};
-        for (const field of ['codePoint', 'color']) {
-            if (value[field] === undefined) continue;
-            const fallback = field === 'codePoint' ? defaults.symbols[definition.symidx] : clr2colorname(definition.color);
-            if (value[field] === (baseline[field] ?? fallback)) delete row[field];
-            else row[field] = value[field];
-        }
-        rows.set(key(row), row);
-    }
-    return [...rows.keys()].sort().map(key => rows.get(key))
-        .filter(row => row.codePoint !== undefined || row.color !== undefined);
-}
 
 export function apply_customizations(which_set, docustomize) {
     if (!Array.isArray(gs.sym_customizations)) {
@@ -698,33 +725,6 @@ export function find_matching_customization(name, custtype, which_set) {
 let colornag = 0, glyphnag = 0;
 // Customization chains are only written by the three add/purge helpers. Keep
 // their ordered records shared until one of those helpers needs a mutable copy.
-export function mutable_customizations() {
-    if (gs.sym_customizations?.[IMMUTABLE])
-        gs.sym_customizations = copyGraph(gs.sym_customizations);
-}
-stateRoot(() => {
-    stateShared(gs.sym_customizations);
-    if (glyphmapDirty) {
-        const colors = Int32Array.from(glyphmap.flatMap(glyph => [glyph.customcolor, glyph.color256idx]));
-        const unicode = glyphmap.flatMap((glyph, index) => glyph.u ? [[index, { ...glyph.u }]] : []);
-        if (!colors.every((color, i) => color === savedCustomizations?.colors[i])
-            || JSON.stringify(unicode) !== JSON.stringify(savedCustomizations?.unicode))
-            savedCustomizations = { [IMMUTABLE]: true, colors, unicode };
-        glyphmapDirty = false;
-    }
-    return [savedCustomizations, colornag, glyphnag];
-}, ([saved, savedColornag, savedGlyphnag]) => {
-    colornag = savedColornag; glyphnag = savedGlyphnag;
-    if (saved === savedCustomizations && !glyphmapDirty) return;
-    glyphmapDirty = false;
-    glyphmap.forEach((glyph, index) => {
-        glyph.customcolor = saved.colors[2 * index];
-        glyph.color256idx = saved.colors[2 * index + 1];
-        glyph.u = null;
-    });
-    for (const [index, unicode] of saved.unicode) glyphmap[index].u = { ...unicode };
-    savedCustomizations = saved;
-});
 function to_custom_symset_entry_callback(glyph, findwhat) {
     const idx = gs.symset_which_set | 0;
     if (findwhat.extraval) findwhat.extraval.value = glyph;

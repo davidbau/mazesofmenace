@@ -1,10 +1,11 @@
+import { stateRoot, stateShared } from './state.js';
+export { MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MSOUND, MONS_MCONVEYS };
 // Phase II Livesnap & undo hooks (FIELDS.md 12.1):
 //   - `align_shift_cache()` exposes the module-level `[move, specialLevel]` cache
 //     for `commandContext.monsterAlignmentCacheMove` / `monsterAlignmentCacheSpecialLevel`
 //     (backed by `stateRoot()` in this file; read in js/livesnap_fields.js and restored in
 //     js/livesnap.js importRecord()).
 import { nh_qsort } from './nhsort.js';
-import { stateRoot, stateShared } from './state.js';
 import { S_HUMAN_MLET } from './const.js';
 import { _UNICORN_HORN, WAN_DIGGING_OTYP, SCR_TELEPORTATION_OTYP, WAN_CREATE_MONSTER_OTYP, SCR_CREATE_MONSTER_OTYP, POT_FULL_HEALING_OTYP, POT_EXTRA_HEALING_OTYP, POT_HEALING_OTYP, POT_SICKNESS_OTYP } from './const.js';
 import { WAN_MAGIC_MISSILE, WAN_STRIKING, WAN_TELEPORTATION, WAN_UNDEAD_TURNING } from './muse.js';
@@ -209,7 +210,6 @@ import { mon_adjust_speed } from './worn.js';
 /** @typedef {[number, number, number, number, number, number, number, number, number]} MonRow */
 export const MONS = /** @type {MonRow[]} */ (monsPack.mons);
 // The extension type builder appends to these same per-species tables.
-export { MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MSOUND, MONS_MCONVEYS };
 const SPECIAL_PM = /** @type {number} */ (monsPack.special_pm);
 /** C mondata.h is_armed — attacktype(ptr, AT_WEAP); one row per monsters.h MON() */
 const MON_HAS_WEAP_ATK = /** @type {number[]} */ (monArmedPack.has_weap_atk);
@@ -227,7 +227,6 @@ const MONS_MSOUND = /** @type {number[]} */ (monMsoundPack.msound);
  * [null, null, name], NAMS() rows carry all three. Aligned to MONS via the
  * audit filter. */
 const MONS_PMNAMES = /** @type {(string|null)[][]} */ (monPmnamesPack.pmnames);
-stateShared(...MONS_MATTK, ...MONS_PMNAMES);
 /** C permonst.mconveys (MR_* "resistances conferred" mask, mr2 in MON()) per
  * MON() row — js/makemon_mconveys.json (gen-mons-mconveys.mjs). */
 const MONS_MCONVEYS = /** @type {number[]} */ (monMconveysPack.mconveys);
@@ -473,6 +472,7 @@ let alignShiftLev = null;
  * process C never rebuilds mongen_order — `mongen_order_init` is a one-shot —
  * so an adj_erinys() during play leaves C's order stale for the rest of that
  * game, and rebuilding here would be a fix C does not have (Cardinal Rule 1). */
+stateShared(...MONS_MATTK, ...MONS_PMNAMES);
 stateRoot(() => [mongenOrder, mclassMaxf, alignShiftOldmoves, alignShiftLev], saved => {
     [mongenOrder, mclassMaxf, alignShiftOldmoves, alignShiftLev] = saved;
 });

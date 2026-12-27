@@ -1,3 +1,4 @@
+export { cmap_to_glyph };
 import { Display, stateRoot } from './play.js';
 // region.js — port of nethack-c/src/region.c (scaffold: functions are added here
 // Phase II Livesnap & undo hooks (FIELDS.md 9.7):
@@ -48,7 +49,6 @@ let svm = { moves: 0 };
 // C ref: decl.h — gg.gas_cloud_diss_within / gg.gas_cloud_diss_seen, the
 // per-turn dissipation-message accumulators reset and drained by run_regions().
 let gg = { gas_cloud_diss_within: false, gas_cloud_diss_seen: 0 };
-stateRoot(svn, gr, gm, svm, gg);
 
 // C ref: region.c:13 — #define NO_CALLBACK (-1), and region.c:45-50 the
 // `callbacks[]` table.  A region stores an INDEX into that table (short
@@ -94,7 +94,6 @@ const S_poisoncloud = 86;
 //                     → (47 - S_grave 34) + GLYPH_CMAP_B_OFF(4011) = 4024
 //   S_poisoncloud=86: >= S_arrow_trap + MAXTCHARS → cmap_c arm
 //                     → (86 - S_digbeam 78) + GLYPH_CMAP_C_OFF(4083) = 4091
-export { cmap_to_glyph };
 function cmap_to_glyph(cmap_idx) {
     const S_grave = 34, S_digbeam = 78, S_arrow_trap = 49, S_goodpos = 87;
     const CMAP_B_GLYPH_BASE = 4011, CMAP_C_GLYPH_BASE = 4083;
@@ -773,6 +772,7 @@ async function region_pline_vision_first(msg) {
     region_pline_sync(msg);
     if (Display.msgtype_is_stop(msg) && !Display.msgtype_suppressed(msg)) await Display._pline_stop();
 }
+stateRoot(svn, gr, gm, svm, gg);
 export async function run_regions() {
     let i, j, k;
     let f_indx;

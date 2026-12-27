@@ -44,6 +44,7 @@ import { flush_screen_point } from './display.js';
 import { permonstTemplate } from './makemon.js';
 import { is_shapeshifter_nc } from './mklev.js';
 import { an } from './objnam.js';
+const NON_PM = -1;
 import { place_object } from './mkobj.js'; // relocate-fns
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js'; // relocate-fns
 import { hideunder, maybe_unhide_at } from './mon.js'; // relocate-fns
@@ -862,7 +863,7 @@ export async function mon_explodes(mon, mattk) {
        own explosion.  Already dead when this arrives from an AT_BOOM attack upon
        death, which is corpse_chance()'s caller. */
     const shapeshifterFormPm = NH.ismnum(mon.cham) && is_shapeshifter_nc(permonstTemplate(mon.cham))
-        ? mon.data.pmidx : NH.NON_PM;
+        ? mon.data.pmidx : NON_PM;
     if (!DEADMONSTER(mon))
         await mondead_zap(mon);
 
@@ -873,7 +874,7 @@ export async function mon_explodes(mon, mattk) {
     game.svk.killer.name =
         s_suffix(monPmname((mon.mndx ?? mon.mnum) | 0, mon.female ? FEMALE : MALE))
         + ' explosion';
-    if (shapeshifterFormPm !== NH.NON_PM && is_shapeshifter_nc(mon.data)) {
+    if (shapeshifterFormPm !== NON_PM && is_shapeshifter_nc(mon.data)) {
         const gender = mon.female ? FEMALE : MALE;
         game.svk.killer.name = `explosion of ${an(monPmname((mon.mndx ?? mon.mnum) | 0, gender))} morphed into ${an(monPmname(shapeshifterFormPm, gender))}`;
     }

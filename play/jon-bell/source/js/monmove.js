@@ -1,11 +1,12 @@
+import ext from './ext.js';
+import { impossible } from './pline.js';
+import { mon_offmap } from './const.js';
+const mon_door = (mon, action) => ext.door(mon.mx, mon.my, action, 'monster');
 import { S_HUMAN_MLET } from './const.js';
 // @ts-nocheck
 // js/monmove.js — Monster movement support: distfleeck + set_apparxy + m_move.
 // C ref: nethack-c/src/monmove.c
 // @ts-nocheck — js sibling imports.
-import ext from './ext.js';
-import { impossible } from './pline.js';
-import { mon_offmap } from './const.js';
 import { HALLUC, HALLUC_RES, PROT_FROM_SHAPE_CHANGERS } from "./const.js";
 import { stop_occupation } from './allmain.js';
 import { rn1, pushRngLogEntry } from './rng.js';
@@ -123,7 +124,6 @@ import { pline_mon } from './pline.js'; // relocate-fns
 /* C pline.c:126-149,175-190: these messages carry a map location even
  * when the monster cannot be seen. The display pline does not add this prefix. */
 // Arm door_message for the door a monster stands in.
-const mon_door = (mon, action) => ext.door(mon.mx, mon.my, action, 'monster');
 
 async function monmove_message(mon, text) {
     const x = mon === game.youmonst ? 0 : mon.mx;
@@ -2993,6 +2993,33 @@ function touch_artifact_mv(_otmp, _mtmp) {
     return true;
 }
 
+async function _m_consume_metal_obj_mv(mtmp, otmp) {
+    const ispet = !!(mtmp.mtame | 0);
+    if (!ispet && (mtmp.mhp | 0) < (mtmp.mhpmax | 0))
+        healmon(mtmp, OC_WEIGHT[otmp.otyp | 0] | 0, 0);
+
+    const _uchain = game.u?.uchain;
+    const _uball = game.u?.uball;
+    if (_uchain && otmp === _uchain) {
+        await unpunish();
+        return;
+    }
+    if (_uball && otmp === _uball)
+        await unpunish();
+
+    if (obj_resists(otmp, 0, 0)) {
+        otmp.in_use = 0;
+        return;
+    }
+    const update_map = ((otmp.where | 0) === OBJ_FLOOR);
+    const _ox = otmp.ox | 0, _oy = otmp.oy | 0;
+    obj_extract_floor(otmp);
+    otmp.where = OBJ_DELETED;
+    if (update_map) {
+        maybe_unhide_at(_ox, _oy);
+        newsym(_ox, _oy);
+    }
+}
 async function meatmetal_mv(mtmp) {
     /* C:1465-1467 — if a pet, eating is handled separately, in dog.c */
     if (mtmp.mtame | 0)

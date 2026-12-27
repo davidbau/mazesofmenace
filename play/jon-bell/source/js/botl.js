@@ -1,3 +1,4 @@
+export { status_hilite_linestr_gather };
 import * as Display from './display.js';
 // botl.js — C ref: botl.c.
 // Phase II Livesnap presentation hooks (FIELDS.md 14):
@@ -641,6 +642,8 @@ const INITBLSTATS = [
 
 /* C botl.c:3707 status_hilite_menu_choose_behavior; returns the BL_TH_* value,
  * 0 (BL_TH_NONE) for no pick, -1 (BL_TH_NONE - 1) for a cancelled menu. */
+const bl_enum = (i) => (i < 23 ? i : i === 23 ? 26 : i - 1);
+const bl_index = (fld) => (fld < 23 ? fld : fld === 26 ? 23 : fld + 1);
 async function status_hilite_menu_choose_behavior(fld, preserveStatus) {
     const [fldname, at, hasMax] = INITBLSTATS[fld];
     const isCond = fldname === 'condition', isCap = fldname === 'carrying-capacity';
@@ -771,7 +774,6 @@ function status_hilite2str_rules(spec) {
     return out;
 }
 
-export { status_hilite_linestr_gather };
 function status_hilite_linestr_gather() {
     const lines = (game.status_field_hilites || []).flatMap(status_hilite2str_rules)
         .map((l, k) => ({ ...l, k })).sort((a, b) => a.fld - b.fld || a.k - b.k);

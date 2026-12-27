@@ -1,3 +1,4 @@
+const PLNMSG_UNKNOWN = 0, MIGR_RANDOM = 0;
 import { pline_started, pline_more, checkpoint_topline, NH, ext, immutableCopy } from './play.js';
 // Phase II level-transition & extension hooks (API.md Section 2, 3, 5):
 //   - `level.stashState` endgame retention: in goto_level() / cant_go_back (`newdungeon && In_endgame`),
@@ -863,7 +864,7 @@ async function dodrop_body() {
          * answer (do.c:669 "You cannot drop something you are wearing.") is not
          * read as a repeat the second time round. */
         g._prevmsg = prompt + ' ';
-        g.iflags.last_msg = NH.PLNMSG_UNKNOWN;
+        g.iflags.last_msg = PLNMSG_UNKNOWN;
         await flush_screen(1);
         park_prompt_cursor(prompt);
         /* C topl.c:537-539 — tty_yn_function rewrites gt.toplines as
@@ -3225,7 +3226,7 @@ function migrate_stashes_to_endgame() {
             obj.nexthere = null;
         }
         add_to_migration(obj);
-        Object.assign(obj, { ox: level.dnum, oy: level.dlevel, owornmask: NH.MIGR_RANDOM,
+        Object.assign(obj, { ox: level.dnum, oy: level.dlevel, owornmask: MIGR_RANDOM,
             omigr_from_dnum: level.dnum, omigr_from_dlevel: level.dlevel });
     }
 }

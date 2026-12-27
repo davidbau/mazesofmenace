@@ -1,3 +1,20 @@
+export { find_objtype };
+export function des_coder_state(saved) {
+    const room = r => saved ? (typeof r === 'number' ? game.level.rooms[r] : r)
+        : (game.level.rooms.includes(r) ? game.level.rooms.indexOf(r) : r);
+    const coder = saved?.coder ?? game.gc.coder;
+    if (!coder) return null;
+    const state = { ...coder, croom: room(coder.croom), tmproomlist: coder.tmproomlist.map(room) };
+    if (saved) {
+        game.gc.coder = state;
+        game.splev_map = new Uint8Array(saved.map);
+        Object.assign(game.gx, saved.x); Object.assign(game.gy, saved.y);
+        [splev_init_present, icedpools] = saved.flags;
+    } else return { coder: state, map: [...game.splev_map ?? []],
+        x: { xstart: game.gx.xstart, xsize: game.gx.xsize, x_maze_max: game.gx.x_maze_max },
+        y: { ystart: game.gy.ystart, ysize: game.gy.ysize, y_maze_max: game.gy.y_maze_max },
+        flags: [splev_init_present, icedpools] };
+}
 // @ts-nocheck
 // sp_lev.ts — Special-level placement helpers.
 // C ref: nethack-c/src/sp_lev.c
@@ -1073,22 +1090,6 @@ export function create_des_coder() {
 
 // A live checkpoint retains the Lua builder. C saves omit it, so the next
 // des call initializes again. Room slots must alias the restored level.
-export function des_coder_state(saved) {
-    const room = r => saved ? (typeof r === 'number' ? game.level.rooms[r] : r)
-        : (game.level.rooms.includes(r) ? game.level.rooms.indexOf(r) : r);
-    const coder = saved?.coder ?? game.gc.coder;
-    if (!coder) return null;
-    const state = { ...coder, croom: room(coder.croom), tmproomlist: coder.tmproomlist.map(room) };
-    if (saved) {
-        game.gc.coder = state;
-        game.splev_map = new Uint8Array(saved.map);
-        Object.assign(game.gx, saved.x); Object.assign(game.gy, saved.y);
-        [splev_init_present, icedpools] = saved.flags;
-    } else return { coder: state, map: [...game.splev_map ?? []],
-        x: { xstart: game.gx.xstart, xsize: game.gx.xsize, x_maze_max: game.gx.x_maze_max },
-        y: { ystart: game.gy.ystart, ysize: game.gy.ysize, y_maze_max: game.gy.y_maze_max },
-        flags: [splev_init_present, icedpools] };
-}
 
 // C ref: sp_lev.c:6351-6354 create_des_coder()/sp_level_coder_init() defaults.
 // solidify/check_inaccessibles/allow_flips are consumed by load_special()
@@ -2424,7 +2425,6 @@ const OBJCLASS_PREFIXES = [
     { prefix: 'spellbook of ', oclass: SPBOOK_CLASS },
     { prefix: 'wand of ', oclass: WAND_CLASS },
 ];
-export { find_objtype };
 function find_objtype(s, oclass) {
     if (s) {
         let cls = def_char_to_objclass(oclass);

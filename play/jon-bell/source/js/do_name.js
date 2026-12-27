@@ -1,3 +1,9 @@
+export function noit_The_Monnam(mtmp) {
+    const hideSaddleIfNamed = xm_has_mgivenname(mtmp) ? SUPPRESS_SADDLE : 0;
+    return xm_highc_first(x_monnam(mtmp, ARTICLE_THE, null,
+        SUPPRESS_IT | hideSaddleIfNamed,
+        false));
+}
 // js/do_name.js — port of nethack-c/src/do_name.c
 //
 // Phase II extension rules (API.md Section 2, content.artifacts):
@@ -1271,12 +1277,6 @@ export function noit_Monnam(mtmp) {
 }
 
 /* C do_name.c:1062, 1100 — noit_Monnam() with "The" in place of "Your" */
-export function noit_The_Monnam(mtmp) {
-    const hideSaddleIfNamed = xm_has_mgivenname(mtmp) ? SUPPRESS_SADDLE : 0;
-    return xm_highc_first(x_monnam(mtmp, ARTICLE_THE, null,
-        SUPPRESS_IT | hideSaddleIfNamed,
-        false));
-}
 
 /* Some_Monnam — C ref: nethack-c/src/do_name.c:1091-1098 */
 export function Some_Monnam(mtmp) {

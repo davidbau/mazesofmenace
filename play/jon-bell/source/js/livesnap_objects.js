@@ -230,7 +230,7 @@ function decodeTypeFields(wire, ctx, obj) {
     else C.decode(OBJECT_STATE_FIELDS[stateKind], obj, wire, ctx);
     if (traits !== null) obj.corpsenm = traits;
 }
-const SADDLE = C.objectKey.dec('saddle');
+const SADDLE = 235;
 const onMap = obj => obj.where === OBJ_FLOOR || obj.where === OBJ_BURIED;
 const SADDLE_HISTORY = 'org.nethack.saddle-carrier-history';
 

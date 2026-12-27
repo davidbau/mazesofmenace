@@ -17,7 +17,8 @@ import { inhishop as shk_inhishop, shop_keeper as shk_shop_keeper } from './shk.
 import { in_rooms as shk_in_rooms } from './hack.js';
 import { menu_heading_text } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
-import { NH, Is_container as _ia_is_container } from './runtime.js';
+import { Is_container as _ia_is_container } from './runtime.js';
+const FM_FMON = 1;
 import { some_mon_nam } from './do_name.js';
 import { find_mid } from './light.js';
 
@@ -226,7 +227,7 @@ export async function itemactions(otmp, priorWinCol, priorWinRows) {
         add('a', IA_APPLY_OBJ, 'Use this kit to tin a corpse');
     } else if (otyp === _IA_LEASH_OTYP) {
         add('a', IA_APPLY_OBJ, !otmp.leashmon ? 'Attach this leash to a pet'
-            : `Detach this leash from ${some_mon_nam(find_mid(otmp.leashmon, NH.FM_FMON))}`);
+            : `Detach this leash from ${some_mon_nam(find_mid(otmp.leashmon, FM_FMON))}`);
     } else if (otyp === _IA_SADDLE_OTYP) {
         add('a', IA_APPLY_OBJ, 'Place this saddle on a pet');
     } else if (otyp === _IA_MAGIC_WHISTLE_OTYP || otyp === _IA_TIN_WHISTLE_OTYP) {

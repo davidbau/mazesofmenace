@@ -1,3 +1,11 @@
+export function reset_raw_mode() {
+    const st = _state();
+    if (game._rawCursorFrozen)
+        st.lastRow = game._rawCursorFrozen[1];
+    game._rawCursorFrozen = null;
+    st.rows = null;
+    st.row = 0;
+}
 // @ts-nocheck
 // rawterm.js — C ref: win/tty/termcap.c end_screen()/clear_screen(),
 //                     win/tty/wintty.c tty_raw_print()/tty_exit_nhwindows(),
@@ -43,14 +51,6 @@ export function raw_term_active() {
 }
 
 // Recorder patch 006 keeps the last raw cursor when clear_screen ends raw mode.
-export function reset_raw_mode() {
-    const st = _state();
-    if (game._rawCursorFrozen)
-        st.lastRow = game._rawCursorFrozen[1];
-    game._rawCursorFrozen = null;
-    st.rows = null;
-    st.row = 0;
-}
 
 /* C ref: termcap.c end_screen() -> clear_screen() -> xputs(CL); home().
    (end_screen() also emits ME to end the alternate charset; that is an

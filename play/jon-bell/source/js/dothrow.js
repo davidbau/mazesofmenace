@@ -1,3 +1,8 @@
+async function tether_comes_off() {
+    const ARM = 0, DISP_END = -7;
+    await pline('The tether comes off your %s.', body_part(ARM));
+    tmp_at(DISP_END, 0);
+}
 import { pline_more, msgtype_is_stop, ext } from './play.js';
 import { simpleonames } from './objnam.js';
 import { check_caitiff as checkKnightSamuraiConduct } from './uhitm.js';
@@ -437,10 +442,6 @@ export async function dothrow() {
     return await throw_obj(thrownObj, shotlimit);
 }
 
-async function tether_comes_off() {
-    await pline('The tether comes off your %s.', body_part(ARM));
-    tmp_at(DISP_END, 0);
-}
 
 /* C ref: dothrow.c:1510-1843 throwit(obj, wep_mask, twoweap, oldslot) — the
  * flight, landing and aftermath of ONE thrown object.  Factored out of

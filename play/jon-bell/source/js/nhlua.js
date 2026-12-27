@@ -1,3 +1,34 @@
+import { stateRoot, IMMUTABLE } from './state.js';
+export function tutorial_hunger_completed(completed) {
+    const HUNGER_EVENT = 1;
+    const events = game.gl?.luacore?.getGlobal('tutorial_turn')?.env?.get('tutorial_events');
+    if (completed) events?.set(HUNGER_EVENT, null);
+    return !!events && events.get(HUNGER_EVENT) === null;
+}
+
+function snapLuaTable(t) {
+    if (!(t instanceof LuaTable)) return null;
+    return [...t.entries()].map(([k, v]) => [k, v instanceof LuaTable ? snapLuaTable(v) : v]);
+}
+function restoreLuaTable(t, saved) {
+    if (!(t instanceof LuaTable) || !saved) return;
+    for (const [k] of [...t.entries()]) t.set(k, null);
+    for (const [k, v] of saved) {
+        if (Array.isArray(v)) {
+            const sub = new LuaTable();
+            restoreLuaTable(sub, v);
+            t.set(k, sub);
+        } else t.set(k, v);
+    }
+}
+const LUA_ROOTS = ['nh_lua_variables', 'tutorial_events'];
+stateRoot(() => {
+    const L = game.gl?.luacore;
+    return L ? { [IMMUTABLE]: true, rows: LUA_ROOTS.map(k => snapLuaTable(L.getGlobal(k))) } : null;
+}, saved => {
+    const L = game.gl?.luacore;
+    if (L && saved) LUA_ROOTS.forEach((k, i) => restoreLuaTable(L.getGlobal(k), saved.rows[i]));
+});
 // Core Lua lifetime and callbacks: frozen v5 src/nhlua.c and decl.c.
 // Lua execution belongs to the authored interpreter; callback bodies remain
 // the actual dat/nhcore.lua / nhlib.lua functions, not JS approximations.
@@ -6,7 +37,6 @@
 //     `tutorial_enter`, `tutorial_leave`, `tutorial_turn`) on Livesnap import (js/livesnap.js).
 //   - `tutorial_hunger_completed()` gets/sets `global.tutorial.hungerWarningCompleted`.
 import { game } from './gstate.js';
-import { stateRoot, IMMUTABLE } from './state.js';
 import { createLevelLuaState } from './lua/nh_state.js';
 import { LuaTable } from './lua/interp.js';
 import { tokenize } from './lua/lexer.js';
@@ -15,6 +45,7 @@ import { dat_content } from './dat_source.js';
 import { impossible } from './pline.js';
 import { TtyMenu, PICK_NONE } from './tty_menu.js';
 import { l_obj_gc } from './nhlobj.js';
+import { nhlib_load_toplevel_rng } from './nhlib.js';
 import { AIR, BLCORNER, BRCORNER, CLOUD, CORR, CROSSWALL, DBWALL, DOOR, FOUNTAIN, HWALL, ICE, INVALID_TYPE, IRONBARS, LAVAPOOL, LAVAWALL, MATCH_WALL, MAX_TYPE, MOAT, POOL, ROOM, SCORR, SDOOR, SINK, STONE, TDWALL, THRONE, TLCORNER, TLWALL, TRCORNER, TREE, TRWALL, TUWALL, VWALL, WATER } from './const.js'; // relocate-fns
 import { get_coord } from './sp_lev.js'; // relocate-fns
 import { freeinv, useupall } from './invent.js'; // relocate-fns
@@ -394,36 +425,6 @@ export function get_table_mapchr(args, name) {
 }
 
 // The tutorial's sole removable global event has one semantic completion flag.
-export function tutorial_hunger_completed(completed) {
-    const HUNGER_EVENT = 1;
-    const events = game.gl?.luacore?.getGlobal('tutorial_turn')?.env?.get('tutorial_events');
-    if (completed) events?.set(HUNGER_EVENT, null);
-    return !!events && events.get(HUNGER_EVENT) === null;
-}
-
-function snapLuaTable(t) {
-    if (!(t instanceof LuaTable)) return null;
-    return [...t.entries()].map(([k, v]) => [k, v instanceof LuaTable ? snapLuaTable(v) : v]);
-}
-function restoreLuaTable(t, saved) {
-    if (!(t instanceof LuaTable) || !saved) return;
-    for (const [k] of [...t.entries()]) t.set(k, null);
-    for (const [k, v] of saved) {
-        if (Array.isArray(v)) {
-            const sub = new LuaTable();
-            restoreLuaTable(sub, v);
-            t.set(k, sub);
-        } else t.set(k, v);
-    }
-}
-const LUA_ROOTS = ['nh_lua_variables', 'tutorial_events'];
-stateRoot(() => {
-    const L = game.gl?.luacore;
-    return L ? { [IMMUTABLE]: true, rows: LUA_ROOTS.map(k => snapLuaTable(L.getGlobal(k))) } : null;
-}, saved => {
-    const L = game.gl?.luacore;
-    if (L && saved) LUA_ROOTS.forEach((k, i) => restoreLuaTable(L.getGlobal(k), saved.rows[i]));
-});
 
 // C nhlua.c:1722. Save by value only what C stores by value. Inventory and
 // monster pointers retain their identity; all inventory effects use the

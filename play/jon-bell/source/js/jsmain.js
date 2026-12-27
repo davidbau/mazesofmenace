@@ -30,6 +30,11 @@ import { check_gold_symbol } from './botl.js'; /* C botl.c:40 — OPTIONS=S_xxx 
 import { nh_terminate } from './end.js';
 import { exit_nhwindows, raw_print, raw_term_active, raw_term_screen } from './rawterm.js';
 import { worm_seg_at } from './worm.js';
+import { worms_rest_snapshot } from './worm.js';
+import { hitum_cleave_reset_process_state } from './uhitm.js';
+import { wish_history_flush } from './zap.js';
+import { lights_rest_snapshot } from './light.js';
+import { regions_rest_snapshot } from './region.js';
 import { vision_debug_snapshot, vision_init } from './vision.js';
 // WRITE-ONLY route-attribution telemetry (inert unless NH_ROUTE_TELEMETRY=1 —
 import { routeTag, routeFrameTick } from './route_telemetry.js';

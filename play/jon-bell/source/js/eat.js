@@ -1,4 +1,4 @@
-import { CANDELABRUM_OF_INVOCATION, BELL_OF_OPENING } from './objclass_ranges.js';
+const TOOL_CLASS = 6, CANDELABRUM_OF_INVOCATION = 262, BELL_OF_OPENING = 263;
 import { message_started, NH, ext, stateValue } from './play.js';
 import { cmdq_answer } from './cmd.js';
 // @ts-nocheck
@@ -566,7 +566,7 @@ function nonfood_nutrition(otmp) {
     switch (otmp.oclass) {
     case 4: return 15; // RING
     case 5: return typ === FAKE_AMULET_OF_YENDOR ? 1 : 20;
-    case NH.TOOL_CLASS:
+    case TOOL_CLASS:
         if (otmp.mod_id) return ext.unit_weight(otmp);
         return typ === CANDELABRUM_OF_INVOCATION ? 200 : typ === BELL_OF_OPENING ? 50 : ext.unit_weight(otmp);
     case 8: return 10; // POTION

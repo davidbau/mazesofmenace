@@ -16,7 +16,7 @@ const monsterSpeed = C.choicePairs([['slowed', MSLOW], ['normal', 0], ['fast', M
 const carriedWorn = mon => listNodes(mon.minvent, 'nobj').reduce((mask, obj) => mask | obj.owornmask, 0);
 // mon.mstate bits: where the monster is, then what it is doing on the way.
 const MON_DETACH = 2, MON_MIGRATING = 4, MON_LIMBO = 8;
-const MON_BUBBLEMOVE = 0x10, MON_ENDGAME_FREE = 0x20, MON_ENDGAME_MIGR = 0x40, MON_OBLITERATE = 0x80, MON_STILL_ARRIVING = 0x100;
+const MON_BUBBLEMOVE = 16, MON_ENDGAME_FREE = 32, MON_ENDGAME_MIGR = 64, MON_OBLITERATE = 128, MON_STILL_ARRIVING = 256;
 const transit = C.bitFlags([
     ["bubbleMoving", MON_BUBBLEMOVE], ["endgameFree", MON_ENDGAME_FREE], ["endgameMigrating", MON_ENDGAME_MIGR],
     ["obliterate", MON_OBLITERATE], ["stillArriving", MON_STILL_ARRIVING],

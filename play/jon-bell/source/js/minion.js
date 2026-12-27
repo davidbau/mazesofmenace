@@ -1,10 +1,10 @@
+import { PARKEDMONSTER } from './const.js';
+import { says } from './shk.js';
 /* minion.js — C ref: nethack-c-v5/upstream/src/minion.c (lose_guardian_angel,
  * gain_guardian_angel).  Not wired: final_level (do.c:2043-2053) is the caller
  * and its Astral arm in js/cmd.js is a later step. */
 import { game } from './gstate.js';
 import { CONFLICT, STRAT_APPEARMSG } from './const.js';
-import { PARKEDMONSTER } from './const.js';
-import { says } from './shk.js';
 import { PM_ANGEL } from './pm.generated.js';
 import { rn1 } from './rng.js';
 import { rnd, d } from './rnd.js';

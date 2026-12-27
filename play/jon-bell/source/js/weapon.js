@@ -1,3 +1,4 @@
+stateRoot(() => enhance_overlay, saved => { enhance_overlay = saved; });
 import { ext, stateRoot } from './runtime.js';
 // weapon.js — C ref: weapon.c.
 import { Monnam, mon_nam } from './do_name.js';
@@ -304,7 +305,6 @@ const SCREEN_ROWS = 24;
  * followed by the item string, i.e. a one-column left margin. */
 /* Geometry of the overlay window enhance_menu last left up (null: full-screen). */
 let enhance_overlay = null;
-stateRoot(() => enhance_overlay, saved => { enhance_overlay = saved; });
 
 async function enhance_menu(items, prompt, pickOne) {
     const g = game;

@@ -2492,6 +2492,8 @@ function _levtele_addinv(obj) {
 // Render print_dungeon's menu, run the PICK_ONE paging loop, and return the
 // selection.  Returns { newlev, dnum, dlevel } on a pick (newlev = depth), or
 // null on ESC / no selection.  Consumes NO RNG (pure menu).
+const MAC_LCHOICE_PLAYERLEV_RESIDUE = 1;
+const MAC_LCHOICE_DGN_RESIDUE = 0;
 async function print_dungeon_menu() {
     const g = game;
     /* C ref: wintty.c tty_display_nhwindow(NHW_MENU) — a pending topline

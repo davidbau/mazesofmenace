@@ -1,3 +1,29 @@
+export { can_do_extcmd };
+stateShared(...EXTCMDLIST);
+stateRoot(() => Uint32Array.from(EXTCMDLIST, e => e.flags), saved => {
+    for (let i = 0; i < EXTCMDLIST.length; i++) EXTCMDLIST[i].flags = saved[i];
+});
+stateRoot(() => _getpos_menu_shown, saved => { _getpos_menu_shown = saved; });
+stateRoot(() => _win_next_id, saved => { _win_next_id = saved; });
+export function cmdq_answer(g, answer) {
+    if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, answer.charCodeAt(0));
+}
+function empty_container(obj, isStatue) {
+    return (Is_container(obj) || isStatue) && !obj.cobj && ext.obj(obj)?.holds !== false;
+}
+function loot_sort(items, mode) {
+    if (items.length < 2) return items;
+    const half = items.length >> 1;
+    const left = loot_sort(items.slice(0, half), mode);
+    const right = loot_sort(items.slice(half), mode);
+    let leftAt = 0, rightAt = 0;
+    for (let i = 0; i < items.length; i++) {
+        const takeLeft = rightAt === right.length
+            || (leftAt < left.length && sortloot_cmp(left[leftAt], right[rightAt], mode) <= 0);
+        items[i] = takeLeft ? left[leftAt++] : right[rightAt++];
+    }
+    return items;
+}
 import {
     Display, ext, material, object_hook,
     Is_box, Is_container, stateRoot, stateShared,
@@ -590,10 +616,6 @@ import { randrole } from './role.js';
 import { ext_cmd_from_key, visctrl as _binds_visctrl, set_binding_config_error_handler } from './cmd_binds.js';
 set_binding_config_error_handler(config_error_add_cmd);
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
-stateShared(...EXTCMDLIST);
-stateRoot(() => Uint32Array.from(EXTCMDLIST, e => e.flags), saved => {
-    for (let i = 0; i < EXTCMDLIST.length; i++) EXTCMDLIST[i].flags = saved[i];
-});
 import { toggle_bool_option } from './options.js';
 import { reassign, update_inventory, NOINVSYM } from './invent.js';
 import { skill_name, skill_level_name, P_SKILL } from './skills.js';
@@ -846,7 +868,6 @@ function reset_cmd_vars(reset_cmdq) {
         cmdq_clear(CQ_REPEAT);
     }
 }
-export { can_do_extcmd };
 async function can_do_extcmd(extcmd) {
     // History requests run no gameplay and cannot be vetoed or handled by hooks.
     if (extcmd.func === 'doundo' || extcmd.func === 'doredo') return true;
@@ -2254,9 +2275,6 @@ function inventory_special_choice(lets, want_reply) {
 
 // The "empty" prefix also applies to hollow statues. A module can
 // explicitly disable storage on a type based on a native container.
-function empty_container(obj, isStatue) {
-    return (Is_container(obj) || isStatue) && !obj.cobj && ext.obj(obj)?.holds !== false;
-}
 
 // C ref: invent.c:2986 display_inventory(lets, want_reply) → dispinv_with_action's
 // PICK_ONE menu of everything the hero is carrying, grouped by object class.
@@ -5172,6 +5190,15 @@ function _oc_material(otyp) {
 }
 /* C ref: objnam.c:1143 add_erosion_words() — eroded/erodeproof prefix words.
  * Appended after greased/poisoned and BEFORE the "+N" enchant. */
+function _is_rustprone(otyp) { return _oc_material(otyp) === _MAT_IRON; }
+function _is_corrodeable(otyp) { const m = _oc_material(otyp); return m === _MAT_COPPER || m === _MAT_IRON; }
+function _is_crackable(otyp, oclass) { return _oc_material(otyp) === _MAT_GLASS && (oclass | 0) === OCLASS_ARMOR; }
+function _is_flammable(otyp) { const m = _oc_material(otyp); return (m <= _MAT_WOOD && m !== _MAT_LIQUID) || m === _MAT_PLASTIC; }
+function _is_rottable(otyp) { const m = _oc_material(otyp); return (m <= _MAT_WOOD && m !== _MAT_LIQUID) || m === _MAT_DRAGON_HIDE; }
+function _is_damageable(otyp, oclass) {
+    return _is_rustprone(otyp) || _is_flammable(otyp) || _is_rottable(otyp)
+        || _is_corrodeable(otyp) || _is_crackable(otyp, oclass);
+}
 function _add_erosion_words(obj, otyp, oclass) {
     const iscrys = (otyp | 0) === 43; /* CRYSKNIFE */
     // Inventory and drop names use the original truth values of these flags.
@@ -7243,9 +7270,6 @@ export function cmdq_add_key(q, key) {
 
 // Record the accepted prompt answer, including a default chosen with Esc.
 // Replaying the command consumes this key and must not append it again.
-export function cmdq_answer(g, answer) {
-    if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, answer.charCodeAt(0));
-}
 
 /* C cmd.c:335 — count prefix for a recorded object selection. */
 export function cmdq_add_int(q, val) {
@@ -9622,8 +9646,6 @@ function plur(x) {
  * build_window_screen() directly. */
 const _WINDOWS = new Map();
 let _win_next_id = 1;
-stateRoot(_WINDOWS);
-stateRoot(() => _win_next_id, saved => { _win_next_id = saved; });
 function create_nhwindow(type) {
     const id = _win_next_id++;
     _WINDOWS.set(id, { type, lines: [] });
@@ -12067,19 +12089,6 @@ function sortloot_cmp(sli1, sli2, mode) {
 // glibc's merge sort, as on the Linux host the reference games run on: the
 // order of comparisons decides which objects loot_classify() observes first,
 // and so the order of object discoveries.
-function loot_sort(items, mode) {
-    if (items.length < 2) return items;
-    const half = items.length >> 1;
-    const left = loot_sort(items.slice(0, half), mode);
-    const right = loot_sort(items.slice(half), mode);
-    let leftAt = 0, rightAt = 0;
-    for (let i = 0; i < items.length; i++) {
-        const takeLeft = rightAt === right.length
-            || (leftAt < left.length && sortloot_cmp(left[leftAt], right[rightAt], mode) <= 0);
-        items[i] = takeLeft ? left[leftAt++] : right[rightAt++];
-    }
-    return items;
-}
 /* C invent.c:593 sortloot(olist, mode, by_nexthere, filterfunc) over a JS
  * array already in chain order (nobj or nexthere).  Returns the Loot array
  * (without the terminator): [{ obj, indx, orderclass, subclass, disco,
@@ -15206,7 +15215,6 @@ const _GLOC_MONS = 0, _GLOC_OBJS = 1, _GLOC_DOOR = 2, _GLOC_EXPLORE = 3,
  * over the map; unlike the cursor-cycle path it consumes an accelerator (or a
  * dismiss key) and returns the selected gathered coordinate. */
 let _getpos_menu_shown = false;
-stateRoot(() => _getpos_menu_shown, saved => { _getpos_menu_shown = saved; });
 async function _getpos_menu(gloc) {
     const g = game;
     _getpos_menu_shown = true;
@@ -20758,6 +20766,7 @@ const MOVE_FUNCS = [
 ];
 
 // Pinned v5 hack.h indices; the frozen JS enum has a different tail order.
+stateRoot(_WINDOWS);
 export const spkeys_binds = [
     { nhkf: 0, key: 27, name: null },
     { nhkf: 1, key: 46, name: 'getdir.self' },
