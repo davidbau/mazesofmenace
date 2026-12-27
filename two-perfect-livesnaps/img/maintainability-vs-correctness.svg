@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 440" font-family="EB Garamond, Garamond, Georgia, serif" font-size="15">
+<rect width="640" height="440" fill="#fff"/>
+<line x1="64.0" y1="20" x2="64.0" y2="384" stroke="#eee8dc"/>
+<text x="64.0" y="404" text-anchor="middle" fill="#888">30</text>
+<line x1="156.0" y1="20" x2="156.0" y2="384" stroke="#eee8dc"/>
+<text x="156.0" y="404" text-anchor="middle" fill="#888">40</text>
+<line x1="248.0" y1="20" x2="248.0" y2="384" stroke="#eee8dc"/>
+<text x="248.0" y="404" text-anchor="middle" fill="#888">50</text>
+<line x1="340.0" y1="20" x2="340.0" y2="384" stroke="#eee8dc"/>
+<text x="340.0" y="404" text-anchor="middle" fill="#888">60</text>
+<line x1="432.0" y1="20" x2="432.0" y2="384" stroke="#eee8dc"/>
+<text x="432.0" y="404" text-anchor="middle" fill="#888">70</text>
+<line x1="524.0" y1="20" x2="524.0" y2="384" stroke="#eee8dc"/>
+<text x="524.0" y="404" text-anchor="middle" fill="#888">80</text>
+<line x1="616.0" y1="20" x2="616.0" y2="384" stroke="#eee8dc"/>
+<text x="616.0" y="404" text-anchor="middle" fill="#888">90</text>
+<line x1="64" y1="384.0" x2="616" y2="384.0" stroke="#eee8dc"/>
+<text x="56" y="389.0" text-anchor="end" fill="#888">60</text>
+<line x1="64" y1="293.0" x2="616" y2="293.0" stroke="#eee8dc"/>
+<text x="56" y="298.0" text-anchor="end" fill="#888">70</text>
+<line x1="64" y1="202.0" x2="616" y2="202.0" stroke="#eee8dc"/>
+<text x="56" y="207.0" text-anchor="end" fill="#888">80</text>
+<line x1="64" y1="111.0" x2="616" y2="111.0" stroke="#eee8dc"/>
+<text x="56" y="116.0" text-anchor="end" fill="#888">90</text>
+<line x1="64" y1="20.0" x2="616" y2="20.0" stroke="#eee8dc"/>
+<text x="56" y="25.0" text-anchor="end" fill="#888">100</text>
+<line x1="64" y1="384" x2="616" y2="384" stroke="#bbb"/><line x1="64" y1="20" x2="64" y2="384" stroke="#bbb"/>
+<text x="340.0" y="428" text-anchor="middle" fill="#555">Maintainability</text>
+<text transform="translate(18,202.0) rotate(-90)" text-anchor="middle" fill="#555">Correctness</text>
+<line x1="248.0" y1="157.8" x2="542.6" y2="20.0" stroke="#6b2c2c" stroke-width="2" stroke-dasharray="6 5" opacity="0.7"/>
+<circle cx="537.4" cy="20.6" r="6" fill="#6b2c2c" stroke="#fff" stroke-width="2"/>
+<text x="547.4" y="14.6" text-anchor="start" fill="#2b2114">vtjeng</text>
+<circle cx="532.7" cy="29.8" r="6" fill="#6b2c2c" stroke="#fff" stroke-width="2"/>
+<text x="542.7" y="41.8" text-anchor="start" fill="#2b2114">lockwo</text>
+<circle cx="491.4" cy="36.9" r="6" fill="#6b2c2c" stroke="#fff" stroke-width="2"/>
+<text x="481.4" y="28.9" text-anchor="end" fill="#2b2114">jon-bell</text>
+<circle cx="394.6" cy="100.5" r="6" fill="#6b2c2c" stroke="#fff" stroke-width="2"/>
+<text x="406.6" y="88.5" text-anchor="start" fill="#2b2114">serteal</text>
+<circle cx="336.6" cy="104.6" r="6" fill="#6b2c2c" stroke="#fff" stroke-width="2"/>
+<text x="326.6" y="97" text-anchor="end" fill="#2b2114">NoahBPeterson</text>
+<circle cx="460.4" cy="328.8" r="6" fill="#fff" stroke="#999" stroke-width="2"/>
+<text x="450.4" y="333.8" text-anchor="end" fill="#888">rohitgandikota</text>
+<circle cx="286.7" cy="142.5" r="6" fill="#6b2c2c" stroke="#fff" stroke-width="2"/>
+<text x="296.7" y="158.5" text-anchor="start" fill="#2b2114">asriniva</text>
+<circle cx="273.4" cy="147.3" r="6" fill="#6b2c2c" stroke="#fff" stroke-width="2"/>
+<text x="273.4" y="169.3" text-anchor="middle" fill="#2b2114">jrqc</text>
+<circle cx="93.1" cy="66.6" r="6" fill="#fff" stroke="#999" stroke-width="2"/>
+<text x="103.1" y="71.6" text-anchor="start" fill="#888">Teoman21</text>
+</svg>

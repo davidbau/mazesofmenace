@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Congratulations to jon-bell and vtjeng, whose ports now both score a perfect 25.0 on Livesnap, and a look at maintainability and correctness on the Phase Two leaderboard.">
+<meta name="theme-color" content="#f3e9cf">
+<title>Two Perfect Livesnaps — Mazes of Menace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&display=swap" rel="stylesheet">
+<style>
+:root {
+    --parchment:        #f9f7f1;
+    --parchment-dark:   #f0ece3;
+    --parchment-edge:   #d0c8b8;
+    --ink:              #2b2114;
+    --ink-soft:         #555;
+    --ink-faint:        #888;
+    --accent:           #6b2c2c;
+    --accent-dark:      #4a2020;
+    --rule:             #d0c8b8;
+    --font-serif:       'EB Garamond', 'Adobe Garamond Pro', Garamond, Georgia, serif;
+    --font-mono:        'DejaVu Sans Mono', 'Consolas', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { background: var(--parchment); }
+
+body {
+    color: var(--ink);
+    font-family: var(--font-serif);
+    font-size: 19px;
+    line-height: 1.62;
+    background: var(--parchment);
+    min-height: 100vh;
+    padding: 0;
+}
+
+main {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 4em 1.5em 6em;
+    position: relative;
+}
+
+/* Top nav */
+.topnav {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 1.4em 1.5em 0;
+    font-size: 0.92em;
+    color: var(--ink-faint);
+    font-style: italic;
+}
+.topnav a {
+    color: var(--accent);
+    text-decoration: none;
+}
+.topnav a:hover { text-decoration: underline; }
+
+/* Header */
+header.post-header {
+    text-align: center;
+    margin-bottom: 2.6em;
+    padding-bottom: 1.6em;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+}
+header.post-header::after {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 18px;
+    margin: 0.9em auto -1.7em;
+    background: var(--parchment);
+    /* fleuron-ish ornament: three dots */
+    background-image:
+        radial-gradient(circle at 8px 9px, var(--accent) 2px, transparent 2.5px),
+        radial-gradient(circle at 20px 9px, var(--accent) 2.5px, transparent 3px),
+        radial-gradient(circle at 32px 9px, var(--accent) 2px, transparent 2.5px);
+}
+header.post-header h1 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 2.4em;
+    line-height: 1.15;
+    color: var(--accent-dark);
+    letter-spacing: 0.005em;
+    margin-bottom: 0.45em;
+}
+header.post-header .byline {
+    font-style: italic;
+    color: var(--ink-soft);
+    font-size: 1.02em;
+}
+header.post-header .byline a { color: var(--ink-soft); }
+header.post-header .byline a:hover { color: var(--accent); }
+
+/* Body text */
+article p {
+    margin-bottom: 1.05em;
+    text-align: left;
+    hyphens: auto;
+}
+article p.lead {
+    font-size: 1.08em;
+    color: var(--ink-soft);
+    font-style: italic;
+}
+
+/* Headings */
+article h2 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 1.55em;
+    color: var(--accent-dark);
+    margin: 2.2em 0 0.55em;
+    padding-bottom: 0.18em;
+    border-bottom: 1px solid var(--rule);
+    letter-spacing: 0.01em;
+}
+article h2 small {
+    font-style: italic;
+    font-weight: 400;
+    color: var(--ink-faint);
+    font-size: 0.7em;
+    margin-left: 0.4em;
+}
+
+/* Links */
+article a {
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px dotted rgba(107,44,44,0.45);
+    transition: border-color 0.15s, background 0.15s;
+}
+article a:hover {
+    border-bottom-color: var(--accent);
+    background: rgba(107,44,44,0.06);
+}
+
+/* Emphasis */
+article strong { color: var(--ink); font-weight: 600; }
+article em { font-style: italic; }
+
+/* Blockquote */
+article blockquote {
+    margin: 1.4em 0;
+    padding: 0.8em 1.2em 0.8em 1.4em;
+    border-left: 3px solid var(--accent);
+    background: var(--parchment-dark);
+    color: var(--ink-soft);
+    font-style: italic;
+    font-size: 0.96em;
+}
+article blockquote p { margin-bottom: 0.6em; }
+article blockquote p:last-child { margin-bottom: 0; }
+article blockquote code { font-style: normal; }
+
+/* Inline + block code */
+article code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--accent-dark);
+    background: var(--parchment-dark);
+    padding: 0.05em 0.35em;
+    border-radius: 2px;
+}
+article pre {
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--parchment-dark);
+    border: 1px solid var(--parchment-edge);
+    border-radius: 2px;
+    padding: 1em 1.2em;
+    margin: 1.5em 0 1.7em;
+    overflow-x: auto;
+}
+article pre code {
+    background: transparent;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+}
+article pre b { font-weight: 600; }
+
+/* Lists */
+article ul, article ol {
+    margin: 0.6em 0 1.2em 1.4em;
+    padding-left: 0.4em;
+}
+article li { margin-bottom: 0.35em; }
+article ul li::marker { color: var(--accent); }
+
+/* Figures */
+article figure {
+    margin: 1.6em 0 1.8em;
+    text-align: center;
+}
+article figure img {
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--parchment-edge);
+    box-shadow:
+        0 1px 0 rgba(255,255,255,0.5) inset,
+        0 6px 18px rgba(80, 50, 10, 0.18);
+    background: #fff;
+    border-radius: 2px;
+}
+article figure figcaption {
+    margin-top: 0.7em;
+    font-size: 0.92em;
+    font-style: italic;
+    color: var(--ink-faint);
+}
+
+/* Footer */
+footer.post-footer {
+    margin-top: 4em;
+    padding-top: 1.5em;
+    border-top: 1px solid var(--rule);
+    text-align: center;
+    font-style: italic;
+    color: var(--ink-faint);
+    font-size: 0.95em;
+}
+footer.post-footer a {
+    color: var(--accent);
+    text-decoration: none;
+}
+footer.post-footer a:hover { text-decoration: underline; }
+
+@media (max-width: 600px) {
+    body { font-size: 17px; }
+    header.post-header h1 { font-size: 1.9em; }
+    header.post-header-small h1 { font-size: 1.5em; }
+    main { padding: 2em 1em 4em; }
+}
+
+/* Smaller header for blog-post-scale articles (this one) */
+header.post-header-small {
+    margin-bottom: 1.8em;
+    padding-bottom: 1.0em;
+}
+header.post-header-small h1 {
+    font-size: 1.7em;
+    margin-bottom: 0.3em;
+}
+header.post-header-small::after {
+    margin: 0.6em auto -1.2em;
+}
+
+article figure { margin: 1.6em 0; }
+article figure img { width: 100%; height: auto; display: block; }
+article h3 { font-family: var(--font-serif); font-weight: 600; font-size: 1.2em; color: var(--accent-dark); margin: 1.8em 0 0.4em; }
+.tablewrap { overflow-x: auto; margin: 1.4em 0 1.6em; }
+article table { border-collapse: collapse; font-size: 0.82em; line-height: 1.35; margin: 0 auto; }
+article th, article td { padding: 0.35em 0.7em; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+article th:first-child, article td:first-child { text-align: left; }
+article th { color: var(--accent-dark); font-weight: 600; border-bottom: 2px solid var(--parchment-edge); white-space: normal; }
+article ul.options { list-style: none; margin: 0.4em 0 1em 1em; }
+article ul.options li { margin-bottom: 0.15em; }
+</style>
+</head>
+<body>
+<nav class="topnav">
+    <a href="/">← Mazes of Menace</a>
+</nav>
+<main>
+<header class="post-header post-header-small">
+    <h1>Two Perfect Livesnaps</h1>
+    <div class="byline">By <a href="https://davidbau.com/">David Bau</a> · December 27, 2026</div>
+</header>
+<article>
+<p>Congratulations to Jon (<strong>jon-bell</strong>) and Vincent (<strong>vtjeng</strong>), whose ports now both score a perfect 25.0 on Livesnap, the portable-state part of the Phase Two correctness score.</p>
+
+<p>Livesnap has been the most challenging part of Phase Two. A livesnap is a running game written out in an implementation-independent format, so that a game saved by one port can be picked up by another and keep playing exactly as NetHack would. Getting it perfect means getting every piece of game state right. Through most of December, the leading ports sat a few cases short of the full 161.</p>
+
+<h2>First to 25.0</h2>
+
+<p>Jon got there first. His port passed all 161 Livesnap cases in the December 26 morning scoring run, the first port to do so, after closing the last four cases in a single overnight burst of commits. Congratulations, Jon.</p>
+
+<h2>A fast follow</h2>
+
+<p>Vincent got there the next day, and his commit message says how. Jon&rsquo;s judged submission is public, so Vincent ran his port and Jon&rsquo;s through the same games and compared the portable saves they wrote, without reading Jon&rsquo;s source. He traced the difference they showed to where NetHack&rsquo;s C code keeps that state, and fixed his own port to match. His December 27 scoring run went from 158 to 161.</p>
+
+<p>That is a resourceful use of a public reference: treat a perfect implementation as an oracle, and let the differences point to what is left. Congratulations, Vincent.</p>
+
+<h2>Will anyone reach 100?</h2>
+
+<p>The contest ends at midnight UTC as January 1, 2027 begins (7&nbsp;p.m. Eastern on December 31). Nobody has a perfect correctness score yet. Vincent&rsquo;s port is at 99.93, with a handful of cases left in the other parts; Jon&rsquo;s reached 99.93 earlier this week; lockwo is at 98.92. There are a few days left to close the gap.</p>
+
+<h2>Maintainability and correctness</h2>
+
+<p>A contest is not a scientific measurement. Nine teams choose their own strategies, and the scores move as they push. Still, one pattern on the leaderboard caught our eye.</p>
+
+<figure>
+<img src="img/maintainability-vs-correctness.svg" alt="Scatterplot of Phase Two correctness against maintainability for the nine scored teams, with a dashed line fitted through seven of them.">
+<figcaption>Correctness against maintainability on the December 27 leaderboard. The dashed line is fitted to the seven filled points; Teoman21 and rohitgandikota (open circles) are left out of the fit.</figcaption>
+</figure>
+
+<p>One might expect a trade-off: quick hacks that buy correctness at the cost of maintainability, or careful structure that costs time that could go to passing tests. The leaderboard shows the opposite. Seven of the nine teams lie close to a single rising line, about half a point of correctness for each point of maintainability, from jrqc and asriniva at the lower left to vtjeng, lockwo and jon-bell at the upper right.</p>
+
+<p>Two teams are off the line in opposite directions. Teoman21 has high correctness with a lower maintainability score, and rohitgandikota has a high maintainability score with lower correctness. With them included, the correlation mostly disappears, so this is a pattern among most of the field rather than a rule. But the three ports closest to a perfect correctness score are also the three with the highest maintainability.</p>
+
+<p>Good luck to everyone in the final days.</p>
+</article>
+
+<footer class="post-footer">
+    <a href="/">Mazes of Menace</a> · <a href="/leaderboard/">Leaderboard</a> · <a href="https://github.com/davidbau/teleport-contest">teleport-contest</a>
+</footer>
+
+</main>
+
+</body>
+</html>
