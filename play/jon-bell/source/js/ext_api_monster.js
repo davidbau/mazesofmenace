@@ -1,5 +1,5 @@
 // Owned-species operations and copied monster views (API.md Section 5).
-import { NH, ext, game, listNodes } from './runtime.js';
+import { NH, ext, game, listNodes, newsym } from './play.js';
 import { frameTextUtf8 } from './frame_utf8.js';
 import * as Makemon from './makemon.js';
 import { relobj, mpickobj } from './steal.js';
@@ -10,7 +10,6 @@ import { christen_monst } from './do_name.js';
 import { OC_NAME } from './objnam.js';
 import { tamedog, migrate_to_level } from './dog.js';
 import { ledger_no } from './dungeon.js';
-import { newsym } from './display.js';
 import { monster_named } from './ext_types.js';
 import { objectView, objChain, checkObjectSpec, makeObject, findNested, extractObject, levelNamed } from './ext_api.js';
 import { requireMapSquareOrThrowTypeError, isMapPair, nativeText, assertTypeError } from './ext_api_map.js';
@@ -18,17 +17,11 @@ import { requireMapSquareOrThrowTypeError, isMapPair, nativeText, assertTypeErro
 const { assign } = Object;
 
 export function monsterView(mon) {
-    const speciesIndex = mon.mnum ?? mon.mndx;
-    const maleSpeciesName = Makemon.monPmname(speciesIndex, NH.MALE);
+    const speciesIndex = mon.mnum ?? mon.mndx, maleSpeciesName = Makemon.monPmname(speciesIndex, NH.MALE);
     return {
-        mid: mon.m_id,
-        name: maleSpeciesName,
-        type: ext.mon(speciesIndex)?.id ?? maleSpeciesName,
-        called: frameTextUtf8(mon.mextra?.mgivenname) ?? null,
-        x: mon.mx,
-        y: mon.my,
-        peaceful: !!mon.mpeaceful,
-        tame: !!mon.mtame,
+        mid: mon.m_id, name: maleSpeciesName, type: ext.mon(speciesIndex)?.id ?? maleSpeciesName,
+        called: frameTextUtf8(mon.mextra?.mgivenname) ?? null, x: mon.mx, y: mon.my,
+        peaceful: !!mon.mpeaceful, tame: !!mon.mtame,
     };
 }
 
@@ -51,14 +44,14 @@ export function buildMonsterApi(mod) {
         return mon ? { ...monsterView(mon), hp: mon.mhp, max_hp: mon.mhpmax } : null;
     };
     monster.create = async function create({ id, peaceful, tame, inventory = [] }, x, y) {
-        const mndx = monster_named(id)?.mndx;
-        assertTypeError(ext.mon(mndx)?.mods.has(mod.id), `bad monster ${id}`);
+        const customMonsterMndx = monster_named(id)?.mndx;
+        assertTypeError(ext.mon(customMonsterMndx)?.mods.has(mod.id), `bad monster ${id}`);
         requireMapSquareOrThrowTypeError(x, y);
         assertTypeError(Array.isArray(inventory), 'bad monster inventory');
         for (const spec of inventory) checkObjectSpec(spec);
-        if (!goodpos(x, y, { data: Makemon.permonstTemplate(mndx), mnum: mndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
+        if (!goodpos(x, y, { data: Makemon.permonstTemplate(customMonsterMndx), mnum: customMonsterMndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
             NH.GP_AVOID_MONPOS)) return null;
-        const mon = await Makemon.makemon(mndx, x, y, NH.NO_MINVENT | NH.MM_NOMSG | (peaceful === false ? NH.MM_ANGRY : 0));
+        const mon = await Makemon.makemon(customMonsterMndx, x, y, NH.NO_MINVENT | NH.MM_NOMSG | (peaceful === false ? NH.MM_ANGRY : 0));
         if (!mon) return null;
         if (tame === true) {
             if (!await tamedog(mon, null, false)) {

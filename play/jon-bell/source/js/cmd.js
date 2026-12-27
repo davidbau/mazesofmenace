@@ -6901,10 +6901,9 @@ export function redraw_cmd(c) {
  * lifetime in C, so they are reset per segment like every other C static. */
 let _randomkey_i = 0;
 let _randomkey_last_c = 0;
-stateRoot(() => [_randomkey_i, _randomkey_last_c], saved => { [_randomkey_i, _randomkey_last_c] = saved; });
-/* Observation phase only: a prefix command (F, m, g, G) was seen and no parse() has run since. */
 let nomux_prefix_pending = false;
-stateRoot(() => nomux_prefix_pending, saved => { nomux_prefix_pending = saved; });
+stateRoot(() => [_randomkey_i, _randomkey_last_c, nomux_prefix_pending],
+    saved => { [_randomkey_i, _randomkey_last_c, nomux_prefix_pending] = saved; });
 
 export function randomkey() {
     /* give ^A and ^P a high probability of being repeated */

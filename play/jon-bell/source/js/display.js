@@ -1862,7 +1862,7 @@ function _terrain_glyph_base(loc, x, y, assumeVisible) {
             // C ref: defsym.h S_room = '.' (ASCII); DECgraphics S_room = \xfe → DEC '~' (centered dot)
             const roomOverride = _sym_override('S_room');
             if (roomOverride)
-                return { ch: roomOverride, color: NO_COLOR, dec: false, cmap: 19 };
+                return { ch: roomOverride, color: NO_COLOR, dec: false };
             if (ibmMode) {
                 return { ch: 'z', color: NO_COLOR, dec: false };
             }
@@ -8514,12 +8514,12 @@ function _statusRow3(p, row1, row2, extras) {
     }
     const shown = new Map([['desc', desc], ['time', p.time], ...extras,
         ['conditions', conds], ...vers]);
-    const row3Fields = STATUS_ROW3_ORDER.filter((id) => shown.has(id)).map((id) => [id, shown.get(id)]);
-    const signature = JSON.stringify([row1, row2, row3Fields]);
+    const fields = STATUS_ROW3_ORDER.filter((id) => shown.has(id)).map((id) => [id, shown.get(id)]);
+    const signature = JSON.stringify([row1, row2, fields]);
     if (signature === st.signature && !reset) { st.seq = seq; return st.row; }
     const force = reset || !st.signature;
     let col = 0, updateRight = false;
-    const measured = row3Fields.map(([id, text]) => {
+    const measured = fields.map(([id, text]) => {
         const prev = st.fields[id];
         let redraw = false;
         if (!prev || col + text.length !== prev.x + prev.text.length)

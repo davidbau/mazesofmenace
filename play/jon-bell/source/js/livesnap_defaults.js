@@ -62,7 +62,7 @@ export function bundleDefaults(bundle, mode) {
 
 export const columnDefault = (field, group = 'mapColumns') => COLUMN_DEFAULTS[group][field];
 // The columns a save spelled out though every cell holds the default. The next export repeats them.
-export const allDefaultColumnsPresentInImport = (columns, group) => Object.keys(columns).filter(field => field !== 'lastSeenTerrain'
+export const preservedAllDefaultColumnsFromImport = (columns, group) => Object.keys(columns).filter(field => field !== 'lastSeenTerrain'
     && columns[field].every(value => jsonEqual(value, columnDefault(field, group))));
 
 /** Whether `value` is in the union arm `node`, judged by its type and tags. */

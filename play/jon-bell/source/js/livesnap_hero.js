@@ -65,10 +65,10 @@ const levelTransition = {
     enc: mask => ({ mechanism: mechanism.enc(mask), ...transitionFlags.enc(mask) }),
     dec: wire => (typeof wire.mechanism === 'string' && mechanism.dec(wire.mechanism)) | transitionFlags.dec(wire),
 };
-const HERO_TRAP_KINDS = ["none", "bear trap", "pit", "web", "lava", "embedded in floor", "buried ball"];
+const HERO_TRAP_KINDS = C.choicePairs([["none", 0], ["bear trap", 1], ["pit", 2], ["web", 3], ["lava", 4], ["embedded in floor", 5], ["buried ball", 6]], 0);
 const heroTrap = {
-    enc: u => ({ kind: u.utrap ? HERO_TRAP_KINDS[u.utraptype | 0] : 'none', remainingTurns: u.utrap ?? 0 }),
-    dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = Math.max(HERO_TRAP_KINDS.indexOf(wire.kind), 0); },
+    enc: u => ({ kind: u.utrap ? HERO_TRAP_KINDS.enc(u.utraptype | 0) : 'none', remainingTurns: u.utrap ?? 0 }),
+    dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = HERO_TRAP_KINDS.toValue.get(wire.kind) ?? 0; },
 };
 export const HUNGER = C.choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"]);
 const SKILL = C.fieldsOf(C.int, { current: "skill", maximum: "max_skill", advance: true });
@@ -147,10 +147,10 @@ export const HERO = [
         moved: ["u.umoved", C.flag],
         corridorTurnBias: "u.last_str_turn",
         movementPoints: "u.umovement",
-        experience: ["u", C.record({
-            currentLevel: ["ulevel", C.int],
-            highestRecoverableLevel: ["ulevelmax", C.int],
-            highestLevelEver: ["ulevelpeak", C.int],
+        experience: ["u", C.recordOf(C.int, {
+            currentLevel: "ulevel",
+            highestRecoverableLevel: "ulevelmax",
+            highestLevelEver: "ulevelpeak",
             experiencePoints: ["uexp", experience],
             scoreExperience: ["urexp", experience],
             levelHpGains: ["uhpinc", C.same],
@@ -158,13 +158,13 @@ export const HERO = [
         })],
         health: ["u", C.recordOf(C.int, { current: "uhp", maximum: "uhpmax", peakMaximum: "uhppeak" })],
         energy: ["u", C.recordOf(C.int, { current: "uen", maximum: "uenmax", peakMaximum: "uenpeak" })],
-        polymorph: ["", C.record({
+        polymorph: ["", C.recordOf(C.int, {
             baseSpecies: ["u.umonster", C.monsterKey],
             currentSpecies: ["u.umonnum", C.monsterKey],
             chameleonBaseSpecies: ["youmonst.cham", C.species, null],
-            currentHp: ["u.mh", C.int],
-            maximumHp: ["u.mhmax", C.int],
-            remainingTurns: ["u.mtimedone", C.int],
+            currentHp: "u.mh",
+            maximumHp: "u.mhmax",
+            remainingTurns: "u.mtimedone",
             savedHumanCurrentAttributes: ["u.macurr", attributeSet],
             savedHumanMaximumAttributes: ["u.mamax", attributeSet],
             savedHumanGender: ["u.mfemale", C.vocabulary.gender],
@@ -181,10 +181,10 @@ export const HERO = [
             nutrition: ["uhunger", C.int],
             category: ["uhs", HUNGER],
         })],
-        alignment: ["u", C.record({
+        alignment: ["u", C.recordOf(C.int, {
             type: ["ualign.type", C.vocabulary.alignment],
-            record: ["ualign.record", C.int],
-            abuse: ["ualign.abuse", C.int],
+            record: "ualign.record",
+            abuse: "ualign.abuse",
             baseOriginal: ["ualignbase.1", C.vocabulary.alignment],
             baseCurrent: ["ualignbase.0", C.vocabulary.alignment],
         })],
@@ -251,12 +251,12 @@ export const HERO = [
                 facewear: "ublindf",
                 skin: "uskin",
             }, 'u', null),
-            ['showBashingReminder', 'unweapon', C.bool, false],
+            ['showBashingReminder', 'unweapon', C.bool],
         ])],
         inventory: ["invent", C.objChain, []],
-        skills: ["u", C.record({
-            slots: ["weapon_slots", C.int],
-            advances: ["skills_advanced", C.int],
+        skills: ["u", C.recordOf(C.int, {
+            slots: "weapon_slots",
+            advances: "skills_advanced",
             advancementHistory: ["", C.sliceToCountOnExport('skill_record', 'skills_advanced', C.vocabulary.skill), []],
             skills: ["weapon_skills", skillMap],
             twoWeaponing: ["twoweap", C.flag],
@@ -313,6 +313,6 @@ export const HERO = [
         lastCleansedMove: ["ucleansed", C.int64],
         buried: ["uburied", C.flag],
         undetected: ["uundetected", C.flag],
-        handedness: ["uhandedness", C.choice(C.vocabulary.handedness.keys, [1, 0], 0)],
+        handedness: ["uhandedness", C.choicePairs([["left-handed", 1], ["right-handed", 0]], 0)],
     }, 'u'),
 ];

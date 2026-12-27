@@ -8,9 +8,8 @@
 // This keeps overlapping paths independent of the final occupancy and
 // leaves Undo and Livesnap with an ordinary, fully relocated level.
 
-import { NH, game, listNodes, intRange, exactKeys, distinct } from './runtime.js';
+import { NH, game, listNodes, intRange, exactKeys, distinct, Display } from './play.js';
 import * as Worm from './worm.js';
-import * as Display from './display.js';
 import * as Vision from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { _engr_map, refile_engr_at } from './mklev.js';

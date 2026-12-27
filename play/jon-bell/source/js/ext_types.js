@@ -55,12 +55,12 @@ import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 const NROFARTIFACTS = ARTILIST.length;
 
 // The spec words of API.md, in the order of the C enums they name.
-const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7,
-    spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
+const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7, spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
 const DAMAGE_TYPE = { physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4, shock: 6, poison: 7, acid: 8,
     blind: 11, stun: 12, slow: 13, paralyze: 14, drain_life: 15, drain_energy: 16, wound_legs: 17,
     stick: 19, rust: 24, confuse: 25, drain_dexterity: 30, drain_constitution: 31,
     disease: 33, decay: 34, hallucinate: 36, corrode: 42 };
+const DEFAULT_DAMAGE_TYPE = 'physical';
 const RESISTANCE = { fire: 0, cold: 1, sleep: 2, disintegration: 3, shock: 4, poison: 5, acid: 6, stone: 7 };
 const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk: 7, chirp: 8,
     hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
@@ -86,12 +86,12 @@ const MODULE_SPEC_LIMITS = {
 const inSpecLimits = (spec, kind) => Object.entries(MODULE_SPEC_LIMITS[kind]).every(([field, [low, high]]) =>
     spec[field] === undefined || intRange(spec[field], low, high));
 const REFUSED_OBJECT_CLASSES = [NH.COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS];
-const default_name = (id) => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
 
 function object_type(spec) {
     const like = find_objtype(spec.like, 0) || unknownName(spec.like, 'object');
     const oclass = MKOBJ_OC_CLASS[like];
-    const type = { ...spec, like, likeName: spec.like, name: spec.name ?? default_name(spec.id) };
+    const defaultName = spec.id.slice(spec.id.indexOf(':') + 1).replaceAll('_', ' ');
+    const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultName };
     const refusedSpellbookLike = oclass === NH.SPBOOK_CLASS && spec.like !== 'novel';
     if (refusedSpellbookLike || REFUSED_OBJECT_CLASSES.includes(oclass))
         invalid(`${spec.id} may not be like ${spec.like}`);
@@ -139,7 +139,8 @@ function monster_type(spec) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
     const like = MONS_PMNAMES.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
     const row = [...(MONS[like] ?? unknownName(spec.like, 'monster'))];
-    const type = { ...spec, like, likeName: spec.like, name: spec.name ?? default_name(spec.id), row };
+    const defaultName = spec.id.slice(spec.id.indexOf(':') + 1).replaceAll('_', ' ');
+    const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultName, row };
     if (row[GENO] & G_UNIQ) invalid(`${spec.id} is like a unique monster`);
     if (!inSpecLimits(spec, 'monsterSpec')
         || !isTypeName(type.name) || (spec.killer !== undefined && !isTypeName(spec.killer))
@@ -169,7 +170,7 @@ function monster_type(spec) {
         if (attack && (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100)))
             invalid(`${spec.id} has an attack out of range`);
         return !attack ? none : { aatyp: named(ATTACK_TYPE, attack.type, 'attack type'),
-            adtyp: named(DAMAGE_TYPE, attack.damage ?? 'physical', 'damage type'), damn: attack.dice, damd: attack.sides };
+            adtyp: named(DAMAGE_TYPE, attack.damage ?? DEFAULT_DAMAGE_TYPE, 'damage type'), damn: attack.dice, damd: attack.sides };
     });
     return type;
 }
@@ -179,11 +180,10 @@ function monster_type(spec) {
 // An artifact follows NetHack's own in artilist[]: never generated, never
 // made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
 // 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
-function registerArtifact(mod, spec) {
+function registerArtifact(modId, spec) {
     const { id, name, object: objectId, cost, identified } = spec;
     const object = types.objects[objectId];
-    const declaredByThisModule = object?.mods?.has(mod);
-    if (!declaredByThisModule) unknownName(objectId, 'object type of the module');
+    if (!object || !object.mods.has(modId)) unknownName(objectId, 'object type of the module');
     const type = { ...spec, identified: Boolean(identified), object, index: ARTILIST.length + 1 };
     if (!isTypeName(name) || !inSpecLimits(spec, 'artifactSpec')
         || ARTILIST.some((other) => other.name.toLowerCase() === name.toLowerCase()))
@@ -214,8 +214,7 @@ export function ext_build_types(loaded) {
                     if (!id.startsWith(`${namespace}:`)) invalid(`${spec?.id} outside ${namespace}`);
                     const text = sortedKeysJson(spec), existing = find(id);
                     if (existing) {
-                        const identicalSharedSpec = existing.specText === text && !existing.mods.has(mod.id);
-                        if (!identicalSharedSpec) invalid(`${id} conflicts across modules`);
+                        if (existing.specText !== text || existing.mods.has(mod.id)) invalid(`${id} conflicts across modules`);
                         existing.mods.add(mod.id);
                     } else create({ ...spec, mods: new Set([mod.id]), specText: text });
                 }

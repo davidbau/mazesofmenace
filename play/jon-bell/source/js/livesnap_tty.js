@@ -22,6 +22,7 @@ const TTY_FIELDS = [
     'bl_hilite_moves', '_goldLabelCache', '_hpbarPlain', '_hpbarTitleHl', '_ttyDismissMore',
     '_ttyClipY', '_ttyClipYmax', '_redrawClean', '_rawCursorFrozen', '_lastPaintedBotl',
     '_timeBotlFrozenMoves', '_st3', '_map_blanked', 'nhrect', 'n_rects', 'rect_cnt', 'nomovemsg',
+    '_r1clean', '_getlin_hist', '_epyxPhys', '_r1wipe', '_dfr_pre_msg', '_dfr_post_msg',
 ];
 const isStatusCacheField = key => key.startsWith('_botl')
     || key.startsWith('_status')
@@ -47,17 +48,23 @@ function shiftHistoryIndexes(field, value, shift) {
     return value;
 }
 // EOF defers wishes. The wizard-only options have no schema field, but our own reload keeps them.
-const TTY_OPTIONS = [
-    '_blTerrain', 'terrain_typ', 'sounds', 'getloc_travelmode', 'term_gone', 'monpolycontrol',
-    'mon_polycontrol', 'mon_telecontrol', 'menu_tab_sep', 'debug_hunger', 'debug_mongen',
-    'bgcolors', 'wc_ascii_map', 'wc_tiled_map', 'wc2_guicolor', 'wc2_wraptext',
-    'idlecheckpoint', 'debug_overwrite_stairs', 'sanity_check', 'trav_debug', 'wizmgender', 'wizweight',
+const TTY_BOXES = [
+    ['options', 'iflags', [
+        '_blTerrain', 'terrain_typ', 'sounds', 'getloc_travelmode', 'term_gone', 'monpolycontrol',
+        'mon_polycontrol', 'mon_telecontrol', 'menu_tab_sep', 'debug_hunger', 'debug_mongen',
+        'bgcolors', 'wc_ascii_map', 'wc_tiled_map', 'wc2_guicolor', 'wc2_wraptext',
+        'idlecheckpoint', 'debug_overwrite_stairs', 'sanity_check', 'trav_debug', 'wizmgender',
+        'wizweight', 'invis_goldsym',
+    ]],
+    ['crash', 'gc', ['crash_name', 'crash_email', 'crash_urlmax']],
+    ['gd', 'gd', ['domove_attempting']],
 ];
-const CRASH_OPTIONS = ['crash_name', 'crash_email', 'crash_urlmax'];
-// A cell can have three different glyphs. The level stores what the hero
-// remembers. Presentation records what is visible as differences from that
-// memory. Our tty extension keeps the pending buffer where it differs from
-// the visible glyph, plus actual paint and any backdrop under an overlay.
+const PRIVATE_STATE = [
+    ['statusFit', Display.status_fit_state],
+    ['generator', des_coder_state],
+    ['mongenOrder', mongen_order_state],
+    ['staleVision', Vision.captureStaleVisionState, Vision.restoreStaleVisionState],
+];
 const bufferPaint = loc => [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr];
 const cellPaint = cell => [cell.ch, cell.color, cell.dec, cell.attr];
 const UNPAINTED_CELL = [' ', NO_COLOR, false, 0];
@@ -65,10 +72,6 @@ function applyPaint(loc, paint) {
     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint;
 }
 export const TTY_EXTENSION = 'org.mazesofmenace.tty.v1';
-const convertRowOneWipe = (wipe, restoring) => wipe && {
-    ...wipe, lvl: restoring ? game.level : undefined,
-    ...mapEntries(['cell', 'over', 'overDel'].filter(key => wipe[key]), key => [key, restoring ? new Map(wipe[key]) : [...wipe[key]]]),
-};
 const bufferedGlyph = ctx => drawnDescriptor(Display.displayed_glyph_descriptor(ctx.loc), ctx);
 
 export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tty, restoreKnowledge) {
@@ -109,7 +112,6 @@ export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tt
 
 export function presentationDocument(level, topline, history, ctx) {
     const vision = Vision.vision_debug_snapshot();
-    const staleVision = Vision.captureStaleVisionState();
     const [alignmentMove, alignmentLevel] = align_shift_cache();
     const visionClear = [];
     const painted = (game._inMovemonMore ? game._paintedSnapshot : Display.capture_painted_frame())?.cells;
@@ -152,43 +154,27 @@ export function presentationDocument(level, topline, history, ctx) {
         statusTimeShown: game.flags.time && paintedMoves != null && paintedMoves !== game.moves ? int64.enc(paintedMoves) : null,
         // A glyph can still occupy nul_gbuf's literal blank, or have paint from an earlier
         // symset/colour option. Glyph identity alone cannot describe these tty cells.
-        extensions: { [TTY_EXTENSION]: structuredClone({
-            statusFit: Display.status_fit_state(), generator: des_coder_state(), mongenOrder: mongen_order_state(),
-            // Status row one's erased tail must stay blank until the map repaints it.
-            r1clean: [...game._r1clean ?? []],
-            // Slot names give import order, not the last applied colour state.
-            ...colorSlot != null && colorSlot !== (game.gs.symset[1].name ? 1 : 0)
-                && { colorSlot },
-            // Tutorial exit rewinds moves, making an older alignment cache live again.
+        extensions: { [TTY_EXTENSION]: encodePrivateValue({
+            ...mapEntries(PRIVATE_STATE, ([key, get]) => [key, get()]),
+            ...colorSlot != null && colorSlot !== (game.gs.symset[1].name ? 1 : 0) && { colorSlot },
             ...game.gg.gmst_stored && { tutorialAlignment: [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`] },
             ...visionClear.length && { visionClear },
-            ...staleVision && { staleVision },
-            // Air's incremental boundary pointers need not equal a fresh rebuild.
             ...NH.Is_airlevel(game.u.uz) && { visionPointers: { left: vision.left, right: vision.right } },
-            screen: game._screen_output, unwrappedMessages: [...game._getlin_hist ?? []],
+            screen: game._screen_output,
             ...game._topl_unfiled && { unfiled: true },
-            ...game.gd.domove_attempting && { runPrefix: game.gd.domove_attempting },
             ...ctx.checkpointDisplaced !== undefined && { checkpointDisplaced: ctx.checkpointDisplaced },
-            // Combination ^P opens its window one key earlier at ring wrap.
             ...game.iflags.prevmsg_window === 'c' && !game._msg_ring_imported
                 && history.messages.length === game.iflags.msg_history
                 && { comboLength: game._msg_history.length + (game._comboSkipped || 0) },
-            // A consecutive redraw reuses its settled paint; losing this cache advances the status banks again.
-            fields: encodePrivateValue(mapEntries(
+            fields: mapEntries(
                 ttyFieldNames().filter(key => game[key] !== undefined && (key !== '_redrawClean' || game[key])),
-                key => [key, shiftHistoryIndexes(key, game[key], -game._msg_history.length)],
-            )),
-            options: definedFields(game.iflags, TTY_OPTIONS),
-            crash: definedFields(game.gc, CRASH_OPTIONS),
-            // A new symbol set changes this only at the next check_gold_symbol().
-            ...game.iflags.invis_goldsym && { goldLabelFallback: true },
+                key => [key, shiftHistoryIndexes(key, key === '_r1wipe' && game[key] ? { ...game[key], lvl: undefined } : game[key], -game._msg_history.length)],
+            ),
+            ...mapEntries(TTY_BOXES, ([wire, prop, fields]) => [wire, definedFields(game[prop], fields)]),
             paint: [...painted ?? []].map(([cellIndex, cell]) => [cellIndex, ...cellPaint(cell)]), buffer,
-            epyx: game._epyxPhys ? [...game._epyxPhys] : null,
             ...backdrops.length && { backdrops },
             ...ctx.moduleMemory.length && { moduleMemory: ctx.moduleMemory },
-            ...game._r1wipe && { r1wipe: convertRowOneWipe(game._r1wipe) },
             ...game._topl_move != null && resumableCommandWork(game) && { pendingToplineMove: game._topl_move },
-            ...(game._dfr_pre_msg || game._dfr_post_msg) && { gotoMessages: [game._dfr_pre_msg ?? null, game._dfr_post_msg ?? null] },
             ...game.ext?.transfer && { transferLanding: game.ext.transfer },
         }) },
     };
@@ -246,14 +232,11 @@ export function restoreSplitText(parts) {
     }
 }
 
-export function restorePrivateTty(tty, history, historyLength, ctx) {
-    if (tty.generator) des_coder_state(tty.generator);
-    mongen_order_state(tty.mongenOrder);
-    game.gd.domove_attempting = tty.runPrefix ?? 0;
-    if (tty.statusFit) Display.status_fit_state(tty.statusFit);
-    game._r1clean = new Map(tty.r1clean ?? []);
-    // Esc can leave the pending line outside the port's array. Its queued
-    // start still belongs to that line, not to a later identical pline.
+export function restorePrivateTty(savedTty, history, historyLength, ctx) {
+    const tty = decodePrivateValue(savedTty);
+    const painted = Display.capture_painted_frame()?.cells;
+    for (const [key, get, set = get] of PRIVATE_STATE)
+        if (tty[key] !== undefined) set(tty[key]);
     if (tty.unfiled && history.pendingMessage) {
         game._topl_unfiled = game._msg_history.pop();
         game._msg_moves.pop();
@@ -263,24 +246,23 @@ export function restorePrivateTty(tty, history, historyLength, ctx) {
         game._comboSkipped = tty.comboLength - historyLength;
         game._msg_ring_imported = false;
     }
-    Vision.restoreStaleVisionState(tty.staleVision);
-    game._getlin_hist = new Set(tty.unwrappedMessages ?? []);
     for (const [target, fields, src] of [
         [game, ttyFieldNames(), {}],
-        [game, Object.keys(tty.fields), decodePrivateValue(tty.fields)],
-        [game.iflags, TTY_OPTIONS, tty.options],
-        [game.gc, CRASH_OPTIONS, tty.crash ?? {}],
+        [game, Object.keys(tty.fields), tty.fields],
+        ...TTY_BOXES.map(([wire, prop, fields]) => [game[prop], fields, tty[wire] ?? {}]),
     ]) {
         for (const key of fields) {
             if (key in src) target[key] = shiftHistoryIndexes(key, src[key], historyLength);
             else delete target[key];
         }
     }
-    game.iflags.invis_goldsym = !!tty.goldLabelFallback;
+    game._r1clean ??= new Map(tty.r1clean ?? []);
+    game._getlin_hist ??= new Set(tty.unwrappedMessages ?? []);
+    if (tty.epyx) game._epyxPhys ??= new Map(tty.epyx);
+    game.gd.domove_attempting ??= tty.runPrefix ?? 0;
+    if (game._r1wipe) game._r1wipe.lvl = game.level;
+    else game._r1wipe = null;
     if (game._lastFlushFrame) game._lastFlushFrame.botlSeq = game._botlPaintSeq;
-    game._r1wipe = convertRowOneWipe(tty.r1wipe, true) ?? null;
-    // Painted glyphs can differ from the buffer after a menu as well as a cached redraw.
-    const painted = Display.capture_painted_frame()?.cells;
     const bufferedPaint = new Map();
     paintWithoutTerrainAnnouncements(() => {
         for (const { x, y, glyph: wire, paint, monster } of tty.buffer) {
@@ -296,7 +278,6 @@ export function restorePrivateTty(tty, history, historyLength, ctx) {
             if (painted) bufferedPaint.set(y * NH.COLNO + x, paint ?? bufferPaint(loc));
         }
     });
-    game._epyxPhys = tty.epyx && new Map(tty.epyx);
     const backdrops = new Map(tty.backdrops ?? []);
     const paint = new Map(tty.paint.map(([cellIndex, ...cell]) => [cellIndex, cell]));
     forEachCell(game.level.locations, TTY_FIRST_X, (loc, cellIndex) => {
@@ -383,4 +364,10 @@ export function preserveNativeText(bundle) {
     };
     unbox(bundle);
     if (nativeBytes.length) bundle.parts.presentation.extensions[TTY_EXTENSION].nativeText = nativeBytes;
+}
+export function restoreNativeText(bundle, savedTty) {
+    for (const [path, bytes] of savedTty?.nativeText ?? []) {
+        const key = path.at(-1), owner = path.slice(0, -1).reduce((value, fieldKey) => value[fieldKey], bundle);
+        owner[key] = Object.assign(new String(owner[key]), { bytes });
+    }
 }

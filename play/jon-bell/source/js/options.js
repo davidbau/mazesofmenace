@@ -4534,9 +4534,9 @@ const perminv_modes = [
 const PERMINV_IN_USE = 8;
 export function perminv_mode_val(op) {
     const { iflags } = game, mode = iflags.perminv_mode | 0;
-    const [name, , description] = perminv_modes[mode];
+    const [, , description] = perminv_modes[mode];
     if (!mode || iflags.perm_invent || !op) return description;
-    const shortened = mode === PERMINV_IN_USE || name === 'in-use'
+    const shortened = mode === PERMINV_IN_USE
         ? description.replace(' currently', '') : description.replace(' inventory', ' invent');
     return shortened + " ('perm_invent' is Off)";
 }

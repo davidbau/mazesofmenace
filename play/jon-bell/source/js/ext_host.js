@@ -48,27 +48,25 @@ function resetModules() {
     listenersByEvent = {};
 }
 
-const STOP_ON_FALSE        = answer => answer === false;
-const STOP_ON_TRUE         = answer => answer === true;
-// cmd_before: false vetoes the command (0 turns); 'handled' replaces it (1 turn).
+const STOP_ON_FALSE = answer => answer === false;
 
 const ADMISSION_HOOKS   = 'hero_step hero_kick hero_climb pick_lock '
                         + 'monster_action monster_attack_hero attack_monster hero_attack_monster';
 const OBSERVATION_HOOKS = 'hero_bump pickup monster_killed level_leave level_travel end_turn';
 
 const hookGroup = (names, rule) => fromEntries(names.split(' ').map((n) => [n, rule]));
-const HOOK_STOP_RULES = {
+const HOOK_STOPS_CHAIN = {
     ...hookGroup(ADMISSION_HOOKS, STOP_ON_FALSE),
-    ...hookGroup('monster_lifesave chat', STOP_ON_TRUE),
     ...hookGroup(OBSERVATION_HOOKS, () => false),
 };
-HOOK_STOP_RULES.cmd_before = (answer) => answer === false || answer === 'handled';
-HOOK_STOP_RULES.object_used = (answer, { how }) => (how === 'loot' || how === 'broken') ? false : (answer === true || answer === 'used_up');
-HOOK_STOP_RULES.door_message = (answer) => typeof answer === 'string' && answer !== '';
-const stopsLaterListeners = (event, answer, payload) => HOOK_STOP_RULES[event](answer, payload);
+HOOK_STOPS_CHAIN.monster_lifesave = (answer) => answer === true;
+HOOK_STOPS_CHAIN.chat = (answer) => answer === true;
+HOOK_STOPS_CHAIN.cmd_before = (answer) => answer === false || answer === 'handled';
+HOOK_STOPS_CHAIN.object_used = (answer, { how }) => (how === 'loot' || how === 'broken') ? false : (answer === true || answer === 'used_up');
+HOOK_STOPS_CHAIN.door_message = (answer) => typeof answer === 'string' && answer !== '';
 
 export function listen(mod, event, listener) {
-    if (!HOOK_STOP_RULES[event] || typeof listener !== 'function') throw new TypeError(`api.on: no event ${event}`);
+    if (!HOOK_STOPS_CHAIN[event] || typeof listener !== 'function') throw new TypeError(`api.on: no event ${event}`);
     (mod.listeners[event] ??= []).push(listener);
     delete listenersByEvent[event];
 }
@@ -81,7 +79,7 @@ export function ext_hook(event, payload) {
         for (const listener of listeners) {
             let answer = listener(cloneData(payload));
             if (answer && typeof answer.then === 'function') answer = await answer;
-            if (stopsLaterListeners(event, answer, payload)) return answer;
+            if (HOOK_STOPS_CHAIN[event](answer, payload)) return answer;
         }
     })();
 }
@@ -90,10 +88,12 @@ export async function load() {
     resetModules();
     for (const id of game.ext.enabled)
         if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
-    for (const listed of enabled()) {
+    const enabledMods = enabled();
+    const { ext_api, refuseUnknownApisInSourceBeforeInstall, views: apiViews } = enabledMods.length
+        ? await import('./ext_api.js') : {};
+    if (apiViews) views = apiViews;
+    for (const listed of enabledMods) {
         try {
-            const { ext_api, refuseUnknownApisInSourceBeforeInstall, views: apiViews } = await import('./ext_api.js');
-            views = apiViews;
             refuseUnknownApisInSourceBeforeInstall(listed);
             const mod = { ...await import(module_entry_url(listed)), ...listed, listeners: {} };
             if (typeof mod.install !== 'function') invalid('no install(api)');
@@ -103,8 +103,7 @@ export async function load() {
                 if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
             game.ext.state[mod.id] = { __host_enabled: true };
             loaded.push(mod);
-            const keepFirstLoadedBranchOnly = !branchMod && mod.definition;
-            if (keepFirstLoadedBranchOnly) branchMod = mod;
+            if (!branchMod && mod.definition) branchMod = mod;
             mod.api = ext_api(mod);
             mod.install(mod.api);
             if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
@@ -194,10 +193,10 @@ export const distinct = values => new Set(values).size === values.length;
 export const idsOf = items => items.map(entry => entry.id);
 const find_listed = (id) => listing.find((m) => m.id === id);
 
-const PASSAGE_WRAP_WIDTH = 76, SELECTOR_DESCRIPTION_WRAP_WIDTH = 72;
-export const wrap_passage = line => wrap_line(line, PASSAGE_WRAP_WIDTH, 0);
+const SELECTOR_DESCRIPTION_WRAP_WIDTH = 72;
+export const wrap_passage = line => wrap_line(line, 76, 0);
 export const wrap_description = text => wrap_line(text, SELECTOR_DESCRIPTION_WRAP_WIDTH, 1).filter(Boolean);
-function wrap_line(line, width, firstBreak) {
+export function wrap_line(line, width, firstBreak) {
     const rows = [];
     while (line.length > width) {
         const space = line.lastIndexOf(' ', width), breaksAtSpace = space >= firstBreak;
@@ -238,64 +237,53 @@ export function ext_configure(jsModules = []) {
 // A new game starts with the modules that are enabled by default.
 export function new_game() {
     game.ext = { enabled: [], state: {}, reflect: {} };
-    select(idsOf(listing.filter(m => m.defaultEnabled)));
+    enableKeepingFirstPerBranch(idsOf(listing.filter(m => m.defaultEnabled)));
 }
 
-// The configured modules, each with whether this game has it enabled.
 export const list = () => listing.map((m) => ({ ...m, enabled: game.ext.enabled.includes(m.id) }));
 export const enabled = (items = list()) => items.filter(m => m.enabled);
 
-// Enable `ids`, earlier ones first: a module that replaces the same branch as
-// one already chosen stays off and is reported.  `game.ext.enabled` is always
-// stored in `listing` (config.jsModules) order, never the caller's `ids` order.
-function select(ids, conflict = () => {}) {
+function enableKeepingFirstPerBranch(orderedIds, onConflict = () => {}) {
     const chosen = [];
-    for (const id of ids) {
+    for (const id of orderedIds) {
         const mod = find_listed(id);
-        const rival = mod.replaces && chosen.find((other) => other.replaces === mod.replaces);
-        const hasExplicitReplacesConflict = Boolean(mod.replaces) && Boolean(rival) && rival !== mod;
-        if (hasExplicitReplacesConflict) conflict(mod, rival);
+        const rival = mod.replaces && chosen.find(other => other.replaces === mod.replaces);
+        if (rival && rival !== mod) onConflict(mod, rival);
         else chosen.push(mod);
     }
     game.ext.enabled = idsOf(listing.filter(m => chosen.includes(m)));
 }
 
-// OPTIONS=mods:<ids separated by spaces or '+'>.  The list is the whole
-// selection; an empty value gives the default and `none` alone gives none.
-export function mods_option(value, reportConfigErrorWithoutAborting) {
-    const names = value.split(/[ +]+/).filter(Boolean);
-    if (!names.length) return new_game();
-    const onlyTokenIsNone = names.length === 1 && names[0].toLowerCase() === 'none';
-    if (onlyTokenIsNone) return select([]);
-    const seen = new Set(), validListedIds = [];
-    for (const raw of names) {
-        const id = raw.toLowerCase();
-        const alreadySeenToken = seen.has(id);
-        if (alreadySeenToken) continue;
-        seen.add(id);
-        if (find_listed(id)) validListedIds.push(id);
-        else reportConfigErrorWithoutAborting(`mods: no extension named '${raw}'`);
-    }
-    select(validListedIds, (second, first) => reportConfigErrorWithoutAborting(`mods: '${second.id}' replaces the same branch as '${first.id}'`));
-}
-
 export function selector_accept(ids) {
     const wasEnabled = id => game.ext.enabled.includes(id);
-    const newlySelectedFirst = [...ids.filter(id => !wasEnabled(id)), ...ids.filter(wasEnabled)];
-    select(newlySelectedFirst);
+    enableKeepingFirstPerBranch([...ids.filter(id => !wasEnabled(id)), ...ids.filter(wasEnabled)]);
+}
+
+export function mods_option(value, configError) {
+    const tokens = value.split(/[ +]+/).filter(Boolean);
+    if (!tokens.length) return new_game();
+    if (tokens.length === 1 && tokens[0].toLowerCase() === 'none') return enableKeepingFirstPerBranch([]);
+    const uniqueLowerIds = new Set(), ids = [];
+    for (const raw of tokens) {
+        const lowerId = raw.toLowerCase();
+        if (uniqueLowerIds.has(lowerId)) continue;
+        uniqueLowerIds.add(lowerId);
+        if (find_listed(lowerId)) ids.push(lowerId);
+        else configError(`mods: no extension named '${raw}'`);
+    }
+    enableKeepingFirstPerBranch(ids, (second, first) => configError(`mods: '${second.id}' replaces the same branch as '${first.id}'`));
 }
 
 const IMPORT_FROM = /(?<=^[ \t]*|;[ \t]*|\*\/[ \t]*)(?:(?:import\b|export\s*[*{])(?:\/\/.*|\/\*[\s\S]*?\*\/|[^'"`;/])*?\bfrom\s*(['"])(.+?)\1|import\s*(['"])(.+?)\3)/gm;
 function inlineModuleImports(files, path, id, urls = new Map(), importStack = []) {
     if (urls.has(path)) return urls.get(path);
-    const cyclicSelfImport = importStack.includes(path);
-    if (cyclicSelfImport) invalid(`${path} imports itself`);
+    if (importStack.includes(path)) invalid(`${path} imports itself`);
     const source = files[path].replace(IMPORT_FROM, (statement, q1, from, q2, bare) => {
         const specifier = from ?? bare;
-        const normalizedModulePath = specifier.startsWith('.') && new URL(specifier, `module:/${path}`).pathname.slice(1);
-        if (!MODULE_PATH.test(normalizedModulePath) || typeof files[normalizedModulePath] !== 'string')
+        const urlResolvedPath = specifier.startsWith('.') && new URL(specifier, `module:/${path}`).pathname.slice(1);
+        if (!MODULE_PATH.test(urlResolvedPath) || typeof files[urlResolvedPath] !== 'string')
             invalid(`${path} imports ${specifier}, which is not a file of the module`);
-        return statement.replace(specifier, () => inlineModuleImports(files, normalizedModulePath, id, urls, [...importStack, path]));
+        return statement.replace(specifier, () => inlineModuleImports(files, urlResolvedPath, id, urls, [...importStack, path]));
     });
     urls.set(path, 'data:text/javascript,' + encodeURI(source).replace(/%20/g, ' ')
         .replace(/[#?']/g, c => '%' + c.charCodeAt(0).toString(16)) + '#' + id);
@@ -328,24 +316,26 @@ function check_definition({ definition: branch, replaces }) {
         const names = levels.map(level => level[field]).filter(key => key !== undefined);
         return distinct(names) && names.every(stateKey);
     };
-    const waterArea = a => isArray(a) && a.length === 4 && a.every(Number.isInteger)
-        && a[0] >= 0 && a[2] <= 79 && a[0] <= a[2] && a[1] >= 0 && a[3] <= 20 && a[1] <= a[3];
+    const waterArea = a => isArray(a) && a.length === 4
+        && intRange(a[0], 0, 79) && intRange(a[2], a[0], 79) && intRange(a[1], 0, 20) && intRange(a[3], a[1], 20);
     const isNativeDungeonLevel = (id) => DUNGEON_LUA_TABLE.some((d) => d.levels.some((l) =>
         id === l.name || Array.from({ length: l.nlevels ?? 0 }, (_, i) => `${l.name}-${i + 1}`).includes(id)));
+    const hasLevels = isArray(levels);
+    const badBranch = 'its definition is not a valid one-to-five level branch';
     const validHeader = only(branch, DEFINITION_FIELDS) && branchId(branch.id)
         && title(branch.displayName) && optional(branch.rulesName, title) && branch.direction === 'up'
-        && isArray(levels) && intRange(levels.length, 1, 5) && distinct(idsOf(levels))
+        && hasLevels && intRange(levels.length, 1, 5) && distinct(idsOf(levels))
         && LEVEL_STATE_KEYS.every(uniqueStateKeys)
         && isArray(conducts) && conducts.length <= 4 && distinct(conducts.map((conduct) => conduct.state))
         && conducts.every(({ state, text }) => stateKey(state) && MODULE_JSON.name(text));
-    const validLevels = isArray(levels) && levels.every((level) => only(level, LEVEL_FIELDS) && branchId(level.id)
+    const validLevels = hasLevels && levels.every((level) => only(level, LEVEL_FIELDS) && branchId(level.id)
         && level.completionState !== undefined && typeof level.build === 'function' && optional(level.displayName, title)
         && optional(level.waterNames, (names) => isArray(names) && names.length > 0
             && names.every(({ name, area }) => isString(/^[a-z][a-z ]{0,29}$/)(name) && optional(area, waterArea))));
-    if (levels.some((level) => isNativeDungeonLevel(level.id)))
-        invalid('its definition is not a valid one-to-five level branch: level id collides with native dungeon level (refused)');
+    if (hasLevels && levels.some((level) => isNativeDungeonLevel(level.id)))
+        invalid(`${badBranch}: level id collides with native dungeon level (refused)`);
     if (!validHeader || !validLevels)
-        invalid('its definition is not a valid one-to-five level branch');
+        invalid(badBranch);
     if (branch.nativeRole !== (replaces ?? 'sokoban'))
         invalid(`its definition replaces ${branch.nativeRole}, but module.json says ${replaces}`);
 }
@@ -372,8 +362,11 @@ export function builder(file) {
 // 1.  A level's ledger number, the N of its save id `level:N`, is its
 // dungeon's ledger_start plus its dungeon level.
 
-const branchLevelAt = dlevel => branchLevels()?.at(-dlevel);
-const here = () => branchMod && game.u.uz.dnum === game.sokoban_dnum ? branchLevelAt(game.u.uz.dlevel) : undefined;
+function here() {
+    const levels = branchLevels();
+    if (!levels || game.u.uz.dnum !== game.sokoban_dnum) return;
+    return levels[levels.length - game.u.uz.dlevel];
+}
 
 export const level_id = () => here()?.id || null;
 const branch_state = (key) => key && game.ext.state[branchMod.id][key];
@@ -391,10 +384,7 @@ export const water_name = (x, y) => here()?.waterNames
 
 // The replaced branch in the game's own text: its displayName, a leading
 // "The " lowered, or dropped before a noun; without a replacement, Sokoban.
-export function branch_name(beforeNoun) {
-    const raw = branchMod?.definition.displayName ?? 'Sokoban';
-    return beforeNoun ? raw.replace(/^The /, '') : raw.replace(/^The /, 'the ');
-}
+export const branch_name = (beforeNoun) => (branchMod?.definition.displayName ?? 'Sokoban').replace(/^The /, beforeNoun ? '' : 'the ');
 // The conduct disclosure of the branch: the name of its boulder rules, and the
 // module's own conducts that are still kept.
 export const rules_name = () => branchMod?.definition.rulesName;
@@ -423,7 +413,10 @@ export function stashes() {
     return result;
 }
 // Whether the branch level at dungeon level `dlevel` is solved: its completionState is true.
-export const level_solved = dlevel => branchMod && branch_state(branchLevelAt(dlevel)?.completionState) === true;
+export function level_solved(dlevel) {
+    const levels = branchLevels();
+    return levels && branch_state(levels[levels.length - dlevel]?.completionState) === true;
+}
 
 // A special level's name in the wizard's level lists and the overview.
 export const level_name = (id) =>
@@ -455,13 +448,7 @@ export const notices = () => loaded.flatMap((mod) => mod.notices ?? [])
 // maps (restore() below) and Undo restores them with game.
 
 // Reads and event payloads already contain data values.
-export function cloneData(v) {
-    if (v == null || typeof v !== 'object') return v;
-    if (isArray(v)) return v.map(cloneData);
-    const copy = { ...v };
-    for (const k of keys(copy)) copy[k] = cloneData(copy[k]);
-    return copy;
-}
+export const cloneData = structuredClone;
 
 // ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────
 // Engine call sites by event:
@@ -504,7 +491,7 @@ export const own_object_hook = view_hook('object', ext_obj);
 // Whether an attack of `kind` on `mon` is refused by the module-monster
 // attack_monster listeners or, for the hero's attacks, by hero_attack_monster.
 export async function attack_refused(mon, kind, heroAttack = true) {
-    if (await module_monster_hook('attack_monster', mon, { kind }) === false) return true;
+    if (ext_mon(mon.mnum) && await monster_hook('attack_monster', mon, { kind }) === false) return true;
     if (!heroAttack) return false;
     return await monster_hook('hero_attack_monster', mon, { kind }) === false;
 }

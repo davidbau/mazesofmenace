@@ -1,6 +1,6 @@
 // Terrain, glyphs, rooms, dungeon metadata and ordered level entities.
 import {
-    idNum, alignMask, bool, charCodeOrEmpty, choice, constant, coord, coordId, sliceToCountOnExport, decode, derived,
+    idNum, alignMask, bool, charCodeOrEmpty, choice, choicePairs, constant, coord, coordId, sliceToCountOnExport, decode, derived,
     dungeonName, encode, enums, fields, fieldsOf, highestPriorityFlag, flag, idOrNull, int, int64,
     levelId, linked, listOf, mapEntries, mapSymbol, maskBit, moduleObjectTypeByKey, monsterKey,
     monsterRef, nativeText, objectKey, objectRef, objectSlot, objectType, optionalText, orNull, point,
@@ -24,7 +24,7 @@ const TERRAIN_FLAGS = {
     'stone': WALL_BITS,
     'iron bars': WALL_BITS,
     'tree': [['treeLooted', 1, bool], ['treeSwarmReleased', 2, bool], ['wallNonDiggable', 8, bool], ['wallNonPassable', 16, bool]],
-    'secret door': [['wallMode', 7, same], ['doorState', 8, zeroAsNull(choice(['locked'], [8]))], ['doorTrapped', 16, bool]],
+    'secret door': [['wallMode', 7, same], ['doorState', 8, zeroAsNull(choicePairs([['locked', 8]]))], ['doorTrapped', 16, bool]],
     'door': [['doorState', DOOR_STATE_MASK, doorState], ['doorTrapped', 16, bool]],
     'drawbridge up': [maskEnum('drawbridgeDirection', 3), maskEnum('drawbridgeSubstrate', 0x1c)],
     'altar': [['altarAlignment', 7, zeroAsNull(alignMask)], ['altarShrine', 8, bool], ['altarSanctum', 16, bool]],
@@ -41,14 +41,14 @@ for (const key of vocabulary.terrain.keys) if (key.endsWith(' wall') && key !== 
 const terrainFlags = {
     enc: (typ, flags) => {
         const key = terrain.enc(typ), rows = TERRAIN_FLAGS[key] ?? [];
-        // Only a non-null field claims its bits. Unknown values stay in the residue.
-        let unmodeledResidue = flags & 31;
         const cell = { terrain: key, terrainTransitionResidue: 0 };
-        for (const [field, bits, codec] of rows) {
-            cell[field] = codec.enc(flags & bits);
-            if (cell[field] != null) unmodeledResidue &= ~bits;
+        let modeledBits = 0;
+        for (const [field, bitMask, codec] of rows) {
+            const encoded = codec.enc(flags & bitMask);
+            cell[field] = encoded;
+            if (encoded !== null && encoded !== undefined) modeledBits |= bitMask;
         }
-        cell.terrainTransitionResidue = unmodeledResidue;
+        cell.terrainTransitionResidue = (flags & 31) & ~modeledBits;
         return cell;
     },
     dec: wire => (TERRAIN_FLAGS[wire.terrain] ?? []).reduce((flags, [field, bits, codec]) => {
@@ -278,12 +278,12 @@ export const arrivalAreas = record([
     ['downDestination', 'dndest', arrivalDestination],
 ]);
 const FILL_LVFLAGS = 2;
-const ROOM = fields({
+export const levelRoom = record({
     bounds: ["", rect],
     type: ["rtype", vocabulary.roomType],
     originalType: ["orig_rtype", vocabulary.roomType],
     lit: ["rlit", flag],
-    needsFilling: ["", derived(room => !!room.needfill), false],
+    needsFilling: ["needfill", { enc: value => !!value, dec: Number }, false],
     needsJoining: ["needjoining", bool],
     firstDoorIndex: ["fdoor", int],
     doorCount: ["doorct", int],
@@ -291,26 +291,18 @@ const ROOM = fields({
     roomNumberIndex: ["", { enc: room => room.madeAs ?? room.roomnoidx, dec: (wire, ctx, room) => { room.madeAs = wire; } }],
     subrooms: ["sbrooms", listOf({ enc: (room, ctx) => ctx.roomIds.get(room), dec: (wire, ctx) => ctx.room(wire) }), []],
     resident: ["resident", monsterRef, null],
-    fillingMode: ["", derived(room => room.needfill === FILL_LVFLAGS ? 'level flags only' : undefined)],
+    fillingMode: ["needfill", { enc: value => value === FILL_LVFLAGS ? 'level flags only' : undefined, dec: wire => wire ? FILL_LVFLAGS : undefined }],
 });
-export const levelRoom = {
-    enc: (rec, ctx) => encode(ROOM, rec, ctx),
-    dec: (wire, ctx, rec) => {
-        decode(ROOM, rec, wire, ctx);
-        rec.needfill = wire.fillingMode ? FILL_LVFLAGS : Number(wire.needsFilling);
-        return rec;
-    },
-};
 // This chain can survive terrain replacement. Store only the local position
 // and the destination level, independent of the map's terrain and flags.
-export const stairs = linked(record({
+export const stairs = linked(record(fieldsOf(flag, {
     id: ["", coordId('stair', 'sx', 'sy')],
     position: ["", coord('sx', 'sy')],
-    up: flag,
-    ladder: ["isladder", flag],
+    up: true,
+    ladder: "isladder",
     destinationLevel: ["tolev", levelId],
-    traversedByHero: ["u_traversed", flag],
-}, () => ({ tolev: {} })));
+    traversedByHero: "u_traversed",
+}), () => ({ tolev: {} })));
 export const HERO_TRACK = fields({
     capacity: ["utrack.length", int],
     count: ["utcnt", int],
@@ -320,6 +312,7 @@ export const HERO_TRACK = fields({
 
 // ── 11.1 DungeonState ──────────────────────────────────────────────────────
 const dungeonKey = { enc: dungeonName, dec: (wire, ctx) => ctx.game.dungeons.findIndex((_, dnum) => dungeonName(dnum) === wire) };
+const DUNGEON_FLAGS = { hellish: true, mazeLike: "maze_like", rogueLike: "rogue_like", unconnected: true };
 export const DUNGEON = [
     ...fieldsOf(int, {
         displayName: ["", derived((dungeon, ctx) => dungeonName(ctx.game.dungeons.indexOf(dungeon)))],
@@ -333,13 +326,7 @@ export const DUNGEON = [
         ledgerStart: "ledger_start",
         depthStart: "depth_start",
     }),
-    ...fieldsOf(bool, {
-        alignment: ["align", alignMask],
-        hellish: true,
-        mazeLike: "maze_like",
-        rogueLike: "rogue_like",
-        unconnected: true,
-    }, 'flags'),
+    ...fieldsOf(bool, { alignment: ["align", alignMask], ...DUNGEON_FLAGS }, 'flags'),
 ];
 /** A branch end that was never attached to a level has dlevel 0. */
 const endpoint = {
@@ -365,7 +352,7 @@ export const BRANCH = fields({
     endpointA: ["", floatingEndpoint],
     endpointB: ["end2", endpoint],
     type: choice(["stairs","no endpoint A","no endpoint B","portal"]),
-    endOrientation: ["end1_up", choice(["endpoint A upward","endpoint B upward"], [1, 0])],
+    endOrientation: ["end1_up", choicePairs([["endpoint A upward", 1], ["endpoint B upward", 0]])],
 });
 export const SPECIAL_LEVEL = fields({
     key: ["proto", text],
@@ -373,13 +360,7 @@ export const SPECIAL_LEVEL = fields({
     bonesKey: ["boneid", charCodeOrEmpty],
     variantCount: ["rndlevs", int],
     alignment: ["flags.align", alignMask],
-    flags: ["flags", recordOf(bool, {
-        town: true,
-        hellish: true,
-        mazeLike: "maze_like",
-        rogueLike: "rogue_like",
-        unconnected: true,
-    })],
+    flags: ["flags", recordOf(bool, { town: true, ...DUNGEON_FLAGS })],
 });
 /** The C variables that name special levels, by their levelAnchors field. */
 export const LEVEL_ANCHORS = fieldsOf(levelId, {
@@ -445,9 +426,9 @@ export const cemetery = linked(record({
     position: ["", coord('frpx', 'frpy')],
     known: ["bonesknown", bool],
 }));
-export const shopDamage = linked(record({
-    createdMove: ["when", int64],
-    repairCost: ["cost", int64],
+export const shopDamage = linked(recordOf(int64, {
+    createdMove: "when",
+    repairCost: "cost",
     position: ["place", point],
     originalTerrain: ["", savedTerrain('typ')],
 }));
@@ -558,7 +539,7 @@ export const MONSTER_VITALITY = fields({
     photographed: flag,
 });
 const KILLED_BY_AN = 0, KILLED_BY = 1, NO_KILLER_PREFIX = 2;
-const KILLER_FORMAT = choice(["killed by an", "killed by", "no prefix"], [KILLED_BY_AN, KILLED_BY, NO_KILLER_PREFIX]);
+const KILLER_FORMAT = choicePairs([["killed by an", KILLED_BY_AN], ["killed by", KILLED_BY], ["no prefix", NO_KILLER_PREFIX]]);
 export const KILLER = fields({
     format: KILLER_FORMAT,
     name: nativeText,
@@ -570,9 +551,14 @@ export const fruits = linked(record([
     ['id', 'fid', prefixed('fruit')], ['name', 'fname', nativeText],
 ]), 'nextf');
 const DIRECTIONS = vocabulary.directionBehavior.keys;
-export const ZAP_DIRECTIONS = DIRECTIONS.slice(1, 5);
+const ZAP_DIRECTIONS = DIRECTIONS.slice(1, 5);
 /** oc_dir is a zap direction for wands/spellbooks, otherwise a strike mask. */
-export const objectDirection = { enc: (dir, zaps) => zaps ? ZAP_DIRECTIONS[dir] : dir ? DIRECTIONS[dir + 4] : 'none' };
+export const objectDirection = {
+    enc: (dir, zaps) => zaps ? ZAP_DIRECTIONS[dir] : dir ? DIRECTIONS[dir + 4] : 'none',
+    dec: (wire, zaps, fallback) => zaps
+        ? (wire === 'none' ? fallback : ZAP_DIRECTIONS.indexOf(wire))
+        : Math.max(0, DIRECTIONS.indexOf(wire) - 4),
+};
 
 // Trap fields depend on type. Only emit the matching fields and leave
 // the shell's initial values in place when a field is absent.
@@ -616,10 +602,11 @@ const recoverableText = (visibleSuffix, hidden) => ({
         engr[hidden + '_explicit'] = wire !== undefined && !engr[hidden];
     },
 });
+export const ENGRAVING_TYPE = choice(["none","dust","engraving","burn","mark","blood","headstone"]);
 export const ENGRAVING = fieldsOf(flag, {
     id: ["", coordId('engraving', 'engr_x', 'engr_y')],
     position: ["", coord('engr_x', 'engr_y')],
-    type: ["engr_type", choice(["none","dust","engraving","burn","mark","blood","headstone"])],
+    type: ["engr_type", ENGRAVING_TYPE],
     completionMove: ["engr_time", int64],
     actualText: ["text", nativeText],
     rememberedText: ["remembered", nativeText],
@@ -646,17 +633,17 @@ export const waterLevel = {
     enc: (water, saved = null) => {
         const { xmin, ymin, xmax, ymax, records, hero } = saved || bubbles_state();
         const bubbleId = i => `bubble:${i + 1}`;
-        const bounds = xmin != null && xmax != null
-            ? { lowX: xmin + 1, highX: xmax - 1, lowY: ymin + 1, highY: ymax - 1 }
-            : WATER_LEVEL_DEFAULT_BOUNDS;
-        const hasSteeringBubble = water && !saved && hero >= 0;
+        const bubbles = mapEntries(records, ({ x, y, dx, dy, bm }, i) => [bubbleId(i), {
+            id: bubbleId(i), origin: [x, y], velocity: { dx: dx | 0, dy: dy | 0 },
+            width: bm[0], height: bm[1], rows: bm.slice(2, 2 + bm[1]),
+        }]);
         return {
             kind: water ? 'water bubbles' : 'air clouds',
-            bounds,
-            // bm is C's bitmap: width, height, then one row of bits per line
-            bubbles: mapEntries(records, (bubble, i) => [bubbleId(i), { id: bubbleId(i), origin: [bubble.x, bubble.y], velocity: { dx: bubble.dx | 0, dy: bubble.dy | 0 },
-                width: bubble.bm[0], height: bubble.bm[1], rows: bubble.bm.slice(2, 2 + bubble.bm[1]) }]),
-            order: records.map((_, i) => bubbleId(i)), heroSteeringBubble: hasSteeringBubble ? bubbleId(hero) : null,
+            bounds: xmin != null && xmax != null
+                ? { lowX: xmin + 1, highX: xmax - 1, lowY: ymin + 1, highY: ymax - 1 }
+                : WATER_LEVEL_DEFAULT_BOUNDS,
+            bubbles, order: Object.keys(bubbles),
+            heroSteeringBubble: water && !saved && hero >= 0 ? bubbleId(hero) : null,
         };
     },
     toSnapshot: decodeBubbles,
@@ -674,14 +661,9 @@ export const TIMER = fields({
         enc: (timer, ctx) => timer.kind === TIMER_OBJECT ? objectRef.enc(timer.arg.a_obj, ctx)
         : { level: ctx.timerLevels.get(timer), position: [timer.arg.a_long >>> 16, timer.arg.a_long & 0xffff] },
         dec: (wire, ctx, timer) => {
-            const target = wire.$ref && objectRef.dec(wire, ctx);   // C's `anything` is a union: the port mirrors both views
-            if (target) {
-                timer.arg = { a_obj: target, a_monst: target, a_long: null };
-            } else {
-                const [x, y] = wire.position;
-                const packedXY = (x << 16) | y;
-                timer.arg = { a_long: packedXY };
-            }
+            const target = wire.$ref && objectRef.dec(wire, ctx);
+            timer.arg = target ? { a_obj: target, a_monst: target, a_long: null }
+                : { a_long: (wire.position[0] << 16) | wire.position[1] };
         },
     }]
 });
@@ -716,12 +698,9 @@ const REGION = fields({
     kind: ["", constant('gas cloud')],
     rectangles: ["rects", listOf(rect)],
     attachment: ["", {
-        enc: (record, ctx) => record.attach_2_u ? { kind: 'hero' }
-        : record.attach_2_m ? { kind: 'monster', monster: monsterRef.enc(ctx.monsters.get(record.attach_2_m), ctx) } : { kind: 'none' },
-        dec: (wire, ctx, record) => {
-            record.attach_2_u = wire.kind === 'hero';
-            record.attach_2_m = wire.monster ? idNum(wire.monster.$ref) : 0;
-        },
+        enc: (reg, ctx) => reg.attach_2_u ? { kind: 'hero' }
+            : reg.attach_2_m ? { kind: 'monster', monster: monsterRef.enc(ctx.monsters.get(reg.attach_2_m), ctx) } : { kind: 'none' },
+        dec: (wire, ctx, reg) => { reg.attach_2_u = wire.kind === 'hero'; reg.attach_2_m = wire.monster ? idNum(wire.monster.$ref) : 0; },
     }],
     enterMessage: ["enter_msg", orNull(nativeText, null)],
     leaveMessage: ["leave_msg", orNull(nativeText, null)],
@@ -733,19 +712,18 @@ const REGION = fields({
     blamedOnHero: ["player_flags", maskBit(REG_NOT_HEROS, false)],
     monstersInside: ["", sliceToCountOnExport('monsters', 'n_monst', prefixed('monster'), { setCount: true })],
     monsterRosterCapacity: ["", {
-        enc: (record, ctx) => ctx.current ? record.max_monst : record.n_monst,
-        dec: (wire, ctx, record) => { record.max_monst = wire ?? record.n_monst; },
+        enc: (reg, ctx) => ctx.current ? reg.max_monst : reg.n_monst,
+        dec: (wire, ctx, reg) => { reg.max_monst = wire ?? reg.n_monst; },
     }],
     visible: bool,
-    displaySymbol: ["", { enc: gasCloud => gasCloud.arg.a_int > 0 ? 'poison cloud' : 'cloud', dec: (wire, ctx, reg) => { reg.glyph = cmap_to_glyph(mapSymbol.dec(wire)); } }],
-    damage: ["arg.a_int", int]
+    displaySymbol: ["", { enc: reg => reg.arg.a_int > 0 ? 'poison cloud' : 'cloud', dec: (wire, ctx, reg) => { reg.glyph = cmap_to_glyph(mapSymbol.dec(wire)); } }],
+    damage: ["arg.a_int", int],
 });
 export const region = {
     enc: (reg, ctx) => encode(REGION, reg, ctx),
     dec: (wire, ctx) => {
-        // region.c callback table: a gas cloud has only inside_gas_cloud (0) and expire_gas_cloud (1)
         const reg = decode(REGION, { player_flags: 0, expire_f: 1, can_enter_f: -1, enter_f: -1, can_leave_f: -1, leave_f: -1, inside_f: 0 }, wire, ctx);
-        const bound = (pick, side) => pick(...reg.rects.map(record => record[side]));
+        const bound = (fn, side) => fn(...reg.rects.map(rect => rect[side]));
         reg.bounding_box = { lx: bound(Math.min, 'lx'), ly: bound(Math.min, 'ly'), hx: bound(Math.max, 'hx'), hy: bound(Math.max, 'hy') };
         reg.nrects = reg.rects.length;
         return reg;

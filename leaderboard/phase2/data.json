@@ -1,6 +1,6 @@
 {
   "format": "mazes-phase2-leaderboard-4",
-  "generatedAt": "2026-12-26T19:57:11.059Z",
+  "generatedAt": "2026-12-27T01:23:09.197Z",
   "maximumScore": 100,
   "kit": {
     "version": "2.0.0-private.40",
@@ -27,8 +27,8 @@
     {
       "owner": "vtjeng",
       "repository": "vtjeng/teleport-contest",
-      "commit": "e4b9104860709c025d6efff8759fde3f9b1c1955",
-      "sourceSha256": "d039af0e28916c52e5d3edbe5f948c19b45cccd9f1f7a234d72498ba9368672c",
+      "commit": "d3ffbb10cc90e354a0e3a458107f404f65d7e277",
+      "sourceSha256": "8c7b6caf9a6541ea653f7a0fef1a10e1ed5b650a6667499f556285f88ae41436",
       "correctness": {
         "status": "complete",
         "score": 98.93229135637537,
@@ -75,17 +75,17 @@
             "cases": 62
           }
         ],
-        "resultSha256": "5bbb8b5da824e5dfad960f25adbac38f624af0d4d41b109c1763aa0a301d633f"
+        "resultSha256": "2884ceab0e8f3dfeee0958861b02976039276b358d0e3695321654370dd78e07"
       },
       "codeDelta": {
         "status": "current",
-        "weightedDeltaBytes": 405155,
-        "rawPoints": 44.843518845578956,
-        "reportSha256": "c000d06d14a85896bc3312336a163e9be0af88c121e52068925411777feed601",
+        "weightedDeltaBytes": 398815,
+        "rawPoints": 45.02068656784648,
+        "reportSha256": "dc5d7b76ed261b816b2c9f89bfe9cd0355339c31ff401784199e74dc8c1576cb",
         "diffStat": {
-          "filesChanged": 163,
-          "linesAdded": 14081,
-          "linesDeleted": 4478
+          "filesChanged": 162,
+          "linesAdded": 13831,
+          "linesDeleted": 4462
         }
       },
       "readability": {
@@ -110,14 +110,14 @@
       },
       "maintainability": {
         "status": "provisional",
-        "score": 81.71851884557896,
-        "rawPoints": 81.71851884557896,
+        "score": 81.89568656784648,
+        "rawPoints": 81.89568656784648,
         "cap": 100,
         "capped": false,
-        "codeDeltaPoints": 44.843518845578956,
+        "codeDeltaPoints": 45.02068656784648,
         "diffReadabilityPoints": 36.875
       },
-      "composite": 80.8460031564227,
+      "composite": 81.02127924360585,
       "rankEligible": true,
       "lastFullyEvaluated": {
         "commit": "49d09039c1674935c36430d49e06c7294eb117cc",
@@ -289,8 +289,8 @@
     {
       "owner": "jon-bell",
       "repository": "jon-bell/teleport-contest-soln",
-      "commit": "0e8e9e2a3f9a428d4deb1a9a762285234f0fc776",
-      "sourceSha256": "c9d45da4638c5727c8f1fd5440c2d5462e33e9cff4bd6ca95a1ddbe6d6b656eb",
+      "commit": "932ed50920001bc0ef8ddb16beb9665d9a7e4286",
+      "sourceSha256": "45d9cc8f27f57a9033bc8e3b26b5ff35ca33bfbfb02e1247d7613f3e949cce6e",
       "correctness": {
         "status": "complete",
         "score": 99.93270932920714,
@@ -337,17 +337,17 @@
             "cases": 62
           }
         ],
-        "resultSha256": "fd95af7dcd08bfc7e53c8d8b7e5105f2f3288e86c96dc05e85f922c16413d6a0"
+        "resultSha256": "15f9d791ff15b61ea359bf5eccf998c08a0488ded27ed390006590be84e2a668"
       },
       "codeDelta": {
         "status": "current",
-        "weightedDeltaBytes": 498375,
-        "rawPoints": 42.58100648862546,
-        "reportSha256": "901c0eb50b4dba95af98ac19043c2c942f82de9e273289d9565cffe324cc3d9e",
+        "weightedDeltaBytes": 491808,
+        "rawPoints": 42.72244384375496,
+        "reportSha256": "5d75328a252ce05031fe1f68c714b08fc41558e90f4c239ebcf5788f8eb59e72",
         "diffStat": {
           "filesChanged": 151,
-          "linesAdded": 13345,
-          "linesDeleted": 3463
+          "linesAdded": 13038,
+          "linesDeleted": 3460
         }
       },
       "readability": {
@@ -372,14 +372,14 @@
       },
       "maintainability": {
         "status": "provisional",
-        "score": 76.76850648862546,
-        "rawPoints": 76.76850648862546,
+        "score": 76.90994384375496,
+        "rawPoints": 76.90994384375496,
         "cap": 100,
         "capped": false,
-        "codeDeltaPoints": 42.58100648862546,
+        "codeDeltaPoints": 42.72244384375496,
         "diffReadabilityPoints": 34.1875
       },
-      "composite": 76.7168484456516,
+      "composite": 76.85819062663609,
       "rankEligible": true,
       "lastFullyEvaluated": {
         "commit": "39eb898d40eb674aeb2d92908ff1aa4b28bb9f8b",
@@ -1483,5 +1483,5 @@
       "lastFullyEvaluated": null
     }
   ],
-  "resultSha256": "7031008256331b9fb83038390df265dd1ca2aa1dbf5124b32469b939d0f4a6c7"
+  "resultSha256": "ca9cd383aa150d617beac86260c30c34cdcdc356cc4b6dc855a4be563ee1f051"
 }

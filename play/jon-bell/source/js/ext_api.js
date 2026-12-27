@@ -1,7 +1,7 @@
 // Extension API: hero, movement, objects, state; map/design and monster domains below.
 import { buildMapApi, requireMapSquareOrThrowTypeError, isMapPair, isWater, nativeText, assertTypeError } from './ext_api_map.js';
 import { buildMonsterApi, monsterView, liveMonsters, liveMonster, canMoveMonster } from './ext_api_monster.js';
-import { NH, ext, game, listNodes } from './runtime.js';
+import { NH, ext, game, listNodes, canspotmon, Hallucination, newsym, restore_command_topline } from './play.js';
 import { frameTextUtf8 } from './frame_utf8.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import { pline } from './pline.js';
@@ -9,7 +9,7 @@ import * as Cmd from './cmd.js';
 import { m_at } from './uhitm.js';
 import { goodpos, rloc_to, teleds } from './teleport.js';
 import { place_monster } from './steed.js';
-import { In_W_tower_wz as In_W_tower } from './dochug.js';
+import { In_W_tower_wz } from './dochug.js';
 import * as Obj from './mkobj.js';
 import * as Invent from './invent.js';
 import { oname } from './do_name.js';
@@ -18,11 +18,10 @@ import { _artiexist, The, aobjnam, OC_NAME } from './objnam.js';
 import { obfree } from './shk.js';
 import { place_lregion } from './mkmaze.js';
 import { dunlevs_in_dungeon, on_level } from './dungeon.js';
-import { canspotmon, Hallucination, newsym, restore_command_topline } from './display.js';
 import { Blind } from './vision.js';
 import { acurr } from './attrib.js';
 import { dist2 } from './hacklib.js';
-import * as SPLEV from './sp_lev.js';
+import { find_objtype } from './sp_lev.js';
 import { def_oc_syms_chars } from './drawing.js';
 import { MATERIAL_NAMES } from './ext_types.js';
 
@@ -31,33 +30,21 @@ const LOCK_STATES = ['locked', 'unlocked', 'broken'];
 const ARTIFACT_ORIGINS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
 const isKeptArtifact = record => !!record?.exists && Object.keys(ARTIFACT_ORIGINS).every(bit => !record[bit]);
 const BUC = {
-    blessed: Obj.bless,
-    cursed: Obj.curse,
-    async uncursed(obj) {
-        await Obj.unbless(obj);
-        await Obj.uncurse(obj);
-    },
+    blessed: Obj.bless, cursed: Obj.curse,
+    async uncursed(obj) { await Obj.unbless(obj); await Obj.uncurse(obj); },
 };
-const MAX_TOTAL_DEPTH = 256;
-const INITIAL_VALUE_DEPTH = 5;
+const MAX_SAVED_VALUE_DEPTH = 252;
 const MAX_STRING_POINTS = 1048576;
+const PASSAGE_WRAP_WIDTH = 76;
 
 export function objectView(obj) {
-    const customType = ext.obj(obj);
-    const nativeName = OC_NAME[obj.otyp], moduleArtifact = ext.artifact(obj);
+    const customType = ext.obj(obj), nativeName = OC_NAME[obj.otyp], moduleArtifact = ext.artifact(obj);
     const primaryRustOrBurnOnly = obj.oeroded | 0;
     return {
-        oid: obj.o_id,
-        id: customType?.name ?? nativeName,
-        type: customType?.id ?? nativeName,
-        quantity: obj.quan,
-        class: def_oc_syms_chars[obj.oclass],
-        material: MATERIAL_NAMES[ext.material(obj)],
-        called: frameTextUtf8(obj.oextra?.oname) ?? null,
-        eroded: primaryRustOrBurnOnly,
-        artifact: moduleArtifact?.id ?? null,
-        locked: !!obj.olocked,
-        broken: !!obj.obroken,
+        oid: obj.o_id, id: customType?.name ?? nativeName, type: customType?.id ?? nativeName,
+        quantity: obj.quan, class: def_oc_syms_chars[obj.oclass], material: MATERIAL_NAMES[ext.material(obj)],
+        called: frameTextUtf8(obj.oextra?.oname) ?? null, eroded: primaryRustOrBurnOnly,
+        artifact: moduleArtifact?.id ?? null, locked: !!obj.olocked, broken: !!obj.obroken,
     };
 }
 
@@ -67,7 +54,7 @@ function heroZone() {
     const { ux, uy, uz } = game.u;
     return NH.In_endgame(uz) ? 'endgame'
         : on_level(uz, game.sanctum_level) ? 'sanctum'
-        : In_W_tower(ux, uy, uz) ? 'wizard_tower'
+        : In_W_tower_wz(ux, uy, uz) ? 'wizard_tower'
         : NH.In_sokoban(uz) && !ext.branch() ? 'sokoban' : null;
 }
 
@@ -83,80 +70,48 @@ export function levelNamed(mod, id, branchOnly) {
 }
 
 export function ext_api(mod) {
-    const { map, des, selection } = buildMapApi();
-    const monster = buildMonsterApi(mod);
+    const { map, des, selection } = buildMapApi(), monster = buildMonsterApi(mod);
     const state = {};
-    state.get = function get(key) {
-        const moduleState = game.ext.state[mod.id];
-        return hasOwn(moduleState, key) ? ext.cloneData(moduleState[key]) : undefined;
-    };
+    state.get = key => hasOwn(game.ext.state[mod.id], key) ? ext.cloneData(game.ext.state[mod.id][key]) : undefined;
     state.set = function set(key, value) {
-        const storedValue = value === undefined ? null : value;
-        const jsonClone = JSON.parse(JSON.stringify(storedValue));
-        assertSavable(key, jsonClone, INITIAL_VALUE_DEPTH);
+        const jsonClone = JSON.parse(JSON.stringify(value === undefined ? null : value));
+        assertSavable(key, jsonClone, 1);
         game.ext.state[mod.id][key] = jsonClone;
     };
     const api = {};
-    api.on = function on(event, listener) {
-        return ext.listen(mod, event, listener);
-    };
+    api.on = (event, listener) => ext.listen(mod, event, listener);
     api.state = guardApi(mod.id, 'api.state', state);
     api.moves = () => game.moves;
     api.rn2 = n => rn2(n);
     api.displayRn2 = n => rn2_on_display_rng(n);
     api.pline = text => pline('%s', nativeText(text));
-    api.yn = function yn(question) {
-        restore_command_topline();
-        return Cmd.yn_function(nativeText(question), 'yn', 'n', false);
-    };
+    api.yn = question => (restore_command_topline(), Cmd.yn_function(nativeText(question), 'yn', 'n', false));
     api.hero = function hero(oid) {
         const { u } = game;
         const view = {
-            x: u.ux,
-            y: u.uy,
-            blind: Blind(),
-            hallucinating: Hallucination(),
-            dex: acurr(u, NH.A_DEX),
-            cha: acurr(u, NH.A_CHA),
-            female: !!game.flags.female,
-            role: game.urole.name.m,
+            x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
+            dex: acurr(u, NH.A_DEX), cha: acurr(u, NH.A_CHA), female: !!game.flags.female, role: game.urole.name.m,
             inventory: objChain(game.invent).map(obj => ({ ...objectView(obj), lit: !!obj.lamplit })),
-            amulet: !!u.uhave?.amulet,
-            dungeon: u.uz.dnum === game.sokoban_dnum ? 'Sokoban' : game.dungeons[u.uz.dnum].dname,
-            level: ext.level_id(),
-            place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`,
-            zone: heroZone(),
+            amulet: !!u.uhave?.amulet, dungeon: u.uz.dnum === game.sokoban_dnum ? 'Sokoban' : game.dungeons[u.uz.dnum].dname,
+            level: ext.level_id(), place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`, zone: heroZone(),
         };
         if (oid != null) view.carries = !!findNested(game.invent, oid);
         return view;
     };
-    api.monsters = function monsters() {
-        return liveMonsters().filter(canspotmon).map(monsterView);
-    };
-    api.monsterAt = function monsterAt(x, y) {
-        const mon = NH.isok(x, y) && m_at(x, y);
-        return mon ? monsterView(mon) : null;
-    };
-    api.objects_at = function objects_at(x, y) {
-        return objChain(game.fobj).filter(obj => obj.ox === x && obj.oy === y).reverse().map(objectView);
-    };
+    api.monsters = () => liveMonsters().filter(canspotmon).map(monsterView);
+    api.monsterAt = (x, y) => { const mon = NH.isok(x, y) && m_at(x, y); return mon ? monsterView(mon) : null; };
+    api.objects_at = (x, y) => objChain(game.fobj).filter(obj => obj.ox === x && obj.oy === y).reverse().map(objectView);
     api.step = async function step(mid, x, y) {
         const mon = liveMonster(mid);
         if (!canMoveMonster(mon)) return false;
         let best = null, bestDist = dist2(mon.mx, mon.my, x, y);
         const isAnyDoorSquare = (px, py) => NH.IS_DOOR(game.level.at(px, py).typ);
-        for (let dy = -1; dy <= 1; dy++) {
-            for (let dx = -1; dx <= 1; dx++) {
-                const nx = mon.mx + dx, ny = mon.my + dy;
-                if (!NH.isok(nx, ny) || !goodpos(nx, ny, mon, 0)) continue;
-                const isDiagonal = dx !== 0 && dy !== 0;
-                if (isDiagonal && (isAnyDoorSquare(mon.mx, mon.my) || isAnyDoorSquare(nx, ny))) continue;
-                const d = dist2(nx, ny, x, y);
-                if (d < bestDist) {
-                    best = [nx, ny];
-                    bestDist = d;
-                }
-            }
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const nx = mon.mx + dx, ny = mon.my + dy;
+            if (!NH.isok(nx, ny) || !goodpos(nx, ny, mon, 0)) continue;
+            if (dx !== 0 && dy !== 0 && (isAnyDoorSquare(mon.mx, mon.my) || isAnyDoorSquare(nx, ny))) continue;
+            const d = dist2(nx, ny, x, y);
+            if (d < bestDist) { best = [nx, ny]; bestDist = d; }
         }
         if (!best) return false;
         const old = [mon.mx, mon.my];
@@ -196,8 +151,7 @@ export function ext_api(mod) {
             if (!placed) return false;
         } else {
             const typ = requireMapSquareOrThrowTypeError(x, y).typ;
-            if ((!NH.ACCESSIBLE(typ) && !(isWater(typ) && ext.float_at(x, y))) || m_at(x, y))
-                return false;
+            if ((!NH.ACCESSIBLE(typ) && !(isWater(typ) && ext.float_at(x, y))) || m_at(x, y)) return false;
         }
         await teleds(x, y, 0);
         return true;
@@ -213,7 +167,7 @@ export function ext_api(mod) {
     api.passage = function passage(text) {
         assertTypeError(ext.isString(/^[ -~\n]{0,65536}$/)(text), 'bad passage');
         restore_command_topline();
-        return Cmd.dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(ext.wrap_passage));
+        return Cmd.dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(line => ext.wrap_line(line, PASSAGE_WRAP_WIDTH, 0)));
     };
     api.createObject = async function createObject(spec, x, y) {
         if (x !== undefined) requireMapSquareOrThrowTypeError(x, y);
@@ -244,28 +198,19 @@ export function ext_api(mod) {
         if (!found) return false;
         const { obj, within } = found, artifact = ext.artifact(obj);
         if (within.length) {
-            if (obj.quan > 1) {
-                obj.quan -= 1;
-                obj.owt = Obj.weight(obj);
-            } else {
-                Obj.obj_extract_self(obj);
-            }
+            if (obj.quan > 1) { obj.quan -= 1; obj.owt = Obj.weight(obj); }
+            else Obj.obj_extract_self(obj);
             reweigh(within);
             if (obj.where === NH.OBJ_FREE) await obfree(obj, null);
             if (held) Invent.update_inventory();
-        } else if (!held) {
-            await Invent.useupf(obj, 1);
-        } else if (obj.owornmask & ~(NH.W_WEP | NH.W_SWAPWEP | NH.W_QUIVER)) {
-            return false;
-        } else {
-            await Invent.useup(obj);
-        }
+        } else if (!held) await Invent.useupf(obj, 1);
+        else if (obj.owornmask & ~(NH.W_WEP | NH.W_SWAPWEP | NH.W_QUIVER)) return false;
+        else await Invent.useup(obj);
         if (artifact) assign(_artiexist()[artifact.index], ARTIFACT_ORIGINS);
         return true;
     };
     api.setLock = async function setLock(oid, lock, known) {
-        if (!LOCK_STATES.includes(lock) || ![undefined, null, true, false].includes(known))
-            throw new TypeError(`bad lock "${lock}"`);
+        assertTypeError(LOCK_STATES.includes(lock) && (known == null || typeof known === 'boolean'), `bad lock "${lock}"`);
         const obj = levelObject(oid)?.obj, type = ext.obj(obj);
         if (!type?.isBoxContainer || !type.mods.has(mod.id)) return false;
         obj.olocked = Number(lock === 'locked');
@@ -284,7 +229,8 @@ export function ext_api(mod) {
         return true;
     };
     api.sendObject = async function sendObject(oid, levelId) {
-        const level = levelNamed(mod, levelId, true), found = findNested(game.fobj, oid);
+        const branchLevelsOnly = true, level = levelNamed(mod, levelId, branchLevelsOnly);
+        const found = findNested(game.fobj, oid);
         if (!found || on_level(level, game.u.uz)) return false;
         const { ox, oy } = found.within[0] ?? found.obj;
         await extractObject(found);
@@ -313,7 +259,7 @@ export const stampType = (type, fn) => {
 
 // Validate object id and BUC before creating an object or checking monster placement.
 export function checkObjectSpec({ id, buc, quantity = 1, spe = 0 }) {
-    const type = ext.types.objects[id], otyp = type ? type.like : SPLEV.find_objtype(id, 0);
+    const type = ext.types.objects[id], otyp = type ? type.like : find_objtype(id, 0);
     assertTypeError(otyp && (buc === undefined || hasOwn(BUC, buc)), `bad object "${id}"`);
     assertTypeError(quantity > 0 && Number.isInteger(quantity) && Number.isInteger(spe), 'bad quantity or spe');
     return [otyp, type];
@@ -336,18 +282,11 @@ export async function makeObject(spec) {
 // JSON state validation uses the value's depth in the Livesnap global part.
 // A Livesnap global state value sits at depth 5:
 // global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
-function unsavable(name) {
-    throw new TypeError(`api.state.set: a save cannot hold ${name}`);
-}
-
-// Walk a value as JSON holds it, with the key or member name it is kept under.
 function assertSavable(name, value, depth) {
-    if (name === '__proto__') unsavable(name);
-    if (depth > MAX_TOTAL_DEPTH) unsavable(name);
-    // Only a string over the limit in UTF-16 units can be over it in code points.
-    if (typeof value === 'string' && value.length > MAX_STRING_POINTS
-        && [...value].length > MAX_STRING_POINTS) unsavable(name);
-    if (name === 'constructor' && value && hasOwn(value, 'prototype')) unsavable(name);
+    assertTypeError(name !== '__proto__' && depth <= MAX_SAVED_VALUE_DEPTH
+        && !(typeof value === 'string' && value.length > MAX_STRING_POINTS && [...value].length > MAX_STRING_POINTS)
+        && !(name === 'constructor' && value && hasOwn(value, 'prototype')),
+        `api.state.set: a save cannot hold ${name}`);
     if (value && typeof value === 'object')
         for (const [memberName, member] of entries(value)) assertSavable(memberName, member, depth + 1);
 }
@@ -387,21 +326,13 @@ const TEMPLATE_TEXT = /[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
 const REGEX_LITERAL = /\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/y;
 const REGEX_KEYWORD = /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/;
 const CONDITION_KEYWORD = /^(if|while|for|with|switch|catch)$/;
-const OPERAND = '0', BOUNDARY = ';';
+const matchAt = (pattern, source, index) => ((pattern.lastIndex = index), pattern.exec(source)?.[0]);
 
-function matchAt(pattern, source, index) {
-    pattern.lastIndex = index;
-    return pattern.exec(source)?.[0];
-}
-
-// Keep words, quoted words and punctuation. Other literals become a placeholder,
-// so an "api." inside text, a template or a comment is never taken for code.
 function codeTokens(source) {
     const tokens = [], templateDepths = [], conditionParens = [];
     let previous = '', braceDepth = 0, index = 0;
     while (index < source.length) {
         let token = matchAt(SOURCE_TOKEN, source, index);
-        // A slash after an operand divides; anywhere else it starts a regular expression.
         const startsRegex = token === '/' && (!/[\w$'")\]]$/.test(previous) || REGEX_KEYWORD.test(previous));
         const resumesTemplate = token === '}' && templateDepths.at(-1) === braceDepth;
         if (token === '`' || resumesTemplate) {
@@ -410,16 +341,12 @@ function codeTokens(source) {
             if (token.endsWith('${')) templateDepths.push(braceDepth);
         } else if (startsRegex) token = matchAt(REGEX_LITERAL, source, index) ?? token;
         index += token.length;
-
-        const isSpaceOrComment = /^\s|^\/[/*]/.test(token);
-        if (isSpaceOrComment) continue;
-        const isWord = /^\w|^['"]\w+['"]$/.test(token);
-        if (token.length > 1 && !isWord) token = token.endsWith('${') ? BOUNDARY : OPERAND;
-
+        if (/^\s|^\/[*/]/.test(token)) continue;
+        if (token.length > 1 && !/^\w|^['"]\w+['"]$/.test(token)) token = token.endsWith('${') ? ';' : '0';
         if (token === '{') braceDepth++;
         if (token === '}') braceDepth--;
         if (token === '(') conditionParens.push(CONDITION_KEYWORD.test(previous));
-        previous = token === ')' && conditionParens.pop() ? BOUNDARY : token;
+        previous = token === ')' && conditionParens.pop() ? ';' : token;
         tokens.push(token);
     }
     return tokens;
@@ -428,8 +355,7 @@ function codeTokens(source) {
 function expandSingleHopApiAliases(code) {
     for (const [, alias, members] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g)) {
         const plainMentions = code.match(new RegExp(`(?<!\\.)\\b${alias}\\b(?!\\.| [(:])`, 'g'))?.length ?? 0;
-        if (plainMentions === 1)
-            code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
+        if (plainMentions === 1) code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
     }
     return code;
 }
@@ -440,27 +366,21 @@ function expandFlatDestructuring(code) {
     return code;
 }
 
-function refuseUnknownApi(id, path) {
-    throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`);
-}
-
-function guardApi(id, path, members) {
-    return new Proxy(members, {
-        get(target, name) {
-            if (hasOwn(target, name)) return target[name];
-            if (typeof name === 'string' && name !== 'then') refuseUnknownApi(id, `${path}.${name}`);
-        },
-    });
-}
+const refuseUnknownApi = (id, path) => { throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`); };
+const guardApi = (id, path, members) => new Proxy(members, {
+    get(target, name) {
+        if (hasOwn(target, name)) return target[name];
+        if (typeof name === 'string' && name !== 'then') refuseUnknownApi(id, `${path}.${name}`);
+    },
+});
 
 export function refuseUnknownApisInSourceBeforeInstall({ id, files }) {
     const api = ext_api({ id });
     for (const [path, source] of entries(files)) {
         if (path === 'module.json' || typeof source !== 'string') continue;
-        const dottedCode = codeTokens(source).join(' ').replace(/\s*([.\[\]])\s*/g, '$1')
-            .replace(/\[['"](\w+)['"]\]/g, '.$1');
-        if (/(?<!\.)\bimport \(/.test(dottedCode)) ext.invalid(`${path} uses import()`);
-        const code = expandFlatDestructuring(expandSingleHopApiAliases(dottedCode));
+        const codeWithoutCommentsOrWhitespace = codeTokens(source).join(' ').replace(/\s*([.\[\]])\s*/g, '$1').replace(/\[['"](\w+)['"]\]/g, '.$1');
+        if (/(?<!\.)\bimport \(/.test(codeWithoutCommentsOrWhitespace)) ext.invalid(`${path} uses import()`);
+        const code = expandFlatDestructuring(expandSingleHopApiAliases(codeWithoutCommentsOrWhitespace));
         for (const [, memberPath] of code.matchAll(/(?<!\.)\bapi\.(\w[\w.]*)/g))
             memberPath.split('.').reduce((member, name) => typeof member === 'function' ? member : member[name], api);
     }

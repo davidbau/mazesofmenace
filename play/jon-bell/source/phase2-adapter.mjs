@@ -31,8 +31,6 @@ async function openSession(config, context, record = null) {
 
 const ROWS = 24, COLS = 80, MIN_FILLED_SKIP_COLS = 5;
 const CSI = /\x1b\[([\d;]*)(.)/y;
-const SGR_RESET_ALL = 0, SGR_DEFAULT_FG = 39;
-const SGR_ATTR = { 1: 2, 4: 4, 7: 1 };
 const DEFAULT_COLOR = 16;
 const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
 const BLANK_ROW = Object.freeze(Array(COLS).fill(BLANK_CELL));
@@ -43,9 +41,9 @@ function styledCell(ch, color, attr) {
     return Object.freeze({ ch, color, attr });
 }
 
+const SGR_ATTR = { 1: 2, 4: 4, 7: 1 };
 function decodeRow(line, startStyle) {
-    const carryStyleAcrossEmptyRow = startStyle;
-    if (!line) return { cells: BLANK_ROW, endStyle: carryStyleAcrossEmptyRow };
+    if (!line) return { cells: BLANK_ROW, endStyle: startStyle };
     let { color, attr, graphics } = startStyle;
     const text = frameTextUtf8(line);
     const cells = Array(COLS).fill(BLANK_CELL);
@@ -63,15 +61,13 @@ function decodeRow(line, startStyle) {
                 const [, params, final] = match;
                 if (final === 'C') {
                     const advanceCols = Number(params) || 1;
-                    const clampedEnd = Math.min(col + advanceCols, COLS);
-                    const filledSkippedCols = clampedEnd - col;
-                    if (filledSkippedCols >= MIN_FILLED_SKIP_COLS) cells.fill(styledCell(' ', color, attr), col, clampedEnd);
-                    col = clampedEnd;
-                } else if (final === 'm') for (const independentCodeText of params.split(';')) {
-                    const code = Number(independentCodeText);
-                    const onlyZeroResetsAttr = code === SGR_RESET_ALL;
-                    if (onlyZeroResetsAttr) { color = DEFAULT_COLOR; attr = 0; }
-                    else if (code === SGR_DEFAULT_FG) color = DEFAULT_COLOR;
+                    const end = Math.min(col + advanceCols, COLS);
+                    if (end - col >= MIN_FILLED_SKIP_COLS) cells.fill(styledCell(' ', color, attr), col, end);
+                    col = end;
+                } else if (final === 'm') for (const part of params.split(';')) {
+                    const code = Number(part);
+                    if (code === 0) { color = DEFAULT_COLOR; attr = 0; }
+                    else if (code === 39) color = DEFAULT_COLOR;
                     else if (code >= 30 && code <= 37) color = code - 30;
                     else if (code >= 90 && code <= 97) color = code - 82;
                     else attr |= SGR_ATTR[code] ?? 0;
@@ -158,8 +154,7 @@ class Session {
             }
         } catch (error) {
             const expected = this.unwinding || String(error?.message).startsWith('nh_terminate: ');
-            const crashThrownOnlyDuringOpenSession = !expected;
-            if (crashThrownOnlyDuringOpenSession) this.crash = error;
+            if (!expected) this.crash = error;
         }
         this.ended = !this.unwinding;
     }

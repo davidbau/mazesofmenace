@@ -55,20 +55,15 @@ export function forEachCell(grid, startX, visit, afterRow) {
 // when the wire key equals the native field name. A wire default is omitted on export and
 // restored before decode (livesnap_defaults.js); withDefault separately supplies a native
 // value when the game has none. An optional prefix prepends `${prefix}.` to non-empty paths.
-export function fields(declarations, prefix = '') {
+export function fieldsOf(shared, declarations, prefix = '', sharedDefault) {
     return Object.entries(declarations).map(([wire, spec]) => {
-        const [raw, codec, wireDefault = codec.wireDefault] = Array.isArray(spec) ? spec : [wire, spec];
+        const [raw, codec, wireDefault = codec.wireDefault] = spec === true ? [wire, shared, sharedDefault]
+            : typeof spec === 'string' ? [spec, shared, sharedDefault]
+            : Array.isArray(spec) ? spec : [wire, spec];
         return [wire, prefix && raw ? `${prefix}.${raw}` : raw, codec, wireDefault];
     });
 }
-
-// A table can share one scalar codec (and optional wire default) without repeating it:
-// `true` uses the wire key as the native path; strings name another path;
-// tuples or bare codecs override the shared codec.
-export const fieldsOf = (codec, declarations, prefix, wireDefault) => fields(
-    mapEntries(Object.entries(declarations), ([wire, spec]) =>
-        [wire, spec === true ? [wire, codec, wireDefault] : typeof spec === 'string' ? [spec, codec, wireDefault] : spec]),
-    prefix);
+export const fields = (declarations, prefix = '') => fieldsOf(null, declarations, prefix);
 export const recordOf = (codec, declarations, prefix, wireDefault) => record(fieldsOf(codec, declarations, prefix, wireDefault));
 
 // Most rows name a direct field; avoid allocating a path array for each entity.
@@ -206,6 +201,10 @@ export const dualSync = (ownerPath, gamePath, codec) => ({
     enc: (owner, ctx) => codec.enc(readPath(owner, ownerPath) || readPath(ctx.game, gamePath), ctx),
     dec: (wire, ctx, owner) => { const value = codec.dec(wire, ctx); writePath(owner, ownerPath, value); writePath(ctx.game, gamePath, value); },
 });
+export const moduleVariable = (accessor, codec) => ({
+    enc: (state, ctx) => codec.enc(accessor(), ctx),
+    dec: (wire, ctx) => { accessor(codec.dec(wire, ctx)); },
+});
 
 // ── registry and enum codecs ─────────────────────────────────────────────
 /** An inline vocabulary, in the order of its port values. */
@@ -221,14 +220,15 @@ export function choice(keys, values = keys.map((_, i) => i), initial = values[0]
 }
 export const choicePairs = (pairs, initial = pairs[0][1]) =>
     choice(pairs.map(([key]) => key), pairs.map(([, value]) => value), initial);
-const numberedChoice = (keys, first, initial) => choice(keys, keys.map((_, i) => first + i), initial);
+const enumChoice = (entries, initial = 0) =>
+    choice(entries.map(entry => entry.key), entries.map((entry, index) => entry.cValue ?? entry.cIndex ?? index), initial);
+const registryChoice = (name, enumName = name) => enumChoice(enums[enumName]);
 export const vocabulary = buildVocabulary();
 vocabulary.pantheon = vocabulary.role;
 
 /** A ruleset enum extended by modules as mod:<content id> keys. */
 function extended(kind, index) {
-    const entries = enums[kind];
-    const base = choice(entries.map(entry => entry.key), entries.map((entry, index) => entry.cValue ?? entry.cIndex ?? index), 0);
+    const base = enumChoice(enums[kind]);
     // The host replaces its tables on load, so look up the live one each time.
     const added = () => Object.values(ext.types[kind + 's']).map(type => [type[index], type]);
     return {
@@ -246,9 +246,9 @@ export const species = orNull(monsterKey, -1);
 export const terrain = vocabulary.terrain;
 export const mapSymbol = vocabulary.mapSymbol;
 /** C's AM_* mask (align.h Amask2align). */
-export const alignMask = choice(vocabulary.alignment.keys, [4, 2, 1, 0], 0);
+export const alignMask = choicePairs([["lawful", 4], ["neutral", 2], ["chaotic", 1], ["unaligned", 0]], 0);
 /** Every slot of the object table: object types and appearance-only slots. */
-export const objectKey = choice(enums.object.map(entry => entry.key), enums.object.map(entry => entry.cIndex), 0);
+export const objectKey = enumChoice(enums.object);
 const looks = vocabulary.objectAppearance;
 export const objectSlot = {
     enc: value => objectKey.toKey.get(value) ?? looks.toKey.get(value),
@@ -267,7 +267,7 @@ export const bitNames = name => {
 /** A dungeon's name in a record: a branch a module replaces keeps Sokoban's (FIELDS.md 4.1.1). */
 export const dungeonName = dnum => ext.branch() && dnum === game.sokoban_dnum ? 'Sokoban' : game.dungeons[dnum].dname;
 /** A numeric id formatted as "<prefix>:<n>". */
-export const prefixed = p => ({ enc: value => `${p}:${value}`, dec: wire => Number(wire.slice(p.length + 1)) });
+export const prefixed = p => ({ enc: value => `${p}:${value}`, dec: idNum });
 /** A coordinate-derived id "<prefix>:<x>:<y>" (discarded on decode; position holds x/y). */
 export const coordId = (p, x, y) => derived(owner => `${p}:${owner[x]}:${owner[y]}`);
 /** A d_level; a level that was never set (dlevel 0) is null. */
@@ -327,139 +327,80 @@ export const roomString = {
 // ── static wire vocabularies ─────────────────────────────────────────────
 function buildVocabulary() {
     return {
-        objectAppearance: choice([
-            "scroll appearance: FOOBIE BLETCH", "scroll appearance: TEMOV", "scroll appearance: GARVEN DEH",
-            "scroll appearance: READ ME", "scroll appearance: ETAOIN SHRDLU", "scroll appearance: LOREM IPSUM",
-            "scroll appearance: FNORD", "scroll appearance: KO BATE", "scroll appearance: ABRA KA DABRA",
-            "scroll appearance: ASHPD SODALG", "scroll appearance: ZLORFIK", "scroll appearance: GNIK SISI VLE",
-            "scroll appearance: HAPAX LEGOMENON", "scroll appearance: EIRIS SAZUN IDISI",
-            "scroll appearance: PHOL ENDE WODAN", "scroll appearance: GHOTI",
-            "scroll appearance: MAPIRO MAHAMA DIROMAT", "scroll appearance: VAS CORP BET MANI",
-            "scroll appearance: XOR OTA", "scroll appearance: STRC PRST SKRZ KRK", "wand appearance: forked",
-            "wand appearance: spiked", "wand appearance: jeweled",
-        ], [344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 435, 436, 437], 0),
-        objectClass: numberedChoice([
-            "strange object", "weapon", "armor", "ring", "amulet", "tool", "food", "potion", "scroll", "spellbook",
-            "wand", "coin", "gem", "rock", "iron ball", "chain", "venom",
-        ], 1, 0),
-        material: choice([
-            "mysterious", "liquid", "wax", "organic", "flesh", "paper", "cloth", "leather", "wooden", "bone",
-            "dragonhide", "iron", "metal", "copper", "silver", "gold", "platinum", "mithril", "plastic", "glass",
-            "gemstone", "stone",
-        ]),
-        mapSymbol: choice([
-            "solid stone", "vertical wall", "horizontal wall", "top left corner wall", "top right corner wall",
-            "bottom left corner wall", "bottom right corner wall", "cross wall", "tuwall", "tdwall", "tlwall",
-            "trwall", "no door", "vertical open door", "horizontal open door", "vertical closed door",
-            "horizontal closed door", "iron bars", "tree", "floor of a room", "dark part of a room",
-            "engraving in a room", "dark corridor", "lit corridor", "engraving in a corridor", "up stairs",
-            "down stairs", "up ladder", "down ladder", "branch staircase up", "branch staircase down",
-            "branch ladder up", "branch ladder down", "altar", "grave", "throne", "sink", "fountain", "pool", "ice",
-            "molten lava", "wall of lava", "vertical open drawbridge", "horizontal open drawbridge",
-            "vertical closed drawbridge", "horizontal closed drawbridge", "air", "cloud", "water", "arrow trap",
-            "dart trap", "falling rock trap", "squeaky board", "bear trap", "land mine", "rolling boulder trap",
-            "sleeping gas trap", "rust trap", "fire trap", "pit", "spiked pit", "hole", "trap door",
-            "teleportation trap", "level teleporter", "magic portal", "web", "statue trap", "magic trap",
-            "anti magic trap", "polymorph trap", "vibrating square", "trapped door", "trapped chest",
-            "vertical beam", "horizontal beam", "left slant beam", "right slant beam", "dig beam", "flash beam",
-            "boom left", "boom right", "shield1", "shield2", "shield3", "shield4", "poison cloud", "valid position",
-            "swallow top left", "swallow top center", "swallow top right", "swallow middle left",
-            "swallow middle right", "swallow bottom left", "swallow bottom center", "swallow bottom right",
-            "explosion top left", "explosion top center", "explosion top right", "explosion middle left",
-            "explosion middle center", "explosion middle right", "explosion bottom left", "explosion bottom center",
-            "explosion bottom right",
-        ]),
-        terrain: choice([
-            "stone", "vertical wall", "horizontal wall", "top-left corner wall", "top-right corner wall",
-            "bottom-left corner wall", "bottom-right corner wall", "cross wall", "tee-up wall", "tee-down wall",
-            "tee-left wall", "tee-right wall", "drawbridge wall", "tree", "secret door", "secret corridor", "pool",
-            "moat", "water", "drawbridge up", "lava pool", "lava wall", "iron bars", "door", "corridor", "room",
-            "stairs", "ladder", "fountain", "throne", "sink", "grave", "altar", "ice", "drawbridge down", "air",
-            "cloud",
-        ]),
-        trap: choice([
-            "none", "arrow trap", "dart trap", "falling rock trap", "squeaky board", "bear trap", "land mine",
-            "rolling boulder trap", "sleeping gas trap", "rust trap", "fire trap", "pit", "spiked pit", "hole",
-            "trap door", "teleportation trap", "level teleporter", "magic portal", "web", "statue trap",
-            "magic trap", "anti-magic field", "polymorph trap", "vibrating square", "trapped door memory",
-            "trapped chest memory",
-        ]),
-        roomType: choice([
-            "ordinary room", "themed room", "court", "swamp", "vault", "beehive", "morgue", "barracks", "zoo",
-            "Delphi", "temple", "leprechaun hall", "cockatrice nest", "anthole", "shop base", "armor shop",
-            "scroll shop", "potion shop", "weapon shop", "food shop", "ring shop", "wand shop", "tool shop",
-            "book shop", "health food shop", "candle shop",
-        ]),
-        property: numberedChoice([
-            "fire resistance", "cold resistance", "sleep resistance", "disintegration resistance",
-            "shock resistance", "poison resistance", "acid resistance", "stoning resistance", "drain resistance",
-            "sickness resistance", "invulnerability", "magic resistance", "stunned", "confusion", "blindness",
-            "deafness", "fatal sickness", "petrification", "strangulation", "vomiting", "slippery fingers",
-            "sliming", "hallucination", "hallucination resistance", "fumbling", "wounded legs", "sleepiness",
-            "voracious hunger", "see invisible", "telepathy", "warning", "warning of monster type",
-            "warning of undead", "automatic searching", "clairvoyance", "infravision", "monster detection",
-            "light-induced blindness resistance", "adornment", "invisibility", "displacement", "stealth",
-            "aggravate monster", "conflict", "jumping", "teleportation", "teleport control", "levitation", "flying",
-            "water walking", "swimming", "magical breathing", "pass through walls", "slow digestion",
-            "half spell damage", "half physical damage", "hit point regeneration", "energy regeneration",
-            "protection", "protection from shape changers", "polymorph", "polymorph control", "unchanging", "speed",
-            "reflection", "free action", "fixed abilities", "life saving",
-        ], 1, 0),
-        skill: choice([
-            "no skill", "dagger", "knife", "axe", "pick-axe", "short sword", "broadsword", "long sword",
-            "two-handed sword", "saber", "club", "mace", "morning star", "flail", "hammer", "quarterstaff",
-            "polearms", "spear", "trident", "lance", "bow", "sling", "crossbow", "dart", "shuriken", "boomerang",
-            "whip", "unicorn horn", "attack spells", "healing spells", "divination spells", "enchantment spells",
-            "clerical spells", "escape spells", "matter spells", "bare handed combat", "two weapon combat", "riding",
-        ]),
-        role: choice([
-            "archeologist", "barbarian", "caveman", "healer", "knight", "monk", "priest", "rogue", "ranger",
-            "samurai", "tourist", "valkyrie", "wizard",
-        ]),
+        ...mapEntries([
+            'mapSymbol', 'terrain', 'skill', 'trap', 'roomType', 'material', 'color', 'role',
+            'monsterSpeed', 'handedness', 'lootSort', 'discoverySort', 'objectLossReason',
+        ], name => [name, registryChoice(name)]),
+        objectAppearance: choicePairs([
+            ["scroll appearance: FOOBIE BLETCH", 344], ["scroll appearance: TEMOV", 345], ["scroll appearance: GARVEN DEH", 346],
+            ["scroll appearance: READ ME", 347], ["scroll appearance: ETAOIN SHRDLU", 348], ["scroll appearance: LOREM IPSUM", 349],
+            ["scroll appearance: FNORD", 350], ["scroll appearance: KO BATE", 351], ["scroll appearance: ABRA KA DABRA", 352],
+            ["scroll appearance: ASHPD SODALG", 353], ["scroll appearance: ZLORFIK", 354], ["scroll appearance: GNIK SISI VLE", 355],
+            ["scroll appearance: HAPAX LEGOMENON", 356], ["scroll appearance: EIRIS SAZUN IDISI", 357], ["scroll appearance: PHOL ENDE WODAN", 358],
+            ["scroll appearance: GHOTI", 359], ["scroll appearance: MAPIRO MAHAMA DIROMAT", 360], ["scroll appearance: VAS CORP BET MANI", 361],
+            ["scroll appearance: XOR OTA", 362], ["scroll appearance: STRC PRST SKRZ KRK", 363],
+            ["wand appearance: forked", 435], ["wand appearance: spiked", 436], ["wand appearance: jeweled", 437],
+        ], 0),
+        objectClass: choicePairs([
+            ["strange object", 1], ["weapon", 2], ["armor", 3], ["ring", 4], ["amulet", 5], ["tool", 6], ["food", 7], ["potion", 8],
+            ["scroll", 9], ["spellbook", 10], ["wand", 11], ["coin", 12], ["gem", 13], ["rock", 14], ["iron ball", 15], ["chain", 16], ["venom", 17],
+        ], 0),
+        property: choicePairs([
+            ["fire resistance", 1], ["cold resistance", 2], ["sleep resistance", 3], ["disintegration resistance", 4],
+            ["shock resistance", 5], ["poison resistance", 6], ["acid resistance", 7], ["stoning resistance", 8],
+            ["drain resistance", 9], ["sickness resistance", 10], ["invulnerability", 11], ["magic resistance", 12],
+            ["stunned", 13], ["confusion", 14], ["blindness", 15], ["deafness", 16], ["fatal sickness", 17],
+            ["petrification", 18], ["strangulation", 19], ["vomiting", 20], ["slippery fingers", 21], ["sliming", 22],
+            ["hallucination", 23], ["hallucination resistance", 24], ["fumbling", 25], ["wounded legs", 26],
+            ["sleepiness", 27], ["voracious hunger", 28], ["see invisible", 29], ["telepathy", 30], ["warning", 31],
+            ["warning of monster type", 32], ["warning of undead", 33], ["automatic searching", 34], ["clairvoyance", 35],
+            ["infravision", 36], ["monster detection", 37], ["light-induced blindness resistance", 38], ["adornment", 39],
+            ["invisibility", 40], ["displacement", 41], ["stealth", 42], ["aggravate monster", 43], ["conflict", 44],
+            ["jumping", 45], ["teleportation", 46], ["teleport control", 47], ["levitation", 48], ["flying", 49],
+            ["water walking", 50], ["swimming", 51], ["magical breathing", 52], ["pass through walls", 53],
+            ["slow digestion", 54], ["half spell damage", 55], ["half physical damage", 56], ["hit point regeneration", 57],
+            ["energy regeneration", 58], ["protection", 59], ["protection from shape changers", 60], ["polymorph", 61],
+            ["polymorph control", 62], ["unchanging", 63], ["speed", 64], ["reflection", 65], ["free action", 66],
+            ["fixed abilities", 67], ["life saving", 68],
+        ], 0),
         race: choice(["human", "elf", "dwarf", "gnome", "orc"]),
-        alignment: choice(["lawful", "neutral", "chaotic", "unaligned"], [1, 0, -1, -128], 0),
+        alignment: choicePairs([["lawful", 1], ["neutral", 0], ["chaotic", -1], ["unaligned", -128]], 0),
         gender: choice(["male", "female", "neuter", "unspecified"]),
-        commandRunMode: choice(["none", "run past interest", "rush straight", "rush to interest", "automatic travel"], [0, 1, 2, 3, 8], 0),
+        commandRunMode: choicePairs([["none", 0], ["run past interest", 1], ["rush straight", 2], ["rush to interest", 3], ["automatic travel", 8]], 0),
         arrivalMode: choice([
             "random location", "approximate coordinates", "exact coordinates", "up stairs", "down stairs",
             "up ladder", "down ladder", "branch stairs", "magic portal", "with hero",
         ]),
-        migrationTrait: choice(["undead", "werecreature", "human", "elf", "dwarf", "gnome", "orc", "demon", "giant"], [2, 4, 8, 16, 32, 64, 128, 256, 8192], 0),
-        monsterSpeed: choice(["slowed", "normal", "fast"]),
-        roomMembershipSearch: choice(["diagonal neighbors", "all neighbors"], [1, 2], 0),
+        migrationTrait: choicePairs([
+            ["undead", 2], ["werecreature", 4], ["human", 8], ["elf", 16], ["dwarf", 32], ["gnome", 64], ["orc", 128], ["demon", 256], ["giant", 8192],
+        ], 0),
+        roomMembershipSearch: choicePairs([["diagonal neighbors", 1], ["all neighbors", 2]], 0),
         drawbridgeDirection: choice(["north", "south", "east", "west"]),
-        drawbridgeSubstrate: choice(["moat", "lava", "ice", "floor"], [0, 4, 8, 16], 0),
-        ladderDirection: choice(["up", "down"], [1, 2], 0),
-        iceOrigin: choice(["pool", "moat"], [8, 16], 0),
-        timerKind: choice(["level", "object"], [1, 3], 0),
+        drawbridgeSubstrate: choicePairs([["moat", 0], ["lava", 4], ["ice", 8], ["floor", 16]], 0),
+        ladderDirection: choicePairs([["up", 1], ["down", 2]], 0),
+        iceOrigin: choicePairs([["pool", 8], ["moat", 16]], 0),
+        timerKind: choicePairs([["level", 1], ["object", 3]], 0),
         timerAction: choice([
             "rot organic", "rot corpse", "revive monster", "zombify monster", "burn object", "hatch egg",
             "transform figurine", "shrink glob", "melt ice",
         ]),
-        gameLogAttribute: choice([
-            "wish", "achievement", "unique monster", "divine gift", "life saving", "conduct", "artifact", "genocide",
-            "killed pet", "alignment", "ascension dump", "game dump", "minor achievement", "spoiler", "dump only",
-            "debug",
-        ], [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768], 0),
-        tinPreparation: choice([
-            "rotten", "homemade", "soup", "french fried", "pickled", "boiled", "smoked", "dried", "deep fried",
-            "szechuan", "broiled", "stir fried", "sauteed", "candied", "pureed",
+        gameLogAttribute: choicePairs([
+            ["wish", 1], ["achievement", 2], ["unique monster", 4], ["divine gift", 8], ["life saving", 16], ["conduct", 32],
+            ["artifact", 64], ["genocide", 128], ["killed pet", 256], ["alignment", 512], ["ascension dump", 1024],
+            ["game dump", 2048], ["minor achievement", 4096], ["spoiler", 8192], ["dump only", 16384], ["debug", 32768],
+        ], 0),
+        tinPreparation: choicePairs([
+            ["rotten", 0], ["homemade", 1], ["soup", 2], ["french fried", 3], ["pickled", 4], ["boiled", 5], ["smoked", 6],
+            ["dried", 7], ["deep fried", 8], ["szechuan", 9], ["broiled", 10], ["stir fried", 11], ["sauteed", 12], ["candied", 13], ["pureed", 14],
         ]),
-        candyWrapper: numberedChoice([
-            "Apollo", "Moon Crunchy", "Snacky Cake", "Chocolate Nuggie", "The Small Bar", "Crispy Yum Yum",
-            "Nilla Crunchie", "Berry Bar", "Choco Nummer", "Om-nom", "Fruity Oaty", "Wonka Bar",
-        ], 1, 0),
-        sicknessKind: choice(["food poisoning", "illness"], [1, 2], 0),
-        handedness: choice(["left-handed", "right-handed"]),
-        color: choice([
-            "black", "red", "green", "brown", "blue", "magenta", "cyan", "gray", "no color", "orange",
-            "bright green", "yellow", "bright blue", "bright magenta", "bright cyan", "white",
-        ]),
+        candyWrapper: choicePairs([
+            ["Apollo", 1], ["Moon Crunchy", 2], ["Snacky Cake", 3], ["Chocolate Nuggie", 4], ["The Small Bar", 5], ["Crispy Yum Yum", 6],
+            ["Nilla Crunchie", 7], ["Berry Bar", 8], ["Choco Nummer", 9], ["Om-nom", 10], ["Fruity Oaty", 11], ["Wonka Bar", 12],
+        ], 0),
+        sicknessKind: choicePairs([["food poisoning", 1], ["illness", 2]], 0),
         burden: choice(["unencumbered", "burdened", "stressed", "strained", "overtaxed", "overloaded"]),
         runDisplayMode: choice(["teleport", "run", "walk", "crawl"]),
         menuStyle: choice(["traditional", "combination", "full", "partial"]),
-        lootSort: choice(["none", "loot", "full"]),
-        discoverySort: choice(["discovery order", "loot order", "alphabetical within class", "alphabetical across classes"]),
         vanquishedSort: choice([
             "traditional monster level", "monster difficulty", "alphabetical with uniques separate",
             "alphabetical with uniques intermixed", "monster class high-to-low", "monster class low-to-high",
@@ -474,16 +415,16 @@ function buildVocabulary() {
             "piercing and slashing", "whacking", "piercing and whacking", "slashing and whacking",
             "piercing, slashing, and whacking",
         ]),
-        objectLossReason: choice(["none", "used", "destroyed", "stolen", "sold", "dropped", "migrated", "other"]),
-        achievement: numberedChoice([
-            "acquired the Bell of Opening", "entered Gehennom", "acquired the Candelabrum of Invocation",
-            "acquired the Book of the Dead", "performed the invocation", "acquired the Amulet of Yendor",
-            "entered the end game", "entered the Astral Plane", "ascended", "acquired the Mines' End prize",
-            "acquired the Sokoban prize", "killed Medusa", "always blind", "never wore armor",
-            "entered the Gnomish Mines", "reached Minetown", "entered a shop", "entered a temple",
-            "consulted the Oracle", "read a novel passage", "entered Sokoban", "entered the Big Room",
-            "attained rank 2", "attained rank 3", "attained rank 4", "attained rank 5", "attained rank 6",
-            "attained rank 7", "attained rank 8", "attained rank 9", "discovered the castle tune",
-        ], 1, 0),
+        achievement: choicePairs([
+            ["acquired the Bell of Opening", 1], ["entered Gehennom", 2], ["acquired the Candelabrum of Invocation", 3],
+            ["acquired the Book of the Dead", 4], ["performed the invocation", 5], ["acquired the Amulet of Yendor", 6],
+            ["entered the end game", 7], ["entered the Astral Plane", 8], ["ascended", 9], ["acquired the Mines' End prize", 10],
+            ["acquired the Sokoban prize", 11], ["killed Medusa", 12], ["always blind", 13], ["never wore armor", 14],
+            ["entered the Gnomish Mines", 15], ["reached Minetown", 16], ["entered a shop", 17], ["entered a temple", 18],
+            ["consulted the Oracle", 19], ["read a novel passage", 20], ["entered Sokoban", 21], ["entered the Big Room", 22],
+            ["attained rank 2", 23], ["attained rank 3", 24], ["attained rank 4", 25], ["attained rank 5", 26],
+            ["attained rank 6", 27], ["attained rank 7", 28], ["attained rank 8", 29], ["attained rank 9", 30],
+            ["discovered the castle tune", 31],
+        ], 0),
     };
 }

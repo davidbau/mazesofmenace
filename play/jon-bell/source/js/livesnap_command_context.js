@@ -6,6 +6,7 @@
 import * as Makemon from './makemon.js';
 import * as C from './livesnap_codecs.js';
 import { migrationTraits } from './livesnap_objects.js';
+import { ENGRAVING_TYPE } from './livesnap_map_levels.js';
 import { HUNGER } from './livesnap_hero.js';
 
 const STALE_ALIGN_SHIFT_CACHE = [0, null];
@@ -106,18 +107,18 @@ export const COMMAND_CONTEXT = [
             warned: true,
             quiet: true,
         }),
-        tin: C.record({
+        tin: C.recordOf(C.int, {
             object: ["tin", C.objectRef, null],
-            usedTurns: ["usedtime", C.int],
-            requiredTurns: ["reqtime", C.int],
+            usedTurns: "usedtime",
+            requiredTurns: "reqtime",
         }),
         spellbook: ["spbook", C.record({
             object: ["book", C.objectRef, null],
             remainingDelay: ["delay", C.int],
         })],
-        takeoff: C.record({
-            remainingMask: ["mask", C.int64],
-            currentMask: ["what", C.int64],
+        takeoff: C.recordOf(C.int64, {
+            remainingMask: "mask",
+            currentMask: "what",
             remainingDelay: ["delay", C.int],
             cancelledPuttingOn: ["cancelled_don", C.flag],
             verb: ["disrobing", C.text],
@@ -135,7 +136,7 @@ export const COMMAND_CONTEXT = [
         engraving: C.record({
             text: C.nativeText,
             nextCharacterIndex: ["nextc", { enc: value => typeof value === 'number' ? value : 0, dec: wire => wire }],
-            type: C.choice(["none","dust","engraving","burn","mark","blood","headstone"]),
+            type: ENGRAVING_TYPE,
             stylus: ["stylus", {
                 // C's hands_obj has no entity ID. Keep reading the old object:0 sentinel.
                 enc: (value, ctx) => value?.hands ? null : C.objectRef.enc(value, ctx),
@@ -156,32 +157,32 @@ export const COMMAND_CONTEXT = [
     }, 'context'),
     ['polearm', 'svc.context.polearm', C.record({ lastTarget: ["hitmon", C.monsterRef, null] })],
     ...C.fields({
-        splitObjects: ["objsplit", C.record({
-            parent: ["parent_oid", C.idOrNull("object"), null],
-            child: ["child_oid", C.idOrNull("object"), null],
-        })],
-        tribute: C.record({
+        splitObjects: ["objsplit", C.recordOf(C.idOrNull("object"), {
+            parent: "parent_oid",
+            child: "child_oid",
+        }, '', null)],
+        tribute: C.recordOf(C.flag, {
             enabled: C.bool,
-            bookStocked: ["bookstock", C.flag],
-            deathNoticed: ["Deathnotice", C.flag],
+            bookStocked: "bookstock",
+            deathNoticed: "Deathnotice",
         }),
         novel: C.record({
             object: ["id", C.idOrNull("object"), null],
             passageCount: ["count", C.int],
             passageIndices: ["", C.sliceToCountOnExport('pasg', 'count', C.same), []],
         }),
-        achievementTracking: ["achieveo", C.record({
-            minesPrize: ["mines_prize_oid", C.idOrNull("object"), null],
-            sokobanPrize: ["soko_prize_oid", C.idOrNull("object"), null],
-            castlePrize: ["castle_prize_old", C.idOrNull("object"), null],
+        achievementTracking: ["achieveo", C.recordOf(C.idOrNull("object"), {
+            minesPrize: "mines_prize_oid",
+            sokobanPrize: "soko_prize_oid",
+            castlePrize: "castle_prize_old",
             minesPrizeType: ["", prizeType('mines_prize'), null],
             sokobanPrizeType: ["", prizeType('soko_prize'), null],
             castlePrizeType: ["", prizeType('castle_prize', 'castle_prize_old'), null],
-            minetownReached: ["", C.dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', { enc: Boolean, dec: Boolean }), false],
-        })],
-        lifeLists: ["lifelist", C.record({
-            seenUpClose: ["total_seen_upclose", C.int64],
-            photographed: ["total_photographed", C.int64],
+            minetownReached: ["", C.dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', C.bool), false],
+        }, '', null)],
+        lifeLists: ["lifelist", C.recordOf(C.int64, {
+            seenUpClose: "total_seen_upclose",
+            photographed: "total_photographed",
         })],
     }, 'context'),
     ...C.fieldsOf(C.flag, {

@@ -10,11 +10,11 @@ function conditionWhen(appliesToType, codec) {
 }
 // Hazard, damage and lock bits belong to condition only when the type
 // gives them that meaning. Otherwise they survive in unmodeledState.
-const condition = C.record({
-    primaryDamage: ["oeroded", C.int],
-    secondaryDamage: ["oeroded2", C.int],
+const condition = C.recordOf(C.int, {
+    primaryDamage: "oeroded",
+    secondaryDamage: "oeroded2",
     damageProof: ["oerodeproof", C.flag],
-    rechargeCount: ["recharged", C.int],
+    rechargeCount: "recharged",
     onIce: ["", C.derived(obj => C.objectType(obj.otyp).conditionSemantics.recharge === 'on ice' && !!obj.recharged), false],
     locked: ["olocked", conditionWhen(semantics => semantics.broken === 'broken lock', C.bool), false],
     broken: ["obroken", conditionWhen(semantics => semantics.broken !== 'none', C.flag), false],
@@ -35,14 +35,11 @@ const objectExtra = {
         };
     },
     dec: (wire, ctx, obj) => {
-        const extra = {
-            oname: C.optionalText.dec(wire.givenName),
-            omonst: wire.attachedMonster ? restoreMonster(wire.attachedMonster, ctx) : undefined,
-            omid: obj.globby ? wire.billingWeight || undefined
-                : wire.associatedIdentity ? formerMonster.dec(wire.associatedIdentity) : undefined,
-        };
-        for (const [field, value] of Object.entries(extra))
-            if (value !== undefined) (obj.oextra ??= {})[field] = value;
+        const set = (field, value) => { if (value !== undefined) (obj.oextra ??= {})[field] = value; };
+        set('oname', C.optionalText.dec(wire.givenName));
+        set('omonst', wire.attachedMonster ? restoreMonster(wire.attachedMonster, ctx) : undefined);
+        set('omid', obj.globby ? wire.billingWeight || undefined
+            : wire.associatedIdentity ? formerMonster.dec(wire.associatedIdentity) : undefined);
     },
 };
 
@@ -59,6 +56,13 @@ const OBJECT_LOSS_REASONS = [
     ['other', LOST_THROWN],
 ];
 
+function nameSourceOf(obj) {
+    if (obj.oextra?.oname == null) return 'none';
+    if (obj.oartifact) return 'artifact';
+    if (obj.ghostly) return 'bones';
+    return 'player';
+}
+
 export const OBJECT = C.fieldsOf(C.flag, {
     id: ["o_id", C.prefixed('object')],
     placement: ["", {
@@ -71,7 +75,10 @@ export const OBJECT = C.fieldsOf(C.flag, {
     inventoryLetter: ["invlet", C.charCodeOrEmpty],
     artifact: ["oartifact", C.orNull(C.artifactKey, 0), null],
     age: C.int64,
-    wornMask: ["", C.derived(obj => obj.where === NH.OBJ_MIGRATING ? '0' : C.int64.enc(obj.owornmask))],
+    wornMask: ["owornmask", {
+        enc: (mask, ctx, obj) => obj.where === NH.OBJ_MIGRATING ? '0' : C.int64.enc(mask),
+        dec: (wire, ctx, obj) => obj.where === NH.OBJ_MIGRATING ? undefined : Number(wire),
+    }],
     propertiesMask: ["", C.constant('0')],
     nutritionRemaining: ["oeaten", C.int],
     timersAttached: ["timed", C.int],
@@ -93,7 +100,7 @@ export const OBJECT = C.fieldsOf(C.flag, {
     pickedUpPreviously: "pickup_prev",
     ghostly: true,
     lossReason: ["how_lost", C.choicePairs(OBJECT_LOSS_REASONS, LOST_NONE)],
-    nameSource: ["", C.derived(obj => obj.oextra?.oname == null ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player')],
+    nameSource: ["", C.derived(nameSourceOf)],
     contents: ["cobj", C.objChain, []],
     extra: ["", objectExtra],
     extensions: ["", C.derived(obj => obj.otyp === SADDLE && obj.where !== NH.OBJ_MIGRATING && obj.corpsenm > 0
@@ -118,7 +125,6 @@ export const object = {
         obj.otyp = moduleType ? moduleType.like : C.objectKey.dec(wire.type);
         if (moduleType) obj.mod_id = moduleType.id;
         decodeObjectPlacement(wire.placement, ctx, obj);
-        if (wire.placement.kind !== 'migrating') obj.owornmask = Number(wire.wornMask);
         C.decode(OBJECT, obj, wire, ctx);
         decodeTypeFields(wire, ctx, obj);
         const carrier = wire.extensions[SADDLE_HISTORY]?.formerCarrier;
@@ -126,6 +132,21 @@ export const object = {
         return Object.assign(obj, wire.unmodeledState);
     },
 };
+
+const zeroOutside0To7RawSpeSavedInUnmodeledState = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: C.int.dec };
+function preserveUnmodeledRawFields(obj, typedFields, condition, ctx) {
+    const projected = { otyp: obj.otyp, usecount: 0 };
+    decodeTypeFields(typedFields, ctx, projected);
+    const raw = {};
+    const fields = ['spe', 'usecount'];
+    if (typedFields.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
+    for (const field of fields)
+        if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
+    for (const [field, modeled] of [['otrapped', 'hazardActive'], ['obroken', 'broken'], ['olocked', 'locked']])
+        if (obj[field] && !condition[modeled]) raw[field] = 1;
+    if (obj.bypass) raw.bypass = 1;
+    return raw;
+}
 
 const PLACEMENT_KINDS = ['free', 'floor', 'contained', 'hero-inventory', 'monster-inventory', 'migrating',
     'buried', 'shop-bill', 'free', 'deleted'];
@@ -143,8 +164,8 @@ const migrationLevels = [
 // spe, corpsenm and usecount for that object type.
 const CORPSTAT_RANDOM = 0, CORPSTAT_FEMALE = 1, CORPSTAT_MALE = 2, CORPSTAT_NEUTER = 3;
 const CORPSTAT_GENDER = 3, CORPSTAT_HISTORIC = 4;
-const gender = C.choice(C.vocabulary.gender.keys,
-    [CORPSTAT_MALE, CORPSTAT_FEMALE, CORPSTAT_NEUTER, CORPSTAT_RANDOM], 0);
+const CORPSE_GENDERS = [['male', CORPSTAT_MALE], ['female', CORPSTAT_FEMALE], ['neuter', CORPSTAT_NEUTER], ['unspecified', CORPSTAT_RANDOM]];
+const gender = C.choicePairs(CORPSE_GENDERS, CORPSTAT_RANDOM);
 const corpseGender = ['gender', 'spe', {
     enc: spe => gender.enc(spe & CORPSTAT_GENDER),
     dec: (wire, ctx, obj, spe) => spe | gender.dec(wire),
@@ -167,20 +188,6 @@ const tin = {
         obj.spe = wire.tinContents === 'spinach' ? SPINACH : wire.preparation ? -tinPreparation.dec(wire.preparation) - 1 : 0;
     },
 };
-const zeroOutside0To7RawSpeSavedInUnmodeledState = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: C.int.dec };
-function preserveUnmodeledRawFields(obj, typedFields, condition, ctx) {
-    const projected = { otyp: obj.otyp, usecount: 0 };
-    decodeTypeFields(typedFields, ctx, projected);
-    const raw = {};
-    const fields = ['spe', 'usecount'];
-    if (typedFields.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
-    for (const field of fields)
-        if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
-    for (const [field, modeled] of [['otrapped', 'hazardActive'], ['obroken', 'broken'], ['olocked', 'locked']])
-        if (obj[field] && !condition[modeled]) raw[field] = 1;
-    if (obj.bypass) raw.bypass = 1;
-    return raw;
-}
 const speEnum = (wire, keys) => [[wire, 'spe', C.withFallback(C.choice(keys), keys[0]), keys[0]]];
 const OBJECT_STATE_FIELDS = {
     'none': [],

@@ -4,14 +4,14 @@ import { object } from './livesnap_objects.js';
 import { MONSTER, MONSTER_SHELL, levelAddress, restoreMonster } from './livesnap_monsters.js';
 import {
     ARTIFACT, BRANCH, DUNGEON, DUNGEON_NUMBERS, ENGRAVING, HERO_TRACK, KILLER, LEVEL_ANCHORS, LEVEL_FLAGS, LEVEL_MEMORY,
-    LEVEL_MEMORY_FLAGS, MONSTER_VITALITY, QUEST, SPECIAL_LEVEL, TIMER, TRAP, TRAP_SHELL, ZAP_DIRECTIONS,
+    LEVEL_MEMORY_FLAGS, MONSTER_VITALITY, QUEST, SPECIAL_LEVEL, TIMER, TRAP, TRAP_SHELL,
     arrivalAreas, cemetery, delayedKillers, exclusions, fruits, glyph, lightSource, mapCell, objectDirection,
     objectTypeKnowledge, region, levelRoom, shopDamage, stairs as stairChain, waterLevel,
 } from './livesnap_map_levels.js';
 import { GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME } from './livesnap_options.js';
 import { COMMAND_CONTEXT, resumableCommandWork } from './livesnap_command_context.js';
 import { DISPLAY_OPTIONS, MAP_WINDOW, menuColor, menuAttribute, symbolNames } from './livesnap_presentation.js';
-import { MODULES, allDefaultColumnsPresentInImport, bundleDefaults, columnDefault } from './livesnap_defaults.js';
+import { MODULES, preservedAllDefaultColumnsFromImport, bundleDefaults, columnDefault } from './livesnap_defaults.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
 import * as Tty from './livesnap_tty.js';
 import { spkeys_binds } from './cmd.js';
@@ -76,11 +76,12 @@ export function exportPortableSave(config, topline) {
         ].sort(),
         presentation: partRef(parts.presentation),
     };
+    const enabledJsModules = config.jsModules?.filter(m => game.ext.enabled.includes(m.id));
     const record = {
         format: SESSION_FORMAT,
         config: {
             tzOffset: 0, ...C.definedFields(withLaunchDefaults(config), EXPORTED_CONFIG_KEYS),
-            ...ext.loaded().length && { jsModules: config.jsModules.filter(m => game.ext.enabled.includes(m.id)) },
+            ...ext.loaded().length && { jsModules: enabledJsModules },
         },
         settings: { historyEnabled: game.iflags.undo !== false },
         game: { ...header('bundle'), manifest, parts },
@@ -94,20 +95,21 @@ const refuse = why => { throw new Error(`livesnap: ${why}`); };
 
 // Preflight runs before the adapter closes the current session.
 export function preflightEnvelopeAndConfigBeforeClose(record, config) {
-    if (record?.format !== SESSION_FORMAT) refuse(`not a ${SESSION_FORMAT} record`);
-    if (typeof record.settings?.historyEnabled !== 'boolean') refuse('missing or invalid settings');
-    if (typeof record.config?.datetime !== 'string' || !/^\d{14}$/.test(record.config.datetime)) refuse('invalid datetime');
-    const { global, presentation } = record.game?.parts ?? {};
-    const ruleset = record.game?.manifest?.ruleset;
+    const { format, settings, config: savedConfig, game: bundle } = record ?? {};
+    if (format !== SESSION_FORMAT) refuse(`not a ${SESSION_FORMAT} record`);
+    if (typeof settings?.historyEnabled !== 'boolean') refuse('missing or invalid settings');
+    if (typeof savedConfig?.datetime !== 'string' || !/^\d{14}$/.test(savedConfig.datetime)) refuse('invalid datetime');
+    const { global, presentation } = bundle?.parts ?? {};
+    const ruleset = bundle?.manifest?.ruleset;
     if (!global || ruleset?.name !== RULESET.name || ruleset.variant !== RULESET.variant
         || !['5.0.0', '5.0.1'].includes(ruleset.version)) refuse('unsupported ruleset');
-    if (record.game.format !== 'nethack-livesnap-bundle-1') refuse('invalid bundle format');
-    const levelParts = (record.game.manifest.levels ?? []).map(level => level.part?.partId);
-    if (!levelParts.includes(record.game.manifest.currentLevel)) refuse(`level part ${record.game.manifest.currentLevel} is missing`);
-    for (const partId of levelParts) if (!record.game.parts[partId]) refuse(`level part ${partId} is missing`);
-    validatePortableWornMasks(record.game.parts);
+    if (bundle.format !== 'nethack-livesnap-bundle-1') refuse('invalid bundle format');
+    const levelParts = (bundle.manifest.levels ?? []).map(level => level.part?.partId);
+    if (!levelParts.includes(bundle.manifest.currentLevel)) refuse(`level part ${bundle.manifest.currentLevel} is missing`);
+    for (const partId of levelParts) if (!bundle.parts[partId]) refuse(`level part ${partId} is missing`);
+    validatePortableWornMasks(bundle.parts);
     for (const id of global.ordering?.billObjects ?? []) {
-        const shopkeeper = entityAt(record.game.parts, global.entities.objects[id]?.placement.shopkeeper);
+        const shopkeeper = entityAt(bundle.parts, global.entities.objects[id]?.placement.shopkeeper);
         if (!shopkeeper?.extra.shopkeeper) refuse(`bill object ${id} has no shopkeeper`);
     }
     if (global.rng?.boundaryReseeding) refuse('boundary reseeding is not supported');
@@ -116,7 +118,7 @@ export function preflightEnvelopeAndConfigBeforeClose(record, config) {
     validateCommandBindings(flags.commandBindings ?? []);
     validateCommandAutocompletions(flags.commandAutocompletions ?? []);
     validateLaunchConfig(record, config);
-    validateModules(record.config?.jsModules, global.extensions?.[MODULES], config?.jsModules ?? []);
+    validateModules(savedConfig?.jsModules, global.extensions?.[MODULES], config?.jsModules ?? []);
     validateLightSourceIds(global);
 }
 
@@ -125,8 +127,10 @@ function validateLaunchConfig(record, config) {
     for (const key of EXPORTED_CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
 }
 
-const enabledModuleIdentities = () => ext.loaded().map(({ id, version, content }) =>
-    ({ id, version, namespace: content?.namespace ?? null }));
+function enabledModuleIdentities() {
+    const enabledLoadedModules = ext.loaded();
+    return enabledLoadedModules.map(({ id, version, content }) => ({ id, version, namespace: content?.namespace ?? null }));
+}
 function modulesExtension() {
     const typeList = (table, like) => values(table).map(t => ({ key: C.moduleKey(t), ...like && { like: like.enc(t.like) } }));
     const modules = enabledModuleIdentities();
@@ -270,10 +274,7 @@ export async function importPortableSave(record) {
     const savedTty = presentation?.extensions?.[Tty.TTY_EXTENSION];
     // Restore byte strings before the field codecs see their Unicode values.
     if (!savedTty) Tty.restoreSplitText(parts);
-    for (const [path, bytes] of savedTty?.nativeText ?? []) {
-        const key = path.at(-1), owner = path.slice(0, -1).reduce((value, fieldKey) => value[fieldKey], { manifest, parts });
-        owner[key] = Object.assign(new String(owner[key]), { bytes });
-    }
+    Tty.restoreNativeText({ manifest, parts }, savedTty);
     const modules = extensions?.[MODULES];
     const saved = modules?.modules ?? [], loaded = enabledModuleIdentities();
     // Check the identity fields in launch order, regardless of JSON property order.
@@ -385,7 +386,7 @@ export async function importPortableSave(record) {
     if (statusLines !== (iflags.wc2_statuslines ?? 2)) Display.newclipping();
     // Reuse the saved viewport before docrt parks the import cursor on the hero.
     const ttyFields = savedTty?.fields;
-    if (ttyFields) for (const key of ['_ttyClipY', '_ttyClipYmax']) if (key in ttyFields) game[key] = ttyFields[key];
+    if (ttyFields) for (const key of ['_ttyClipY', '_ttyClipYmax', '_dfr_pre_msg', '_dfr_post_msg']) if (key in ttyFields) game[key] = ttyFields[key];
     // Sync aliased color flag and drop stale bootstrap terrain status before redraw.
     iflags.use_color = iflags.wc_color !== false;
     delete game._gm_use_color;
@@ -429,10 +430,9 @@ export async function importPortableSave(record) {
     if (repeat === 'clicklook'
         && !NH.Upolyd(game.u) && Display.glyph_matches_hero_at(ux, uy))
         game.clicklook_cc = { x: ux + dx, y: uy + dy };
-    const { pendingToplineMove = null, gotoMessages = [], transferLanding } = savedTty ?? {};
+    const { pendingToplineMove = null, transferLanding } = savedTty ?? {};
     // A standing message's move is not the resumable action's fallback clock.
     if (resumableCommandWork(game)) game._topl_move = pendingToplineMove;
-    [game._dfr_pre_msg, game._dfr_post_msg] = gotoMessages;
     if (transferLanding) game.ext.transfer = structuredClone(transferLanding);
     // Input housekeeping can file the standing message and draw again.
     // Wait for it before setting recall offsets, RNG streams and tty paint.
@@ -451,9 +451,9 @@ export async function importPortableSave(record) {
             _prevmsg_history_length: len, _prevmsg_combo: off,
             _prevmsg_emptyTopl: !pending, _prevmsg_cycleEmpty: !pending, _prevmsg_emptyLen: len,
         });
-        game.coreCtx = restoreIsaac64Stream(global.rng.core);
-        game.dispCtx = restoreIsaac64Stream(global.rng.display);
-        if (savedTty) return Tty.restorePrivateTty(structuredClone(savedTty), history, len, ctx);
+        game.coreCtx = isaac64Stream.dec(global.rng.core);
+        game.dispCtx = isaac64Stream.dec(global.rng.display);
+        if (savedTty) return Tty.restorePrivateTty(savedTty, history, len, ctx);
 
         // Portable-only import keeps the redraw. It populated just one
         // status bank. Seed both so the next HP or Pw drop compares correctly.
@@ -464,8 +464,8 @@ export async function importPortableSave(record) {
 function exportPortablePrngStreams() {
     const reseededLuaStream = isaac64_init(littleEndianSeedBytes(game.currentSeed));
     return {
-        core: exportIsaac64Stream(game.coreCtx), display: exportIsaac64Stream(game.dispCtx),
-        lua: exportIsaac64Stream(reseededLuaStream),
+        core: isaac64Stream.enc(game.coreCtx), display: isaac64Stream.enc(game.dispCtx),
+        lua: isaac64Stream.enc(reseededLuaStream),
     };
 }
 
@@ -492,15 +492,17 @@ const GLOBAL_TABLES = [
 ];
 
 // ── export ─────────────────────────────────────────────────────────────────
-const hex64 = word => word.toString(16).padStart(16, '0'), u64 = h => BigInt(`0x${h}`);
-const exportIsaac64Stream = c => ({
-    algorithm: 'isaac64', algorithmVersion: 1, wordEncoding: 'u64-lower-hex-16',
-    accumulator: hex64(c.a), lastResult: hex64(c.b), counter: hex64(c.c),
-    remaining: c.n, memory: c.m.map(hex64), results: c.r.map(hex64),
-});
-const restoreIsaac64Stream = s => ({
-    a: u64(s.accumulator), b: u64(s.lastResult), c: u64(s.counter),
-    n: s.remaining, m: s.memory.map(u64), r: s.results.map(u64),
+const u64Hex = { enc: word => word.toString(16).padStart(16, '0'), dec: hex => BigInt(`0x${hex}`) };
+const isaac64Stream = C.recordOf(u64Hex, {
+    algorithm: ['', C.constant('isaac64')],
+    algorithmVersion: ['', C.constant(1)],
+    wordEncoding: ['', C.constant('u64-lower-hex-16')],
+    accumulator: 'a',
+    lastResult: 'b',
+    counter: 'c',
+    remaining: ['n', C.int],
+    memory: ['m', C.listOf(u64Hex)],
+    results: ['r', C.listOf(u64Hex)],
 });
 /** The seed as init_isaac64() feeds it: eight little-endian bytes (rnd.c:43). */
 const littleEndianSeedBytes = seed => Array.from({ length: 8 }, (_, i) => Number((BigInt(seed) >> BigInt(8 * i)) & 0xffn));
@@ -619,12 +621,12 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     C.forEachCell(level.levelObjects, LEVEL_FIRST_X, (pile, cellIndex, x, y) => {
         if (pile) piles.push({ at: [x, y], objects: pileChain.enc(pile) });
     });
+    const exportedStasisUntilMove = (level.flags.stasis_until ?? 0) + (view.stored ? view.omoves : 0);
     return {
         ...header('level'), ruleset: RULESET, partId: part, levelId: part,
         identity: levelAddress.enc(uz, ctx), lastActiveMove: int64.enc(view.omoves),
         regionAllocationCapacity: view.regions?.current ? view.regions.max_regions | 0 : live.length,
-        // save.c:570: a stored level keeps stasis_until relative to the move it was left on
-        flags: encode(LEVEL_FLAGS, { ...level.flags, stasis_until: (level.flags.stasis_until ?? 0) + (view.stored ? view.omoves : 0) }, ctx),
+        flags: encode(LEVEL_FLAGS, { ...level.flags, stasis_until: exportedStasisUntilMove }, ctx),
         arrival: arrivalAreas.enc(view, ctx),
         map: compressMapColumns(level, ctx), doors: level.doors.slice(0, level.doorindex).map(C.point.enc),
         rooms: keyRecordsById(roomRecords), roomOrder: ids(roomRecords),
@@ -649,17 +651,23 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
 
 // The runtime uses coordinate keys. The level extension uses row-major positions.
 function mapDescriptions(level) {
-    const sortByRowYThenColX = (a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0];
-    const descriptions = entries(level.mapdesc ?? {})
-        .map(([positionKey, d]) => ({ position: positionKey.split(',').map(Number), ...d }))
-        .sort(sortByRowYThenColX);
+    const byYThenX = ({ position: [x1, y1] }, { position: [x2, y2] }) => y1 - y2 || x1 - x2;
+    const descriptions = entries(level.mapdesc ?? {}).map(([xy, d]) => ({ position: xy.split(',').map(Number), ...d })).sort(byYThenX);
     return descriptions.length ? { [MAP_DESCRIPTIONS]: { descriptions } } : {};
 }
 
 // ── 11 dungeon, knowledge, progress, overlays ──────────────────────────────
 /** The port keeps a level's #annotate text in game._level_custom["dnum:dlevel"] (dungeon.js). */
 const levelKey = ({ dnum, dlevel }) => `${dnum}:${dlevel}`;
-const THEME_ALIGNMENTS = { law: 'lawful', neutral: 'neutral', chaos: 'chaotic' };
+const themeAlignment = C.choicePairs([['lawful', 'law'], ['neutral', 'neutral'], ['chaotic', 'chaos']]);
+const DUNGEON_META = [
+    ...DUNGEON_NUMBERS,
+    ...C.fields({
+        levelAnchors: ['', C.record(LEVEL_ANCHORS)],
+        planeBubbleTraversal: ['', C.moduleVariable(bubbles_up, C.choicePairs([['forward', true], ['reverse', false]]))],
+        invocationPosition: ['svi.inv_pos', { enc: pos => pos?.x ? C.point.enc(pos) : null, dec: wire => wire ? C.point.dec(wire) : { x: 0, y: 0 } }],
+    }),
+];
 function exportDungeonState(ctx) {
     const branches = game._dungeon_branches.map(right => encode(BRANCH, right, ctx));
     // The dictionary's insertion order can differ from the traversal order (floating branches).
@@ -674,7 +682,7 @@ function exportDungeonState(ctx) {
         dungeons: mapEntries(game.dungeons, (d, dnum) => [C.dungeonName(dnum), {
             ...encode(DUNGEON, d, ctx),
             // nhlib.lua's shuffled align[], once makerooms() has loaded this dungeon's themed rooms
-            themedRoomsAlignmentOrder: game._luathemes_loaded?.[dnum] ? game._themedAlign.map(n => THEME_ALIGNMENTS[n]) : null,
+            themedRoomsAlignmentOrder: game._luathemes_loaded?.[dnum] ? game._themedAlign.map(themeAlignment.enc) : null,
         }]),
         // C sorts a branch whose near end is not placed yet after all the others
         branches: keyRecordsById(branchRecords),
@@ -686,9 +694,7 @@ function exportDungeonState(ctx) {
             visited: !!(game.level_info?.[ledger]?.flags & NH.VISITED), partExists: ctx.views.has(ledger),
             annotation: C.optionalText.enc(game._level_custom?.[levelKey(C.ledgerLevel(ledger))]),
         }]),
-        ...encode(DUNGEON_NUMBERS, game, ctx), levelAnchors: encode(LEVEL_ANCHORS, game, ctx),
-        planeBubbleTraversal: bubbles_up() ? 'forward' : 'reverse',
-        invocationPosition: game.svi?.inv_pos?.x ? C.point.enc(game.svi.inv_pos) : null,
+        ...encode(DUNGEON_META, game, ctx),
     };
 }
 
@@ -783,17 +789,19 @@ function restoreTutorialSuspension(tutorial, ctx) {
         gmst_mvitals: vitality.dec(saved.monsterVitality ?? {}, ctx, saved.eggKnowledge) });
 }
 
-function exportProgressState(ctx) {
-    const killer = game.svk?.killer;
-    return {
-        quest: encode(QUEST, game.quest_status, ctx),
-        artifacts: artifacts.enc(game._artiexist, ctx),
-        artifactDiscoveryOrder: (game.artidisco ?? []).filter(Boolean).map(C.artifactKey.enc),
-        monsterVitality: vitality.enc(game.mvitals, ctx), remainingOracles: oracle_keys(), castleTune: game._tune ?? '',
-        immediateKiller: killer?.name ? encode(KILLER, killer, ctx) : null,
-        delayedKillers: delayedKillers.enc(killer?.next, ctx),
-    };
-}
+const PROGRESS = C.fields({
+    quest: ['quest_status', C.record(QUEST)],
+    artifacts: ['_artiexist', artifacts],
+    artifactDiscoveryOrder: ['artidisco', { enc: list => (list ?? []).filter(Boolean).map(C.artifactKey.enc), dec: wire => wire.map(C.artifactKey.dec) }],
+    monsterVitality: ['mvitals', { enc: (v, ctx) => vitality.enc(v, ctx), dec: (w, ctx) => vitality.dec(w ?? {}, ctx, ctx.global.knowledge.eggKnowledge) }],
+    remainingOracles: ['', C.moduleVariable(oracle_keys, C.same)],
+    castleTune: ['_tune', C.text],
+    immediateKiller: ['svk.killer', {
+        enc: (k, ctx) => k?.name ? encode(KILLER, k, ctx) : null,
+        dec: (w, ctx) => ({ id: 0, format: 0, name: '', ...w && decode(KILLER, {}, w, ctx), next: null }),
+    }],
+    delayedKillers: ['svk.killer.next', delayedKillers],
+});
 
 // o_init keeps these three tables live across shuffles and restores.
 // Read the wand direction separately, since that scalar changes on each reset.
@@ -858,7 +866,7 @@ function exportGlobalDocument(ctx) {
         ...tables, identity: { gameId: ctx.gameId, ...tables.identity },
         rng: exportPortablePrngStreams(),
         tutorial: exportTutorialState(ctx), dungeon: exportDungeonState(ctx), knowledge: exportKnowledgeState(ctx),
-        progress: exportProgressState(ctx), staticOverlays: exportStaticOverlays(), scriptState: upstreamScriptState(), history: exportMessageHistory(ctx),
+        progress: encode(PROGRESS, game, ctx), staticOverlays: exportStaticOverlays(), scriptState: upstreamScriptState(), history: exportMessageHistory(ctx),
         entities: {
             ...ownedEntities(ctx),
             timers: keyRecordsById(ctx.timers), lightSources: keyRecordsById(partLights(ctx)),
@@ -966,15 +974,12 @@ function restoreDungeonMetadata(ctx) {
         if (saved.themedRoomsAlignmentOrder) game._luathemes_loaded[dnum] = true;
         themedAlignments ??= saved.themedRoomsAlignmentOrder;
     });
-    if (themedAlignments) game._themedAlign = themedAlignments.map(n => keys(THEME_ALIGNMENTS).find(lua => THEME_ALIGNMENTS[lua] === n));
+    if (themedAlignments) game._themedAlign = themedAlignments.map(themeAlignment.dec);
     game._dungeon_branches = dungeon.branchOrder.map(id => decode(BRANCH, {}, dungeon.branches[id], ctx));
     game._livesnapBranchKeys = keys(dungeon.branches);
     game._livesnapBranchTraversal = dungeon.branchOrder.join();
     game._sp_levchn = dungeon.specialLevelOrder.map(id => decode(SPECIAL_LEVEL, { flags: {} }, dungeon.specialLevels[id], ctx));
-    decode(LEVEL_ANCHORS, game, dungeon.levelAnchors, ctx);
-    decode(DUNGEON_NUMBERS, game, dungeon, ctx);
-    (game.svi ??= {}).inv_pos = dungeon.invocationPosition ? C.point.dec(dungeon.invocationPosition) : { x: 0, y: 0 };
-    bubbles_up(dungeon.planeBubbleTraversal === 'forward');
+    decode(DUNGEON_META, game, dungeon, ctx);
     quest_text_loaded(ctx.global.scriptState.data.questTextLoaded);
     const genLevels = values(dungeon.generatedLevels);
     game.level_info = mapEntries(genLevels, l => [l.address.ledger, { flags: (l.visited && NH.VISITED) | (l.partExists && NH.LFILE_EXISTS) }]);
@@ -1058,11 +1063,11 @@ function restoreLevelView(part, base) {
     const ctx = { ...base, part: part.partId, room }, level = new GameMap();
     restoreMapMemoryAndDrawnGlyphs(level, part.map, null, ctx, LEVEL_FIRST_X);
     level._livesnapDefaultColumnsPresentInImport = {
-        columns: allDefaultColumnsPresentInImport(part.map.columns, 'mapColumns'),
-        memory: allDefaultColumnsPresentInImport(part.map.memory, 'cellMemoryColumns'),
+        columns: preservedAllDefaultColumnsFromImport(part.map.columns, 'mapColumns'),
+        memory: preservedAllDefaultColumnsFromImport(part.map.memory, 'cellMemoryColumns'),
     };
     const rooms = part.roomOrder.map(id => assign(
-        levelRoom.dec(part.rooms[id], ctx, ctx.room(id)), { roomnoidx: idNum(id) }));
+        levelRoom.dec(part.rooms[id], ctx, null, ctx.room(id)), { roomnoidx: idNum(id) }));
     const firstSubroom = rooms.findIndex(room => room.roomnoidx >= NH.SUBROOM_BASE);
     level.nroom = firstSubroom < 0 ? rooms.length : firstSubroom;
     level.rooms = [...rooms.slice(0, level.nroom), { hx: -1 }];
@@ -1160,17 +1165,7 @@ function importKnowledge(ctx) {
     }
     restoreObjectDefinitionsAndAppearances(staticOverlays);
     game._disco = discoveries(knowledge.objectDiscoveries);
-    game.quest_status = decode(QUEST, game.quest_status, progress.quest, ctx);
-    game._tune = progress.castleTune;
-    game.artidisco = progress.artifactDiscoveryOrder.map(C.artifactKey.dec);
-    oracle_keys(progress.remainingOracles);
-    // end.c save_killers: immediate attribution and the ordered delayed chain are independent.
-    (game.svk ??= {}).killer = {
-        id: 0, format: 0, name: '', ...progress.immediateKiller && decode(KILLER, {}, progress.immediateKiller, ctx),
-        next: delayedKillers.dec(progress.delayedKillers, ctx),
-    };
-    game.mvitals = vitality.dec(progress.monsterVitality ?? {}, ctx, knowledge.eggKnowledge);
-    game._artiexist = artifacts.dec(progress.artifacts, ctx);
+    decode(PROGRESS, game, progress, ctx);
 }
 
 /** 11.4: the shuffled appearances, materials and probabilities of the object table. */
@@ -1179,22 +1174,19 @@ function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceD
     for (const { key, cIndex } of [...C.enums.object, ...C.enums.objectAppearance]) {
         const slot = objectDefinitions[key] ?? appearanceDefinitions[key];
         const shown = slot.descriptionSource ? C.objectSlot.dec(slot.descriptionSource) : cIndex;
-        materials[cIndex] = materialKey.dec(slot.material);
+        materials[cIndex] = game._objMaterials[cIndex] = materialKey.dec(slot.material);
         probabilities[cIndex] = slot.generationProbability ?? 0;
         game._objDescrIdx[cIndex] = shown;
         game._objDescriptions[cIndex] = slot.unidentifiedDescription;
         game._objColors[cIndex] = colorKey.dec(slot.color);
-        game._objMaterials[cIndex] = materials[cIndex];
         game._objTough[cIndex] = slot.tough;
         if (slot.directionBehavior !== undefined) {
-            const zaps = ZAP_CLASSES.includes(C.objectType(cIndex).class);
-            const direction = zaps ? (slot.directionBehavior === 'none' ? OC_DIR[cIndex] : ZAP_DIRECTIONS.indexOf(slot.directionBehavior))
-                : Math.max(0, C.vocabulary.directionBehavior.keys.indexOf(slot.directionBehavior) - 4);
+            const direction = objectDirection.dec(slot.directionBehavior, ZAP_CLASSES.includes(C.objectType(cIndex).class), OC_DIR[cIndex]);
             if (direction >= 0 && direction !== OC_DIR[cIndex]) game._objDirections[cIndex] = direction;
         }
     }
     classTotals.fill(0);
     probabilities.forEach((prob, otyp) => { classTotals[MKOBJ_OC_CLASS[otyp]] += prob; });
     const wandDirection = objectDefinitions['wand of nothing'].directionBehavior;
-    if (wandDirection !== 'none') Objects.setWandDirection(ZAP_DIRECTIONS.indexOf(wandDirection));
+    if (wandDirection !== 'none') Objects.setWandDirection(objectDirection.dec(wandDirection, true));
 }
