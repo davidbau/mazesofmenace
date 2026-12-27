@@ -1,6 +1,6 @@
 {
   "format": "mazes-phase2-leaderboard-4",
-  "generatedAt": "2026-12-27T01:23:09.197Z",
+  "generatedAt": "2026-12-27T06:53:44.284Z",
   "maximumScore": 100,
   "kit": {
     "version": "2.0.0-private.40",
@@ -27,11 +27,11 @@
     {
       "owner": "vtjeng",
       "repository": "vtjeng/teleport-contest",
-      "commit": "d3ffbb10cc90e354a0e3a458107f404f65d7e277",
-      "sourceSha256": "8c7b6caf9a6541ea653f7a0fef1a10e1ed5b650a6667499f556285f88ae41436",
+      "commit": "13c9820ae02ffbde3493796057d0b1df750471ff",
+      "sourceSha256": "c45f44244a3f731a5b35d34cb494a6cb0f0269f886282863ad22b861d508cf38",
       "correctness": {
         "status": "complete",
-        "score": 98.93229135637537,
+        "score": 98.80433860046986,
         "matchedScreens": 28240,
         "components": [
           {
@@ -59,9 +59,9 @@
             "label": "Undo / redo rollback",
             "points": 25,
             "status": "complete",
-            "fraction": 0.9993333333333334,
-            "pointsEarned": 24.983333333333334,
-            "passing": 63,
+            "fraction": 0.994215223097113,
+            "pointsEarned": 24.855380577427823,
+            "passing": 62,
             "cases": 64
           },
           {
@@ -75,17 +75,17 @@
             "cases": 62
           }
         ],
-        "resultSha256": "2884ceab0e8f3dfeee0958861b02976039276b358d0e3695321654370dd78e07"
+        "resultSha256": "b9838f61f36aaed870aa66733e8871e000b52ebf528224d5b1299dbb0684c448"
       },
       "codeDelta": {
         "status": "current",
-        "weightedDeltaBytes": 398815,
-        "rawPoints": 45.02068656784648,
-        "reportSha256": "dc5d7b76ed261b816b2c9f89bfe9cd0355339c31ff401784199e74dc8c1576cb",
+        "weightedDeltaBytes": 400124,
+        "rawPoints": 44.983820174367246,
+        "reportSha256": "108b91cd2667f2a3687dbfd5390cf41fde093471eb9bc46f33507db7a447af59",
         "diffStat": {
           "filesChanged": 162,
-          "linesAdded": 13831,
-          "linesDeleted": 4462
+          "linesAdded": 13885,
+          "linesDeleted": 4490
         }
       },
       "readability": {
@@ -110,14 +110,14 @@
       },
       "maintainability": {
         "status": "provisional",
-        "score": 81.89568656784648,
-        "rawPoints": 81.89568656784648,
+        "score": 81.85882017436725,
+        "rawPoints": 81.85882017436725,
         "cap": 100,
         "capped": false,
-        "codeDeltaPoints": 45.02068656784648,
+        "codeDeltaPoints": 44.983820174367246,
         "diffReadabilityPoints": 36.875
       },
-      "composite": 81.02127924360585,
+      "composite": 80.88006585943155,
       "rankEligible": true,
       "lastFullyEvaluated": {
         "commit": "49d09039c1674935c36430d49e06c7294eb117cc",
@@ -1483,5 +1483,5 @@
       "lastFullyEvaluated": null
     }
   ],
-  "resultSha256": "ca9cd383aa150d617beac86260c30c34cdcdc356cc4b6dc855a4be563ee1f051"
+  "resultSha256": "9ae5aaa6d4909eb8e622912e0fb1941239484c89c1e999b45b44c81f19ad42f6"
 }
