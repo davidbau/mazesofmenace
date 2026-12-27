@@ -12,6 +12,15 @@
 
 const NEWS_ITEMS = [
     {
+        date: '2026-12-27',
+        dateText: 'December 27, 2026',
+        href: '/two-perfect-saves/',
+        html: `<strong>Two Perfect Saves:</strong>
+        Congratulations to jon-bell and vtjeng, whose ports now both score
+        a perfect 25.0 on Livesnap. Plus a look at whether there is a
+        trade-off between maintainability and correctness.`,
+    },
+    {
         date: '2026-12-15',
         dateText: 'December 15, 2026',
         href: '/reading-without-comments/',
