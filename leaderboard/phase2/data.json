@@ -1,6 +1,6 @@
 {
   "format": "mazes-phase2-leaderboard-4",
-  "generatedAt": "2026-12-28T00:42:35.049Z",
+  "generatedAt": "2026-12-28T07:04:27.813Z",
   "maximumScore": 100,
   "kit": {
     "version": "2.0.0-private.41",
@@ -27,11 +27,11 @@
     {
       "owner": "vtjeng",
       "repository": "vtjeng/teleport-contest",
-      "commit": "226a605c8d5bb8c07f14a4cbc36a05668911355e",
+      "commit": "3819dd99829be96db2f9b2f79f45173eecdefb17",
       "sourceSha256": "7e9d77904be36dcacf44acaf33bc10045a20acf3ead900d9ae75922994f37226",
       "correctness": {
         "status": "complete",
-        "score": 99.93229135637537,
+        "score": 99.84440073137537,
         "matchedScreens": 28240,
         "components": [
           {
@@ -59,9 +59,9 @@
             "label": "Undo / redo rollback",
             "points": 25,
             "status": "complete",
-            "fraction": 0.9993333333333334,
-            "pointsEarned": 24.983333333333334,
-            "passing": 63,
+            "fraction": 0.9958177083333334,
+            "pointsEarned": 24.895442708333334,
+            "passing": 62,
             "cases": 64
           },
           {
@@ -75,13 +75,13 @@
             "cases": 62
           }
         ],
-        "resultSha256": "58045a28c925c2d1fa420bcef2760fd00cd964ac70a8073d30633840a8cf7c06"
+        "resultSha256": "53976f31a1dc706606124bbb82058525399922346ab80e4682adc878d1e98c2e"
       },
       "codeDelta": {
         "status": "current",
         "weightedDeltaBytes": 400121,
         "rawPoints": 44.98390449328645,
-        "reportSha256": "798e0fc850fb44f91ecf4867d0e0e2fd8bcd405104771373e2429c3341733446",
+        "reportSha256": "dec3b31849a7a3ce4197d25ecfe20fec0a78943ed24c396107a1243fee670e5a",
         "diffStat": {
           "filesChanged": 162,
           "linesAdded": 13887,
@@ -117,7 +117,7 @@
         "codeDeltaPoints": 44.98390449328645,
         "diffReadabilityPoints": 36.46875
       },
-      "composite": 81.39750400573278,
+      "composite": 81.32591475861955,
       "rankEligible": true,
       "lastFullyEvaluated": {
         "commit": "49d09039c1674935c36430d49e06c7294eb117cc",
@@ -1495,5 +1495,5 @@
       "lastFullyEvaluated": null
     }
   ],
-  "resultSha256": "b0fa333f1e90739df6664415c4aa8c1df87eface1ee05b5ec8b4f4dadcf6d86d"
+  "resultSha256": "df393bcf6a28e44e10234730efec62a5084bea19068fa1eca4802c7efb68f00d"
 }
