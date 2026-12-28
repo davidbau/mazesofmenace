@@ -6,13 +6,16 @@
 // prompt.  Throwing itself (throwit()), autoquiver and doquiver_core()
 // are not ported yet.
 
+import { align_gname } from './pray.js';
+import { finish_quest } from './quest.js';
+import { tele_restrict, rloc } from './teleport.js';
 import { use_pole, could_pole_mon, use_whip, snuff_candle } from './apply.js';
 import { end_burn } from './timeout.js';
-import { get_obj_location, inside_shop } from './shk.js';
+import { get_obj_location, inside_shop, make_angry_shk } from './shk.js';
 import { shop_keeper, costly_spot, stolen_value, subfrombill, is_unpaid,
          contained_gold, donate_gold } from './shk.js';
-import { in_rooms } from './hack.js';
-import { SHOPBASE, Has_contents } from './const.js';
+import { in_rooms, test_move, inv_weight, weight_cap } from './hack.js';
+import { SHOPBASE, Has_contents, has_oname, RLOC_MSG, A_ORIGINAL, TEST_MOVE, WT_TOOMUCH_DIAGONAL } from './const.js';
 import { Shk_Your } from './shk.js';
 import { container_impact_dmg } from './dokick.js';
 import { explode, explode_oil } from './explode.js';
@@ -20,13 +23,13 @@ import { d } from './rng.js';
 import { EXPL_FIERY, NO_TRAP_FLAGS } from './const.js';
 import { hits_bars } from './mthrowu.js';
 import { glyph_at, glyph_is_warning, You_hear as
-         You_hear_br, You_feel } from './display.js';
+         You_hear_br, You_feel, verbalize, You_hear } from './display.js';
 import { noit_mhim } from './mhitu.js';
 import { shade_miss, check_caitiff } from './uhitm.js';
 import { switch_terrain } from './hack.js';
 import { dotrap, trapname, is_waterwall } from './trap.js';
 import { cmdq_add_ec, cmdq_add_key } from './cmd.js';
-import { is_art } from './artifact.js';
+import { is_art, sting_done } from './artifact.js';
 import { game } from './gstate.js';
 import { tamedog } from './dog.js';
 import { drag_ball, move_bc, drop_ball } from './ball.js';
@@ -38,18 +41,18 @@ import { ECMD_OK, ECMD_TIME, ECMD_CANCEL, W_WEP, W_SWAPWEP, Race_if } from './co
 import { BULLWHIP, BOOMERANG, AKLYS, WAN_PROBING, WAN_OPENING, WAN_LOCKING,
          WAN_STRIKING, is_pick, is_spear, is_blade, is_sword, greatest_erosion,
          is_axe, is_weptool, matching_launcher, is_missile, is_wet_towel,
-         is_ammo, is_pole, ammo_and_launcher } from './objects.js';
+         is_ammo, is_pole, ammo_and_launcher, GEMSTONE, AMULET_OF_YENDOR } from './objects.js';
 import { zap_map, bhitpile, boomhit } from './zap.js';
 import { M1_NOHANDS, M1_NOTAKE, S_COCKATRICE, PM_CHICKATRICE, PM_COCKATRICE,
-         PM_MEDUSA, MZ_MEDIUM, mons } from './monsters.js';
+         PM_MEDUSA, MZ_MEDIUM, mons, S_EEL } from './monsters.js';
 import { pline, newsym, flush_screen, canspotmon, canseemon } from './display.js';
 import { vision_recalc } from './vision.js';
 import { u_on_newpos } from './mklev.js';
 import { check_special_room } from './hack.js';
 import { m_at, may_passwall, closed_door, sobj_at, is_pool, is_lava } from './makemon.js';
-import { bad_rock, wake_nearto, wakeup, setmangry } from './mon.js';
+import { bad_rock, wake_nearto, wakeup, setmangry, monnear } from './mon.js';
 import { t_at, VIBRATING_SQUARE, WEB, losehp, Maybe_Half_Phys } from './trap.js';
-import { x_monnam, ARTICLE_A, SUPPRESS_SADDLE, AUGMENT_IT } from './do_name.js';
+import { x_monnam, ARTICLE_A, SUPPRESS_SADDLE, AUGMENT_IT, Some_Monnam } from './do_name.js';
 import { BOULDER } from './objects.js';
 import { isok, IS_DOOR, IS_OBSTRUCTED, D_ISOPEN, IRONBARS, PASSES_WALLS,
          LEVITATION, FLYING, MAGIC_PORTAL, FIRE_TRAP, STRAT_WAITMASK } from './const.js';
@@ -75,7 +78,7 @@ import { PM_CAVE_DWELLER, PM_MONK, PM_RANGER, PM_ROGUE, PM_NINJA, PM_SAMURAI,
          M2_ROCKTHROW } from './monsters.js';
 import { ART_MJOLLNIR } from './artilist.js';
 import { welded, weldmsg } from './wield.js';
-import { getobj, freeinv, stackobj, prinv } from './invent.js';
+import { getobj, freeinv, stackobj, prinv, fully_identify_obj, addinv } from './invent.js';
 import { addinv_before } from './invent.js';
 import { dry_a_towel } from './weapon.js';
 import { setuwep, setuqwep, set_twoweap, setuswapwep } from './wield.js';
@@ -100,7 +103,7 @@ import { AT_ENGL, AD_DGST } from './monsters.js';
 import { sellobj, shkcatch } from './shk.js';
 import { ghitm } from './dokick.js';
 import { weapon_descr, skill_name, body_part } from './insight.js';
-import { xname, an, singular, The, Tobjnam } from './objnam.js';
+import { xname, an, singular, The, Tobjnam, yname, distant_name } from './objnam.js';
 import { the, surface, simpleonames } from './iactions.js';
 import { doname, otense } from './objnam.js';
 import { Yname2 as Yname2_bh } from './objnam.js';
@@ -162,7 +165,7 @@ import { in_rooms as in_rooms_dt } from './hack.js';
 import { distmin as distmin_dt } from './hacklib.js';
 import { your_race as your_race_dt, is_orc as is_orc_dt, is_elf as is_elf_dt,
          nohands, throws_rocks, notake, touch_petrifies, digests,
-         is_unicorn, is_whirly, is_animal } from './mondata.js';
+         is_unicorn, is_whirly, is_animal, bigmonst } from './mondata.js';
 import { is_quest_artifact as is_quest_artifact_dt } from './questpgr.js';
 import { is_domestic as is_domestic_dt } from './makemon.js';
 import { Monnam as Monnam_dt } from './do_name.js';
@@ -227,7 +230,7 @@ import { make_blinded } from './potion.js';
 import { BlindedTimeout, Hate_silver } from './youprop.js';
 import { harmless_missile } from './mthrowu.js';
 import { SILVER, stone_missile } from './objects.js';
-import { hard_helmet } from './do_wear.js';
+import { hard_helmet, cant_drown } from './do_wear.js';
 import { passes_rocks } from './trap.js';
 import { dmgval } from './weapon.js';
 import { rn1 } from './rng.js';
@@ -508,6 +511,7 @@ async function throw_obj(obj, shotlimit) {
                 obj = null;
             }
             freeinv(otmp);
+            await sting_done();
             await throwit(otmp, wep_mask, twoweap, oldslot);
             await encumber_msg();
         }
@@ -550,6 +554,7 @@ async function throw_gold(obj) {
         return ECMD_CANCEL;
     }
     freeinv(obj);
+    await sting_done();
     if (u.uswallow) {
         let swallower = mon_nam(u.ustuck);
 
@@ -817,7 +822,7 @@ export async function thitmonst(mon,
             return 0;
         } else {
             await pline(`${Monnam_dt(mon)} catches ${the(xname(obj))}.`);
-            throw new Error('thitmonst(): gem_accept() not ported yet');
+            return gem_accept(mon, obj);
         }
     }
 
@@ -825,7 +830,48 @@ export async function thitmonst(mon,
        at leader... (kicked artifact is ok too; HMON_APPLIED could
        occur if quest artifact polearm or grapnel ever gets added) */
     if (hmode !== HMON_APPLIED_DT && special_obj_hits_leader(obj, mon))
-        throw new Error('thitmonst(): special object hits leader not ported yet');
+{
+        /* AIS: changes to wakeup() means that it's now less inappropriate
+           here than it used to be, but manual version works just as well */
+        mon.msleeping = 0;
+        mon.mstrategy = (mon.mstrategy || 0) & ~STRAT_WAITMASK;
+
+        if (!mon.mcanmove)
+            return 0;
+        await pline(`${Some_Monnam(mon)} catches ${the(xname(obj))}.`);
+        /* leader will keep tossed invocation item after you've done the
+           invocation and it's become unnecessary for completion.. */
+        if ((u.uevent.invoked && objects[obj.otyp].oc_unique
+             && obj.otyp !== AMULET_OF_YENDOR)
+            /* ...or any special item, if you've made him angry */
+            || !mon.mpeaceful) {
+            /* give an explanation for keeping the item only if leader is
+               not doing it out of anger */
+            if (mon.mpeaceful && !Deaf()) {
+                /* just in case, identify the object so its name will
+                   appear in the message */
+                fully_identify_obj(obj);
+                await verbalize(`${s_suffix(The(xname(obj)))} part in this is finished.`);
+                await verbalize(`We will guard it in case it is ever needed again, ${
+                    align_gname(u.ualignbase[A_ORIGINAL])} forbid.`);
+            }
+            if (u.ushops || obj.unpaid) /* not very likely... */
+                await check_shop_obj(obj, mon.mx, mon.my, false);
+            await mpickobj(mon, obj);
+        } else {
+            /* under normal circumstances, leader will say something and
+               then return the item to the hero */
+            const near = monnear(mon, u.ux, u.uy);
+
+            await finish_quest(obj); /* acknowledge quest completion */
+            await pline(`${Some_Monnam(mon)} ${near ? "hands" : "tosses"} ${the(xname(obj))} back to you.`);
+            if (!near)
+                await sho_obj_return_to_u(obj);
+            await addinv(obj); /* back into your inventory */
+            await encumber_msg();
+        }
+        return 1; /* caller doesn't need to place it */
+    }
 
     const dieroll = rnd(20);
 
@@ -1214,6 +1260,7 @@ export async function throwit(obj,
                     if (obj.owornmask & W_QUIVER)
                         setuqwep(null);
                     setuwep(obj);
+                    await sting_done();
                     set_twoweap(twoweap); /* u.twoweap = twoweap */
                     if (cansee(g.bhitpos.x, g.bhitpos.y))
                         newsym(g.bhitpos.x, g.bhitpos.y);
@@ -1408,7 +1455,7 @@ async function return_throw_to_inv(
             setuqwep(null);
 
         if ((wep_mask & W_WEP) && !g.uwep)
-            setuwep(obj);
+            setuwep(obj), await sting_done();
         else if ((wep_mask & W_SWAPWEP) && !g.uswapwep)
             setuswapwep(obj);
         else if ((wep_mask & W_QUIVER) && !g.uquiver)
@@ -1878,7 +1925,26 @@ export async function breakobj(
                 await check_shop_obj(obj, x, y, true);
         } else if (!obj.no_charge && costly_spot_br(x, y)) {
             /* it is assumed that the obj is a floor-object */
-            throw new Error('breakobj(): breaking a shop floor object not ported yet');
+            const o_shop = in_rooms(x, y, SHOPBASE).charCodeAt(0) || 0,
+                  shkp = shop_keeper(o_shop);
+
+            if (shkp) {
+                const eshkp = shkp.mextra.eshk;
+
+                /* base shk actions on her peacefulness at start of
+                   this turn, so that "simultaneous" multiple breakage
+                   isn't drastically worse than single breakage */
+                if (game.hero_seq !== eshkp.break_seq)
+                    eshkp.seq_peaceful = shkp.mpeaceful;
+                if ((await stolen_value(obj, x, y, !!eshkp.seq_peaceful, false)) > 0
+                    && (o_shop !== ((u.ushops || '').charCodeAt(0) || 0)
+                        || !inside_shop(u.ux, u.uy))
+                    && game.hero_seq !== eshkp.break_seq)
+                    await make_angry_shk(shkp, x, y);
+                /* make_angry_shk() is only called on the first instance
+                   of breakage during any particular hero move */
+                eshkp.break_seq = game.hero_seq;
+            }
         }
     }
     if (!fracture)
@@ -2096,13 +2162,26 @@ export async function bhit(ddx, ddy, range,   /* direction and range */
          */
         if (skip.start && (range === skip.start) && allow_skip) {
             if (is_pool(x, y) && !mtmp) {
-                throw new Error('bhit(): skipping rocks not ported yet');
+                in_skip = true;
+                if (!Blind())
+                    await pline(`${Yname2_bh(obj)} ${otense(obj, "skip")}${skipcount ? " again" : ""}.`);
+                else
+                    await You_hear(`${yname(obj)} skip.`);
+                skipcount++;
             } else if (skip.start > skip.end + 1) {
                 --skip.start;
             }
         }
         if (in_skip) {
-            void skipcount;
+            if (range <= skip.end) {
+                in_skip = false;
+                if (range > 3) /* another bounce? */
+                    skiprange(range, skip);
+            } else if (mtmp && (mtmp.data.mlet === S_EEL || cant_drown(mtmp.data))) {
+                if (!Blind() && canspotmon(mtmp))
+                    await pline(`${Yname2_bh(obj)} ${otense(obj, "pass")} over ${mon_nam(mtmp)}.`);
+                mtmp = null;
+            }
         }
 
         /* if mtmp is a shade and missile passes harmlessly through it,
@@ -2228,7 +2307,27 @@ export async function bhit(ddx, ddy, range,   /* direction and range */
         /* limit range of ball so hero won't make an invalid move */
         if (weapon === THROWN_WEAPON && range > 0
             && obj.otyp === HEAVY_IRON_BALL)
-            throw new Error('bhit(): thrown heavy iron ball not ported yet');
+{
+            const bobj = sobj_at(BOULDER, x, y);
+            let t;
+
+            if (bobj) {
+                if (cansee(x, y))
+                    await pline(`${The(distant_name(obj, xname))} hits ${an(xname(bobj))}.`);
+                range = 0;
+            } else if (obj === g.uball) {
+                if (!await test_move(x - ddx, y - ddy, ddx, ddy, TEST_MOVE)) {
+                    /* nb: it didn't hit anything directly */
+                    if (cansee(x, y))
+                        await pline(`${The(distant_name(obj, xname))} jerks to an abrupt halt.`); /* lame */
+                    range = 0;
+                } else if (g.level.flags.sokoban_rules && (t = t_at(x, y))
+                           && (is_pit(t.ttyp) || is_hole(t.ttyp))) {
+                    /* hero falls into the trap, so ball stops */
+                    range = 0;
+                }
+            }
+        }
 
         /* thrown/kicked missile has moved away from its starting spot */
         point_blank = false; /* affects passing through iron bars */
@@ -2652,7 +2751,13 @@ export async function hurtle_step(arg, x, y) {
         } else if (diagonal
                    && bad_rock(game.youmonst.data, u.ux, y)
                    && bad_rock(game.youmonst.data, x, u.uy)) {
-            throw new Error('hurtle_step(): squeezing diagonally not ported yet');
+            const too_much = !!game.invent
+                && (inv_weight() + weight_cap() > WT_TOOMUCH_DIAGONAL);
+
+            if (bigmonst(game.youmonst.data) || too_much) {
+                why = "wedging into a narrow crevice";
+                await You(`${too_much ? "and all your belongings " : ""}get forcefully wedged into a crevice.`);
+            }
         }
         if (why) {
             const dmg = rnd(2 + arg.range);
@@ -2976,3 +3081,42 @@ export async function mhurtle(mon, dx, dy, range) {
     return;
 }
 
+
+// C ref: dothrow.c gem_accept() -- a unicorn catches a gem thrown to it
+async function gem_accept(mon, obj) {
+    const u = game.u;
+    const is_buddy = Math.sign(mon.data.maligntyp) === Math.sign(u.ualign.type);
+    const is_gem = objects[obj.otyp].oc_material === GEMSTONE;
+    let buf = Monnam_dt(mon), ret = 0;
+    const known = obj.dknown && objects[obj.otyp].oc_name_known,
+          guessed = has_oname(obj) || objects[obj.otyp].oc_uname;
+
+    mon.mpeaceful = 1;
+    mon.mavenge = 0;
+
+    if (is_gem) {
+        if (is_buddy) {
+            buf += " gratefully";
+            change_luck(known ? 5 : guessed ? 2 : 1);
+        } else {
+            buf += " hesitatingly";
+            change_luck(known ? rn2(7) - 3 : rn2(3) - 1);
+        }
+    } else if (!known && !guessed) {
+        buf += " graciously"; /* value completely unknown to @ */
+    }
+    if (is_gem || (!known && !guessed)) {
+        buf += " accepts your gift.";
+        if (u.ushops || obj.unpaid)
+            await check_shop_obj(obj, mon.mx, mon.my, true);
+        mpickobj(mon, obj); /* may merge and free obj */
+        ret = 1;
+    } else {
+        buf += " is not interested in your junk.";
+    }
+    if (!Blind())
+        await pline(buf);
+    if (!await tele_restrict(mon))
+        await rloc(mon, RLOC_MSG);
+    return ret;
+}

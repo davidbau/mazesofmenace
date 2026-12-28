@@ -232,6 +232,7 @@ class Session {
         this.history = new History(config.historyLimit);
         this.typed = '';            // keys of the move being entered
         this.branching = false;     // that move discards waiting redo moves
+        this.checkpointDue = false; // undo or redo just arrived here by replay
         // this.current, set below: the last observation reported
     }
 
@@ -262,13 +263,15 @@ class Session {
         const undoCount = this._undoKeyCount(key);
         if (undoCount)
             return this._travel(-undoCount);
+        if (this.checkpointDue)
+            this._keepCheckpoint();
 
         // The first key of a move played after an undo marks the branch: the
         // hero's undo conduct goes up before the key is played.  (If the keys
         // turn out to spell #undo or #redo, _restore() takes the mark back.)
         if (!this.typed && this.history.canRedo) {
             this.branching = true;
-            markBranch();
+            countUndoUsed();
         }
         this.typed += key;
         const observation = await this.engine.feed(key);
@@ -330,24 +333,25 @@ class Session {
     }
 
     // Bring the game to the history's current boundary: put back a checkpoint,
-    // then type the moves after it again.  It then keeps a checkpoint there,
-    // since players tend to return to the same place.
+    // then type the moves after it again.  Players tend to return to the
+    // same place, so a checkpoint is due there; the next key takes it, which
+    // keeps undo itself quick.
     async _restore() {
-        const { checkpoint, moves } = this.history.route();
+        const { checkpoint, moves } = this.history.replayPlan();
         restoreCheckpoint(checkpoint.state);
         writeStorage(this.storage, checkpoint.files);
         await this.engine.resume();
         for (const { keys, branch } of moves) {
             if (branch)
-                markBranch();
+                countUndoUsed();
             for (const key of keys)
                 await this.engine.feed(key);
         }
-        if (moves.length)
-            this._keepCheckpoint();
+        this.checkpointDue = moves.length > 0;
     }
 
     _keepCheckpoint() {
+        this.checkpointDue = false;
         this.history.current.checkpoint =
             { state: takeCheckpoint(), files: readStorage(this.storage) };
     }
@@ -370,11 +374,11 @@ function undoEnabled() {
     return game.iflags?.undo !== false;
 }
 
-// Count one more resumption of play after an undo (conduct.reserved1).  It is
+// Count one more resumption of play after an undo (C: conduct.reserved1).  It is
 // part of the game state, so undoing that move takes the mark back, and
 // _restore() makes it again when it retypes the move.
-function markBranch() {
-    game.u.uconduct.reserved1 = (game.u.uconduct.reserved1 || 0) + 1;
+function countUndoUsed() {
+    game.u.uconduct.undos_used = (game.u.uconduct.undos_used || 0) + 1;
 }
 
 export async function createSession(config, context = {}) {

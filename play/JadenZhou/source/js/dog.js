@@ -1,9 +1,12 @@
 // dog.js — pets.
 // C ref: dog.c — newedog, initedog, pet_type, makedog.
 //
-// Not ported yet: make_familiar, pick_familiar_pm, dog movement/food
+// Not ported yet: dog movement/food
 // (dogmove.c), keepdogs/losedogs, tamedog and the rest of dog.c.
 
+import { spell_skilltype } from './spell.js';
+import { ESHK, G_EXTINCT, MAXMONNO, CORPSTAT_GENDER, MM_IGNOREWATER, MM_NOMSG, CORPSTAT_FEMALE, MM_FEMALE, CORPSTAT_MALE, MM_MALE, has_oname, ONAME } from './const.js';
+import { make_happy_shoppers } from './shk.js';
 import { mdrop_special_objs } from './steal.js';
 import { picked_container } from './shk.js';
 import { expels, unstuck } from './mhitu.js';
@@ -13,10 +16,10 @@ import { restore_cham } from './restore.js';
 import { dismount_steed } from './steed.js';
 import { helpless } from './monmove.js';
 import { set_residency } from './shk.js';
-import { SCROLL_CLASS, SPBOOK_CLASS, CORPSE } from './objects.js';
+import { SCROLL_CLASS, SPBOOK_CLASS, CORPSE, SPE_CREATE_FAMILIAR } from './objects.js';
 import { FULL_MOON, DOGFOOD, ACCFOOD, MANFOOD, NEED_HTH_WEAPON, ismnum } from './const.js';
 import { PM_MEDUSA, M3_WANTSARTI, M3_COVETOUS, S_DOG, AT_WEAP } from './monsters.js';
-import { canspotmon } from './display.js';
+import { canspotmon, There, pline_The, You } from './display.js';
 import { cansee } from './vision.js';
 import { night } from './calendar.js';
 import { dogfood, dog_eat, finish_meating } from './dogmove.js';
@@ -25,13 +28,13 @@ import { xname, Tobjnam } from './objnam.js';
 import { place_object } from './mkobj.js';
 import { make_happy_shk } from './shk.js';
 import { is_human, is_demon, emits_light, attacktype } from './mondata.js';
-import { mon_wield_item } from './weapon.js';
-import { wake_nearto } from './mon.js';
+import { mon_wield_item, P_SKILL } from './weapon.js';
+import { wake_nearto, minliquid } from './mon.js';
 import { rnd } from './rng.js';
 import { Hallucination } from './youprop.js';
 import { Role_if } from './const.js';
 import { uhis } from './mhitu.js';
-import { livelog_printf } from './display.js';
+import { livelog_printf, impossible_async } from './display.js';
 import { LL_CONDUCT } from './const.js';
 import { an } from './objnam.js';
 import { mon_pmname, christen_monst } from './do_name.js';
@@ -48,7 +51,7 @@ import { mons, PM_LITTLE_DOG, PM_KITTEN, PM_PONY, PM_CAVE_DWELLER,
 import { AMULET_OF_YENDOR, EXPENSIVE_CAMERA } from './objects.js';
 import { carrying } from './invent.js';
 import { makemon, is_domestic, set_malign, put_saddle_on_mon,
-         m_at, pm_to_cham, place_monster } from './makemon.js';
+         m_at, pm_to_cham, place_monster, mbirth_limit, rndmonst_adj, is_pool } from './makemon.js';
 import { monsndx, regenerates } from './mondata.js';
 import { healmon, see_monster_closeup } from './mon.js';
 import { M1_CARNIVORE, M1_HERBIVORE, S_MIMIC } from './monsters.js';
@@ -158,6 +161,105 @@ function pet_type() {
         return PM_LITTLE_DOG;
     else
         return rn2(2) ? PM_KITTEN : PM_LITTLE_DOG;
+}
+
+// C ref: dog.c pick_familiar_pm()
+async function pick_familiar_pm(otmp, quietly) {
+    if (otmp) { /* figurine; otherwise spell */
+        const mndx = otmp.corpsenm;
+
+        /* activating a figurine provides one way to exceed the
+           maximum number of the target critter created--unless
+           it has a special limit (erinys, Nazgul) */
+        if ((game.mvitals[mndx].mvflags & G_EXTINCT)
+            && mbirth_limit(mndx) !== MAXMONNO) {
+            if (!quietly)
+                /* have just been given "You <do something with>
+                   the figurine and it transforms." message */
+                await pline("... into a pile of dust.");
+            return null;
+        }
+        return mons[mndx];
+    }
+    if (!rn2(3))
+        return mons[pet_type()];
+
+    const max = 3 * P_SKILL(spell_skilltype(SPE_CREATE_FAMILIAR));
+    const pm = rndmonst_adj(0, max);
+    if (!pm && !quietly)
+        await There("seems to be nothing available for a familiar.");
+    return pm;
+}
+
+// C ref: dog.c make_familiar()
+export async function make_familiar(otmp, x, y, quietly) {
+    let pm, mtmp = null, trycnt = 100;
+    let reallytame = true;
+
+    do {
+        if (!(pm = await pick_familiar_pm(otmp, quietly)))
+            break;
+
+        const cgend = otmp ? (otmp.spe & CORPSTAT_GENDER) : 0;
+        const mmflags = MM_EDOG | MM_IGNOREWATER | NO_MINVENT | MM_NOMSG
+                        | ((cgend === CORPSTAT_FEMALE) ? MM_FEMALE
+                           : (cgend === CORPSTAT_MALE) ? MM_MALE : 0);
+
+        mtmp = makemon(pm, x, y, mmflags);
+        if (otmp) { /* figurine */
+            if (!mtmp) {
+                /* monster has been genocided or target spot is occupied */
+                if (!quietly)
+                    await pline_The(
+                        "figurine writhes and then shatters into pieces!");
+                break;
+            } else if (mtmp.isminion) {
+                /* Fixup for figurine of an Angel:  makemon() is willing to
+                   create a random Angel as either an ordinary monster or as
+                   a minion of random allegiance.  We don't want the latter
+                   here in case it successfully becomes a pet. */
+                mtmp.isminion = 0;
+                mtmp.emin = null; /* free_emin() */
+            }
+        }
+    } while (!mtmp && --trycnt > 0);
+
+    if (!mtmp)
+        return null;
+
+    if (is_pool(mtmp.mx, mtmp.my) && await minliquid(mtmp))
+        return null;
+
+    if (otmp) { /* figurine; resulting monster might not become a pet */
+        let chance = rn2(10); /* 0==tame, 1==peaceful, 2==hostile */
+        if (chance > 2)
+            chance = otmp.blessed ? 0 : !otmp.cursed ? 1 : 2;
+        /* 0,1,2:  b=80%,10,10; nc=10%,80,10; c=10%,10,80 */
+        if (chance > 0) {
+            reallytame = false; /* not tame after all */
+            if (chance === 2) { /* hostile (cursed figurine) */
+                if (!quietly)
+                    await You("get a bad feeling about this.");
+                mtmp.mpeaceful = 0;
+                set_malign(mtmp);
+            }
+        }
+        /* if figurine has been named, give same name to the monster */
+        if (has_oname(otmp))
+            mtmp = christen_monst(mtmp, ONAME(otmp));
+    }
+    if (reallytame)
+        initedog(mtmp, true);
+    mtmp.msleeping = 0;
+    set_malign(mtmp); /* more alignment changes */
+    newsym(mtmp.mx, mtmp.my);
+
+    /* must wield weapon immediately since pets will otherwise drop it */
+    if (mtmp.mtame && attacktype(mtmp.data, AT_WEAP)) {
+        mtmp.weapon_check = NEED_HTH_WEAPON;
+        await mon_wield_item(mtmp);
+    }
+    return mtmp;
 }
 
 // C ref: dog.c makedog()
@@ -528,8 +630,18 @@ export async function losedogs() {
     for (mtmp = g.migrating_mons; mtmp; mtmp = mtmp.nmon) {
         if (mtmp.mux !== u.uz.dnum || mtmp.muy !== u.uz.dlevel)
             continue;
-        if (mtmp.isshk)
-            throw new Error('losedogs(): returning shopkeeper not ported yet');
+        if (mtmp.isshk) {
+            const eshkp = ESHK(mtmp);
+            if (eshkp.dismiss_kops) {
+                if (dismissKops === 0)
+                    dismissKops = 1;
+                eshkp.dismiss_kops = false; /* reset */
+            } else if (!mtmp.mpeaceful) {
+                /* an unpacified shk is returning; don't dismiss kops
+                   even if another pacified one is willing to do so */
+                dismissKops = -1;
+            }
+        }
     }
     /* make the same check for gm.mydogs */
     for (mtmp = g.mydogs; mtmp && dismissKops >= 0; mtmp = mtmp.nmon) {
@@ -541,7 +653,7 @@ export async function losedogs() {
     }
 
     if (dismissKops > 0)
-        throw new Error('losedogs(): make_happy_shoppers() not ported yet');
+        await make_happy_shoppers(true);
 
     /* put monsters who went onto migrating_mons in order to be accessible
        when other levels are active back to their positions on this level */
@@ -717,10 +829,14 @@ export async function mon_arrive(mtmp, when) {
         }
         break;
     case MIGR_PORTAL: {
-        if (In_endgame(u.uz))
+        if (In_endgame(u.uz)) {
             /* there is no arrival portal for endgame levels: a random
                spot in the updest region */
-            throw new Error('mon_arrive(): endgame MIGR_PORTAL arrival not ported yet');
+            const r = g.updest;
+            xlocale = rn1(r.hx - r.lx + 1, r.lx);
+            ylocale = rn1(r.hy - r.ly + 1, r.ly);
+            break;
+        }
         /* find the arrival portal */
         const t = (g.level.traps || []).find(tr => tr.ttyp === MAGIC_PORTAL);
         if (t) {
@@ -728,7 +844,7 @@ export async function mon_arrive(mtmp, when) {
             break;
         } else if (!(u.uevent?.qexpelled
                      && (Is_qstart(u.uz0) || Is_qstart(u.uz)))) {
-            throw new Error('mon_arrive(): impossible("no corresponding portal?")');
+            await impossible_async("mon_arrive: no corresponding portal?");
         }
         xlocale = ylocale = 0; /* FALLTHROUGH to MIGR_RANDOM */
         break;

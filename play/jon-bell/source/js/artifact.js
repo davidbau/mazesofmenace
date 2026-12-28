@@ -659,7 +659,8 @@ export async function doinvoke() {
         }
         const _invProp = ARTI_INV_PROP[obj.oartifact | 0] | 0;
         /* artifact.c:2125 rolls the cost before any output can page the blast */
-        const ARTI_LAST_PROP = 68, ARTI_ENERGY_BOOST = 71; paid = _invProp > ARTI_LAST_PROP && (obj.age | 0) <= (game.moves | 0);
+        const ARTI_LAST_PROP = 68, ARTI_ENERGY_BOOST = 71;
+        paid = _invProp > ARTI_LAST_PROP && (obj.age | 0) <= (game.moves | 0);
         if (paid) await arti_invoke_cost(obj);
         if (_invProp === ARTI_CREATE_PORTAL
             && (game.dungeons || []).filter((dg, i) => dg.dunlev_ureached

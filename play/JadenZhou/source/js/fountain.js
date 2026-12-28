@@ -7,6 +7,7 @@
 // wash_hands(), breaksink(), drinksink(), dipsink(), sink_backs_up().
 // Paths that reach unported code throw 'not ported yet'.
 
+import { polymorph_sink } from './do.js';
 import { DEADMONSTER } from './mon.js';
 import { wizard } from './dungeon.js';
 import { polyself } from './polyself.js';
@@ -219,7 +220,7 @@ async function gush(x, y, poolcnt) {
         || (sobj_at(BOULDER, x, y)) || nexttodoor(x, y))
         return;
 
-    if ((ttmp = t_at(x, y)) != null && !delfloortrap(ttmp))
+    if ((ttmp = t_at(x, y)) != null && !(await delfloortrap(ttmp)))
         return;
 
     if (!(poolcnt.v++))
@@ -705,7 +706,7 @@ export async function drinksink() {
             Blind() ? "odd" : hcolor(OBJ_DESCR(objects[otmp.otyp]))
         } liquid flows from the faucet.`);
         if (!(Blind() || Hallucination()))
-            observe_object(otmp, Hallucination());
+            observe_object(otmp);
         otmp.quan++;       /* Avoid panic upon useup() */
         otmp.fromsink = 1; /* kludge for docall() */
         await dopotion(otmp);
@@ -802,7 +803,9 @@ export async function dipsink(obj) {
               } down the drain.`);
     switch (obj.otyp) {
     case POT_POLYMORPH:
-        throw new Error('dipsink(): polymorph_sink() not ported yet');
+        await polymorph_sink();
+        try_call = true;
+        break;
     case POT_OIL:
         if (!Blind()) {
             await pline("It leaves an oily film on the basin.");

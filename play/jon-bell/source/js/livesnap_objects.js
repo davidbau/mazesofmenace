@@ -7,7 +7,6 @@ import { ext } from './runtime.js';
 
 const GENERIC_WEAPON = 2, ARROW = 18, BEC_DE_CORBIN = 70;
 const LARGE_BOX = 214, CHEST = 215, UNICORN_HORN = 261, CORPSE = 265, BOULDER = 475;
-const isOnIceCorpse = otyp => otyp === CORPSE;
 const hasBrokenLock = otyp => otyp === LARGE_BOX || otyp === CHEST;
 const hasBrokenState = otyp => hasBrokenLock(otyp) || otyp === UNICORN_HORN;
 const isPoisonableWeapon = otyp => otyp === GENERIC_WEAPON || (otyp >= ARROW && otyp <= BEC_DE_CORBIN);
@@ -26,10 +25,7 @@ const condition = C.recordOf(C.int, {
     secondaryDamage: "oeroded2",
     damageProof: ["oerodeproof", C.flag],
     rechargeCount: "recharged",
-    onIce: ["", {
-        enc: obj => isOnIceCorpse(obj.otyp) && !!obj.recharged,
-        dec: () => {},
-    }, false],
+    onIce: ["", C.derived(obj => obj.otyp === CORPSE && !!obj.recharged), false],
     locked: ["olocked", conditionWhen(hasBrokenLock, C.bool), false],
     broken: ["obroken", conditionWhen(hasBrokenState, C.flag), false],
     hazardActive: ["otrapped", conditionWhen(hasHazardState, C.flag), false],

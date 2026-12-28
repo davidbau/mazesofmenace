@@ -15,8 +15,11 @@
 // ported yet (wizard-mode terrain wishes, artifacts by name, fruit names,
 // tins of a monster, lit light sources, novels, ...) raise not_ported().
 
+import { Blind } from './youprop.js';
+import { artifact_light, glow_verb, glow_color } from './artifact.js';
+import { arti_light_description } from './light.js';
 import { shk_your, get_obj_location } from './shk.js';
-import { M_AP_OBJECT as M_AP_OBJECT_ON } from './const.js';
+import { M_AP_OBJECT as M_AP_OBJECT_ON, WARN_OF_MON } from './const.js';
 import { letter, strsubst } from './hacklib.js';
 import { wizard } from './dungeon.js';
 import { game } from './gstate.js';
@@ -52,7 +55,11 @@ import {
     artifact_name, find_artifact, undiscovered_artifact, exist_artifact,
     artifact_exists, nartifact_exist, artilist,
 } from './artifact.js';
-import { tin_details } from './eat.js';
+import { tin_details, tin_variety_txt, tintxts, consume_oeaten, obj_nutrition } from './eat.js';
+import { begin_burn } from './timeout.js';
+import { place_object, obj_extract_self, set_tin_variety } from './mkobj.js';
+import { lookup_novel, safe_oname } from './do_name.js';
+import { ONAME_NO_FLAGS } from './const.js';
 import { donning, doffing, hard_helmet } from './do_wear.js';
 import { the as the_article } from './iactions.js';
 import { is_unpaid, unpaid_cost, get_cost_of_shop_item,
@@ -63,7 +70,7 @@ import { mksobj, mkobj, curse, weight, erosion_matters, is_flammable,
          is_rottable, is_damageable, is_poisonable, permapoisoned, Is_candle,
          rnd_class } from './mkobj.js';
 import { delete_contents, invlet_index } from './invent.js';
-import { Luck, HAND } from './const.js';
+import { Luck, HAND, P_HAMMER, P_POLEARMS } from './const.js';
 import { W_TOOL as W_TOOL_XN, W_SADDLE as W_SADDLE_XN } from './const.js';
 import { is_plural } from './wield.js';
 import { peek_timer, obj_to_any } from './timeout.js';
@@ -116,7 +123,7 @@ function not_ported(what) {
  * Return associated character class monster, rather than species
  * if mode is 1.
  */
-function genus(mndx, mode) {
+export function genus(mndx, mode) {
     switch (mndx) {
     /* Quest guardians */
     case M.PM_STUDENT:
@@ -2139,7 +2146,13 @@ function readobjnam_postparse1(d) {
                     d.contents = TIN_SPINACH;
                     d.mntmp = NON_PM;
                 } else {
-                    not_ported('tin_variety_txt()');
+                    const g = { v: d.mgend };
+                    let monname = d.bp.slice(p + 7);
+                    d.tvariety = tin_variety_txt(monname);
+                    if (d.tvariety >= 0)
+                        monname = monname.slice(tintxts[d.tvariety].length + 1);
+                    d.mntmp = name_to_mon(monname, g);
+                    d.mgend = g.v;
                 }
                 d.typ = O.TIN;
                 return 2; /*goto typfnd;*/
@@ -2283,7 +2296,7 @@ function readobjnam_postparse1(d) {
         d.otmp = mksobj(O.GOLD_PIECE, false, false);
         d.otmp.quan = d.cnt;
         d.otmp.owt = weight(d.otmp);
-        /* disp.botl = TRUE: status line flags are not ported yet */
+        game.disp_botl = true;
         return 3; /*return otmp;*/
     }
 
@@ -2686,10 +2699,16 @@ function* readobjnam(bp, no_wish) {
 
         label = null;
         if (!d.oclass && !d.typ) {
-            if (!strncmpi(d.bp, "polearm", 7)) {
-                not_ported('rnd_otyp_by_wpnskill()');
-            } else if (!strncmpi(d.bp, "hammer", 6)) {
-                not_ported('rnd_otyp_by_wpnskill()');
+            const skill = !strncmpi(d.bp, "polearm", 7) ? P_POLEARMS
+                          : !strncmpi(d.bp, "hammer", 6) ? P_HAMMER : null;
+
+            if (skill !== null) {
+                /* rnd_otyp_by_wpnskill(skill) */
+                const typs = objects.map((_, i) => i)
+                    .filter((i) => objects[i].oc_class === O.WEAPON_CLASS
+                                   && objects[i].oc_skill === skill);
+                d.typ = typs[rn2(typs.length)];
+                d.oclass = O.WEAPON_CLASS;
             }
         }
 
@@ -2779,7 +2798,9 @@ function* readobjnam(bp, no_wish) {
     if (d.islit && (d.typ === O.OIL_LAMP || d.typ === O.MAGIC_LAMP
                     || d.typ === O.BRASS_LANTERN
                     || Is_candle(d.otmp) || d.typ === O.POT_OIL)) {
-        not_ported('begin_burn() for a lit light source');
+        place_object(d.otmp, game.u.ux, game.u.uy); /* make it viable light source */
+        begin_burn(d.otmp, false);
+        obj_extract_self(d.otmp); /* now release it for caller's use */
     }
 
     if (d.spesgn === 0) {
@@ -3013,7 +3034,7 @@ function* readobjnam(bp, no_wish) {
 
     /* set tin variety */
     if (d.otmp.otyp === O.TIN && d.tvariety >= 0 && (rn2(4) || wizard()))
-        not_ported('set_tin_variety() for a wished-for tin');
+        set_tin_variety(d.otmp, d.tvariety);
 
     let aname = null;
     if (d.name) {
@@ -3026,7 +3047,7 @@ function* readobjnam(bp, no_wish) {
 
         /* 3.6 tribute - fix up novel */
         if (d.otmp.otyp === O.SPE_NOVEL)
-            not_ported('lookup_novel() for a wished-for novel');
+            d.name = lookup_novel(d.name, d.otmp) ?? d.name;
 
         d.otmp = oname(d.otmp, d.name, ONAME_WISH);
         /* name==aname => wished for artifact (otmp->oartifact => got it) */
@@ -3043,10 +3064,26 @@ function* readobjnam(bp, no_wish) {
     /* and make them pay; charge them for the wish anyway! */
     if ((is_quest_artifact(d.otmp)
          || (d.otmp.oartifact && rn2(nartifact_exist()) > 1)) && !wizard())
-        not_ported('refusing a wished-for artifact (artifact_exists(), "For a moment, you feel")');
+    {
+        artifact_exists(d.otmp, safe_oname(d.otmp), false, ONAME_NO_FLAGS);
+        yield () => pline(`For a moment, you feel something in your ${
+            makeplural(body_part(HAND))}, but it disappears!`);
+        return 'hands_obj';
+    }
 
     if (d.halfeaten && d.otmp.oclass === O.FOOD_CLASS)
-        not_ported('partly eaten wished-for food (consume_oeaten())');
+    {
+        const nut = obj_nutrition(d.otmp);
+
+        /* do this adjustment before setting up object's weight; skip
+           "partly eaten" for food with 0 nutrition (wraith corpse) or for
+           anything that couldn't take more than one bite (1 nutrition;
+           ought to check for one-bite instead but that's complicated) */
+        if (nut > 1) {
+            d.otmp.oeaten = nut;
+            consume_oeaten(d.otmp, 1);
+        }
+    }
     d.otmp.owt = weight(d.otmp);
     if (d.very && d.otmp.otyp === O.HEAVY_IRON_BALL)
         d.otmp.owt += 160; /* WT_IRON_BALL_INCR */
@@ -3509,7 +3546,7 @@ function xname_flags(obj, cxn_flags) {
     if (!nn && ocl.oc_uses_known && ocl.oc_unique)
         obj.known = 0;
     if (!xn_Blind() && !distantname)
-        observe_object(obj, xn_Hallucination());
+        observe_object(obj);
     if (Role_if(M.PM_CLERIC))
         obj.bknown = 1;
 
@@ -4246,7 +4283,12 @@ function doname_base(obj, doname_flags) {
             bp += ` (${tethered ? "tethered to"
                       : twoweap_primary ? "wielded in"
                         : "weapon in"} ${hand_s})`;
-            /* Sting's warning glow and artifact light are not ported */
+            if (!Blind() && game.warn_obj_cnt && obj === game.uwep
+                && (game.u.uprops[WARN_OF_MON].extrinsic & W_WEP))
+                bp = `${bp.slice(0, -1)}, ${glow_verb(game.warn_obj_cnt, true)} ${
+                    glow_color(obj.oartifact)})`;
+            else if (!Blind() && obj.lamplit && artifact_light(obj))
+                bp = `${bp.slice(0, -1)}, ${arti_light_description(obj)} lit)`;
         }
     }
     if (obj.owornmask & W_SWAPWEP) {

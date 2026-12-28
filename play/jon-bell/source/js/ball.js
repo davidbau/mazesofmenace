@@ -146,10 +146,11 @@ export function move_bc(before, control, ballx, bally, chainx, chainy) {
 
 function bc_glyph_at(x, y) {
     const loc = game.level?.at(x, y);
+    const S_ALTAR_C = 33, AM_MASK = 7;
     const g = loc?.remembered_glyph;
     return g ? { ...g,
         ...(g.cmap > 0 && g.cmap < 12 && { wallSet: g.wallSet ?? wall_glyph_set() }),
-        ...(g.cmap === 33 && { altarAlign: loc.flags & 7 }) } : null;
+        ...(g.cmap === S_ALTAR_C && { altarAlign: loc.flags & AM_MASK }) } : null;
 }
 function bc_set_glyph_at(x, y, g) {
     if (g === undefined) return;   /* never picked up — see above */

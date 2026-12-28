@@ -6,9 +6,10 @@
 // generic timer queue (start_timer() ... relink_timers()) and the egg and
 // figurine timer attachment.
 
+import { stuck_in_wall } from './pray.js';
 import { PLNMSG_OK_DONT_DIE, PLNMSG_ONE_ITEM_HERE } from './const.js';
 import { is_flyer, nolimbs, cantvomit } from './mondata.js';
-import { vobj_at, verbalize, urgent_pline } from './display.js';
+import { vobj_at, verbalize, urgent_pline, You_feel } from './display.js';
 import { inv_weight } from './hack.js';
 import { wake_nearby } from './mon.js';
 import { is_ice } from './dig.js';
@@ -63,8 +64,7 @@ import { set_itimeout, make_confused, make_stunned, make_blinded, make_deaf,
 import {
     Fire_resistance, Stunned, Confusion, Blind, Halluc_resistance, Hallucination, Deaf,
     See_invisible, Invis, HWwalking, EWwalking, Breathless, Protection_from_shape_changers,
-    Acid_resistance, Stone_resistance, Unaware, Displaced, Warn_of_mon
-} from './youprop.js';
+    Acid_resistance, Stone_resistance, Unaware, Displaced, Warn_of_mon, Passes_walls, Poison_resistance } from './youprop.js';
 import { Role_if } from './const.js';
 
 /* C ref: youprop.h -- (H* || E*) for the timeout cases; Blind */
@@ -155,7 +155,7 @@ import { Norep } from './display.js';
 // C ref: timeout.c propertynames[]
 /* used by wizard mode #timeout and #wizintrinsic; order by 'interest'
    for timeout countdown, where most won't occur in normal play */
-const propertynames = [
+export const propertynames = [
     { prop_num: P.INVULNERABLE, prop_name: "invulnerable" },
     { prop_num: P.STONED, prop_name: "petrifying" },
     { prop_num: P.SLIMED, prop_name: "becoming slime" },
@@ -867,8 +867,8 @@ export async function nh_timeout() {
                        uswapwep case is always a no-op because two-weapon
                        combat is only possible with two one-handed weapons
                        or weapon tools, not corpses */
-                    wielding_corpse(game.uwep, null, false);
-                    wielding_corpse(game.uswapwep, null, false);
+                    await wielding_corpse(game.uwep, null, false);
+                    await wielding_corpse(game.uswapwep, null, false);
                 }
                 break;
             case DISPLACED:
@@ -888,7 +888,7 @@ export async function nh_timeout() {
                 }
                 break;
             case DETECT_MONSTERS:
-                see_monsters();
+                await see_monsters();
                 break;
             case PROT_FROM_SHAPE_CHANGERS:
                 /* timed Protection_from_shape_changers is via
@@ -960,9 +960,18 @@ export async function nh_timeout() {
                 await float_down(I_SPECIAL_TO | TIMEOUT, 0);
                 break;
             case PASSES_WALLS:
+                if (!Passes_walls()) {
+                    if (stuck_in_wall())
+                        await You_feel("hemmed in again.");
+                    else
+                        await pline(`You're back to your ${
+                            u.umonnum === u.umonster ? "normal" : "unusual"} self again.`);
+                }
+                break;
             case MAGICAL_BREATHING:
-                /* stuck_in_wall(), region_danger() feedback */
-                throw new Error(`nh_timeout(): timeout of property ${idx} not ported yet`);
+                if (!Breathless() && region_danger())
+                    await You(`cough${Poison_resistance() ? "." : " and spit blood!"}`);
+                break;
             case SICK: {
                 const kptr = find_delayed_killer_to(idx);
                 let m_idx;

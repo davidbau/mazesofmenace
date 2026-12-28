@@ -5,13 +5,18 @@
 // when there's nothing at the hero's spot.  autopick(), query_objlist(),
 // check_here() and the rest of pickup.c are not ported yet.
 
+import { rider_cant_reach } from './steed.js';
+import { tiphat } from './sounds.js';
+import { scatter } from './explode.js';
+import { makemon_msg } from './makemon.js';
 import { ansimpleoname, simpleonames } from './iactions.js';
-import { short_oname } from './objnam.js';
+import { short_oname, makesingular } from './objnam.js';
+import { regex_match } from './posixregex.js';
 import { impossible } from './hack.js';
 import { FUMBLING, TIMEOUT, DRAWBRIDGE_UP, ICE, STONE, IS_POOL, IS_LAVA,
-         IS_FURNITURE, PLNMSG_BACK_ON_GROUND, is_pit } from './const.js';
+         IS_FURNITURE, PLNMSG_BACK_ON_GROUND, is_pit, MAY_HIT, MAY_DESTROY } from './const.js';
 import { db_under_typ, lastseentyp_array } from './display.js';
-import { dfeature_at } from './invent.js';
+import { dfeature_at, useup } from './invent.js';
 import { waterbody_name } from './pager.js';
 import { back_on_ground, unconscious } from './trap.js';
 import { an, doname_with_price_and_cgender } from './objnam.js';
@@ -20,7 +25,7 @@ import { is_pool, is_lava } from './makemon.js';
 import { engr_at, read_engr_at } from './engrave.js';
 import { near_capacity } from './hack.js';
 import { You, Your, You_cant, pline } from './display.js';
-import { rn2, rn2_on_display_rng } from './rng.js';
+import { rn2, rn2_on_display_rng, d } from './rng.js';
 import { check_capacity, nomul } from './hack.js';
 import { flush_screen, obj_to_glyph, menu_glyphinfo, what_mon } from './display.js';
 import { self_lookat } from './pager.js';
@@ -28,7 +33,8 @@ import { digests } from './mondata.js';
 import { CONTAINED_SYM } from './const.js';
 import { look_here, feel_cockatrice } from './invent.js';
 import { M1_NOTAKE, M1_CONCEAL } from './monsters.js';
-import { get_adjacent_loc } from './cmd.js';
+import { get_adjacent_loc, paranoid_ynq, cmdq_add_ec } from './cmd.js';
+import { ParanoidConfirm } from './const.js';
 import { isok, IS_GRAVE, CONFUSION, STUNNED, ECMD_OK, ECMD_TIME, ECMD_CANCEL, GETOBJ_DOWNPLAY,
          ParanoidAutoAll } from './const.js';
 import { W_QUIVER, W_SWAPWEP, W_WEP,
@@ -45,11 +51,11 @@ import { CORPSE, BAG_OF_TRICKS, HORN_OF_PLENTY, WOODEN_FLUTE, MAGIC_FLUTE,
          POT_WATER, TOWEL, GEMSTONE, GLASS, OBJ_DESCR, ARM_HELM, ARM_GLOVES,
          ARM_BOOTS, ARM_SHIELD, ARM_CLOAK, ARM_SHIRT, ARM_SUIT,
          greatest_erosion, Is_mbag, Is_box, SchroedingersBox, carried, is_pick,
-         Is_container, is_pole, is_wet_towel } from './objects.js';
+         Is_container, is_pole, is_wet_towel, GOLD_PIECE } from './objects.js';
 import { cxname_singular } from './objnam.js';
 import { strcmpi, plur } from './hacklib.js';
 import { unbless } from './mkobj.js';
-import { trycall } from './potion.js';
+import { trycall, hliquid } from './potion.js';
 import { useupf, check_for_puzzling_nonmerge, nobj_chain } from './invent.js';
 import { P_BOW, P_CROSSBOW, P_SPEAR, P_DAGGER, P_KNIFE } from './const.js';
 import { t_at } from './trap.js';
@@ -62,7 +68,7 @@ import { the } from './iactions.js';
 import { xname } from './objnam.js';
 import { autokey, AUTOUNLOCK_APPLY_KEY, AUTOUNLOCK_UNTRAP,
          AUTOUNLOCK_FORCE } from './lock.js';
-import { costly_spot, addtobill, stolen_value } from './shk.js';
+import { costly_spot, addtobill, stolen_value, check_unpaid_usage, remote_burglary, pick_pick } from './shk.js';
 import { in_rooms } from './hack.js';
 import { SHOPBASE } from './const.js';
 import { money_cnt } from './u_init.js';
@@ -71,7 +77,7 @@ import { weight, splitobj, obj_extract_self, unsplitobj } from './mkobj.js';
 import { doname, otense } from './objnam.js';
 import { There, newsym, newsym_force } from './display.js';
 import { carrying, merge_choice, addinv, prinv, reset_justpicked,
-         will_feel_cockatrice, def_inv_order, let_to_name,
+         will_feel_cockatrice, inv_order, let_to_name,
          add_menu_heading } from './invent.js';
 import { doname_with_price } from './objnam.js';
 import { def_oc_syms } from './drawing.js';
@@ -105,7 +111,7 @@ import { add_menu_str } from './wintty.js';
 import { tty_putstr, tty_display_nhwindow } from './wintty.js';
 import { PM_CLERIC } from './monsters.js';
 import { observe_object, makeknown } from './o_init.js';
-import { touch_artifact } from './artifact.js';
+import { touch_artifact, sting_done } from './artifact.js';
 import { tty_yn_function, tty_clear_nhwindow } from './wintty.js';
 import { COIN_CLASS, BOULDER, LOADSTONE, SCR_SCARE_MONSTER,
          BAG_OF_HOLDING } from './objects.js';
@@ -287,7 +293,13 @@ export async function pickup(what) /* should be a long */ {
         traverse_how |= AUTOSELECT_SINGLE
                         | ((game.flags.sortpack ?? true) ? INVORDER_SORT : 0);
         if (count) { /* looking for N of something */
-            throw new Error('pickup(): "Pick %d of what?" (n_or_more) not ported yet');
+            n = await query_objlist(`Pick ${count} of what?`, objchain,
+                                    traverse_how, pick_list, PICK_ONE,
+                                    (obj) => obj !== game.uchain /* n_or_more() */
+                                             && obj.quan >= count);
+            /* correct counts, if any given */
+            for (const pick of pick_list)
+                pick.count = count;
         } else {
             n = await query_objlist("Pick up what?", objchain,
                                     (traverse_how | FEEL_COCKATRICE),
@@ -371,7 +383,7 @@ export async function pickup(what) /* should be a long */ {
                             oclasses = [obj.oclass];
                         }
                     } else if (c === '#') {
-                        throw new Error('pickup(): a count (yn_number) not ported yet');
+                        lcount = Math.min(game.yn_number, obj.quan);
                     }
                     /* default: 'y' */
                 }
@@ -595,13 +607,25 @@ export function autopick_testobj(otmp, calc_costly) {
         return false;
 
     /* check for pickup_types (object class numbers) */
-    const pickit = (!otypes || otypes.includes(String.fromCharCode(otmp.oclass)));
+    let pickit = (!otypes || otypes.includes(String.fromCharCode(otmp.oclass)));
 
-    /* check for autopickup exceptions: check_autopickup_exceptions() --
-       none can be configured yet (ga.apelist is always empty) */
-    if (game.apelist)
-        throw new Error('autopick_testobj(): check_autopickup_exceptions() not ported yet');
+    /* check for autopickup exceptions */
+    const ape = check_autopickup_exceptions(otmp);
+    if (ape)
+        pickit = ape.grab;
     return pickit;
+}
+
+// C ref: pickup.c check_autopickup_exceptions()
+function check_autopickup_exceptions(obj) {
+    let ape = game.apelist;
+
+    if (ape) {
+        const objdesc = makesingular(doname(obj));
+        while (ape && !regex_match(objdesc, ape.pattern))
+            ape = ape.next;
+    }
+    return ape;
 }
 
 // C ref: pickup.c autopick()
@@ -747,10 +771,10 @@ function loot_classify(sort_item, obj) {
      * will put lower valued ones before higher valued ones.
      */
     if (!pk_Blind())
-        observe_object(obj, u_prop(HALLUC)); /* xname(obj) does this; we want it sooner */
+        observe_object(obj); /* xname(obj) does this; we want it sooner */
     const seen = !!obj.dknown;
     /* class order */
-    const classorder = (game.flags.sortpack ?? true) ? def_inv_order
+    const classorder = (game.flags.sortpack ?? true) ? inv_order()
                                                      : def_srt_order;
     const p = classorder.indexOf(oclass);
     if (p >= 0)
@@ -889,7 +913,7 @@ function loot_xname(obj) {
      */
     const saveo = { odiluted: obj.odiluted, blessed: obj.blessed,
                     cursed: obj.cursed, spe: obj.spe, owt: obj.owt };
-    const save_oname = obj.oname || null;
+    const save_oname = obj.oextra?.oname;
     const save_debug = game.flags.debug;
     /* suppress "diluted" for potions and "holy/unholy" for water;
        sortloot() will deal with them using other criteria than name */
@@ -908,7 +932,7 @@ function loot_xname(obj) {
         obj.owt = 20; /* weight of a fresh glob (one pudding's worth) */
     /* suppress user-assigned name */
     if (save_oname && !obj.oartifact)
-        obj.oname = null;
+        obj.oextra.oname = null;
     /* avoid wizard mode formatting variations */
     if (save_debug) /* flags.debug */
         game.flags.debug = false;
@@ -939,7 +963,7 @@ function loot_xname(obj) {
                    : "d";
     }
     if (save_oname && !obj.oartifact)
-        obj.oname = save_oname;
+        obj.oextra.oname = save_oname;
 
     return res;
 }
@@ -1209,8 +1233,8 @@ export function find_justpicked(olist) {
  *
  * If ParanoidAutoAll, requires confirmation when 'A' has been picked.
  *
- * olist is the hero's invent chain (FOLLOW() by nobj); BY_NEXTHERE piles
- * are not ported here. pick_list is filled with { item: a_int, count }.
+ * olist is the hero's invent chain (FOLLOW() by nobj) or a floor pile's
+ * array (BY_NEXTHERE). pick_list is filled with { item: a_int, count }.
  */
 export async function query_category(qstr, /* query string */
                                      olist, /* the list to pick from */
@@ -1229,8 +1253,6 @@ export async function query_category(qstr, /* query string */
     pick_list.length = 0;
     if (!olist || (Array.isArray(olist) && !olist.length))
         return 0;
-    if ((qflags & BY_NEXTHERE) !== 0)
-        throw new Error('query_category(): a floor pile (BY_NEXTHERE) not ported yet');
     if ((qflags & UNPAID_TYPES) !== 0 && count_unpaid(olist))
         do_unpaid = true;
     /* caller only passes BILLED_TYPES when there are some used up items
@@ -1289,7 +1311,7 @@ export async function query_category(qstr, /* query string */
     const win = tty_create_nhwindow(NHW_MENU);
     tty_start_menu(win, MENU_BEHAVE_STANDARD);
 
-    const pack = def_inv_order.slice(); /* flags.inv_order */
+    const pack = inv_order().slice();
     if ((qflags & INCLUDE_VENOM) !== 0)
         pack.push(VENOM_CLASS); /* venom is not in inv_order */
 
@@ -1352,7 +1374,7 @@ export async function query_category(qstr, /* query string */
         pi++;
         if (invlet >= 'u'.charCodeAt(0)) {
             impossible("query_category: too many categories");
-            tty_destroy_nhwindow(win); /* goto query_done */
+            await tty_destroy_nhwindow(win); /* goto query_done */
             return 0;
         }
     } while (pi < pack.length);
@@ -1406,7 +1428,29 @@ export async function query_category(qstr, /* query string */
 
     /* handle ParanoidAutoAll by confirming 'A' choice if present */
     if (n > 0 && verify_All) {
-        throw new Error('query_category(): "Really autoselect All?" (ParanoidAutoAll) not ported yet');
+        const idx = pick_list.findIndex(pick => pick.item === 0x41 /* 'A' */);
+        if (idx >= 0) {
+            /* ParanoidAutoAll is set (otherwise verify_All is false);
+               if ParanoidConfirm is also set, require "yes" rather than
+               just "y" to accept (and "no" rather than "n" to decline;
+               accepts "quit" and ESC without converting them to 'n') */
+            const answer = await paranoid_ynq(
+                ParanoidConfirm(),
+                "Really autoselect All?", true);
+            if (answer === 'n' && n > 1) {
+                /* no => remove 'A' from the list */
+                pick_list.splice(idx, 1);
+                --n;
+            } else if (answer === 'n' && (qflags & ALL_TYPES) !== 0) {
+                /* 'A' was the only choice; convert it to 'a' and
+                   then let the next menu offer a choice of all */
+                pick_list[0].item = ALL_TYPES_SELECTED;
+            } else if (answer !== 'y') {
+                /* quit | ESC => cancel, no Auto-select and no 2nd menu */
+                n = 0;
+                pick_list.length = 0;
+            }
+        }
     } else if (n === 1 && !verify_All && pick_list[0].item === 0x41 /* 'A' */) {
         /* without paranoid_confirm:A, choosing 'A' by itself is rejected */
         n = 0;
@@ -1416,7 +1460,7 @@ export async function query_category(qstr, /* query string */
         await pline("No relevant items selected.");
     }
     /* query_done: */
-    tty_destroy_nhwindow(win);
+    await tty_destroy_nhwindow(win);
     if (n < 0) /* closed menu with ESC */
         n = 0; /* callers don't expect -1 */
     return n;
@@ -1427,7 +1471,7 @@ function count_categories(olist, qflags) {
     let ccount = 0;
     const do_worn = (qflags & WORN_TYPES) !== 0;
 
-    for (const pack of def_inv_order) { /* flags.inv_order */
+    for (const pack of inv_order()) {
         let counted_category = false;
         for (const curr of objchain_items(olist)) {
             if (curr.oclass === pack) {
@@ -1522,7 +1566,7 @@ export async function query_objlist(qstr, /* query string */
      * each type so we can group them.  The allow function was
      * called by sortloot() and will be called once per item here.
      */
-    const pack = def_inv_order.slice(); /* flags.inv_order */
+    const pack = inv_order().slice();
     if (qflags & INCLUDE_VENOM)
         pack.push(VENOM_CLASS); /* venom is not in inv_order */
     let first = true;
@@ -1535,7 +1579,7 @@ export async function query_objlist(qstr, /* query string */
                 continue;
             if ((qflags & FEEL_COCKATRICE) && curr.otyp === CORPSE
                 && will_feel_cockatrice(curr, false)) {
-                tty_destroy_nhwindow(win); /* stop the menu and revert */
+                await tty_destroy_nhwindow(win); /* stop the menu and revert */
                 await look_here(0, 0);
                 return 0;
             }
@@ -1582,7 +1626,7 @@ export async function query_objlist(qstr, /* query string */
     tty_end_menu(win, qstr);
     const res = await tty_select_menu(win, how);
     n = res.n;
-    tty_destroy_nhwindow(win);
+    await tty_destroy_nhwindow(win);
 
     if (n > 0) {
         let k = 0;
@@ -1852,7 +1896,17 @@ async function lift_object(obj, /* object to pick up... */
                    if silver/copper ones ever get implemented] */
                && inv_cnt(false) >= invlet_basic
                && !merge_choice(game.invent, obj)) {
-        throw new Error('lift_object(): "Your knapsack cannot accommodate any more items" (nxtobj) not ported yet');
+        /* if there is some gold here (and we haven't already skipped it),
+           we aren't limited by the 52 item limit for it, but caller and
+           "grandcaller" aren't prepared to skip stuff and then pickup
+           just gold, so the best we can do here is vary the message */
+        const rest = (obj.where === 'OBJ_FLOOR')
+            ? game.level.objects.filter(o => o.ox === obj.ox && o.oy === obj.oy)
+            : (obj.ocontainer?.cobj || []);
+        await Your(`knapsack cannot accommodate any more items${
+            rest.slice(rest.indexOf(obj) + 1).some(o => o.otyp === GOLD_PIECE)
+                ? " (except gold)" : ""}.`);
+        result = -1; /* nothing lifted */
     } else {
         result = 1;
         prev_encumbr = near_capacity();
@@ -1914,7 +1968,7 @@ export async function pickup_object(obj,
     /* In case of auto-pickup, where we haven't had a chance
        to look at it yet; affects docall(SCR_SCARE_MONSTER). */
     if (!pk_Blind())
-        observe_object(obj, u_prop(HALLUC));
+        observe_object(obj);
 
     if (obj === game.uchain) { /* do not pick up attached chain */
         return 0;
@@ -2035,7 +2089,7 @@ export async function pick_obj(otmp) {
     const result = await addinv(otmp);
     /* if you're taking a shop item from outside the shop, make shk notice */
     if (rob)
-        throw new Error('pick_obj(): remote_burglary() not ported yet');
+        await remote_burglary(ox, oy);
 
     return result;
 }
@@ -2066,7 +2120,7 @@ async function pickup_prinv(obj, count, verb) {
 }
 
 /* C ref: pickup.c u_safe_from_fatal_corpse() test bits */
-const st_gloves = 0x1, st_corpse = 0x2, st_petrifies = 0x4, st_resists = 0x8;
+export const st_gloves = 0x1, st_corpse = 0x2, st_petrifies = 0x4, st_resists = 0x8;
 export const st_all = (st_gloves | st_corpse | st_petrifies | st_resists);
 
 // C ref: pickup.c u_safe_from_fatal_corpse()
@@ -2098,7 +2152,7 @@ async function fatal_corpse_mistake(obj, remotely) {
 
 // C ref: pickup.c rider_corpse_revival()
 /* attempting to manipulate a Rider's corpse triggers its revival */
-async function rider_corpse_revival(obj, remotely) {
+export async function rider_corpse_revival(obj, remotely) {
     if (!obj || obj.otyp !== CORPSE || !is_rider(mons[obj.corpsenm]))
         return false;
 
@@ -2244,7 +2298,7 @@ async function choose_tip_container_menu() {
     tty_end_menu(win, "Tip which container?");
     const res = await tty_select_menu(win, PICK_ONE);
     n = res.n;
-    tty_destroy_nhwindow(win);
+    await tty_destroy_nhwindow(win);
     /*
      * Deal with quirk of preselected item in pick-one menu:
      * n ==  0 => picked preselected entry, toggling it off;
@@ -2363,7 +2417,7 @@ export async function dotip() {
         await pline(`Some ${spillage} ${vtense(spillage, "spill")} onto the ${surface(u.ux, u.uy)}${buf}.`);
         /* shop usage message comes after the spill message */
         if (cobj.otyp === CAN_OF_GREASE && cobj.spe > 0) {
-            consume_obj_charge(cobj, true);
+            await consume_obj_charge(cobj, true);
         }
         /* something [useless] happened */
         return ECMD_TIME;
@@ -2372,8 +2426,7 @@ export async function dotip() {
     if (cobj.oclass === POTION_CLASS) /* can't pour potions... */
         await pline_The(`${xname(cobj)} ${otense(cobj, "are")} securely sealed.`);
     else if (game.uarmh && cobj === game.uarmh)
-        throw new Error('dotip(): tiphat() not ported yet');
-        /* return tiphat() ? ECMD_TIME : ECMD_OK; */
+        return (await tiphat()) ? ECMD_TIME : ECMD_OK;
     else if (cobj.otyp === STATUE)
         await pline("Nothing interesting happens.");
     else
@@ -2474,7 +2527,31 @@ async function tipcontainer(box) { /* or bag */
                     /* explicitly mention what item is triggering explosion */
                     await urgent_pline(
                    `As ${doname(otmp)} ${otense(otmp, "tumble")} inside, you are blasted by a magical explosion!`);
-                    throw new Error('tipcontainer(): magic bag explosion (do_boh_explosion()) not ported yet');
+
+                    /* keep the bag until it's used up below */
+                    targetbox.in_use = 1;
+                    /* if putting one bag of holding into another, first
+                       blow up the one going in, then (below) blow up the
+                       one it's going into */
+                    if (otmp.otyp === BAG_OF_HOLDING)
+                        await do_boh_explosion(otmp, !srcheld);
+                    /* always delete the item which triggered the explosion */
+                    obfree(otmp, null);
+
+                    /* [assumes targetbox is carried, otherwise shop bill
+                       handling becomes necessary here] */
+                    await do_boh_explosion(targetbox, !dstheld);
+                    if (dstheld)
+                        await useup(targetbox);
+                    else
+                        await useupf(targetbox, targetbox.quan);
+                    targetbox = null; /* it's gone */
+                    nobj = null;
+
+                    await losehp(d(6, 6), "magical explosion", KILLED_BY_AN);
+                    if (maybeshopgoods)
+                        game.iflags.suppress_price--; /* reset */
+                    break; /* stop tipping */
                 } else {
                     add_to_container(targetbox, otmp);
                 }
@@ -2579,7 +2656,7 @@ async function tipcontainer_gettarget(box, cancelled, only_count_targets) {
         tty_end_menu(win, `Where to tip the contents of ${doname(box)}`);
         res = await tty_select_menu(win, PICK_ONE);
         n = res.n;
-        tty_destroy_nhwindow(win);
+        await tty_destroy_nhwindow(win);
     }
 
     otmp = null;
@@ -2676,9 +2753,7 @@ async function tipcontainer_checks(
                 await pline(nothing_seems_to_happen);
             /* check_unpaid wants to see a non-zero charge count */
             box.spe = old_spe;
-            if (box.unpaid && game.u.ushops
-                && !(box.spe <= 0 && objects[box.otyp].oc_charged))
-                throw new Error('tipcontainer_checks(): check_unpaid_usage() not ported yet');
+            await check_unpaid_usage(box, true);
             box.spe = 0; /* empty */
             box.cknown = 1;
         }
@@ -2717,12 +2792,16 @@ async function able_to_loot(x, y, looting) { /* loot vs tip */
 
     if (!can_reach_floor(!!(t && is_pit(t.ttyp)))) {
         if (game.u.usteed && P_SKILL(P_RIDING) < P_BASIC)
-            throw new Error('able_to_loot(): rider_cant_reach() not ported yet');
+            await rider_cant_reach(); /* not skilled enough to reach */
         else
             await cant_reach_floor(x, y, false, true, false);
         return false;
     } else if ((is_pool(x, y) && (looting || !game.u.uinwater)) || is_lava(x, y)) {
-        throw new Error('able_to_loot(): looting in water/lava not ported yet');
+        /* at present, can't loot in water even when Underwater;
+           can tip underwater, but not when over--or stuck in--lava */
+        await You(`cannot ${verb} things that are deep in the ${
+            hliquid(is_lava(x, y) ? "lava" : "water")}.`);
+        return false;
     } else if ((game.youmonst.data.mflags1 & M1_NOLIMBS) === M1_NOLIMBS) {
         await pline(`Without limbs, you cannot ${verb} anything.`);
         return false;
@@ -2775,7 +2854,8 @@ async function do_loot_cont(cobj,
                 && ccount === 1 && u_have_forceable_weapon()) {
                 /* single container, and we could #force it open... */
                 /* note: doforce asks for confirmation */
-                throw new Error('do_loot_cont(): cmdq_add_ec(doforce) not ported yet');
+                cmdq_add_ec("doforce");
+                game.abort_looting = true;
             }
         }
         return res;
@@ -2870,6 +2950,7 @@ async function reverse_loot() {
             /* SetVoice((struct monst *) 0, 0, 80, 0): no voice interface */
             await verbalize("Thank you for your contribution to reduce the debt.");
             freeinv(goldob);
+            await sting_done();
             add_to_container(coffers, goldob);
             coffers.owt = weight(coffers);
             coffers.cknown = 0;
@@ -2878,8 +2959,9 @@ async function reverse_loot() {
                 await boxlock(coffers, boxdummy);
             }
         } else if (game.level.at(x, y).flags !== T_LOOTED
-                   && (mon = makemon(courtmon(), x, y, NO_MM_FLAGS)) != null) {
+                   && (mon = await makemon_msg(courtmon(), x, y, NO_MM_FLAGS)) != null) {
             freeinv(goldob);
+            await sting_done();
             add_to_minv(mon, goldob);
             await pline("The exchequer accepts your contribution.");
             if (!rn2(10))
@@ -2965,7 +3047,7 @@ async function doloot_core() {
                     tty_end_menu(win, "Loot which containers?");
                     const res = await tty_select_menu(win, PICK_ANY);
                     n = res.n;
-                    tty_destroy_nhwindow(win);
+                    await tty_destroy_nhwindow(win);
 
                     if (n > 0) {
                         for (let i = 1; i <= n; i++) {
@@ -3180,7 +3262,7 @@ async function mbag_item_gone(held, item, silent) {
 }
 
 /* C ref: objnam.c Doname2() */
-function Doname2(obj) {
+export function Doname2(obj) {
     const s = doname(obj);
     return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -3247,6 +3329,7 @@ async function in_container(obj) {
             return 0;
         }
         setuwep(null);
+        await sting_done();
         /* This uwep check is obsolete.  It dates to 3.0 and earlier when
          * unwielding Firebrand would be fatal in hell if hero had no other
          * fire resistance.  Life-saving would force it to be re-wielded.
@@ -3274,6 +3357,7 @@ async function in_container(obj) {
     }
 
     freeinv(obj);
+    await sting_done();
 
     if (obj_is_burning(obj)) /* this used to be part of freeinv() */
         /* (void) */ await snuff_lit(obj);
@@ -3307,7 +3391,41 @@ async function in_container(obj) {
             stop_timer(SHRINK_GLOB, obj_to_any(obj));
         }
     } else if (Is_mbag(cont) && mbag_explodes(obj, 0)) {
-        throw new Error('in_container(): magic bag explosion (do_boh_explosion()) not ported yet');
+        livelog_printf(LL_ACHIEVE, `just blew up ${uhis()} bag of holding`);
+        /* explicitly mention what item is triggering the explosion */
+        await urgent_pline(
+            `As you put ${doname(obj)} inside, you are blasted by a magical explosion!`);
+        /* did not actually insert obj yet */
+        if (was_unpaid)
+            await addtobill(obj, false, false, true);
+        /* keep the bag where it is until it's used up below; things
+           landing at the hero's feet can knock it down a hole, and a
+           change of form can drop it if it's wielded */
+        cont.in_use = 1;
+        if (obj.otyp === BAG_OF_HOLDING) /* one bag of holding into another */
+            await do_boh_explosion(obj, obj.where === 'OBJ_FLOOR');
+        obfree(obj, null);
+        /* if carried, shop goods will be flagged 'unpaid' and obfree() will
+           handle bill issues, but if on floor, we need to put them on bill
+           before deleting them (non-shop items will be flagged 'no_charge') */
+        if (floor_container && costly_spot(cont.ox, cont.oy)) {
+            const save_no_charge = cont.no_charge;
+
+            await addtobill(cont, false, false, false);
+            /* addtobill() clears no charge; we need to set it back
+               so that useupf() doesn't double bill */
+            cont.no_charge = save_no_charge;
+        }
+        await do_boh_explosion(cont, floor_container);
+
+        /* the blast may have moved the hero off the bag's spot */
+        if (!floor_container)
+            await useup(cont);
+        else if (cont.where === 'OBJ_FLOOR')
+            await useupf(cont, cont.quan);
+
+        await losehp(d(6, 6), "magical explosion", KILLED_BY_AN);
+        game.current_container = null; /* baggone = TRUE; */
     }
 
     if (game.current_container) {
@@ -3325,7 +3443,6 @@ async function in_container(obj) {
      * update status immediately.
      */
     bot();
-    void was_unpaid;
     return (game.current_container ? 1 : -1);
 }
 
@@ -3384,7 +3501,7 @@ async function out_container(obj) {
         await addtobill(obj, false, false, false);
     }
     if (is_pick(obj) && obj.unpaid)
-        throw new Error('out_container(): pick_pick() not ported yet');
+        await pick_pick(obj); /* shopkeeper feedback */
 
     otmp = await addinv(obj);
     await pickup_prinv(otmp, count, "removing");
@@ -3513,7 +3630,7 @@ async function explain_container_prompt(more_containers) {
         await tty_putstr(win, 0, txt);
     }
     await tty_display_nhwindow(win, false);
-    tty_destroy_nhwindow(win);
+    await tty_destroy_nhwindow(win);
 }
 
 // C ref: pickup.c u_handsy()
@@ -4150,7 +4267,7 @@ async function in_or_out_menu(prompt, obj,
     tty_end_menu(win, prompt);
     const res = await tty_select_menu(win, PICK_ONE);
     n = res.n;
-    tty_destroy_nhwindow(win);
+    await tty_destroy_nhwindow(win);
     if (n > 0) {
         let k = res.selected[0].item;
 
@@ -4167,4 +4284,19 @@ export function age_is_relative(otmp) {
             || otmp.otyp === CANDELABRUM_OF_INVOCATION
             || otmp.otyp === TALLOW_CANDLE || otmp.otyp === WAX_CANDLE
             || otmp.otyp === POT_OIL);
+}
+
+// C ref: pickup.c do_boh_explosion()
+async function do_boh_explosion(boh, on_floor) {
+    boh.in_use = 1; /* in case scatter() leads to bones creation */
+    for (const otmp of (boh.cobj || []).slice()) {
+        if (is_boh_item_gone()) {
+            obj_extract_self(otmp);
+            await mbag_item_gone(!on_floor, otmp, true);
+        } else {
+            otmp.ox = game.u.ux, otmp.oy = game.u.uy;
+            await scatter(game.u.ux, game.u.uy, 4, MAY_HIT | MAY_DESTROY, otmp);
+        }
+    }
+    /* boh is about to be deleted so no need to reset its in_use flag here */
 }

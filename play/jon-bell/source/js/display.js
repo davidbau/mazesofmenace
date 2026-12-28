@@ -18143,7 +18143,8 @@ export async function retouch_object_hero(obj, loseit) {
         await pline(_blast);
     }
     if (touched) {
-        const SILVER = 14, LOW_PM = 0, ag = (ext.material(obj) === SILVER) && (((game.u?.ulycn ?? -1) | 0) >= LOW_PM || !!(game.youmonst?.data && _rt_hates_silver(game.youmonst.data)));
+        const SILVER = 14, LOW_PM = 0;
+        const ag = (ext.material(obj) === SILVER) && (((game.u?.ulycn ?? -1) | 0) >= LOW_PM || !!(game.youmonst?.data && _rt_hates_silver(game.youmonst.data)));
         const bane = _rt_bane_applies_hero(obj.oartifact | 0);
         if (!ag && !bane) return 1;
         await pline(`You can't handle ${_rt_yname(obj)}${obj.owornmask ? ' anymore' : ''}!`);

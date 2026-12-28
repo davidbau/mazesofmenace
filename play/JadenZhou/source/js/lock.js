@@ -16,7 +16,7 @@ import { impossible, is_door_mappear } from './hack.js';
 import { touch_artifact, is_magic_key } from './artifact.js';
 import { game } from './gstate.js';
 import { rn2, rnl } from './rng.js';
-import { pline, newsym, You, You_cant, pline_The, canseemon, verbalize,
+import { same_glyph, pline, newsym, You, You_cant, pline_The, canseemon, verbalize,
          You_hear } from './display.js';
 import { tty_yn_function } from './wintty.js';
 import { get_adjacent_loc } from './cmd.js';
@@ -31,7 +31,7 @@ import { ART_ORB_OF_DETECTION, ART_MASTER_KEY_OF_THIEVERY } from './artilist.js'
 import { is_quest_artifact } from './questpgr.js';
 import { CHEST, carried, greatest_erosion, is_blade, is_pick, Is_box,
          is_weptool } from './objects.js';
-import { D_LOCKED, M_AP_OBJECT } from './const.js';
+import { D_LOCKED, M_AP_OBJECT, A_WIS } from './const.js';
 import { recalc_block_point } from './vision.js';
 import { unblock_point as unblock_point_lk } from './vision.js';
 import { m_at as m_at_lk } from './makemon.js';
@@ -212,8 +212,37 @@ async function picklock() {
        state is adequate (non-cursed for rogues, blessed for others;
        checked when setting up 'xlock') */
     if ((!xl.door ? xl.box.otrapped : (xl.door.doormask & D_TRAPPED) !== 0)
-        && xl.magic_key)
-        throw new Error('picklock(): magic key trap disarming not ported yet');
+        && xl.magic_key) {
+        xl.chance += 20; /* less effort needed next time */
+        if (!xl.door) {
+            if (!xl.box.tknown)
+                await You("find a trap!");
+            xl.box.tknown = 1;
+        }
+        if (await tty_yn_function("Do you want to try to disarm it?",
+                                  "yn", 'n') === 'y') {
+            let what, alreadyunlocked;
+
+            /* disarming while using magic key always succeeds */
+            if (xl.door) {
+                xl.door.doormask &= ~D_TRAPPED;
+                what = "door";
+                alreadyunlocked = !(xl.door.doormask & D_LOCKED);
+            } else {
+                xl.box.otrapped = 0;
+                xl.box.tknown = 1; /* known not trapped */
+                what = (xl.box.otyp === CHEST) ? "chest" : "box";
+                alreadyunlocked = !xl.box.olocked;
+            }
+            await You(`succeed in disarming the trap.  The ${
+                what} is still ${alreadyunlocked ? "un" : ""}locked.`);
+            exercise(A_WIS, true);
+        } else {
+            await You(`stop ${lock_action()}.`);
+            exercise(A_WIS, false);
+        }
+        return (xl.usedtime = 0);
+    }
 
     if (!xl.door) {
         await You(`succeed in ${lock_action()}.`);
@@ -578,18 +607,8 @@ function lk_objects_at(x, y) {
     return level_objects_at(x, y);
 }
 
-/* lev->glyph comparison for the remembered-glyph objects JS keeps */
-function same_glyph(a, b) {
-    if (!a || !b)
-        return a === b;
-    return a.ch === b.ch && a.color === b.color && !!a.decgfx === !!b.decgfx
-        && a.cmap === b.cmap && a.otyp === b.otyp && a.mndx === b.mndx
-        && a.corpsenm === b.corpsenm && !!a.trap === !!b.trap
-        && a.kind === b.kind;
-}
-
 /* C ref: hack.h ynq() */
-async function ynq(query) {
+export async function ynq(query) {
     let c = await tty_yn_function(query, "ynq", 'q');
     if (typeof c === 'number')
         c = String.fromCharCode(c);
@@ -656,7 +675,7 @@ export function autokey(opening) {
 }
 
 // C ref: lock.c stumble_on_door_mimic()
-async function stumble_on_door_mimic(x, y) {
+export async function stumble_on_door_mimic(x, y) {
     const mtmp = m_at(x, y);
 
     if (mtmp && is_door_mappear(mtmp) && !Protection_from_shape_changers()) {
@@ -1050,7 +1069,7 @@ export async function breakchestlock(box, destroyit) {
         const hide_contents = box.cobj;
 
         box.cobj = null;
-        costly_alteration(box, COST_BRKLCK);
+        await costly_alteration(box, COST_BRKLCK);
         box.cobj = hide_contents;
         box.olocked = 0;
         box.obroken = 1;

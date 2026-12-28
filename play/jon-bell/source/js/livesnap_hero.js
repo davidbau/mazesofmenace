@@ -64,8 +64,8 @@ const levelTransition = {
     enc: mask => ({ mechanism: mechanism.enc(mask), ...transitionFlags.enc(mask) }),
     dec: wire => (typeof wire.mechanism === 'string' && mechanism.dec(wire.mechanism)) | transitionFlags.dec(wire),
 };
-const HERO_TRAP_KINDS = C.choicePairs([["none", 0], ["bear trap", 1], ["pit", 2], ["web", 3],
-    ["lava", 4], ["embedded in floor", 5], ["buried ball", 6]], 0);
+const HERO_TRAP_KINDS = C.choice(["none", "bear trap", "pit", "web",
+    "lava", "embedded in floor", "buried ball"]);
 const heroTrap = {
     enc: u => ({ kind: u.utrap ? HERO_TRAP_KINDS.enc(u.utraptype | 0) : 'none', remainingTurns: u.utrap ?? 0 }),
     dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = HERO_TRAP_KINDS.toValue.get(wire.kind) ?? 0; },
@@ -91,8 +91,7 @@ const spells = {
 };
 /** u.uachieved[]: a negative entry is a rank title earned while female. */
 const achievementKey = C.vocabulary.achievement;
-const ACH_RNK1 = 23, ACH_RNK8 = 30;
-const ACH_ATTAINED_RANK_2 = ACH_RNK1, ACH_ATTAINED_RANK_9 = ACH_RNK8;
+const ACH_ATTAINED_RANK_2 = 23, ACH_ATTAINED_RANK_9 = 30;
 const achievements = {
     enc: list => (list ?? []).filter(Boolean).map(code => {
         const rank = Math.abs(code) >= ACH_ATTAINED_RANK_2 && Math.abs(code) <= ACH_ATTAINED_RANK_9;
@@ -183,12 +182,12 @@ export const HERO = [
             nutrition: ["uhunger", C.int],
             category: ["uhs", HUNGER],
         })],
-        alignment: ["u", C.recordOf(C.int, {
-            type: ["ualign.type", C.vocabulary.alignment],
-            record: "ualign.record",
-            abuse: "ualign.abuse",
-            baseOriginal: ["ualignbase.1", C.vocabulary.alignment],
-            baseCurrent: ["ualignbase.0", C.vocabulary.alignment],
+        alignment: ["", C.recordOf(C.int, {
+            type: ["u.ualign.type", C.vocabulary.alignment],
+            record: "u.ualign.record",
+            abuse: "u.ualign.abuse",
+            baseOriginal: ["u.ualignbase.1", C.vocabulary.alignment],
+            baseCurrent: ["u.ualignbase.0", C.vocabulary.alignment],
         })],
         luck: ["u", C.recordOf(C.int, { base: "uluck", carriedBonus: "moreluck" })],
         combatBonuses: ["u", C.recordOf(C.int, {

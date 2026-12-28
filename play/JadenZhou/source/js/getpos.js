@@ -8,7 +8,9 @@
 // spots with tmp_at()), '#', '@', 'm'/'M' &c gathering, the menu and
 // filter toggles, and the dungeon-feature symbol search.
 
-import { same_glyph } from './display.js';
+import { ATR_NONE, NO_COLOR } from './terminal.js';
+import { an } from './objnam.js';
+import { same_glyph, You } from './display.js';
 import { cmdq_pop } from './cmdq.js';
 import { is_cmap_drawbridge } from './pager.js';
 import { game } from './gstate.js';
@@ -16,8 +18,8 @@ import { pline, newsym, newsym_force, flush_screen, glyph_at, glyph_kind,
          back_to_glyph } from './display.js';
 import { invocation_pos } from './mklev.js';
 import { t_at } from './trap.js';
-import { VIBRATING_SQUARE } from './const.js';
-import { tty_putstr, tty_clear_nhwindow, custompline } from './wintty.js';
+import { VIBRATING_SQUARE, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, PICK_ONE, IS_DOOR } from './const.js';
+import { tty_putstr, tty_clear_nhwindow, custompline, tty_start_menu, tty_add_menu, tty_end_menu, tty_select_menu } from './wintty.js';
 import { visctrl, sgn } from './hacklib.js';
 import { handle_tip, is_valid_travelpt } from './hack.js';
 import { movecmd_mode, MV_WALK, MV_RUSH, MV_RUN, cmd_from_func,
@@ -273,7 +275,13 @@ export async function gather_locs_interesting(x, y, gloc) {
     if (filter === GFILTER_VIEW && !cansee(x, y))
         return false;
     if (filter === GFILTER_AREA)
-        throw new Error('gather_locs_interesting(): GFILTER_AREA not ported yet');
+{
+        const same_area = (x, y) => game.gloc_filter_map?.has(x * ROWNO + y);
+
+        if (!same_area(x, y) && !same_area(x - 1, y) && !same_area(x, y - 1)
+            && !same_area(x + 1, y) && !same_area(x, y + 1))
+            return false;
+    }
 
     const glyph = glyph_at(x, y);
     const sym = gloc_cmap_sym(glyph);
@@ -344,21 +352,87 @@ async function gather_locs(gloc) {
      */
     const arr = [];
 
-    /* gloc_filter_init(): only GFILTER_AREA needs setting up */
+    gloc_filter_init();
     for (let x = 1; x < COLNO; x++)
         for (let y = 0; y < ROWNO; y++)
             if (u_at(x, y) || await gather_locs_interesting(x, y, gloc))
                 arr.push({ x, y });
     arr.sort(cmp_coord_distu); /* qsort() */
-    /* gloc_filter_done() */
+    game.gloc_filter_map = null; /* gloc_filter_done() */
     return arr;
+}
+
+// C ref: getpos.c gloc_filter_classify_glyph()
+function gloc_filter_classify_glyph(glyph) {
+    const c = gloc_cmap_sym(glyph);
+
+    if (c === null)
+        return 0;
+    if (is_cmap_room(c) || (c >= 25 && c <= 37)) /* is_cmap_furniture(): S_upstair..S_fountain */
+        return 1;
+    else if (is_cmap_wall(c) || c === S_tree)
+        return 2;
+    else if (is_cmap_corr(c))
+        return 3;
+    else if (is_cmap_water(c))
+        return 4;
+    else if (is_cmap_lava(c))
+        return 5;
+    return 0;
+}
+
+// C ref: getpos.c gloc_filter_init(), gloc_filter_floodfill()
+/* whatis_filter:area -- game.gloc_filter_map is the set of spots joined to
+   the hero's by terrain of the same sort */
+function gloc_filter_init() {
+    const u = game.u;
+    let x = u.ux, y = u.uy;
+
+    if (game.iflags.getloc_filter !== GFILTER_AREA)
+        return;
+    const map = game.gloc_filter_map = new Set();
+    /* special case: if we're in a doorway, try to figure out which
+       direction we're moving, and use that side of the doorway */
+    if (IS_DOOR(game.level.at(x, y).typ)) {
+        if (!(u.dx || u.dy) || !isok(x + u.dx, y + u.dy))
+            return;
+        x += u.dx, y += u.dy;
+    }
+    const kind_at = (x, y) => gloc_filter_classify_glyph(back_to_glyph(x, y));
+    const kind = kind_at(x, y), todo = [[x, y]];
+    while (todo.length) {
+        [x, y] = todo.pop();
+        map.add(x * ROWNO + y);
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]])
+            if (isok(nx, ny) && !map.has(nx * ROWNO + ny)
+                && game.level.at(nx, ny).seenv && kind_at(nx, ny) === kind)
+                todo.push([nx, ny]);
+    }
+}
+
+// C ref: getpos.c getpos_toggle_hilite_state() -- the '$' key
+async function getpos_toggle_hilite_state() {
+    const st = gp();
+
+    if (st.hilite_state === HiliteGoodposSymbol)
+        await st.hilitefunc(false); /* currently on, finish: tmp_at(DISP_END) */
+    st.hilite_state = (st.hilite_state + 1)
+                      % (game.iflags?.bgcolors !== false ? 3 : 2);
+    /* resetting the callback functions to their current values will draw
+       valid-spots with background color if that is the new state and turn
+       off that color if it was the previous state */
+    await getpos_sethilite(st.hilitefunc, st.getvalid);
+    if (st.hilite_state === HiliteGoodposSymbol)
+        await st.hilitefunc(true); /* now on, begin */
 }
 
 // C ref: getpos.c getpos_refresh()
 async function getpos_refresh() {
     const st = gp();
-    if (st.hilitefunc && st.hilite_state === HiliteGoodposSymbol)
-        throw new Error('getpos_refresh(): ending the goodpos highlight not ported yet');
+    if (st.hilitefunc && st.hilite_state === HiliteGoodposSymbol) {
+        await st.hilitefunc(false); /* tmp_at(DISP_END) */
+        st.hilite_state = st.defaultHiliteState;
+    }
 
     await docrt_flags(docrtRefresh);
 
@@ -548,6 +622,22 @@ export async function getpos(ccp, force, goal) {
     let cx, cy;
     let msg_given = true; /* clear message window by default */
     let show_goal_msg = false;
+
+    /* if we have a queued direction, return the adjacent spot in that
+       direction */
+    if (!game.in_doagain) {
+        const cq = cmdq_pop();
+        if (cq) {
+            if (cq.typ === 'dir' && !cq.dirz) {
+                ccp.x = u.ux + cq.dirx;
+                ccp.y = u.uy + cq.diry;
+            } else {
+                game.cmdq = []; /* cmdq_clear(CQ_CANNED) */
+                result = -1;
+            }
+            return result;
+        }
+    }
     const udx = u.dx, udy = u.dy, udz = u.dz;
     let dx, dy;
     let rushrun = false;
@@ -712,26 +802,30 @@ export async function getpos(ccp, force, goal) {
             const gtmp = gcp, /* 0..7 */
                 gloc = gtmp >> 1; /* 0..3 */
 
-            if (game.iflags.getloc_usemenu)
-                throw new Error('getpos(): getpos_menu() not ported yet');
-
-            if (!garr[gloc]) {
-                garr[gloc] = await gather_locs(gloc);
-                gcount[gloc] = garr[gloc].length;
-                gidx[gloc] = 0; /* garr[][0] is hero's spot */
+            if (game.iflags.getloc_usemenu) {
+                const tmpcrd = { x: cx, y: cy };
+                await getpos_menu(tmpcrd, gloc);
+                cx = tmpcrd.x;
+                cy = tmpcrd.y;
+            } else {
+                if (!garr[gloc]) {
+                    garr[gloc] = await gather_locs(gloc);
+                    gcount[gloc] = garr[gloc].length;
+                    gidx[gloc] = 0; /* garr[][0] is hero's spot */
+                }
+                if (!(gtmp & 1)) { /* c=='m' || c=='o' || c=='d' || c=='x') */
+                    gidx[gloc] = (gidx[gloc] + 1) % gcount[gloc];
+                } else { /* c=='M' || c=='O' || c=='D' || c=='X') */
+                    if (--gidx[gloc] < 0)
+                        gidx[gloc] = gcount[gloc] - 1;
+                }
+                cx = garr[gloc][gidx[gloc]].x;
+                cy = garr[gloc][gidx[gloc]].y;
             }
-            if (!(gtmp & 1)) { /* c=='m' || c=='o' || c=='d' || c=='x') */
-                gidx[gloc] = (gidx[gloc] + 1) % gcount[gloc];
-            } else { /* c=='M' || c=='O' || c=='D' || c=='X') */
-                if (--gidx[gloc] < 0)
-                    gidx[gloc] = gcount[gloc] - 1;
-            }
-            cx = garr[gloc][gidx[gloc]].x;
-            cy = garr[gloc][gidx[gloc]].y;
             /* goto nxtc */
         } else if (c === 0x24) { /* gc.Cmd.spkeys[NHKF_GETPOS_SHOWVALID] '$' */
             if (gp().hilitefunc)
-                throw new Error('getpos(): getpos_toggle_hilite_state() not ported yet');
+                await getpos_toggle_hilite_state();
             show_goal_msg = true; /* we're still targeting */
             /* goto nxtc */
         } else {
@@ -866,4 +960,40 @@ export async function getpos(ccp, force, goal) {
     await getpos_sethilite(null, null);
     u.dx = udx; u.dy = udy; u.dz = udz;
     return result;
+}
+
+// C ref: getpos.c getpos_menu()
+export async function getpos_menu(ccp, gloc) {
+    const iflags = game.iflags;
+    const filter = iflags.getloc_filter || GFILTER_NONE;
+    const garr = await gather_locs(gloc);
+
+    if (garr.length < 2) { /* gather_locs() always includes the hero */
+        await You(`cannot ${filter === GFILTER_VIEW ? "see" : "detect"} ${gloc_descr[gloc][0]}.`);
+        return false;
+    }
+
+    const tmpwin = tty_create_nhwindow(NHW_MENU);
+    tty_start_menu(tmpwin, MENU_BEHAVE_STANDARD);
+
+    /* gather_locs returns array[0] == you. skip it. */
+    for (let i = 1; i < garr.length; i++) {
+        const { found, firstmatch } = do_screen_description(garr[i], true, 0);
+        if (found) {
+            const tmpbuf = coord_desc(garr[i].x, garr[i].y, iflags.getpos_coords);
+            tty_add_menu(tmpwin, null, i + 1, 0, 0, ATR_NONE, NO_COLOR,
+                         `${firstmatch}${tmpbuf ? " " : ""}${tmpbuf}`,
+                         MENU_ITEMFLAGS_NONE);
+        }
+    }
+
+    tty_end_menu(tmpwin, `Pick ${an(gloc_descr[gloc][1])}${gloc_filtertxt[filter]}${
+        iflags.getloc_travelmode ? " for travel destination" : ""}`);
+    const { n, selected } = await tty_select_menu(tmpwin, PICK_ONE);
+    await tty_destroy_nhwindow(tmpwin);
+    if (n > 0) {
+        ccp.x = garr[selected[0].item - 1].x;
+        ccp.y = garr[selected[0].item - 1].y;
+    }
+    return n > 0;
 }

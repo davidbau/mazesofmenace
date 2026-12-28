@@ -3,9 +3,15 @@
 // C ref: muse.c.  Paths that aren't ported yet throw a 'not ported yet'
 // error instead of skipping their rolls.
 
-import { DEADMONSTER, minv } from './mon.js';
+import { awaken_soldiers } from './music.js';
+import * as O from './objects.js';
+import { lightdamage, drop_boulder_on_monster, drop_boulder_on_player } from './read.js';
+import { explode } from './explode.js';
+import { begin_burn } from './timeout.js';
+import { CLR_GREEN, CLR_BRIGHT_GREEN } from './terminal.js';
+import { DEADMONSTER, minv, wakeup } from './mon.js';
 import { helpless } from './monmove.js';
-import { stairway_at, verbalize, You_hear } from './display.js';
+import { stairway_at, verbalize, You_hear, You } from './display.js';
 import { game } from './gstate.js';
 import { worm_move } from './worm.js';
 import { rn2, rnd, rn1, d } from './rng.js';
@@ -14,7 +20,7 @@ import { cansee, couldsee } from './vision.js';
 import {
     pline, urgent_pline, pline_The, canseemon, canspotmon, map_invisible
 } from './display.js';
-import { Monnam } from './do_name.js';
+import { Monnam, hcolor } from './do_name.js';
 import { an, xname, doname, singular } from './objnam.js';
 import { simpleonames } from './iactions.js';
 import { observe_object, discover_object, objdescr_is,
@@ -31,10 +37,10 @@ import { find_mac, Dragon_mail_to_pm, Dragon_scales_to_pm,
 import { resists_magm, is_animal, mindless, nohands, verysmall, throws_rocks,
          likes_gems, noncorporeal, amorphous, unsolid, is_mercenary, acidic,
          is_unicorn, touch_petrifies, resists_ston, resists_acid, slimeproof,
-         attacktype, can_blow } from './mondata.js';
+         attacktype, can_blow, is_undead } from './mondata.js';
 import { hit, miss, exclam, buzz, dobuzz, bhito,
-         find_drawbridge, resist_async } from './zap.js';
-import { TELL } from './const.js';
+         find_drawbridge, resist_async, unturn_you, unturn_dead, zhitm } from './zap.js';
+import { TELL, BLINDED, TIMEOUT, IS_OBSTRUCTED, IS_AIR, EXPL_FIERY, NOTELL } from './const.js';
 import { attacktype_fordmg } from './mondata.js';
 import { AT_BREA as AT_BREA_US, AD_FIRE as AD_FIRE_US } from './monsters.js';
 import { FIRE_TRAP as FIRE_TRAP_US } from './const.js';
@@ -61,7 +67,7 @@ import { splitobj, bcsign, obj_extract_self, add_to_container, weight,
          place_object } from './mkobj.js';
 import { extract_from_minvent, mpickobj, remove_worn_item } from './steal.js';
 import { obfree, freeinv, carrying } from './invent.js';
-import { trycall } from './potion.js';
+import { trycall, make_blinded } from './potion.js';
 import { m_useup } from './mthrowu.js';
 import { healmon, mongone, monkilled, mondead, xkilled, maybe_unhide_at,
          newcham } from './mon.js';
@@ -71,7 +77,7 @@ import { enexto, rloc, tele_restrict, noteleport_level,
 import { mintrap, maketrap, seetrap, locomotion, trapname,
          Trap_Killed_Mon } from './trap.js';
 import { makemon, place_monster, rndmonst, is_pool, is_lava,
-         grow_up, nonliving, makemon_flush_msg } from './makemon.js';
+         grow_up, nonliving, makemon_flush_msg, closed_door } from './makemon.js';
 import { mon_set_minvis, mon_adjust_speed, which_armor } from './worn.js';
 import { mon_learns_traps, poly_when_stoned, Resists_Elem, is_bat,
          mon_hates_silver, is_flyer, is_human, is_elf, is_dwarf, is_gnome,
@@ -110,7 +116,7 @@ import { ARTICLE_A, SUPPRESS_INVISIBLE, SUPPRESS_SADDLE, SUPPRESS_IT,
 import { AMULET_OF_YENDOR, BELL_OF_OPENING, CANDELABRUM_OF_INVOCATION,
          SPE_BOOK_OF_THE_DEAD} from './objects.js';
 import { ART_ORB_OF_DETECTION } from './artilist.js';
-import { arti_reflects } from './artifact.js';
+import { arti_reflects, sting_done } from './artifact.js';
 import { Can_rise_up, ceiling } from './dungeon.js';
 import { is_drawbridge_wall, destroy_drawbridge } from './dbridge.js';
 import { flooreffects } from './do.js';
@@ -381,7 +387,7 @@ export async function munslime(mon, by_you) {
     if (!mon.mcan && !mon.mspec_used
         && attacktype_fordmg(mptr, AT_BREA_US, AD_FIRE_US)) {
         /* odummy = cg.zeroobj; otyp == STRANGE_OBJECT */
-        throw new Error('munslime(): muse_unslime() (fire breath) not ported yet');
+        return await muse_unslime(mon, { otyp: 0 }, null, by_you);
     }
 
     /* same MUSE criteria as use_defensive() */
@@ -390,7 +396,7 @@ export async function munslime(mon, by_you) {
 
         for (const obj of minv(mon)) /* C: mon->minvent, newest first */
             if (cures_sliming(mon, obj))
-                throw new Error('munslime(): muse_unslime() (item) not ported yet');
+                return await muse_unslime(mon, obj, null, by_you);
 
         if (((t = t_at(mon.mx, mon.my)) == null || t.ttyp !== FIRE_TRAP_US)
             && mptr.mmove && !mon.mtrapped) {
@@ -420,7 +426,7 @@ export async function munslime(mon, by_you) {
             }
         }
         if (t && t.ttyp === FIRE_TRAP_US)
-            throw new Error('munslime(): muse_unslime() (fire trap) not ported yet');
+            return await muse_unslime(mon, { otyp: -1 }, t, by_you);
 
     } /* MUSE */
 
@@ -892,7 +898,8 @@ export async function use_defensive(mtmp) {
             /* Soundeffect(se_bugle_playing_reveille, 100) */
             await You_hear("a bugle playing reveille!");
         }
-        throw new Error('use_defensive(): awaken_soldiers() not ported yet');
+        await awaken_soldiers(mtmp);
+        return 2;
     case MUSE_WAN_TELEPORTATION_SELF:
         if (!otmp)
             throw new Error(MissingDefensiveItem("wand of teleportation"));
@@ -2034,6 +2041,7 @@ export async function use_misc(mtmp) {
             }
             await remove_worn_item(obj, false);
             freeinv(obj);
+            await sting_done();
             switch (where_to) {
             case 1: /* onto floor beneath mon */
                 await pline_mon(mtmp, `${Monnam(mtmp)} yanks ${the_weapon} from your ${
@@ -2227,7 +2235,7 @@ async function mplayhorn(mtmp, otmp, self) {
                                               ? "nearby" : "in the distance"}.`);
         unknow_object(otmp); /* hero loses info when unseen obj is used */
     } else if (self) {
-        observe_object(otmp, Hallucination());
+        observe_object(otmp);
         objnamp = xname(otmp);
         if (objnamp.length >= QBUFSZ)
             objnamp = simpleonames(otmp);
@@ -2236,7 +2244,7 @@ async function mplayhorn(mtmp, otmp, self) {
         await pline(`${monverbself(mtmp, Monnam(mtmp), "play", objbuf)}!`);
         makeknown(otmp.otyp); /* (wands handle this slightly differently) */
     } else {
-        observe_object(otmp, Hallucination());
+        observe_object(otmp);
         objnamp = xname(otmp);
         if (objnamp.length >= QBUFSZ)
             objnamp = simpleonames(otmp);
@@ -2257,7 +2265,7 @@ async function mreadmsg(mtmp, otmp) {
     if (!vismon && Deaf())
         return; /* no feedback */
 
-    observe_object(otmp, Hallucination()); /* seeing/hearing scroll read
+    observe_object(otmp); /* seeing/hearing scroll read
                                                reveals its label */
     const onambuf = singular(otmp, vismon ? doname : ansimpleoname);
 
@@ -2306,7 +2314,7 @@ async function mreadmsg(mtmp, otmp) {
 // C ref: muse.c mquaffmsg()
 async function mquaffmsg(mtmp, otmp) {
     if (canseemon(mtmp)) {
-        observe_object(otmp, Hallucination());
+        observe_object(otmp);
 
         await pline_mon(mtmp, `${Monnam(mtmp)} drinks ${singular(otmp, doname)}!`);
     } else if (!Deaf()) {
@@ -2485,10 +2493,31 @@ async function mbhitm(mtmp, otmp) {
         await cancel_monst(mtmp, otmp, false, true, false);
         break;
     case WAN_UNDEAD_TURNING:
-        if (hits_you)
-            throw new Error('mbhitm(): unturn_you() not ported yet');
-        else
-            throw new Error('mbhitm(): unturn_dead() not ported yet');
+        if (hits_you) {
+            await unturn_you();
+            learnit = game.zap_oseen;
+        } else {
+            let wake = false;
+
+            if (await unturn_dead(mtmp)) /* affects mtmp's invent, not mtmp */
+                wake = true;
+            if (is_undead(mtmp.data) || is_vampshifter(mtmp)) {
+                wake = reveal_invis = true;
+                /* if resist() happens to be fatal, make_corpse() will set
+                   obj.bypass on the new corpse so that mbhito() will skip
+                   it instead of reviving it */
+                game.context.bypasses = true;
+                await resist_async(mtmp, WAND_CLASS, rnd(8), NOTELL);
+            }
+            if (wake) {
+                if (!(mtmp.mhp < 1))
+                    await wakeup(mtmp, false);
+                learnit = game.zap_oseen;
+            }
+        }
+        if (learnit)
+            makeknown(WAN_UNDEAD_TURNING);
+        break;
     default:
         break;
     }
@@ -2681,9 +2710,22 @@ export async function use_offensive(mtmp) {
             mtmp.mwandexp = true;
         return 2;
     case MUSE_SCR_EARTH:
-        throw new Error('use_offensive(): scroll of earth not ported yet');
+        return await muse_scroll_of_earth(mtmp, otmp, oseen);
     case MUSE_CAMERA:
-        throw new Error('use_offensive(): expensive camera not ported yet');
+        if (Hallucination())
+            await verbalize("Say cheese!");
+        else if (!Blind())
+            await pline(`${Monnam(mtmp)} takes a picture of you with ${an(xname(otmp))}!`);
+        game.m_using = true;
+        if (!Blind() && !resists_blnd(game.youmonst)) {
+            await You("are blinded by the flash of light!");
+            await make_blinded((game.u.uprops[BLINDED].intrinsic & TIMEOUT)
+                               + rnd(1 + 50), false);
+        }
+        await lightdamage(otmp, true, 5);
+        game.m_using = false;
+        otmp.spe--;
+        return 1;
     case MUSE_POT_PARALYSIS:
     case MUSE_POT_BLINDNESS:
     case MUSE_POT_CONFUSION:
@@ -2695,7 +2737,7 @@ export async function use_offensive(mtmp) {
          * are not objects.  Also set dknown in mthrowu.c.
          */
         if (cansee(mtmp.mx, mtmp.my)) {
-            observe_object(otmp, Hallucination());
+            observe_object(otmp);
             await pline_mon(mtmp, `${Monnam(mtmp)} hurls ${singular(otmp, doname)}!`);
         }
         await m_throw(mtmp, mtmp.mx, mtmp.my, sgn(mtmp.mux - mtmp.mx),
@@ -2722,4 +2764,172 @@ export async function mcureblindness(mon, verbos) {
         if (verbos && haseyes(mon.data))
             await pline_mon(mon, `${Monnam(mon)} can see again.`);
     }
+}
+
+// C ref: muse.c use_offensive(), case MUSE_SCR_EARTH
+async function muse_scroll_of_earth(mtmp, otmp, oseen) {
+    const u = game.u;
+    /* don't use monster fields after killing it */
+    const confused = !!mtmp.mconf, mmx = mtmp.mx, mmy = mtmp.my;
+    const is_cursed = !!otmp.cursed, is_blessed = !!otmp.blessed;
+
+    await mreadmsg(mtmp, otmp);
+    /* Identify the scroll */
+    if (canspotmon(mtmp)) {
+        await pline_The(`${ceiling(mmx, mmy)} rumbles ${
+            is_blessed ? "around" : "above"} ${mon_nam(mtmp)}!`);
+        if (oseen)
+            makeknown(otmp.otyp);
+    } else if (cansee(mmx, mmy)) {
+        await pline_The(`${ceiling(mmx, mmy)} rumbles in the middle of nowhere!`);
+        if (mtmp.minvis)
+            map_invisible(mmx, mmy);
+        if (oseen)
+            makeknown(otmp.otyp);
+    }
+
+    /* could be fatal to monster, so use up the scroll before
+       there's a chance that monster's inventory will be dropped */
+    m_useup(mtmp, otmp);
+
+    /* Loop through the surrounding squares */
+    for (let x = mmx - 1; x <= mmx + 1; x++)
+        for (let y = mmy - 1; y <= mmy + 1; y++) {
+            /* Is this a suitable spot? */
+            if (isok(x, y) && !closed_door(x, y)
+                && !IS_OBSTRUCTED(game.level.at(x, y).typ)
+                && !IS_AIR(game.level.at(x, y).typ)
+                && ((x === mmx && y === mmy) ? !is_blessed : !is_cursed)
+                && (x !== u.ux || y !== u.uy))
+                await drop_boulder_on_monster(x, y, confused, false);
+        }
+    /* Attack the player */
+    if (distmin(mmx, mmy, u.ux, u.uy) === 1 && !is_cursed)
+        await drop_boulder_on_player(confused, !is_cursed, false, true);
+
+    return (mtmp.mhp < 1) ? 1 : 2;
+}
+
+// C ref: muse.c muse_unslime()
+/* monster burns away green slime; otyp 0 is its own fire breath, a trap a
+   fire trap; by_you: if mon kills itself, hero gets credit/blame */
+async function muse_unslime(mon, obj, trap, by_you) {
+    const otyp = obj.otyp;
+    let dmg = 0, vis = canseemon(mon), res = true;
+
+    if (vis)
+        await pline_mon(mon, `${Monnam(mon)} starts turning ${
+            green_mon(mon) ? "into ooze" : hcolor("green")}.`);
+    /* -4 => sliming, causes quiet loss of enhanced speed */
+    await mon_adjust_speed(mon, -4, null);
+
+    if (trap) {
+        const Mnam = vis ? Monnam(mon) : "";
+
+        if (mon.mx === trap.tx && mon.my === trap.ty) {
+            if (vis)
+                await pline(`${Mnam} triggers ${trap.tseen ? "the" : "a"} fire trap!`);
+        } else {
+            const ox = mon.mx, oy = mon.my;
+
+            remove_monster(mon);
+            newsym(ox, oy);
+            place_monster(mon, trap.tx, trap.ty);
+            newsym(mon.mx, mon.my);
+            if (vis)
+                await pline(`${Mnam} ${vtense("it", locomotion(mon.data, "move"))} ${
+                    is_floater(mon.data) ? "over" : "onto"} ${
+                    trap.tseen ? "the" : "a"} fire trap!`);
+        }
+        await mintrap(mon, FORCETRAP);
+    } else if (otyp === 0) {
+        /* monster is using fire breath on self */
+        if (vis)
+            await pline_mon(mon, `${monverbself(mon, Monnam(mon), "breath", "fire on")}.`);
+        if (!rn2(3))
+            mon.mspec_used = rn1(10, 5);
+        /* -21 => monster's fire breath; 1 => # of damage dice */
+        dmg = await zhitm(mon, by_you ? 21 : -21, 1, {});
+    } else if (otyp === O.SCR_FIRE) {
+        await mreadmsg(mon, obj);
+        if (mon.mconf) {
+            if (cansee(mon.mx, mon.my))
+                await pline("Oh, what a pretty fire!");
+            if (vis)
+                await trycall(obj);
+            m_useup(mon, obj); /* after trycall() */
+            vis = false;       /* skip makeknown() below */
+            res = false;       /* failed to cure sliming */
+        } else {
+            dmg = Math.trunc((2 * (rn1(3, 3) + 2 * bcsign(obj)) + 1) / 3);
+            m_useup(mon, obj); /* before explode() */
+            /* -11 => monster's fireball */
+            await explode(mon.mx, mon.my, -11, dmg, O.SCROLL_CLASS,
+                          /* by_you: override -11 for mon but not others */
+                          by_you ? -EXPL_FIERY : EXPL_FIERY);
+            dmg = 0; /* damage has been applied by explode() */
+        }
+    } else if (otyp === O.POT_OIL) {
+        const was_lit = !!obj.lamplit;
+        let saw_lit = false;
+
+        if (obj.quan > 1)
+            obj = splitobj(obj, 1);
+        if (vis && !was_lit) {
+            await pline_mon(mon, `${Monnam(mon)} ignites ${ansimpleoname(obj)}.`);
+            saw_lit = true;
+        }
+        begin_burn(obj, was_lit);
+        vis ||= canseemon(mon); /* burning potion may improve visibility */
+        if (vis) {
+            observe_object(obj); /* hero is watching mon drink obj */
+            await pline(`${saw_lit ? upstart(mhe(mon)) : Monnam(mon)} quaffs a burning ${
+                simpleonames(obj)}`);
+            makeknown(O.POT_OIL);
+        }
+        dmg = d(3, 4); /* [**TEMP** (different from hero)] */
+        m_useup(mon, obj);
+    } else { /* wand/horn of fire w/ positive charge count */
+        if (otyp === O.FIRE_HORN)
+            await mplayhorn(mon, obj, true);
+        else
+            await mzapwand(mon, obj, true);
+        /* -1 => monster's wand of fire; 2 => # of damage dice */
+        dmg = await zhitm(mon, by_you ? 1 : -1, 2, {});
+    }
+
+    if (dmg) {
+        /* zhitm() applies damage but doesn't kill creature off */
+        if (mon.mhp < 1) {
+            if (by_you) {
+                /* mon killed self but hero gets credit and blame */
+                if (vis)
+                    await pline_mon(mon, `${Monnam(mon)} is ${
+                        nonliving(mon.data) ? "destroyed" : "killed"} by the fire!`);
+                await xkilled(mon, XKILL_NOMSG | XKILL_NOCONDUCT);
+            } else
+                await monkilled(mon, "fire", AD_FIRE_US);
+        } else if (vis) {
+            /* non-fatal damage occurred */
+            await pline_mon(mon, `${Monnam(mon)} is burned${exclam(dmg)}`);
+        }
+    }
+    if (vis) {
+        if (res && mon.mhp > 0)
+            await pline_mon(mon, `${s_suffix(Monnam(mon))} slime is burned away!`);
+        if (otyp > 0)
+            makeknown(otyp);
+    }
+    /* use up monster's next move */
+    mon.movement -= NORMAL_SPEED;
+    mon.mlstmv = game.moves;
+    return res;
+}
+
+
+// C ref: muse.c green_mon()
+/* does monster 'mon' appear to be green already? */
+function green_mon(mon) {
+    return !Hallucination() && (mon.data.mcolor === CLR_GREEN
+                                || mon.data.mcolor === CLR_BRIGHT_GREEN);
 }

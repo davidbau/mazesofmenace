@@ -6,41 +6,43 @@
 // Not ported yet: shop damage,
 // set_levltyp()'s object/timer side effects, Sokoban bookkeeping.
 
+import { reset_faint } from './eat.js';
+import { ynq, stumble_on_door_mimic } from './lock.js';
 import { showdamage } from './mhitu.js';
-import { TT_WEB, TT_LAVA, IS_DOOR, SHOP_HOLE_COST, DB_UNDER, DB_ICE, DB_FLOOR, MELT_ICE_AWAY } from './const.js';
-import { add_damage } from './shk.js';
-import { obj_ice_effects } from './mkobj.js';
+import { TT_WEB, TT_LAVA, IS_DOOR, SHOP_HOLE_COST, DB_UNDER, DB_ICE, DB_FLOOR, MELT_ICE_AWAY, MAXULEV, TEST_MOVE, A_WIS, WT_TOOMUCH_DIAGONAL, P_RIDING, P_BASIC, NOWEBMSG, DISMOUNT_FELL, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GETOBJ_DOWNPLAY, GETOBJ_PROMPT, FINGER, Is_waterlevel, ER_DESTROYED, CONTAINED_TOO, BURIED_TOO, DIR_180, COST_DECHNT, has_mgivenname, ARTICLE_NONE, ARTICLE_THE, SUPPRESS_SADDLE } from './const.js';
+import { add_damage, the_your, shopdig, inside_shop, make_angry_shk } from './shk.js';
+import { obj_ice_effects, blank_novel } from './mkobj.js';
 import { spot_stop_timers } from './timeout.js';
 import { set_levltyp } from './mkmaze.js';
-import { Is_box } from './objects.js';
-import { adjattrib } from './attrib.js';
+import { Is_box, is_blade, u_wield_art, BEARTRAP, LAND_MINE, POT_OIL } from './objects.js';
+import { adjattrib, ACURR } from './attrib.js';
 import { A_CHA, CONFUSION } from './const.js';
-import { tamedog } from './dog.js';
-import { seffects } from './read.js';
+import { tamedog, abuse_dog } from './dog.js';
+import { seffects, unpunish } from './read.js';
 import { SPE_REMOVE_CURSE, LAND_MINE as LAND_MINE_OBJ, BEARTRAP as BEARTRAP_OBJ } from './objects.js';
 import { fracture_rock } from './zap.js';
 import { change_luck } from './attrib.js';
 import { helpless } from './monmove.js';
-import { impossible } from './hack.js';
+import { impossible, test_move, spoteffects, inv_weight, weight_cap, calc_capacity, check_capacity, movobj } from './hack.js';
 import { is_hole, is_pit } from './const.js';
 import { rehumanize } from './polyself.js';
 import { game } from './gstate.js';
 import { thitu, m_carrying as m_carrying_tr } from './mthrowu.js';
 import { count_wsegs } from './worm.js';
-import { obfree } from './invent.js';
+import { obfree, getobj, useup, prinv, delete_contents } from './invent.js';
 import { get_obj_location } from './shk.js';
 import { tty_display_nhwindow } from './wintty.js';
 import { create_gas_cloud } from './region.js';
 import { A_STR, FREE_ACTION } from './const.js';
-import { the } from './iactions.js';
+import { the, bare_artifactname, simpleonames } from './iactions.js';
 import { xname, suit_simple_name, cloak_simple_name, gloves_simple_name,
-         helm_simple_name } from './objnam.js';
-import { observe_object } from './o_init.js';
+         helm_simple_name, otense, Yname2, Tobjnam } from './objnam.js';
+import { observe_object, makeknown } from './o_init.js';
 import { poisoned } from './attrib.js';
 import { A_CON, UNCHANGING } from './const.js';
 import { TELEPORT, POISON_RES, COLD_RES, SHOCK_RES, DISINT_RES, TELEPORT_CONTROL,
          STEALTH, FAST, INTRINSIC } from './const.js';
-import { PM_WIZARD, PM_ELF, PM_VALKYRIE } from './monsters.js';
+import { PM_WIZARD, PM_ELF, PM_VALKYRIE, PM_RANGER, PM_ROGUE, S_HUMAN } from './monsters.js';
 import { rn2, rnl } from './rng.js';
 import { dunlev, dunlevs_in_dungeon, In_hell, get_level } from './dungeon.js';
 import {
@@ -60,7 +62,7 @@ import { is_flyer, is_floater, defended, resists_sleep, resists_fire,
          likes_gems, mindless, hides_under, amorphous, unsolid, is_whirly,
          metallivorous, breathless, acidic, extra_nasty, unique_corpstat,
          is_clinger, resists_ston, is_unicorn, flaming, webmaker, attacktype,
-         throws_rocks, nohands, likes_lava } from './mondata.js';
+         throws_rocks, nohands, likes_lava, bigmonst, digests, strongmonst } from './mondata.js';
 import { STATUE, BOULDER, objects, ARROW, DART, ROCK, CORPSE, TOWEL, GEMSTONE,
          MINERAL, RING_CLASS, IRON, stone_missile, Is_container,
          bimanual as bimanual_tr, bimanual, is_corrodeable,
@@ -82,13 +84,13 @@ import { stackobj, objchain_items } from './invent.js';
 import { level_objects_at } from './mkobj.js';
 import { D_NODOOR, D_ISOPEN, D_BROKEN, D_TRAPPED } from './const.js';
 import { Confusion } from './youprop.js';
-import { dmgval, wet_a_towel, dry_a_towel } from './weapon.js';
+import { dmgval, wet_a_towel, dry_a_towel, P_SKILL } from './weapon.js';
 import { doname } from './objnam.js';
-import { monkilled, maybe_unhide_at } from './mon.js';
-import { find_mac, which_armor } from './worn.js';
+import { monkilled, maybe_unhide_at, bad_rock, DEADMONSTER, killed } from './mon.js';
+import { find_mac, which_armor, setnotworn } from './worn.js';
 import { mtele_trap, mlevel_tele_trap, tele_trap, level_tele_trap,
-         random_teleport_level, rloco } from './teleport.js';
-import { Can_fall_thru } from './mklev.js';
+         random_teleport_level, rloco, noteleport_level, dotele } from './teleport.js';
+import { Can_fall_thru, u_on_newpos } from './mklev.js';
 import {
     Fire_resistance, Sleep_resistance, Antimagic, Punished, Blind, Hallucination, Deaf,
     Fumbling, Wounded_legs, Teleportation, Teleport_control, Levitation, Flying, Wwalking,
@@ -98,19 +100,19 @@ import {
 import { Upolyd, Luck } from './const.js';
 import { uprop } from './youprop.js';
 import { rndmonnum_adj, mkcorpstat, add_to_container, weight } from './mkobj.js';
-import { makemon, makemon_flush_msg, sobj_at, is_pool, is_lava, closed_door, goodpos } from './makemon.js';
+import { makemon, makemon_flush_msg, sobj_at, is_pool, is_lava, closed_door, goodpos, set_malign } from './makemon.js';
 import { crawl_destination } from './hack.js';
 import { linedup } from './monmove.js';
 import { xdir, ydir, N_DIRS, ZAP_POS, is_xport } from './const.js';
 import { mongone, wake_nearto, wake_nearby } from './mon.js';
-import { newsym, pline, urgent_pline, You_feel, You_hear, shieldeff } from './display.js';
+import { newsym, pline, urgent_pline, You_feel, You_hear, shieldeff, There, You_cant, under_water, vobj_at } from './display.js';
 import { done } from './end.js';
 import { killer } from './topten.js';
 import { DIED, MIGR_RANDOM } from './const.js';
-import { cansee, couldsee } from './vision.js';
+import { cansee, couldsee, vision_recalc, unblock_point } from './vision.js';
 import { m_in_air } from './monmove.js';
 import { canseemon, set_msg_xy, pline_xy, flush_screen, nh_delay_output } from './display.js';
-import { mon_nam, Monnam, Amonnam } from './do_name.js';
+import { mon_nam, Monnam, Amonnam, mon_pmname, x_monnam, hcolor } from './do_name.js';
 import { self_invis_message } from './potion.js';
 import { perceives, pm_invisible } from './mondata.js';
 import { INVIS, SEE_INVIS } from './const.js';
@@ -119,12 +121,12 @@ import { just_an } from './objnam.js';
 import { seemimic, shieldeff_mon as shieldeff_mon_tp } from './mon.js';
 import { resist } from './zap.js';
 import { M_AP_FURNITURE, M_AP_OBJECT, NOTELL } from './const.js';
-import { dist2, sgn, upstart, mdistu } from './hacklib.js';
+import { dist2, sgn, upstart, mdistu, plur } from './hacklib.js';
 import { rn1 } from './rng.js';
 import { nomul, end_running } from './hack.js';
 import { exercise, ATEMP } from './attrib.js';
-import { body_part } from './insight.js';
-import { encumber_msg } from './pickup.js';
+import { body_part, currency } from './insight.js';
+import { encumber_msg, safe_qbuf } from './pickup.js';
 import { You, Your, pline_The, Norep } from './display.js';
 import { fill_pit } from './muse.js';
 import { YMonnam } from './do_name.js';
@@ -171,7 +173,7 @@ import { MAY_DESTROY as MAY_DESTROY_L, MAY_HIT as MAY_HIT_L,
          DRAWBRIDGE_UP as DRAWBRIDGE_UP_L, ICE as ICE_L,
          Is_waterlevel as Is_waterlevel_l, Is_airlevel as Is_airlevel_l
        } from './const.js';
-import { del_engr_at as del_engr_at_l } from './engrave.js';
+import { del_engr_at as del_engr_at_l, sticks } from './engrave.js';
 import { is_drawbridge_wall as is_drawbridge_wall_l } from './dbridge.js';
 import { find_drawbridge as find_drawbridge_l } from './zap.js';
 import { fillholetyp as fillholetyp_l, unearth_objs as unearth_objs_l,
@@ -196,8 +198,8 @@ import { TT_BURIEDBALL } from './const.js';
 import { LEG, BOTH_SIDES } from './const.js';
 import { on_level, at_dgn_entrance } from './dungeon.js';
 import { is_neuter } from './mondata.js';
-import { ART_MAGICBANE } from './artilist.js';
-import { defends_when_carried } from './artifact.js';
+import { ART_MAGICBANE, ART_STING } from './artilist.js';
+import { defends_when_carried, sting_done, attacks, has_magic_key } from './artifact.js';
 import { is_quest_artifact } from './questpgr.js';
 import { LEVITATION, FLYING, FUMBLING, ANTIMAGIC, HALF_PHDAM, HALF_SPDAM,
          PASSES_WALLS, DEAF as DEAF_PROP, WOUNDED_LEGS, TIMEOUT, FROMOUTSIDE,
@@ -215,7 +217,7 @@ import { Shock_resistance } from './youprop.js';
 import { M_SEEN_ELEC, M_SEEN_FIRE } from './const.js';
 import { useup as useup_tr } from './invent.js';
 import { begin_burn } from './timeout.js';
-import { dismount_steed } from './steed.js';
+import { dismount_steed, rider_cant_reach } from './steed.js';
 import { DISMOUNT_POLY, DISMOUNT_GENERIC } from './const.js';
 import { setmangry, mlifesaver } from './mon.js';
 import { Boots_off, hard_helmet as hard_helmet_tr } from './do_wear.js';
@@ -241,7 +243,7 @@ import { destroy_items as destroy_items_tr,
          burn_floor_objects as burn_floor_objects_tr,
          melt_ice as melt_ice_tr } from './zap.js';
 import { minuhpmax as minuhpmax_tr, setuhpmax as setuhpmax_tr } from './attrib.js';
-import { losexp as losexp_tr } from './exper.js';
+import { losexp as losexp_tr, more_experienced, newexplevel } from './exper.js';
 import { burn_away_slime as burn_away_slime_tr } from './potion.js';
 import { M_SEEN_FIRE as M_SEEN_FIRE_TR } from './const.js';
 import { Drain_resistance as Drain_resistance_tr } from './youprop.js';
@@ -256,7 +258,7 @@ import { ARTICLE_THE as ARTICLE_THE_TR, ARTICLE_NONE as ARTICLE_NONE_TR,
 import { PM_RANGER as PM_RANGER_TR } from './monsters.js';
 import { on_level as on_level_tr } from './dungeon.js';
 import { unplacebc as unplacebc_tr, ballfall as ballfall_tr,
-         placebc as placebc_tr } from './ball.js';
+         placebc as placebc_tr, drag_ball, move_bc, unplacebc, placebc } from './ball.js';
 import { ECMD_OK as ECMD_OK_TR, ECMD_TIME as ECMD_TIME_TR,
          HVY_ENCUMBER as HVY_ENCUMBER_TR, HAND as HAND_TR } from './const.js';
 import { near_capacity as near_capacity_tr } from './hack.js';
@@ -301,7 +303,7 @@ import { mons as mons_dr, PM_FIRE_ELEMENTAL as PM_FIRE_ELEMENTAL_DR,
 import { remove_worn_item as remove_worn_item_dr } from './steal.js';
 import { dropx as dropx_dr } from './do.js';
 import { feel_newsym as feel_newsym_dr, update_lastseentyp as update_lastseentyp_dr } from './display.js';
-import { waterbody_name as waterbody_name_dr } from './pager.js';
+import { waterbody_name as waterbody_name_dr, ice_descr } from './pager.js';
 import { can_teleport as can_teleport_dr } from './mondata.js';
 import { unmul as unmul_dr } from './allmain.js';
 import { teleds as teleds_dr, safe_teleds as safe_teleds_dr } from './teleport.js';
@@ -328,7 +330,7 @@ import { POLY_NOFLAGS as POLY_NOFLAGS_TP, NC_SHOW_MSG as NC_SHOW_MSG_TP } from '
 import { WAND_CLASS as WAND_CLASS_TP } from './objects.js';
 import { resists_blnd as resists_blnd_tr } from './mondata.js';
 import { make_blinded as make_blinded_tr, incr_itimeout as incr_itimeout_tr } from './potion.js';
-import { monstseesu as monstseesu_tr, monstunseesu as monstunseesu_tr } from './uhitm.js';
+import { monstseesu as monstseesu_tr, monstunseesu as monstunseesu_tr, stumble_onto_mimic, set_ustuck } from './uhitm.js';
 import { M_SEEN_SLEEP as M_SEEN_SLEEP_TR, NOWEBMSG as NOWEBMSG_TR,
          FAILEDUNTRAP as FAILEDUNTRAP_TR, VIASITTING as VIASITTING_TR,
          A_STR as A_STR_TR, TT_WEB as TT_WEB_TR } from './const.js';
@@ -353,7 +355,7 @@ import { has_oname, ONAME, OBJ_AT, M_AP_TYPE, Role_if, u_at, ismnum,
          NO_NC_FLAGS, SHOPBASE } from './const.js';
 import { MS_GUARDIAN, PM_DOPPELGANGER, PM_FLESH_GOLEM, PM_ARCHEOLOGIST,
          M1_CONCEAL } from './monsters.js';
-import { number_leashed, unleash_all } from './apply.js';
+import { number_leashed, unleash_all, check_leash, consume_obj_charge } from './apply.js';
 import { buried_ball as buried_ball_tr } from './dig.js';
 import { is_animal as is_animal_tr } from './mondata.js';
 import { Lev_at_will as Lev_at_will_tr } from './youprop.js';
@@ -765,7 +767,12 @@ export async function float_down(
 
         float_vs_flight();
         if (trapped && u.utrap) /* u.utrap => paranoia */
-            throw new Error('float_down(): no longer trying to float up not ported yet');
+            await You(`are no longer trying to float up from the ${
+                (u.utraptype === TT_BEARTRAP) ? "trap's jaws"
+                : (u.utraptype === TT_WEB) ? "web"
+                : (u.utraptype === TT_BURIEDBALL) ? "chain"
+                : (u.utraptype === TT_LAVA) ? "lava"
+                : "ground"}.`); /* TT_INFLOOR */
         await encumber_msg(); /* carrying capacity might have changed */
         return 0;
     }
@@ -781,15 +788,37 @@ export async function float_down(
             return 1;
         }
     }
-    if (u.uswallow)
-        throw new Error('float_down(): engulfed hero not ported yet');
+    if (u.uswallow) {
+        await You(`float down, but you are still ${
+            digests(u.ustuck.data) ? "swallowed" : "engulfed"}.`);
+        await encumber_msg();
+        return 1;
+    }
 
-    if (game.uball && game.uball.where !== 'OBJ_INVENT' /* !carried(uball) */)
-        throw new Error('float_down(): Punished ball in a pool or pit not ported yet');
+    const uball = game.uball;
+    if (uball && uball.where !== 'OBJ_INVENT' /* !carried(uball) */
+        && !m_at(uball.ox, uball.oy)
+        && (is_pool(uball.ox, uball.oy)
+            || ((trap = t_at(uball.ox, uball.oy))
+                && (is_pit(trap.ttyp) || is_hole(trap.ttyp))))) {
+        u.ux0 = u.ux;
+        u.uy0 = u.uy;
+        u.ux = uball.ox;
+        u.uy = uball.oy;
+        movobj(game.uchain, uball.ox, uball.oy);
+        newsym(u.ux0, u.uy0);
+        game.vision_full_recalc = 1; /* in case the hero moved. */
+    }
     /* check for falling into pool - added by GAN 10/20/86 */
     if (!Flying()) {
         if (!u.uswallow && u.ustuck)
-            throw new Error('float_down(): losing hold of u.ustuck not ported yet');
+{
+            if (sticks(game.youmonst.data))
+                await You(`aren't able to maintain your hold on ${mon_nam(u.ustuck)}.`);
+            else
+                await pline(`Startled, ${mon_nam(u.ustuck)} can no longer hold you!`);
+            set_ustuck(null);
+        }
         /* kludge alert:
          * drown() and lava_effects() print various messages almost
          * every time they're called which conflict with the "fall
@@ -801,10 +830,12 @@ export async function float_down(
         const wwalk = uprop(WWALKING), swim = uprop(SWIMMING);
         if (is_pool(u.ux, u.uy) && !(wwalk.intrinsic || wwalk.extrinsic)
             && !(swim.intrinsic || swim.extrinsic) && !u.uinwater)
-            throw new Error('float_down(): drown() not ported yet');
+            no_msg = await drown();
 
-        if (is_lava(u.ux, u.uy) && !game.iflags.in_lava_effects)
-            throw new Error('float_down(): lava_effects() not ported yet');
+        if (is_lava(u.ux, u.uy) && !game.iflags.in_lava_effects) {
+            await lava_effects();
+            no_msg = true;
+        }
     }
     if (!trap) {
         trap = t_at(u.ux, u.uy);
@@ -816,7 +847,19 @@ export async function float_down(
         } else if (!u.uinwater && !no_msg) {
             if (!(emask & W_SADDLE)) {
                 if (game.level.flags.sokoban_rules && trap) { /* Sokoban */
-                    throw new Error('float_down(): Sokoban air currents not ported yet');
+                    /* Justification elsewhere for Sokoban traps is based
+                     * on air currents.  This is consistent with that.
+                     * The unexpected additional force of the air currents
+                     * once levitation ceases knocks you off your feet.
+                     */
+                    if (Hallucination())
+                        await pline("Bummer!  You've crashed.");
+                    else
+                        await You("fall over.");
+                    await losehp(rnd(2), "dangerous winds", KILLED_BY);
+                    if (u.usteed)
+                        await dismount_steed(DISMOUNT_FELL);
+                    await selftouch("As you fall, you");
                 } else if (u.usteed && (is_floater(u.usteed.data)
                                         || is_flyer(u.usteed.data))) {
                     await You("settle more firmly in the saddle.");
@@ -1466,12 +1509,25 @@ export async function trap_ice_effects(x, y, ice_is_melting) {
     }
 }
 
+// C ref: trap.c clear_conjoined_pits()
+function clear_conjoined_pits(trap) {
+    for (let diridx = 0; diridx < N_DIRS; ++diridx)
+        if (trap.conjoined & (1 << diridx)) {
+            const x = trap.tx + xdir[diridx], y = trap.ty + ydir[diridx];
+            const t = isok(x, y) ? t_at(x, y) : null;
+
+            if (t && is_pit(t.ttyp))
+                t.conjoined &= ~(1 << DIR_180(diridx));
+            trap.conjoined &= ~(1 << diridx);
+        }
+}
+
 // C ref: trap.c deltrap()
 export function deltrap(trap) {
     const traps = ftraps();
 
     if (is_pit(trap.ttyp) && trap.conjoined)
-        throw new Error('deltrap(): clear_conjoined_pits() not ported yet');
+        clear_conjoined_pits(trap);
     const i = traps.indexOf(trap);
     if (i < 0)
         throw new Error('deltrap: no preceding trap!');
@@ -1622,7 +1678,7 @@ async function trapeffect_arrow_trap(mtmp, trap, trflags) {
             otmp = oref.obj;
             place_object(otmp, u.ux, u.uy);
             if (!Blind())
-                observe_object(otmp, Hallucination());
+                observe_object(otmp);
             stackobj(otmp);
             newsym(u.ux, u.uy);
         }
@@ -1690,7 +1746,7 @@ async function trapeffect_dart_trap(mtmp, trap, trflags) {
             otmp = oref.obj;
             place_object(otmp, u.ux, u.uy);
             if (!Blind())
-                observe_object(otmp, Hallucination());
+                observe_object(otmp);
             stackobj(otmp);
             newsym(u.ux, u.uy);
         }
@@ -1760,7 +1816,7 @@ async function trapeffect_rocktrap(mtmp, trap, trflags) {
                 harmless = true;
             }
             if (!Blind())
-                observe_object(otmp, Hallucination());
+                observe_object(otmp);
             stackobj(otmp);
             newsym(u.ux, u.uy); /* map the rock */
 
@@ -1962,8 +2018,8 @@ export async function water_damage(
             }
             /* ungreased potions of acid will always be destroyed by water */
             if (obj.otyp === POT_ACID) {
-                void described;
-                throw new Error('water_damage(): pot_acid_damage() not ported yet');
+                await pot_acid_damage(obj, in_invent, described);
+                return ER_DESTROYED;
             }
         }
         return ER_GREASED;
@@ -1981,7 +2037,7 @@ export async function water_damage(
             game.mentioned_water = !Hallucination();
             /* makeknown(obj->otyp): if an oilskin sack, discover it;
                doesn't matter for chest, large box, ice box */
-            throw new Error('water_damage(): makeknown() of a waterproof container not ported yet');
+            await makeknown(obj.otyp);
         }
         /* not actually damaged, but because we /didn't/ get the "water
            gets into!" message, the player now has more information and
@@ -2011,7 +2067,11 @@ export async function water_damage(
         const otyp = obj.otyp;
 
         if (otyp === SPE_BOOK_OF_THE_DEAD) {
-            throw new Error('water_damage(): Book of the Dead not ported yet');
+            /* note: The Book of the Dead can't be contained or buried */
+            const [ox, oy] = get_obj_location(obj, CONTAINED_TOO | BURIED_TOO) || [0, 0];
+            if (isok(ox, oy) && cansee(ox, oy))
+                await pline(`Steam rises from ${the(xname(obj))}.`);
+            return 0;
         } else if (otyp === SPE_BLANK_PAPER) {
             return 0;
         }
@@ -2027,12 +2087,13 @@ export async function water_damage(
         obj.dknown = 0;
         /* blanking a novel is more involved than blanking a spellbook */
         if (otyp === SPE_NOVEL) /* old type */
-            throw new Error('water_damage(): blank_novel() not ported yet');
+            blank_novel(obj);
         /* if (in_invent) update_inventory(): no perm_invent */
         return ER_DAMAGED;
     } else if (obj.oclass === POTION_CLASS) {
         if (obj.otyp === POT_ACID) {
-            throw new Error('water_damage(): pot_acid_damage() not ported yet');
+            await pot_acid_damage(obj, in_invent, described);
+            return ER_DESTROYED;
         } else if (obj.odiluted) {
             if (in_invent)
                 await Your(`${ostr} ${vtense(ostr, "dilute")} further.`);
@@ -2269,7 +2330,7 @@ export async function erode_obj(otmp, ostr, type, ef_flags) {
         }
 
         if (ef_flags & EF_PAY)
-            costly_alteration(otmp, cost_type);
+            await costly_alteration(otmp, cost_type);
 
         if (is_primary)
             otmp.oeroded++;
@@ -2292,7 +2353,7 @@ export async function erode_obj(otmp, ostr, type, ef_flags) {
                              : s_suffix(Monnam(victim))} ${ostr} ${actbuf}!`);
         }
         if (ef_flags & EF_PAY)
-            costly_alteration(otmp, cost_type);
+            await costly_alteration(otmp, cost_type);
 
         if (otmp.owornmask) {
             /* unwear otmp before deleting it */
@@ -2904,7 +2965,7 @@ export async function selftouch(arg) {
         await instapetrify(kbuf);
         /* life-saved; unwield the corpse if we can't handle it */
         if (!g.uarmg && !Stone_resistance())
-            uwepgone();
+            uwepgone(), await sting_done();
     }
     /* Or your secondary weapon, if wielded [hypothetical; we don't
        allow two-weapon combat when either weapon is a corpse] */
@@ -3235,7 +3296,7 @@ export async function fall_through(
     }
 
     if (u.ushops && u.ushops.length) /* *u.ushops */
-        throw new Error('fall_through(): shopdig(1) not ported yet');
+        await shopdig(1);
     if (Is_stronghold(u.uz)) {
         find_hell(dtmp);
     } else {
@@ -3313,7 +3374,8 @@ async function mu_maybe_destroy_web(mtmp, domsg, trap) {
         if (flaming(mptr) || acidic(mptr)) {
             if (domsg) {
                 if (isyou)
-                    throw new Error('mu_maybe_destroy_web(): hero branch not ported yet');
+                    await You(`${(flaming(mptr)) ? "burn" : "dissolve"} ${
+                        a_your[trap.madeby_u ? 1 : 0]} spider web!`);
                 else
                     await pline_mon(mtmp, `${Monnam(mtmp)} ${
                         (flaming(mptr)) ? "burns" : "dissolves"} ${
@@ -3325,7 +3387,7 @@ async function mu_maybe_destroy_web(mtmp, domsg, trap) {
         }
         if (domsg) {
             if (isyou) {
-                throw new Error('mu_maybe_destroy_web(): hero branch not ported yet');
+                await You(`flow through ${a_your[trap.madeby_u ? 1 : 0]} spider web.`);
             } else {
                 await pline_mon(mtmp, `${Monnam(mtmp)} flows through ${
                     a_your[trap.madeby_u ? 1 : 0]} spider web.`);
@@ -3381,7 +3443,7 @@ async function trapeffect_web(mtmp, trap, trflags) {
         /* Time stuck in the web depends on your/steed's strength. */
         {
             let tim;
-            const str = ACURR_tr(A_STR_TR);
+            let str = ACURR_tr(A_STR_TR);
 
             /* If mounted, the steed gets trapped.  Use mintrap
              * to do all the work.  If mtrapped is set as a result,
@@ -3392,8 +3454,24 @@ async function trapeffect_web(mtmp, trap, trflags) {
              * This gets skipped for webmsgok, which implies that
              * the steed isn't a factor.
              */
-            if (u.usteed && webmsgok)
-                throw new Error('trapeffect_web(): steed caught in web (mintrap()) not ported yet');
+            if (u.usteed && webmsgok) {
+                /* mtmp location might not be up to date */
+                u.usteed.mx = u.ux;
+                u.usteed.my = u.uy;
+
+                /* mintrap currently does not return Trap_Killed_Mon
+                   (mon died) for webs */
+                if (await mintrap(u.usteed, trflags) !== Trap_Effect_Finished) {
+                    u.usteed.mtrapped = 0;
+                    if (strongmonst(u.usteed.data))
+                        str = 17;
+                } else {
+                    await reset_utrap(false);
+                    return Trap_Effect_Finished;
+                }
+
+                webmsgok = false; /* mintrap printed the messages */
+            }
             if (str <= 3)
                 tim = rn1(6, 6);
             else if (str < 6)
@@ -4027,8 +4105,11 @@ async function trapeffect_anti_magic(mtmp, /* monster, possibly youmonst */
            rather than the wearer */
         if (shoes.spe > 0) {
             /* no message if a monster does this, it isn't visible enough */
-            if (mtmp === game.youmonst)
-                throw new Error('trapeffect_anti_magic(): "lethargic aura" (yname(), costly_alteration()) not ported yet');
+            if (mtmp === game.youmonst) {
+                seetrap(trap);
+                await pline(`A lethargic aura surrounds ${yname(shoes)}.`);
+                await costly_alteration(shoes, COST_DECHNT);
+            }
             shoes.spe -= 1;
             /* update_inventory() */
             return Trap_Effect_Finished;
@@ -4736,14 +4817,21 @@ async function trapeffect_poly_trap(mtmp, trap, trflags) {
         if (viasitting)
             verbbuf = "trigger"; /* follows "You sit down." */
         else if (u.usteed)
-            /* x_monnam(u.usteed, steed_article, NULL, SUPPRESS_SADDLE) */
-            throw new Error('trapeffect_poly_trap(): steed onto a polymorph trap not ported yet');
+            /* suppress article in various steed messages when using its
+               name (which won't occur when hallucinating) */
+            verbbuf = `lead ${x_monnam(u.usteed,
+                has_mgivenname(u.usteed) && !Hallucination() ? ARTICLE_NONE : ARTICLE_THE,
+                null, SUPPRESS_SADDLE, false)} onto`;
         else
             verbbuf = `${u_locomotion("step")} onto`;
         await You(`${verbbuf} a polymorph trap!`);
         if (wearing_iron_shoes(mtmp)) {
-            /* deltrap(), "%s warps strangely.", poly_obj(uarmf), prinv() */
-            throw new Error('trapeffect_poly_trap(): iron shoes warping not ported yet');
+            const uarmf = game.uarmf;
+            deltrap(trap);
+            await pline(`${Yname2(uarmf)} warps strangely.`);
+            await poly_obj(uarmf, uarmf.otyp === IRON_SHOES ? KICKING_BOOTS : IRON_SHOES);
+            if (game.uarmf)
+                await prinv(null, game.uarmf, 0);
         } else if (Antimagic()
                    || (u.uprops[UNCHANGING].intrinsic
                        || u.uprops[UNCHANGING].extrinsic)) { /* Unchanging */
@@ -5495,7 +5583,61 @@ export async function chest_trap(obj, bodypart, disarm) {
         case 23:
         case 22:
         case 21:
-            throw new Error('chest_trap(): exploding chest not ported yet');
+{
+            const ox = obj.ox, oy = obj.oy, shproom = in_rooms(ox, oy, SHOPBASE)[0];
+            let loss = 0, chestgone = false;
+            /* the obj location need not be that of player */
+            const shkp = costly_spot(ox, oy) ? shop_keeper(shproom) : null,
+                costly = !!shkp,
+                insider = (u.ushops?.length && inside_shop(u.ux, u.uy)
+                           && shproom === u.ushops[0]);
+
+            await pline(`${Tobjnam(obj, "explode")}!`);
+            const buf = `exploding ${xname(obj)}`;
+
+            if (costly)
+                loss += await stolen_value(obj, ox, oy, !!shkp.mpeaceful, true);
+            delete_contents(obj);
+            /*
+             * Note:  the explosion is taking place at the chest's
+             * location, not necessarily at the hero's.  (Simplest
+             * case: kicking it from one step away and getting the
+             * chest_trap() outcome.)
+             */
+            /* unpunish() in advance if either ball or chain (or both)
+               is going to be destroyed */
+            const { uchain, uball } = game;
+            if (uchain && ((uchain.ox === ox && uchain.oy === oy)
+                           || (uball.where === 'OBJ_FLOOR'
+                               && uball.ox === ox && uball.oy === oy)))
+                await unpunish();
+            /* destroy everything at the spot (the Amulet, the
+               invocation tools, and Rider corpses will remain intact);
+               usually the chest will be destroyed along with the stuff at
+               this spot, but not if it is being carried */
+            for (const otmp of level_objects_at(ox, oy)) {
+                if (costly)
+                    loss += await stolen_value(otmp, otmp.ox, otmp.oy,
+                                               !!shkp.mpeaceful, true);
+                if (otmp === obj)
+                    chestgone = true;
+                delobj(otmp);
+            }
+            await wake_nearby(false);
+            await losehp(Maybe_Half_Phys(d(6, 6)), buf, KILLED_BY_AN);
+            await exercise(A_STR, false);
+            if (costly && loss) {
+                if (insider) {
+                    await You(`owe ${loss} ${currency(loss)} for objects destroyed.`);
+                } else {
+                    await You(`caused ${loss} ${currency(loss)} worth of damage!`);
+                    await make_angry_shk(shkp, ox, oy);
+                }
+            }
+            if (chestgone)
+                return true;
+            break; /* set tknown and return False */
+        }
         case 20:
         case 19:
         case 18:
@@ -5633,44 +5775,651 @@ export async function could_untrap(verbosely, check_floor) {
     return 1;
 }
 
-// C ref: trap.c untrap() -- only the usual case's direction prompt is
-// ported; the rest stops explicitly
-export async function untrap(force, rx, ry, container) {
-    /* 'force' is true for #invoke; if carrying MKoT, make it be true
-       for #untrap or autounlock (has_magic_key()) */
-    void force;
-    if (!rx && !container) {
-        /* usual case */
-        const { u } = game;
-        if (!(await getdir_tr(null)))
-            return 0;
-        const x = u.ux + u.dx, y = u.uy + u.dy;
-        if (!isok(x, y)) {
-            await pline("The perils lurking there are beyond your grasp.");
-            return 0;
+/* the blade that hero could cut a web with */
+function wielded_blade() {
+    const g = game;
+    return (g.uwep && is_blade(g.uwep)) ? g.uwep
+           : (g.uswapwep && g.u.twoweap && is_blade(g.uswapwep))
+             ? g.uswapwep : null;
+}
+
+// C ref: trap.c untrap_prob()
+/* Probability of disabling a trap.  Helge Hafting;
+   Returns 0 for success, non-0 for failure. */
+function untrap_prob(ttmp) {
+    const u = game.u;
+    let chance = 3;
+
+    /* non-spiders are less adept at dealing with webs */
+    if (ttmp.ttyp === WEB) {
+        const wep = wielded_blade();
+
+        if (wep && !m_at(ttmp.tx, ttmp.ty)) {
+            /* primary or secondary weapon is a blade (which includes
+               daggers but not axes or bladed polearms) */
+            if (u_wield_art(ART_STING) || attacks(AD_FIRE, wep))
+                chance = 1;
+            /* else chance stays 3 */
+        } else if (!webmaker(game.youmonst.data)) {
+            chance = 7; /* 5.0: used to be 30 */
         }
-        const loc = game.level.at(x, y), mtmp = m_at(x, y);
-        const here = !u.dx && !u.dy;
-        if (t_at(x, y)?.tseen || (here && level_objects_at(x, y).some(Is_box))
-            || (mtmp && M_AP_TYPE(mtmp)))
-            throw new Error('untrap(): traps, boxes and mimics not ported yet');
-        if (!IS_DOOR(loc.typ))
-            await You("know of no traps there.");
-        else if (loc.doormask === D_NODOOR)
-            await You(`${Blind() ? "feel" : "see"} no door there.`);
-        else if (loc.doormask === D_ISOPEN)
-            await pline("This door is safely open.");
-        else if (loc.doormask === D_BROKEN)
-            await pline("This door is broken.");
-        else if ((loc.doormask & D_TRAPPED) || Confusion() || Hallucination())
-            throw new Error('untrap(): finding a door trap not ported yet');
-        else {
-            await You("find no traps on the door.");
-            return 1;
-        }
+    }
+    if (Confusion() || Hallucination())
+        chance++;
+    if (Blind())
+        chance++;
+    if (Stunned())
+        chance += 2;
+    if (Fumbling())
+        chance *= 2;
+    /* Your own traps are better known than others. */
+    if (ttmp.madeby_u)
+        chance--;
+    if (Role_if(PM_RANGER) && ttmp.ttyp === BEAR_TRAP && chance <= 3)
+        return 0; /* always succeeds */
+    if (Role_if(PM_ROGUE)) {
+        if (rn2(2 * MAXULEV) < u.ulevel)
+            chance--;
+        if (u.uhave.questart && chance > 1)
+            chance--;
+    } else if (Role_if(PM_RANGER) && chance > 1)
+        chance--;
+    if (chance < 1)
+        chance = 1;
+    return rn2(chance);
+}
+
+// C ref: trap.c move_into_trap()
+/* while attempting to disarm an adjacent trap, we've fallen into it */
+async function move_into_trap(ttmp) {
+    const g = game, u = g.u;
+    const x = ttmp.tx, y = ttmp.ty;
+    const bc = { bc_control: 0, ballx: 0, bally: 0, chainx: 0, chainy: 0,
+                 cause_delay: false };
+
+    /* we know there's no monster in the way and we're not trapped, but
+       need to make sure the move is not diagonally into or out of a
+       doorway */
+    if (await test_move(u.ux, u.uy, x - u.ux, y - u.uy, TEST_MOVE)
+        && (!Punished() || await drag_ball(x, y, bc, true))) {
+        /* move hero and update map */
+        u.ux0 = u.ux, u.uy0 = u.uy;
+        /* set u.ux,u.uy and u.usteed->mx,my plus handle CLIPPING */
+        await u_on_newpos(x, y);
+        u.umoved = true;
+        newsym(u.ux0, u.uy0);
+        vision_recalc(1);
+        await check_leash(u.ux0, u.uy0);
+        if (Punished())
+            move_bc(0, bc.bc_control, bc.ballx, bc.bally, bc.chainx, bc.chainy);
+        /* marking the trap unseen forces dotrap() to treat it like a new
+           discovery and prevents pickup() -> look_here() -> check_here()
+           from giving a redundant "there is a <trap> here" message when
+           there are objects covering this trap */
+        ttmp.tseen = 0; /* hack for check_here() */
+        /* trigger the trap */
+        g.iflags.failing_untrap = (g.iflags.failing_untrap || 0) + 1;
+        await spoteffects(true); /* pickup() + dotrap(,FAILEDUNTRAP) */
+        g.iflags.failing_untrap--;
+        if ((ttmp = t_at(u.ux, u.uy)))
+            ttmp.tseen = 1;
+        exercise(A_WIS, false);
+    } else {
+        /* caller has just printed "Whoops..." so if hero is prevented from
+           moving, a followup message is needed */
+        await pline(`Fortunately, you don't move ${
+            into_vs_onto(ttmp.ttyp) ? "into" : "onto"} it.`);
+    }
+}
+
+// C ref: trap.c try_disarm()
+/* 0: doesn't even try; 1: tries and fails; 2: succeeds */
+async function try_disarm(ttmp, force_failure) {
+    const g = game, u = g.u, ptr = g.youmonst.data;
+    const mtmp = m_at(ttmp.tx, ttmp.ty);
+    const ttype = ttmp.ttyp;
+    const under_u = (!u.dx && !u.dy);
+    const holdingtrap = (ttype === BEAR_TRAP || ttype === WEB);
+
+    /* Test for monster first, monsters are displayed instead of trap. */
+    if (mtmp && (!mtmp.mtrapped || !holdingtrap)) {
+        await pline(`${Monnam(mtmp)} is in the way.`);
         return 0;
     }
-    throw new Error('untrap(): autounlock untrap not ported yet');
+    /* We might be forced to move onto the trap's location. */
+    if (sobj_at(BOULDER, ttmp.tx, ttmp.ty) && !Passes_walls() && !under_u) {
+        await There("is a boulder in your way.");
+        return 0;
+    }
+    /* duplicate tight-space checks from test_move */
+    if (u.dx && u.dy && bad_rock(ptr, u.ux, ttmp.ty)
+        && bad_rock(ptr, ttmp.tx, u.uy)
+        && ((g.invent && (inv_weight() + weight_cap() > WT_TOOMUCH_DIAGONAL))
+            || bigmonst(ptr))) {
+        /* don't allow untrap if they can't get thru to it */
+        await You(`are unable to reach the ${trapname(ttype, false)}!`);
+        return 0;
+    }
+    /* untrappable traps are located on the ground. */
+    if (!can_reach_floor_tr(under_u)) {
+        if (u.usteed && P_SKILL(P_RIDING) < P_BASIC)
+            await rider_cant_reach();
+        else
+            await You(`are unable to reach the ${trapname(ttype, false)}!`);
+        return 0;
+    }
+
+    /* Will our hero succeed? */
+    if (!force_failure && !untrap_prob(ttmp))
+        return 2;
+
+    if (!rnl(5)) {
+        await pline(`${ttmp.madeby_u ? "Your" : under_u ? "This" : "That"} ${
+            trapname(ttype, false)} is difficult to ${
+            (ttype === WEB) ? "remove" : "disarm"}.`);
+        return 1;
+    }
+    await pline("Whoops...");
+    if (mtmp) { /* must be a trap that holds monsters */
+        if (ttype === BEAR_TRAP) {
+            if (mtmp.mtame)
+                await abuse_dog(mtmp);
+            mtmp.mhp -= rnd(4);
+            if (DEADMONSTER(mtmp))
+                await killed(mtmp);
+        } else if (ttype === WEB) {
+            let ttmp2 = t_at(u.ux, u.uy);
+
+            if (!webmaker(ptr)
+                /* don't always try to spread the web */
+                && !rn2(3)
+                /* is there already a trap at hero's spot?
+                   if so, don't clobber it with spreading web */
+                && (ttmp2 ? (ttmp2.ttyp === WEB)
+                          /* make a new web to trap hero in */
+                          : (ttmp2 = maketrap(u.ux, u.uy, WEB)))) {
+                await pline_The("web sticks to you.  You're caught too!");
+                await dotrap(ttmp2, NOWEBMSG);
+                if (u.usteed && u.utrap) {
+                    /* you, not steed, are trapped */
+                    await dismount_steed(DISMOUNT_FELL);
+                }
+            }
+            if (mtmp.mtrapped)
+                await pline(`${Monnam(mtmp)} remains entangled.`);
+        }
+    } else if (under_u) {
+        /* [don't need the iflags.failing_untrap hack here] */
+        await dotrap(ttmp, FAILEDUNTRAP);
+    } else {
+        await move_into_trap(ttmp);
+    }
+    return 1;
+}
+
+// C ref: trap.c disarm_holdingtrap()
+/* Help a monster out of a bear trap or web, or if no monster is
+   present, disarm a bear trap or destroy a web.  Helge Hafting */
+async function disarm_holdingtrap(ttmp) {
+    const u = game.u;
+    const which = the_your[ttmp.madeby_u ? 1 : 0];
+    const fails = await try_disarm(ttmp, false);
+    let mtmp;
+
+    if (fails < 2)
+        return fails;
+
+    /* untrap the monster, if any.
+       There's no need for a cockatrice test, only the trap is touched */
+    if ((mtmp = m_at(ttmp.tx, ttmp.ty))) {
+        mtmp.mtrapped = 0;
+        await You(`extract ${mon_nam_tr(mtmp)} from ${which} ${
+            (ttmp.ttyp === BEAR_TRAP) ? "bear trap" : "web"}.`);
+        await reward_untrap(ttmp, mtmp);
+    } else if (ttmp.ttyp === BEAR_TRAP) {
+        await You(`disarm ${which} bear trap.`);
+        await cnv_trap_obj(BEARTRAP, 1, ttmp, false);
+    } else {
+        const wep = wielded_blade();
+
+        if (wep && wep.oartifact
+            && (u_wield_art(ART_STING) || attacks(AD_FIRE, wep)))
+            await pline(`${bare_artifactname(game.uwep)} ${
+                u_wield_art(ART_STING) ? "cuts" : "burns"} through ${
+                which} web!`);
+        else if (wep)
+            await You(`cut through ${which} web.`);
+        else
+            await You(`succeed in removing ${which} web.`);
+        deltrap(ttmp);
+    }
+    newsym(u.ux + u.dx, u.uy + u.dy);
+    return 1;
+}
+
+// C ref: trap.c disarm_landmine()
+async function disarm_landmine(ttmp) { /* Helge Hafting */
+    const fails = await try_disarm(ttmp, false);
+
+    if (fails < 2)
+        return fails;
+    await You(`disarm ${the_your[ttmp.madeby_u ? 1 : 0]} land mine.`);
+    await cnv_trap_obj(LAND_MINE, 1, ttmp, false);
+    return 1;
+}
+
+// C ref: trap.c unsqueak_ok()
+/* getobj callback for object to disarm a squeaky board with */
+function unsqueak_ok(obj) {
+    if (!obj)
+        return GETOBJ_EXCLUDE;
+    if (obj.otyp === CAN_OF_GREASE
+        || (obj.otyp === POT_OIL && obj.dknown
+            && objects[POT_OIL].oc_name_known))
+        return GETOBJ_SUGGEST;
+    /* downplay all other potions, including unidentified oil */
+    return (obj.oclass === POTION_CLASS) ? GETOBJ_DOWNPLAY : GETOBJ_EXCLUDE;
+}
+
+// C ref: trap.c disarm_squeaky_board()
+/* it may not make much sense to use grease on floor boards, but so what? */
+async function disarm_squeaky_board(ttmp) {
+    const u = game.u;
+    const obj = await getobj("untrap with", unsqueak_ok, GETOBJ_PROMPT);
+    if (!obj)
+        return 0;
+
+    const bad_tool = !!(obj.cursed
+                        || ((obj.otyp !== POT_OIL || obj.lamplit)
+                            && (obj.otyp !== CAN_OF_GREASE || !obj.spe)));
+    const fails = await try_disarm(ttmp, bad_tool);
+    if (fails < 2)
+        return fails;
+
+    /* successfully used oil or grease to fix squeaky board */
+    if (obj.otyp === CAN_OF_GREASE) {
+        await consume_obj_charge(obj, true);
+    } else {
+        useup(obj); /* oil */
+        makeknown(POT_OIL);
+    }
+    await You("repair the squeaky board."); /* no madeby_u */
+    deltrap(ttmp);
+    newsym(u.ux + u.dx, u.uy + u.dy);
+    more_experienced(1, 5);
+    await newexplevel();
+    return 1;
+}
+
+// C ref: trap.c disarm_shooting_trap()
+/* removes traps that shoot arrows, darts, etc. */
+async function disarm_shooting_trap(ttmp, otyp) {
+    const fails = await try_disarm(ttmp, false);
+
+    if (fails < 2)
+        return fails;
+    await You(`disarm ${the_your[ttmp.madeby_u ? 1 : 0]} trap.`);
+    await cnv_trap_obj(otyp, 50 - rnl(50), ttmp, false);
+    return 1;
+}
+
+// C ref: trap.c try_lift()
+/* trying to #untrap a monster from a pit; is the weight too heavy? */
+async function try_lift(mtmp, ttmp,
+                        xtra_wt, /* corpse weight + (stuff ? minvent weight : 0) */
+                        stuff) { /* False: monster w/o minvent; True: w/ minvent */
+    if (calc_capacity(xtra_wt) < HVY_ENCUMBER_TR)
+        return true;
+    await pline(`${Monnam(mtmp)} is ${
+        stuff ? "carrying too much" : "too heavy"} for you to lift.`);
+    if (!ttmp.madeby_u && !mtmp.mpeaceful && mtmp.mcanmove
+        && !mindless(mtmp.data) && mtmp.data.mlet !== S_HUMAN
+        && rnl(10) < 3) {
+        mtmp.mpeaceful = 1;
+        set_malign(mtmp); /* reset alignment */
+        await pline(`${Monnam(mtmp)} thinks it was nice of you to try.`);
+    }
+    return false;
+}
+
+// C ref: trap.c help_monster_out()
+/* Help trapped monster (out of a (spiked) pit) */
+async function help_monster_out(mtmp, ttmp) {
+    const awakens = async () => {
+        mtmp.msleeping = 0;
+        await pline(`${Monnam(mtmp)} awakens.`);
+    };
+    const arms = makeplural_tr(body_part_tr(ARM));
+
+    if (!mtmp.mtrapped) {
+        await pline(`${Monnam(mtmp)} isn't trapped.`);
+        return 0;
+    }
+    /* Do you have the necessary capacity to lift anything? */
+    if (await check_capacity(null))
+        return 1;
+
+    /* Will our hero succeed? */
+    const uprob = untrap_prob(ttmp);
+    if (uprob && !helpless(mtmp)) {
+        await You(`try to reach out your ${arms}, but ${
+            mon_nam_tr(mtmp)} backs away skeptically.`);
+        return 1;
+    }
+
+    /* is it a cockatrice?... */
+    if (touch_petrifies(mtmp.data) && !game.uarmg && !Stone_resistance()) {
+        const mtmp_pmname = mon_pmname(mtmp);
+
+        await You(`grab the trapped ${mtmp_pmname} using your bare ${
+            makeplural_tr(body_part_tr(HAND_TR))}.`);
+
+        if (poly_when_stoned(game.youmonst.data)
+            && await polymon(PM_STONE_GOLEM)) {
+            await tty_display_nhwindow(game.WIN_MESSAGE, false);
+        } else {
+            await instapetrify(`trying to help ${an(mtmp_pmname)} out of a pit`);
+            return 1;
+        }
+    }
+    /* need to do cockatrice check first if sleeping or paralyzed */
+    if (uprob) {
+        await You(`try to grab ${
+            mon_nam_tr(mtmp)}, but cannot get a firm grasp.`);
+        if (mtmp.msleeping)
+            await awakens();
+        return 1;
+    }
+
+    await You(`reach out your ${arms} and grab ${mon_nam_tr(mtmp)}.`);
+
+    if (mtmp.msleeping) {
+        await awakens();
+    } else if (mtmp.mfrozen && !rn2(mtmp.mfrozen)) {
+        /* After such manhandling, perhaps the effect wears off */
+        mtmp.mcanmove = 1;
+        mtmp.mfrozen = 0;
+        await pline(`${Monnam(mtmp)} stirs.`);
+    }
+
+    /* is the monster too heavy? */
+    let xtra_wt = mtmp.data.cwt;
+    if (!await try_lift(mtmp, ttmp, xtra_wt, false))
+        return 1;
+
+    /* monster without its inventory isn't too heavy; if it carries
+       anything, include that minvent weight and check again */
+    if (mtmp.minvent) {
+        for (let otmp = mtmp.minvent; otmp; otmp = otmp.nobj)
+            xtra_wt += otmp.owt;
+        if (!await try_lift(mtmp, ttmp, xtra_wt, true))
+            return 1;
+    }
+
+    await You(`pull ${mon_nam_tr(mtmp)} out of the pit.`);
+    mtmp.mtrapped = 0;
+    await reward_untrap(ttmp, mtmp);
+    await fill_pit(mtmp.mx, mtmp.my);
+    return 1;
+}
+
+/* too clumsy to disarm a box's or a door's trap? */
+function fumbles_disarming(ch, force, confused) {
+    return !force && (confused || Fumbling()
+                      || rnd(75 + Math.trunc(level_difficulty() / 2)) > ch);
+}
+
+// C ref: trap.c disarm_box()
+async function disarm_box(box, force, confused) {
+    if (box.otrapped) {
+        let ch = ACURR(A_DEX) + game.u.ulevel;
+
+        if (Role_if(PM_ROGUE))
+            ch *= 2;
+        if (fumbles_disarming(ch, force, confused)) {
+            await chest_trap(box, FINGER, true);
+            /* 'box' might be gone now */
+        } else {
+            await You("disarm it!");
+            box.otrapped = 0;
+            box.tknown = 1;
+            more_experienced(8, 0);
+            await newexplevel();
+        }
+        exercise(A_DEX, true);
+    } else {
+        await pline(`That ${xname(box)} was not trapped.`);
+        box.tknown = 1; /* known not trapped */
+    }
+}
+
+// C ref: trap.c untrap_box()
+/* check a particular container for a trap and optionally disarm it */
+async function untrap_box(box, force, confused) {
+    const the_box = the(xname(box));
+
+    if (box.tknown && !box.otrapped) {
+        await You(`know ${the_box} is not trapped.`);
+        return;
+    }
+
+    if ((box.otrapped
+         && (force || (!confused && rn2(MAXULEV + 1 - game.u.ulevel) < 10)))
+        || (box.tknown && box.otrapped)
+        || (!force && confused && !rn2(3))) {
+        if (!(box.tknown && box.dknown))
+            await You(`find a trap on ${the_box}!`);
+        else
+            await pline(`There's a trap on ${the_box}.`);
+        box.tknown = 1;
+        observe_object(box);
+        if (!confused)
+            exercise(A_WIS, true);
+
+        if (await ynq("Disarm it?") === 'y')
+            await disarm_box(box, force, confused);
+    } else {
+        await You(`find no traps on ${the_box}.`);
+    }
+}
+
+// C ref: trap.c untrap()
+/* hero is able to attempt untrap, so do so */
+export async function untrap(force, rx, ry, container) {
+    const g = game, u = g.u;
+    const confused = Confusion() || Hallucination();
+    const autounlock_door = !!rx && !container;
+    let x = rx, y = ry, trap_skipped = false, mtmp;
+
+    /* 'force' is true for #invoke; if carrying MKoT, make it be true
+       for #untrap or autounlock */
+    if (!force && has_magic_key(g.youmonst))
+        force = true;
+
+    if (container) { /* autounlock's untrap; skip most prompting */
+        await untrap_box(container, force, confused);
+        return 1;
+    }
+    if (!autounlock_door) { /* usual case */
+        if (!(await getdir_tr(null)))
+            return 0;
+        x = u.ux + u.dx;
+        y = u.uy + u.dy;
+    }
+    if (!isok(x, y)) {
+        await pline_The("perils lurking there are beyond your grasp.");
+        return 0;
+    }
+
+    let ttmp = t_at(x, y);
+    if (ttmp && !ttmp.tseen)
+        ttmp = null;
+    const trapdescr = ttmp ? trapname(ttmp.ttyp, false) : null;
+    const here = u_at(x, y); /* !u.dx && !u.dy */
+    const not_known_safe = (box) => Is_box(box)
+                                    && !(box.tknown && !box.otrapped);
+    /* are there are one or more containers here? */
+    const boxes = here ? level_objects_at(x, y).filter(not_known_safe) : [];
+    const boxcnt = boxes.length;
+
+    let deal_with_floor_trap = can_reach_floor_tr(false);
+    if (autounlock_door) {
+        ; /* skip a bunch */
+    } else if (!deal_with_floor_trap) {
+        const the_trap = (ttmp ? an(trapdescr) : "")
+            + (ttmp && boxcnt ? " and " : "")
+            + (boxcnt ? (boxcnt === 1) ? "a container" : "containers" : "");
+        const useplural = (ttmp && boxcnt > 0) || boxcnt > 1;
+        if (ttmp || boxcnt)
+            await There(`${useplural ? "are" : "is"} ${the_trap} ${
+                here ? "here" : "there"} but you can't reach ${
+                useplural ? "them" : "it"}${
+                u.usteed ? " while mounted" : ""}.`);
+        trap_skipped = !!ttmp;
+    } else {
+        if (ttmp) {
+            const the_trap = the(trapdescr);
+            if (boxcnt) {
+                if (is_pit(ttmp.ttyp)) {
+                    await You_cant(`do much about ${the_trap}${
+                        u.utrap ? " that you're stuck in"
+                                : " while standing on the edge of it"}.`);
+                    trap_skipped = true;
+                    deal_with_floor_trap = false;
+                } else {
+                    const c = await ynq(`There ${
+                        (boxcnt === 1) ? "is a container" : "are containers"
+                        } and ${an(trapdescr)} here.  ${
+                        (ttmp.ttyp === WEB) ? "Remove" : "Disarm"} ${
+                        the_trap}?`);
+                    if (c === 'q')
+                        return 0;
+                    if (c === 'n') {
+                        trap_skipped = true;
+                        deal_with_floor_trap = false;
+                    }
+                }
+            }
+            if (deal_with_floor_trap) {
+                if (u.utrap) {
+                    await You(`cannot deal with ${the_trap} while trapped${
+                        here ? " in it" : ""}!`);
+                    return 1;
+                }
+                if ((mtmp = m_at(x, y))
+                    && (M_AP_TYPE(mtmp) === M_AP_FURNITURE
+                        || M_AP_TYPE(mtmp) === M_AP_OBJECT)) {
+                    await stumble_onto_mimic(mtmp);
+                    return 1;
+                }
+                switch (ttmp.ttyp) {
+                case BEAR_TRAP:
+                case WEB:
+                    return await disarm_holdingtrap(ttmp);
+                case LANDMINE:
+                    return await disarm_landmine(ttmp);
+                case SQKY_BOARD:
+                    return await disarm_squeaky_board(ttmp);
+                case DART_TRAP:
+                    return await disarm_shooting_trap(ttmp, DART);
+                case ARROW_TRAP:
+                    return await disarm_shooting_trap(ttmp, ARROW);
+                case PIT:
+                case SPIKED_PIT:
+                    if (here) {
+                        await You("are already on the edge of the pit.");
+                        return 0;
+                    }
+                    if (!mtmp) {
+                        await pline("Try filling the pit instead.");
+                        return 0;
+                    }
+                    return await help_monster_out(mtmp, ttmp);
+                default:
+                    await You(`cannot disable ${here ? "this" : "that"} trap.`);
+                    return 0;
+                }
+            }
+        }
+
+        if (boxcnt) {
+            /* at most one container per move may be checked; we only
+               continue on to door handling if they are all declined */
+            for (const otmp of boxes) {
+                const known_trap = otmp.tknown && otmp.dknown;
+                const c = await ynq(known_trap
+                    ? safe_qbuf("Disarm this ", null, otmp, xname, "a box")
+                    : safe_qbuf("There is ", " here.  Check it for traps?",
+                                otmp, doname, "a box"));
+                if (c === 'q')
+                    return 0;
+                if (c === 'y') {
+                    if (known_trap)
+                        await disarm_box(otmp, force, confused);
+                    else
+                        await untrap_box(otmp, force, confused);
+                    return 1; /* even for 'no' at "Disarm it?" prompt */
+                }
+                /* 'n' => continue to next box */
+            }
+            await There("are no other chests or boxes here.");
+        }
+
+        if (await stumble_on_door_mimic(x, y))
+            return 1;
+    }
+
+    /* Doors can be manipulated even while levitating/unskilled riding. */
+    const loc = g.level.at(x, y);
+    if (!IS_DOOR(loc.typ)) {
+        if (!trap_skipped)
+            await You("know of no traps there.");
+        return 0;
+    }
+
+    switch (loc.doormask) {
+    case D_NODOOR:
+        await You(`${Blind() ? "feel" : "see"} no door there.`);
+        return 0;
+    case D_ISOPEN:
+        await pline("This door is safely open.");
+        return 0;
+    case D_BROKEN:
+        await pline("This door is broken.");
+        return 0;
+    }
+
+    if (((loc.doormask & D_TRAPPED)
+         && (force || (!confused && rn2(MAXULEV - u.ulevel + 11) < 10)))
+        || (!force && confused && !rn2(3))) {
+        await You("find a trap on the door!");
+        exercise(A_WIS, true);
+        if (await ynq("Disarm it?") !== 'y')
+            return 1;
+        if (loc.doormask & D_TRAPPED) {
+            const ch = 15 + (Role_if(PM_ROGUE) ? u.ulevel * 3 : u.ulevel);
+            exercise(A_DEX, true);
+            if (fumbles_disarming(ch, force, confused)) {
+                await You("set it off!");
+                await b_trapped("door", FINGER);
+                loc.doormask = D_NODOOR;
+                unblock_point(x, y);
+                newsym(x, y);
+                /* (probably ought to charge for this damage...) */
+                if (in_rooms(x, y, SHOPBASE)[0])
+                    add_damage(x, y, 0);
+            } else {
+                await You("disarm it!");
+                loc.doormask &= ~D_TRAPPED;
+                more_experienced(8, 0);
+                await newexplevel();
+            }
+        } else
+            await pline("This door was not trapped.");
+    } else {
+        await You("find no traps on the door.");
+    }
+    return 1;
 }
 
 // C ref: trap.c back_on_ground()
@@ -5683,7 +6432,7 @@ export async function back_on_ground(rescued) {
 
     if (is_ice_bg(u.ux, u.uy)) {
         /* "on ice" */
-        throw new Error('back_on_ground(): ice_descr() not ported yet');
+        surf = ice_descr(u.ux, u.uy);
     } else if (!strcmpi_bg(surf, "floor") || !strcmpi_bg(surf, "ground")) {
         /* "on solid ground" */
         surf = "solid ground";
@@ -5868,13 +6617,35 @@ export async function drown() {
     }
 
     if (Amphibious() || Breathless() || Swimming()) {
-        /* "But you aren't drowning.", touch bottom, set_uinwater(1),
-           under_water(1) */
-        throw new Error('drown(): staying under water (under_water()) not ported yet');
+        if (Amphibious() || Breathless()) {
+            if (g.flags.verbose)
+                await pline("But you aren't drowning.");
+            if (!Is_waterlevel(u.uz)) {
+                if (Hallucination())
+                    await Your("keel hits the bottom.");
+                else
+                    await You("touch bottom.");
+            }
+        }
+        if (Punished()) {
+            unplacebc();
+            await placebc();
+        }
+        vision_recalc(2); /* unsee old position */
+        await set_uinwater(1); /* u.uinwater = 1 */
+        await under_water(1);
+        g.vision_full_recalc = 1;
+        return false;
     }
     if ((Teleportation() || can_teleport_dr(g.youmonst.data)) && !Unaware_dr()
         && (Teleport_control() || rn2(3) < Luck() + 2)) {
-        throw new Error('drown(): teleport spell out of the water not ported yet');
+        await You("attempt a teleport spell."); /* utcsri!carroll */
+        if (!noteleport_level(g.youmonst)) {
+            await dotele(false);
+            if (!is_pool(u.ux, u.uy))
+                return true;
+        } else
+            await pline_The("attempted teleport spell fails.");
     }
     if (u.usteed) {
         await dismount_steed(DISMOUNT_GENERIC);
@@ -5888,7 +6659,7 @@ export async function drown() {
         await unmul_dr("Suddenly you wake up!");
     /* being doused will revive from fainting */
     if (u.uhs === 5 /* is_fainted() */)
-        throw new Error('drown(): reset_faint() not ported yet');
+        await reset_faint();
 
     x = u.ux, y = u.uy;
     const xy = { x, y };
@@ -6055,7 +6826,7 @@ export async function lava_effects() {
                 obj.in_use = 1; /* was cleared when recording protect_oid */
             } else if (obj.otyp === SPE_BOOK_OF_THE_DEAD_DR) {
                 if (usurvive && !Blind())
-                    throw new Error('lava_effects(): Book of the Dead glow not ported yet');
+                    await pline(`${The(xname(obj))} glows a strange ${hcolor("dark red")}, but remains intact.`);
             } else if (obj.in_use) {
                 /* taking off burning gloves while wielding a cockatrice
                    corpse turns the hero to stone, and life-saving then
@@ -6109,7 +6880,11 @@ export async function lava_effects() {
         if (burncount === 2) {
             /* life-saved twice and failed to be teleported to safety
                both times */
-            throw new Error('lava_effects(): surviving the lava twice not ported yet');
+            if (!Fire_resistance())
+                uprop(FIRE_RES).intrinsic = (uprop(FIRE_RES).intrinsic & ~TIMEOUT) | 5;
+            if (!Wwalking())
+                uprop(WWALKING).intrinsic = (uprop(WWALKING).intrinsic & ~TIMEOUT) | 5;
+            break burn_stuff;
         }
         await rescued_from_terrain(BURNING_DR);
 
@@ -6585,4 +7360,35 @@ export async function openfallingtrap(
         /* mon might now be on the migrating monsters list */
     }
     return result;
+}
+
+// C ref: trap.c pot_acid_damage()
+/* a potion of acid is destroyed by contact with water */
+async function pot_acid_damage(obj, in_invent, described) {
+    const ctx = game.acid_ctx, one = (obj.quan === 1);
+    let exploded = false;
+
+    if (Blind() && !in_invent)
+        obj.dknown = 0;
+    if (ctx?.ctx_valid)
+        exploded = (obj.dknown ? ctx.dkn_boom : ctx.unk_boom) > 0;
+    if (described) {
+        /* just gave "The grease washes off your potion of acid."
+            or "...your <color> potion." (or just "...your potion.");
+            don't re-describe potion here; if we used "It explodes!"
+            then "it" might be misconstrued as applying to "grease" */
+        await pline_The(`potion${plur(obj.quan)} ${otense(obj, "explode")}!`);
+    } else {
+        /* First message is "a [potion|<color> potion|potion of acid]
+           explodes", or "some {plural version} explode" when relevant.
+           Second and subsequent messages for same chain and matching
+           dknown status are "another [potion|&c] explodes" or plural. */
+        const bufp = simpleonames(obj);
+        await pline(`${!exploded ? (one ? "A " : "Some ")
+                        : (one ? "Another " : "More ")}${bufp} ${vtense(bufp, "explode")}!`);
+    }
+    if (ctx?.ctx_valid)
+        ctx[obj.dknown ? 'dkn_boom' : 'unk_boom']++;
+    setnotworn(obj);
+    delobj(obj);
 }

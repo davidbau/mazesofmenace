@@ -15,16 +15,20 @@
 // and wield.c chwepon().  do_class_genocide()/do_genocide() and
 // wand_explode() are not ported yet.
 
+import { encumber_msg } from './pickup.js';
+import { snuff_lit } from './apply.js';
+import { obj_resists } from './dogmove.js';
+import { end_burn } from './timeout.js';
 import { alter_cost } from './shk.js';
 import { sokoban_guilt } from './trap.js';
 import { shk_your } from './shk.js';
 import { DEADMONSTER } from './mon.js';
-import { is_art } from './artifact.js';
+import { is_art, artifact_light } from './artifact.js';
 import { rn2, rnd, rn1, d } from './rng.js';
-import { livelog_printf, You_hear } from './display.js';
-import { LL_CONDUCT, Luck, POLY_REVERT } from './const.js';
+import { livelog_printf, You_hear, vobj_at, flash_mon } from './display.js';
+import { LL_CONDUCT, Luck, POLY_REVERT, W_ARM, STOMACH, NO_KILLER_PREFIX, PLNMSG_TOWER_OF_FLAME } from './const.js';
 import { CANDY_BAR, Is_dragon_scales, is_shield, greatest_erosion,
-         is_weptool } from './objects.js';
+         is_weptool, NODIR } from './objects.js';
 import { game } from './gstate.js';
 import {
     NEUTRAL, MALE, FEMALE, MM_FEMALE, MM_MALE, MM_MINVIS, MM_NOEXCLAM,
@@ -32,14 +36,14 @@ import {
 } from './const.js';
 import { mons, G_UNIQ, PM_GUARD, PM_SHOPKEEPER, PM_HIGH_CLERIC,
          PM_ALIGNED_CLERIC, PM_ANGEL, PM_LONG_WORM_TAIL, PM_LONG_WORM,
-         PM_HUMAN_ZOMBIE, PM_DOPPELGANGER } from './monsters.js';
+         PM_HUMAN_ZOMBIE, PM_DOPPELGANGER, S_MIMIC, S_EEL } from './monsters.js';
 import { pline } from './display.js';
 import { tty_getlin, tty_yn_function } from './wintty.js';
 import { mungspaces, strstri, strncmpi, sgn, upstart,
-         distu } from './hacklib.js';
+         distu, s_suffix } from './hacklib.js';
 import { name_to_mon, amorphous, noncorporeal, unsolid, unique_corpstat,
-         passes_walls, is_male, is_female, is_whirly } from './mondata.js';
-import { makemon, makemon_flush_msg } from './makemon.js';
+         passes_walls, is_male, is_female, is_whirly, digests, is_hider, hides_under } from './mondata.js';
+import { makemon, makemon_flush_msg, is_pool } from './makemon.js';
 import { SCROLL_CLASS, SPBOOK_CLASS } from './objects.js';
 import { GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GETOBJ_DOWNPLAY, GETOBJ_PROMPT,
          ECMD_OK, ECMD_CANCEL } from './const.js';
@@ -65,28 +69,28 @@ import {
 import { useup, useupall, prinv, identify_pack, stackobj, obfree,
          silly_thing } from './invent.js';
 import { strange_feeling, trycall, make_confused, make_stunned,
-         burn_away_slime, hliquid } from './potion.js';
+         burn_away_slime, hliquid, H2Opotion_dip } from './potion.js';
 import { exercise, ACURR } from './attrib.js';
 import { more_experienced } from './exper.js';
 import { discover_object, makeknown } from './o_init.js';
 import { study_book, can_chant, losespells } from './spell.js';
 import { outrumor } from './rumors.js';
 import { bcsign, curse, bless, uncurse, blessorcurse, costly_alteration,
-         weight, mksobj, mkobj, erosion_matters } from './mkobj.js';
+         weight, mksobj, mkobj, erosion_matters, maybe_adjust_light } from './mkobj.js';
 import { some_armor, adj_abon, destroy_arm, disintegrate_arm, count_worn_armor,
          any_worn_armor_ok, hard_helmet } from './do_wear.js';
 import { remove_worn_item } from './steal.js';
 import { Yobjnam2, Yname2, otense, an, xname, doname, makeplural,
-         suit_simple_name, vtense, singular } from './objnam.js';
+         suit_simple_name, vtense, singular, Tobjnam } from './objnam.js';
 import { hcolor, Monnam, mon_nam, pmname } from './do_name.js';
-import { simpleonames } from './iactions.js';
+import { simpleonames, ansimpleoname, bare_artifactname } from './iactions.js';
 import { level_tele, scrolltele, enexto } from './teleport.js';
 import { resist } from './zap.js';
 import { monflee } from './monmove.js';
 import { setmangry, killed, mondied, wakeup, wake_nearto } from './mon.js';
 import { m_at, closed_door } from './makemon.js';
 import { initedog, tamedog } from './dog.js';
-import { body_part, has_ceiling } from './insight.js';
+import { body_part, has_ceiling, mbodypart } from './insight.js';
 import { which_armor, setworn, is_elven_armor } from './worn.js';
 import { create_gas_cloud } from './region.js';
 import { getpos, getpos_sethilite } from './getpos.js';
@@ -109,7 +113,7 @@ import {
     Invisible, Underwater, Passes_walls
 } from './youprop.js';
 import { Role_if, u_at } from './const.js';
-import { snuff_light_source } from './light.js';
+import { snuff_light_source, arti_light_radius } from './light.js';
 import { drain_weapon_skill } from './weapon.js';
 import { explode as explode_rd } from './explode.js';
 import { EXPL_FIERY as EXPL_FIERY_RD } from './const.js';
@@ -128,7 +132,7 @@ import { Ring_gone, Ring_off, Ring_on } from './do_wear.js';
 import { LEFT_RING, RIGHT_RING } from './const.js';
 import { restrict_name } from './artifact.js';
 import { has_oname, ONAME } from './const.js';
-import { mhim } from './mhitu.js';
+import { mhim, uhim } from './mhitu.js';
 import { move_bc } from './ball.js';
 import { monster_census } from './minion.js';
 import { mkclass, rndmonst, set_malign, put_saddle_on_mon, can_saddle } from './makemon.js';
@@ -578,7 +582,7 @@ async function stripspe(obj) {
     } else {
         /* order matters: message, shop handling, actual transformation */
         await pline(`${Yobjnam2(obj, "vibrate")} briefly.`);
-        costly_alteration(obj, COST_UNCHRG);
+        await costly_alteration(obj, COST_UNCHRG);
         obj.spe = 0;
         if (obj.otyp === O.OIL_LAMP || obj.otyp === O.BRASS_LANTERN)
             obj.age = 0;
@@ -665,7 +669,7 @@ export async function recharge(obj, curse_bless) {
 
             await pline(`${Yname2(obj)} spins ${s < 0 ? "counter" : ""}clockwise for a moment.`);
             if (s < 0)
-                costly_alteration(obj, COST_DECHNT);
+                await costly_alteration(obj, COST_DECHNT);
             /* cause attributes and/or properties to be updated */
             if (is_on)
                 await Ring_off(obj);
@@ -678,15 +682,239 @@ export async function recharge(obj, curse_bless) {
             if (s > 0 && obj.unpaid)
                 alter_cost(obj, 0);
         }
-    } else if (obj.oclass === WAND_CLASS || obj.oclass === TOOL_CLASS) {
-        if (is_cursed) {
-            await stripspe(obj);
+    } else if (obj.oclass === WAND_CLASS) {
+        const lim = (obj.otyp === O.WAN_WISHING) ? 1
+                    : (objects[obj.otyp].oc_dir !== NODIR) ? 8 : 15;
+
+        /* undo any prior cancellation, even when is_cursed */
+        if (obj.spe === -1)
+            obj.spe = 0;
+
+        /*
+         * Recharging might cause wands to explode, with a chance of
+         * (number of previous recharges)^3 in 7^3.
+         */
+        let n = obj.recharged || 0;
+        if (n > 0 && (obj.otyp === O.WAN_WISHING
+                      || (n * n * n > rn2(7 * 7 * 7)))) { /* recharge_limit */
+            await wand_explode(obj, rnd(lim));
             return;
         }
-        throw new Error('recharge(): recharging wands and tools not ported yet');
+        /* didn't explode, so increment the recharge count */
+        obj.recharged = n + 1;
+
+        /* now handle the actual recharging */
+        if (is_cursed) {
+            await stripspe(obj);
+        } else {
+            n = (lim === 1) ? 1 : rn1(5, lim + 1 - 5);
+            if (!is_blessed)
+                n = rnd(n);
+
+            if (obj.spe < n)
+                obj.spe = n;
+            else
+                obj.spe++;
+            if (obj.otyp === O.WAN_WISHING && obj.spe > 3) {
+                await wand_explode(obj, 1);
+                return;
+            }
+            if (lim === 1)
+                await p_glow3(obj, "blue");
+            else if (obj.spe >= lim)
+                await p_glow2(obj, "blue");
+            else
+                await p_glow1(obj);
+        }
+    } else if (obj.oclass === TOOL_CLASS) {
+        if (!await recharge_tool(obj, is_cursed, is_blessed))
+            await You("have a feeling of loss.");
     } else {
         await You("have a feeling of loss.");
     }
+
+    /* prevent enchantment from getting out of range */
+    if (obj)
+        cap_spe(obj);
+}
+
+// C ref: read.c recharge() -- its tools; false if this one isn't chargeable
+async function recharge_tool(obj, is_cursed, is_blessed) {
+    const rechrg = obj.recharged || 0;
+
+    if (objects[obj.otyp].oc_charged) {
+        /* tools don't have a limit, but the counter used does */
+        if (rechrg < 7) /* recharge_limit */
+            obj.recharged = rechrg + 1;
+    }
+    switch (obj.otyp) {
+    case O.BELL_OF_OPENING:
+        if (is_cursed)
+            await stripspe(obj);
+        else if (is_blessed)
+            obj.spe += rnd(3);
+        else
+            obj.spe += 1;
+        if (obj.spe > 5)
+            obj.spe = 5;
+        break;
+    case O.MAGIC_MARKER:
+    case O.TINNING_KIT:
+    case O.EXPENSIVE_CAMERA:
+        if (is_cursed) {
+            await stripspe(obj);
+        } else if (rechrg && obj.otyp === O.MAGIC_MARKER) {
+            /* previously recharged */
+            obj.recharged = 1; /* override increment done above */
+            if (obj.spe < 3)
+                await Your("marker seems permanently dried out.");
+            else
+                await pline(nothing_happens);
+        } else if (is_blessed) {
+            const n = rn1(16, 15); /* 15..30 */
+            if (obj.spe + n <= 50)
+                obj.spe = 50;
+            else if (obj.spe + n <= 75)
+                obj.spe = 75;
+            else
+                obj.spe = Math.min(obj.spe + n, 127);
+            await p_glow2(obj, "blue");
+        } else {
+            const n = rn1(11, 10); /* 10..20 */
+            if (obj.spe + n <= 50)
+                obj.spe = 50;
+            else
+                obj.spe = Math.min(obj.spe + n, 99 /* SPE_LIM */);
+            await p_glow2(obj, "white");
+        }
+        break;
+    case O.OIL_LAMP:
+    case O.BRASS_LANTERN:
+        if (is_cursed) {
+            await stripspe(obj);
+            if (obj.lamplit) {
+                if (!Blind())
+                    await pline(`${Tobjnam(obj, "go")} out!`);
+                end_burn(obj, true);
+            }
+        } else if (is_blessed) {
+            obj.spe = 1;
+            obj.age = 1500;
+            await p_glow2(obj, "blue");
+        } else {
+            obj.spe = 1;
+            obj.age = Math.min(obj.age + 750, 1500);
+            await p_glow1(obj);
+        }
+        break;
+    case O.CRYSTAL_BALL:
+        if (obj.spe === -1) /* like wands, first uncancel */
+            obj.spe = 0;
+
+        if (is_cursed) {
+            /* cursed scroll removes charges and curses ball */
+            if (!obj.cursed) {
+                await p_glow2(obj, "black");
+                curse(obj);
+            } else {
+                await pline(`${Yobjnam2(obj, "vibrate")} briefly.`);
+            }
+            if (obj.spe > 0)
+                await costly_alteration(obj, COST_UNCHRG);
+            obj.spe = 0;
+        } else if (is_blessed) {
+            /* blessed scroll sets charges to max and blesses ball */
+            obj.spe = 7;
+            await p_glow2(obj, !obj.blessed ? "light blue" : "blue");
+            if (!obj.blessed)
+                bless(obj);
+        } else if (obj.spe < 7 || obj.cursed) {
+            /* uncursed scroll increments charges and uncurses ball */
+            obj.spe = Math.min(obj.spe + rnd(2), 7);
+            if (!obj.cursed) {
+                await p_glow1(obj);
+            } else {
+                await p_glow2(obj, "amber");
+                uncurse(obj);
+            }
+        } else {
+            /* charges at max and ball not being uncursed */
+            await pline(nothing_happens);
+        }
+        break;
+    case O.HORN_OF_PLENTY:
+    case O.BAG_OF_TRICKS:
+    case O.CAN_OF_GREASE:
+        if (is_cursed) {
+            await stripspe(obj);
+        } else if (is_blessed) {
+            obj.spe = Math.min(obj.spe + (obj.spe <= 10 ? rn1(10, 6) : rn1(5, 6)), 50);
+            await p_glow2(obj, "blue");
+        } else {
+            obj.spe = Math.min(obj.spe + rn1(5, 2), 50);
+            await p_glow1(obj);
+        }
+        break;
+    case O.MAGIC_FLUTE:
+    case O.MAGIC_HARP:
+    case O.FROST_HORN:
+    case O.FIRE_HORN:
+    case O.DRUM_OF_EARTHQUAKE:
+        if (is_cursed) {
+            await stripspe(obj);
+        } else if (is_blessed) {
+            obj.spe = Math.min(obj.spe + d(2, 4), 20);
+            await p_glow2(obj, "blue");
+        } else {
+            obj.spe = Math.min(obj.spe + rnd(4), 20);
+            await p_glow1(obj);
+        }
+        break;
+    default:
+        return false;
+    }
+    return true;
+}
+
+// C ref: read.c wand_explode()
+/* chg: recharging; 0 for zapping or engraving */
+export async function wand_explode(obj, chg) {
+    const expl = !chg ? "suddenly" : "vibrates violently and";
+    /* number of damage dice; 2 is zap/engrave adjustment */
+    const n = Math.max(obj.spe + (chg || 2), 2);
+    let k; /* size of damage dice */
+
+    switch (obj.otyp) {
+    case O.WAN_WISHING:
+        k = 12;
+        break;
+    case O.WAN_CANCELLATION:
+    case O.WAN_DEATH:
+    case O.WAN_POLYMORPH:
+    case O.WAN_UNDEAD_TURNING:
+        k = 10;
+        break;
+    case O.WAN_COLD:
+    case O.WAN_FIRE:
+    case O.WAN_LIGHTNING:
+    case O.WAN_MAGIC_MISSILE:
+        k = 8;
+        break;
+    case O.WAN_NOTHING:
+        k = 4;
+        break;
+    default:
+        k = 6;
+        break;
+    }
+    /* inflict damage and destroy the wand */
+    const dmg = d(n, k);
+    obj.in_use = true; /* in case losehp() is fatal (or --More--^C) */
+    await pline(`${Yname2(obj)} ${expl} explodes!`);
+    await losehp(Maybe_Half_Phys(dmg), "exploding wand", KILLED_BY_AN);
+    useup(obj);
+    /* obscure side-effect */
+    await exercise(A_STR, false);
 }
 
 // C ref: read.c forget()
@@ -771,7 +999,7 @@ async function display_stinking_cloud_positions(on_off) {
 
     if (on_off) {
         /* on */
-        await tmp_at(DISP_BEAM, 0); /* cmap_to_glyph(S_goodpos) */
+        await tmp_at(DISP_BEAM, cmap_to_glyph(87 /* S_goodpos */));
         for (dx = -dist; dx <= dist; dx++)
             for (dy = -dist; dy <= dist; dy++) {
                 x = game.u.ux + dx;
@@ -833,7 +1061,7 @@ async function seffect_enchant_armor(sobjp) {
         if (old_erodeproof && !new_erodeproof) {
             /* restore old_erodeproof before shop charges */
             otmp.oerodeproof = 1;
-            costly_alteration(otmp, COST_DEGRD);
+            await costly_alteration(otmp, COST_DEGRD);
         }
         otmp.oerodeproof = new_erodeproof ? 1 : 0;
         return;
@@ -897,8 +1125,34 @@ async function seffect_enchant_armor(sobjp) {
     if (scursed)
         s = -s;
 
-    if (s >= 0 && Is_dragon_scales(otmp))
-        throw new Error('seffect_enchant_armor(): dragon scales merging into scale mail not ported yet');
+    if (s >= 0 && Is_dragon_scales(otmp)) {
+        const was_lit = otmp.lamplit,
+              old_light = artifact_light(otmp) ? arti_light_radius(otmp) : 0;
+
+        /* dragon scales get turned into dragon scale mail */
+        await pline(`${Yname2(otmp)} merges and hardens!`);
+        setworn(null, W_ARM);
+        /* assumes same order */
+        otmp.otyp += O.GRAY_DRAGON_SCALE_MAIL - O.GRAY_DRAGON_SCALES;
+        otmp.lamplit = 0; /* don't want bless() or uncurse() to adjust
+                           * light radius because scales -> scale_mail will
+                           * result in a second increase with own message */
+        if (sblessed) {
+            otmp.spe++;
+            cap_spe(otmp);
+            if (!otmp.blessed)
+                bless(otmp);
+        } else if (otmp.cursed)
+            uncurse(otmp);
+        otmp.known = 1;
+        setworn(otmp, W_ARM);
+        if (otmp.unpaid)
+            alter_cost(otmp, 0); /* shop bill */
+        otmp.lamplit = was_lit;
+        if (old_light)
+            await maybe_adjust_light(otmp, old_light);
+        return;
+    }
     await pline(`${Yname2(otmp)} ${(s === 0) ? "violently " : ""}${
         otense(otmp, Blind() ? "vibrate" : "glow")}${
         (!Blind() && !same_color) ? " " : ""}${
@@ -907,7 +1161,7 @@ async function seffect_enchant_armor(sobjp) {
     /* [this cost handling will need updating if shop pricing is
        ever changed to care about curse/bless status of armor] */
     if (s < 0)
-        costly_alteration(otmp, COST_DECHNT);
+        await costly_alteration(otmp, COST_DECHNT);
     if (scursed && !otmp.cursed)
         curse(otmp);
     else if (sblessed && !otmp.blessed)
@@ -989,7 +1243,7 @@ async function seffect_destroy_armor(sobjp) {
         if (old_erodeproof && !new_erodeproof) {
             /* restore old_erodeproof before shop charges */
             otmp.oerodeproof = 1;
-            costly_alteration(otmp, COST_DEGRD);
+            await costly_alteration(otmp, COST_DEGRD);
         }
         otmp.oerodeproof = new_erodeproof ? 1 : 0;
         return;
@@ -1014,7 +1268,7 @@ async function seffect_destroy_armor(sobjp) {
 
         if (gets_choice) {
             if (!objects[sobj.otyp].oc_name_known)
-                throw new Error('seffect_destroy_armor(): actualoname() not ported yet');
+                await pline("This is a scroll of destroy armor!");
             g.known = true;
             const atmp = await getobj("destroy", any_worn_armor_ok, GETOBJ_PROMPT);
             /* check the return value, if user picked non-valid obj */
@@ -1201,7 +1455,7 @@ async function seffect_remove_curse(sobjp) {
                         alter_cost(obj, 0);
                 } else if (obj.cursed) {
                     if (shop_h2o)
-                        costly_alteration(obj, COST_UNCURS);
+                        await costly_alteration(obj, COST_UNCURS);
                     uncurse(obj);
                     /* if the object was known to be cursed and is now
                        known not to be, make the scroll known; it's
@@ -1213,8 +1467,21 @@ async function seffect_remove_curse(sobjp) {
             }
         }
         /* if riding, treat steed's saddle as if part of hero's invent */
-        if (u.usteed && (obj = which_armor(u.usteed, W_SADDLE)) != null)
-            throw new Error('seffect_remove_curse(): steed saddle not ported yet');
+        if (u.usteed && (obj = which_armor(u.usteed, W_SADDLE)) != null) {
+            if (confused) {
+                blessorcurse(obj, 2);
+                obj.bknown = 0; /* skip set_bknown() */
+            } else if (obj.cursed) {
+                uncurse(obj);
+                /* like rndcurse(sit.c), effect on regular inventory
+                   doesn't show things glowing but saddle does */
+                obj.bknown = 0; /* skip set_bknown() */
+                if (!Blind()) {
+                    await pline(`${Yobjnam2(obj, "glow")} ${hcolor("amber")}.`);
+                    obj.bknown = Hallucination() ? 0 : 1;
+                }
+            }
+        }
     }
     if (Punished() && !confused)
         await unpunish();
@@ -1321,7 +1588,7 @@ async function seffect_enchant_weapon(sobjp) {
         if (old_erodeproof && !new_erodeproof) {
             /* restore old_erodeproof before shop charges */
             uwep.oerodeproof = 1;
-            costly_alteration(uwep, COST_DEGRD);
+            await costly_alteration(uwep, COST_DEGRD);
         }
         uwep.oerodeproof = new_erodeproof ? 1 : 0;
         return;
@@ -1373,7 +1640,30 @@ export async function chwepon(otmp, amount) {
 
     if ((uwep.otyp === O.WORM_TOOTH && amount >= 0)
         || (uwep.otyp === O.CRYSKNIFE && amount < 0))
-        throw new Error('chwepon(): worm tooth/crysknife transformation not ported yet');
+    {
+        const multiple = (uwep.quan > 1), sharper = (uwep.otyp === O.WORM_TOOTH);
+
+        await Your(`${simpleonames(uwep)} ${multiple ? "fuse, and become" : "is"} much ${
+            sharper ? "sharper" : "duller"} now.`);
+        if (!sharper)
+            await costly_alteration(uwep, COST_DEGRD);
+        uwep.otyp = sharper ? O.CRYSKNIFE : O.WORM_TOOTH;
+        uwep.oerodeproof = 0;
+        if (multiple) {
+            uwep.quan = 1;
+            uwep.owt = weight(uwep);
+        }
+        if (sharper && uwep.cursed)
+            uncurse(uwep);
+        /* update shop bill to reflect new higher value */
+        if (sharper && uwep.unpaid)
+            alter_cost(uwep, 0);
+        if (otyp && (sharper || otmp.bknown))
+            makeknown(otyp);
+        if (multiple)
+            await encumber_msg();
+        return 1;
+    }
 
     let wepname = "";
     if (has_oname(uwep))
@@ -1404,7 +1694,7 @@ export async function chwepon(otmp, amount) {
             makeknown(otyp);
     }
     if (amount < 0)
-        costly_alteration(uwep, COST_DECHNT);
+        await costly_alteration(uwep, COST_DECHNT);
     uwep.spe += amount;
     if (amount > 0) {
         if (uwep.cursed)
@@ -1928,9 +2218,27 @@ async function seffect_light(sobjp) {
 // C ref: zap.c lightdamage() -- light shining on a hero polymorphed
 // into a gremlin; a hero in normal form takes no damage
 export async function lightdamage(obj, ordinary, amt) {
-    if (game.youmonst.data === mons[PM_GREMLIN])
-        throw new Error('lightdamage(): light hurting a gremlin hero not ported yet');
-    return amt;
+    let dmg = amt;
+
+    if (dmg && game.youmonst.data === mons[PM_GREMLIN]) {
+        /* reduce high values (from destruction of wand with many charges) */
+        dmg = rnd(dmg);
+        if (dmg > 10)
+            dmg = 10 + rnd(dmg - 10);
+        if (dmg > 20)
+            dmg = 20;
+        await pline(`Ow, that light hurts${(dmg > 2 || game.u.mh <= 5) ? '!' : '.'}`);
+        /* [composing killer/reason is superfluous here; if fatal, cause
+           of death will always be "killed while stuck in creature form"] */
+        if (obj.oclass === O.SCROLL_CLASS || obj.oclass === O.SPBOOK_CLASS)
+            ordinary = false; /* say blasted rather than zapped */
+        const how = (obj.oclass === O.SPBOOK_CLASS) ? "spell of light"
+            : (!obj.oartifact) ? ansimpleoname(obj) : bare_artifactname(obj);
+        /* might rehumanize(); could be fatal, but only for Unchanging */
+        await losehp(Maybe_Half_Phys(dmg), `${ordinary ? "zapped" : "blasted"} ${
+            uhim()}self with ${how}`, NO_KILLER_PREFIX);
+    }
+    return dmg;
 }
 
 // C ref: read.c seffect_charging()
@@ -2055,7 +2363,6 @@ async function seffect_fire(sobjp) {
     const ZT_SPELL_O_FIRE = 11; /* explained in splatter_burning_oil(explode.c) */
     await explode_rd(cc.x, cc.y, ZT_SPELL_O_FIRE, dam, O.SCROLL_CLASS, EXPL_FIERY_RD);
 }
-const PLNMSG_TOWER_OF_FLAME = 3; /* C ref: hack.h enum plnmsg_types */
 
 // C ref: read.c seffect_earth()
 async function seffect_earth(sobjp) {
@@ -2555,8 +2862,14 @@ export async function litroom(on, /* True: make nearby area lit; False: cursed s
          */
         for (otmp = g.invent; otmp; otmp = nextobj) {
             nextobj = otmp.nobj;
-            if (otmp.lamplit)
-                throw new Error('litroom(): snuff_lit()/impact_arti_light() not ported yet');
+            if (otmp.lamplit) {
+                if (!artifact_light(otmp))
+                    await snuff_lit(otmp);
+                else
+                    await impact_arti_light(otmp, true, !Blind());
+                if (otmp.lamplit)
+                    ++still_lit;
+            }
         }
         /* scroll of light becomes discovered when not blind, so some
            message to justify that is needed */
@@ -2578,15 +2891,20 @@ export async function litroom(on, /* True: make nearby area lit; False: cursed s
             /* might bless artifact lights; no effect on ordinary lights */
             for (otmp = g.invent; otmp; otmp = nextobj) {
                 nextobj = otmp.nobj;
-                if (otmp.lamplit && otmp.oartifact)
-                    throw new Error('litroom(): impact_arti_light() not ported yet');
+                if (otmp.lamplit && artifact_light(otmp))
+                    await impact_arti_light(otmp, false, !Blind());
             }
         }
         if (u.uswallow) {
             if (Blind())
                 ; /* no feedback */
+            else if (digests(u.ustuck.data))
+                await pline(`${s_suffix(Monnam(u.ustuck))} ${
+                    mbodypart(u.ustuck, STOMACH)} is lit.`);
+            else if (is_whirly(u.ustuck.data))
+                await pline(`${Monnam(u.ustuck)} shines briefly.`);
             else
-                throw new Error('litroom(): engulfer lit messages not ported yet');
+                await pline(`${Monnam(u.ustuck)} glistens.`);
         } else if (!Blind() && (!Is_rogue_level(u.uz)
                                 || g.level.at(u.ux, u.uy).typ !== CORR_RD)) {
             await pline(`A lit field ${no_op ? "briefly " : ""}surrounds you!`);
@@ -2606,7 +2924,16 @@ export async function litroom(on, /* True: make nearby area lit; False: cursed s
 
     g.gremlins_rd = [];
     if (Is_rogue_level(u.uz)) {
-        throw new Error('litroom(): rogue level lighting not ported yet');
+        /* rogue lighting must light the entire room */
+        const room = g.level.rooms[g.level.at(u.ux, u.uy).roomno - ROOMOFFSET];
+
+        if (room) {
+            for (let rx = room.lx - 1; rx <= room.hx + 1; rx++)
+                for (let ry = room.ly - 1; ry <= room.hy + 1; ry++)
+                    set_lit(rx, ry, on ? is_lit : null);
+            room.rlit = on ? 1 : 0;
+        }
+        /* hallways remain dark on the rogue level */
     } else if (is_art(obj, ART_SUNSWORD)) {
         /* Sunsword's #invoke power directed up or down lights hero's spot
            (do_clear_area() rejects radius 0 so call set_lit() directly) */
@@ -3103,15 +3430,18 @@ async function create_particular_creation(d) {
              * will create the saddle itself */
             put_saddle_on_mon(null, mtmp);
         }
-        if (d.hidden)
-            throw new Error('create_particular_creation(): hidden monsters not ported yet');
+        if (d.hidden
+            && ((is_hider(mtmp.data) && mtmp.data.mlet !== S_MIMIC)
+                || (hides_under(mtmp.data) && vobj_at(mtmp.mx, mtmp.my))
+                || (mtmp.data.mlet === S_EEL && is_pool(mtmp.mx, mtmp.my))))
+            mtmp.mundetected = 1;
         if (d.sleeping)
             mtmp.msleeping = 1;
         /* if asking for 'hidden', show location of every created monster
            that can't be seen--whether that's due to successfully hiding
            or vision issues (line-of-sight, invisibility, blindness) */
-        if (d.invisible)
-            throw new Error('create_particular_creation(): flash_mon() not ported yet');
+        if ((d.hidden || d.invisible) && !canspotmon(mtmp))
+            await flash_mon(mtmp);
 
         madeany = true;
         /* in case we got a doppelganger instead of what was asked
@@ -3184,4 +3514,22 @@ function avoid_ceiling_rd(lev) {
     if (In_quest_rd(lev) || !has_ceiling(lev))
         return true;
     return false;
+}
+
+// C ref: potion.c impact_arti_light()
+/* used when blessed or cursed scroll of light interacts with artifact light;
+   if the lit object (Sunsword or gold dragon scales/mail) doesn't resist,
+   treat like dipping it in holy or unholy water (BUC change, glow message) */
+async function impact_arti_light(obj, worsen, seeit) {
+    /* if already worst/best BUC it can be, or if it resists, do nothing */
+    if ((worsen ? obj.cursed : obj.blessed) || obj_resists(obj, 25, 75))
+        return;
+
+    /* curse() and bless() take care of maybe_adjust_light() */
+    const otmp = mksobj(O.POT_WATER, true, false);
+    if (worsen)
+        curse(otmp);
+    else
+        bless(otmp);
+    await H2Opotion_dip(otmp, obj, seeit, seeit ? Yobjnam2(obj, "glow") : "");
 }

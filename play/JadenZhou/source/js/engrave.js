@@ -10,6 +10,7 @@
 // Not ported yet: the player-side engrave commands, reading and sensing
 // engravings.
 
+import { wand_explode } from './read.js';
 import { altar_wrath as altar_wrath_eg } from './pray.js';
 import { is_art } from './artifact.js';
 import { game } from './gstate.js';
@@ -17,7 +18,7 @@ import { livelog_printf } from './display.js';
 import { LL_CONDUCT, is_hole, is_pit } from './const.js';
 import { P_SKILL, dry_a_towel } from './weapon.js';
 import { P_RIDING, P_BASIC } from './const.js';
-import { rn2, rnd, rn2_fnptr } from './rng.js';
+import { rn2, rnd, rn2_fnptr, ROLL_FROM } from './rng.js';
 import { DUST, BURN, ENGR_BLOOD, HEADSTONE, N_ENGRAVE, ICE, ROOM, GRAVE } from './const.js';
 import { getrumor, get_rnd_text, ENGRAVEFILE, EPITAPHFILE, MD_PAD_RUMORS } from './rumors.js';
 import { t_at } from './trap.js';
@@ -463,7 +464,7 @@ export function u_wipe_engr(cnt) {
 
 /* C ref: obj.h is_blade(); objclass.h is_boots(); artifact.h is_art() */
 /* C ref: rm.h SURFACE_AT() */
-function SURFACE_AT(x, y) {
+export function SURFACE_AT(x, y) {
     const lev = game.level.at(x, y);
     return (lev.typ === DRAWBRIDGE_UP) ? db_under_typ(lev.drawbridgemask || 0)
                                        : lev.typ;
@@ -584,6 +585,19 @@ function doengrave_ctx_init(de) {
     de.frosted = is_ice(u.ux, u.uy);
 }
 
+/* C ref: engrave.c blind_writing[], decoded -- engraving polymorphed while blind */
+const blind_writing = [
+    "Ediard Asadov",
+    "Pedro Bucaneg",
+    "Howard Hille Johnson",
+    "John Milton",
+    "Petronella Moens",
+    "Maria Josefa Mujia",
+    "Melchiorre Murenu",
+    "Edith Ranum",
+    "Edward Rushton",
+];
+
 // C ref: engrave.c doengrave_sfx_item_WAN()
 /* special engraving effects for WAND objects */
 async function doengrave_sfx_item_WAN(de) {
@@ -637,7 +651,7 @@ async function doengrave_sfx_item_WAN(de) {
                    you're a _blind writer_ */
                 if (de.oetype)
                     de.type = de.oetype;
-                throw new Error('doengrave_sfx_item_WAN(): xcrypt(blengr()) not ported yet');
+                de.buf = ROLL_FROM(blind_writing); /* xcrypt(blengr()) */
             }
             de.dengr = true;
         }
@@ -803,9 +817,11 @@ async function doengrave_sfx_item(de) {
      */
     case WAND_CLASS:
         if (await zappable(de.otmp)) {
-            check_unpaid(de.otmp);
+            await check_unpaid(de.otmp);
             if (de.otmp.cursed && !rn2(WAND_BACKFIRE_CHANCE)) {
-                throw new Error('doengrave_sfx_item(): wand_explode() not ported yet');
+                await wand_explode(de.otmp, 0);
+                de.ret = ECMD_TIME;
+                return false;
             }
             de.zapwand = true;
             if (!can_reach_floor(true))

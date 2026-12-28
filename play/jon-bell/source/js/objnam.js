@@ -1,9 +1,4 @@
-const POT_OIL = 321, CXN_ADDGNDR = 32, SPE_IDENTIFY = 397;
-export function isCoreNovel(o) { return (o.otyp | 0) === SPE_NOVEL && !o.mod_id; }
-/* An alt_spellings[] target: an object name, or the otyp when the name is
- * shared between classes. */
-const wish_spelling_otyp = (canonical) => typeof canonical === 'number'
-    ? canonical : _otypByName(canonical.toLowerCase());
+const POT_OIL = 321, CXN_ADDGNDR = 32;
 export { OC_NAME, MKOBJ_OC_CLASS, OC_COST };
 stateRoot(() => [_xname_bpoff, _xname_ptr], saved => { [_xname_bpoff, _xname_ptr] = saved; });
 // Phase II extension rules (API.md Section 2):
@@ -254,11 +249,13 @@ const SCALE_MAIL        = 130; /* base "scale mail" armor (oc_prob 66) */
 const POT_WATER         = 322;
 const SCR_BLANK_PAPER   = 365;
 const SPE_BLANK_PAPER   = 407;
+const SPE_IDENTIFY      = 397;
 /* objects.h SPBOOK() rows: SPE_BLANK_PAPER (407), SPE_NOVEL (408),
  * SPE_BOOK_OF_THE_DEAD (409) close the spellbook run — the Book of the Dead is
  * the LAST spellbook, not the first.  366 is SPE_DIG (svb.bases[SPBOOK]=366),
  * which made "spellbook of dig" render as bare "dig" below. */
 const SPE_NOVEL            = 408;
+export function isCoreNovel(o) { return (o.otyp | 0) === SPE_NOVEL && !o.mod_id; }
 const SPE_BOOK_OF_THE_DEAD = 409;
 const MUMMY_WRAPPING    = 138; /* C enum value */
 const ROBE              = 143; /* C enum value */
@@ -1907,6 +1904,10 @@ export function The(str) {
 export const hands_obj = Object.freeze({ _hands_obj: true });
 
 // C objnam.c:3377-3430 spellings[], with object indices resolved by name.
+/* An alt_spellings[] target: an object name, or the otyp when the name is
+ * shared between classes. */
+const wish_spelling_otyp = (canonical) => typeof canonical === 'number'
+    ? canonical : _otypByName(canonical.toLowerCase());
 const WISH_SPELLINGS = [
     ['pickax', 'pick-axe'], ['whip', 'bullwhip'],
     ['saber', 'silver saber'], ['silver sabre', 'silver saber'],
@@ -4964,7 +4965,8 @@ async function doname_base(obj, doname_flags) {
     case FOOD_CLASS:
         if (obj.oeaten) prefix += 'partly eaten ';
         if (otyp === CORPSE) {
-            const CXN_ARTICLE = 8, CXN_NOCORPSE = 16; let cxarg = ((quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE;
+            const CXN_ARTICLE = 8, CXN_NOCORPSE = 16;
+            let cxarg = ((quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE;
             if ((doname_flags & DONAME_MIXED_CORPSE_GENDER)
                 && g.gp?.puzzling_ilets?.[puzzling_index(obj.invlet)])
                 cxarg |= CXN_ADDGNDR;

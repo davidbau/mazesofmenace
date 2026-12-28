@@ -3,6 +3,8 @@
 // clonewiz(), nasty(), the Wizard's AI, amulet(), resurrect() (a new Wizard
 // only), intervene() and cuss(). aggravate() is in potion.js.
 
+import { sting_done } from './artifact.js';
+import { makemon_msg } from './makemon.js';
 import { DEADMONSTER } from './mon.js';
 import { helpless } from './monmove.js';
 import { monsym, is_lminion } from './makemon.js';
@@ -158,11 +160,11 @@ export function has_aggravatables(mon) {
 /* "Double Trouble" spell cast by the Wizard; caller is responsible for
    only casting this when there is currently one wizard in existence;
    the clone can't use it unless/until its creator has been killed off */
-export function clonewiz() {
+export async function clonewiz() {
     const u = game.u;
     let mtmp2;
 
-    if ((mtmp2 = makemon(mons[MM.PM_WIZARD_OF_YENDOR], u.ux, u.uy, MM_NOWAIT))
+    if ((mtmp2 = await makemon_msg(mons[MM.PM_WIZARD_OF_YENDOR], u.ux, u.uy, MM_NOWAIT))
         !== null) {
         mtmp2.msleeping = mtmp2.mtame = mtmp2.mpeaceful = 0;
         if (!u.uhave.amulet && rn2(2)) { /* give clone a fake */
@@ -307,6 +309,7 @@ async function nasty_makemon(ptr, x, y, mmflags) {
     } finally {
         g.makemon_want_msg = false;
     }
+    await sting_done(); /* newcham_sync() may have deferred monflee() */
     await makemon_flush_msg_wz();
     return mtmp;
 }
@@ -565,7 +568,7 @@ function strategy(mtmp) {
 }
 
 // C ref: stairs.c stairway_find_type_dir()
-function stairway_find_type_dir(isladder, up) {
+export function stairway_find_type_dir(isladder, up) {
     let tmp = game.stairs;
 
     while (tmp && !(!!tmp.isladder === !!isladder && !!tmp.up === !!up))

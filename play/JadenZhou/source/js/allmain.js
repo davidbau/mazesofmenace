@@ -5,11 +5,12 @@
 // movemon() (mon.c/monmove.c), the once-per-turn and the
 // once-per-hero-took-time blocks are real.
 
+import { ugenocided, udeadinside } from './polyself.js';
 import { cmdq_clear_both } from './cmdq.js';
 import { game } from './gstate.js';
 import { you_were } from './were.js';
 import { fix_shop_damage } from './shk.js';
-import { livelog_printf } from './display.js';
+import { livelog_printf, under_water } from './display.js';
 import { LL_ACHIEVE } from './const.js';
 import { clear_bypasses } from './worn.js';
 import { rn2, rnd } from './rng.js';
@@ -80,7 +81,7 @@ import { is_pool } from './makemon.js';
 import { HALF_PHDAM } from './const.js';
 import { M1_BREATHLESS } from './monsters.js';
 import { Norep } from './display.js';
-import { init_artifacts } from './artifact.js';
+import { init_artifacts, mkot_trap_warn } from './artifact.js';
 import { run_regions, any_visible_region } from './region.js';
 import { m_everyturn_effect } from './monmove.js';
 import { Blind, Hallucination } from './youprop.js';
@@ -183,8 +184,12 @@ export async function welcome(new_game) /* false => restoring an old game */ {
     // l_nhcore_call(new_game ? NHCORE_START_NEW_GAME : NHCORE_RESTORE_OLD_GAME):
     // nhcore.lua sets no function for either
 
-    /* restoring while death via self-genocide is pending has another
-       message in C (ugenocided()): not ported */
+    /* skip "welcome back" if restoring a doomed character */
+    if (!new_game && Upolyd && ugenocided()) {
+        /* death via self-genocide is pending */
+        await pline(`You're back, but you still feel ${udeadinside()} inside.`);
+        return;
+    }
 
     if (Hallucination())
         await pline("NetHack is filmed in front of an undead studio audience.");
@@ -702,9 +707,7 @@ async function moveloop_core() {
                     /* update innate intrinsics (mainly Drain_resistance) */
                     set_uasmon();
                 }
-                /* mkot_trap_warn(): only acts while wielding the Master
-                   Key of Thievery without gloves ("The Key feels warm.");
-                   not ported */
+                await mkot_trap_warn();
                 await dosounds();
                 await do_storms();
                 await gethungry();
@@ -725,7 +728,7 @@ async function moveloop_core() {
                 }
                 /* vision will be updated as bubbles move */
                 if (Is_waterlevel(u.uz) || Is_airlevel(u.uz))
-                    movebubbles();
+                    await movebubbles();
                 else if (g.level.flags.fumaroles)
                     await fumaroles();
 
@@ -770,8 +773,8 @@ async function moveloop_core() {
             await pooleffects_am(false);
 
         /* vision while buried or underwater is updated here */
-        if (u.uinwater || u.uburied)
-            throw new Error('moveloop_core(): under_water() not ported yet');
+        if (u.uinwater)
+            await under_water(0);
 
         await see_nearby_monsters();
     } /* actual time passed */
@@ -792,7 +795,7 @@ async function moveloop_core() {
     if (!g.context.mv || Blind()) {
         /* redo monsters if hallu or wearing a helm of telepathy */
         if (Hallucination()) { /* update screen randomly */
-            see_monsters();
+            await see_monsters();
             see_objects();
             see_traps();
             if (u.uswallow)
@@ -807,7 +810,7 @@ async function moveloop_core() {
                       and then you moved away; it should no longer be seen
                       when that happens, even if it hasn't moved */
                    || any_visible_region()) { /* TODO: optimize this */
-            see_monsters();
+            await see_monsters();
         }
         if (g.vision_full_recalc)
             vision_recalc(0); /* vision! */
@@ -935,7 +938,7 @@ export async function moveloop_preamble(resuming) {
     await encumber_msg(); /* in case they auto-picked up something */
     if (g.defer_see_monsters) {
         g.defer_see_monsters = false;
-        see_monsters();
+        await see_monsters();
     }
 
     u.uz0.dlevel = u.uz.dlevel;

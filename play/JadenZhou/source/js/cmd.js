@@ -3,6 +3,7 @@
 // (commands_init()/reset_commands()) and the command functions ported so
 // far; hack.c domove() is in hack.js.
 
+import { pet_ranged_attk } from './dogmove.js';
 import { txt2key } from './options.js';
 import { tty_putmsghistory } from './wintty.js';
 import { dolookaround } from './lookaround.js';
@@ -18,20 +19,20 @@ import { is_pool } from './makemon.js';
 import { There, docrt, Norep } from './display.js';
 import { impossible } from './hack.js';
 import { nhcb_counts, nhcb_name } from './nhlua.js';
-import { NHCB_CMD_BEFORE } from './const.js';
+import { NHCB_CMD_BEFORE, GFILTER_VIEW, GLOC_INTERESTING } from './const.js';
 import { dobreathe, dospit, dohide, doremove, dosummon,
          domindblast, dospinweb, dogaze, dopoly } from './polyself.js';
 import { game } from './gstate.js';
 import { nhgetch } from './input.js';
 import { newsym, flush_screen, pline, You_cant, You } from './display.js';
-import { getpos } from './getpos.js';
+import { getpos, getpos_menu } from './getpos.js';
 import { vision_recalc } from './vision.js';
 import { tty_start_menu, tty_add_menu, tty_end_menu, tty_select_menu,
          add_menu_str, custompline } from './wintty.js';
 import { reveal_terrain } from './detect.js';
 import { NO_COLOR, ATR_NONE } from './terminal.js';
 import { NHW_MENU, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, MENU_ITEMFLAGS_SELECTED,
-         PICK_ONE, TER_MAP, TER_TRP, TER_OBJ, TER_FULL } from './const.js';
+         PICK_ONE, PICK_ANY, TOPLINE_NEED_MORE, TOPLINE_NON_EMPTY, TER_MAP, TER_TRP, TER_OBJ, TER_FULL } from './const.js';
 import { tty_clear_nhwindow, tty_get_ext_cmd, tty_yn_function, tty_create_nhwindow,
          tty_putstr, tty_display_nhwindow, tty_destroy_nhwindow,
          tty_getlin } from './wintty.js';
@@ -43,11 +44,11 @@ import { extcmdlist, CMD_NOT_AVAILABLE, INTERNALCMD, WIZMODECMD, AUTOCOMPLETE,
          MOVEMENTCMD, CMD_PARAM, CMD_M_PREFIX, CMD_gGF_PREFIX,
          GENERALCMD } from './func_tab.js';
 import { strcmpi, strncmpi, highc, visctrl, strstri, sgn,
-         upstart, mungspaces } from './hacklib.js';
+         upstart, mungspaces, pmatchi } from './hacklib.js';
 import { dosearch } from './detect.js';
 import { level_tele, dotelecmd } from './teleport.js';
 import { wiz_level_change, wiz_wish, wiz_debug_cmd_bury, wiz_identify, wiz_intrinsic, wiz_map,
-         wiz_detect, wiz_polyself, wiz_where } from './wizcmds.js';
+         wiz_detect, wiz_polyself, wiz_where, wiz_kill, wiz_smell, wiz_migrate_mons, wiz_show_vision, wiz_show_seenv, wiz_show_wmodes, doborn, wiz_map_levltyp, wiz_levltyp_legend, wiz_timeout_queue, wiz_light_sources, wiz_makemap, wiz_flip_level, wiz_telekinesis, wiz_objprobs, wiz_mon_diff, wiz_rumor_check } from './wizcmds.js';
 import { ddoinv, dolook, doprgold, doprwep, doprarm, doprring, dopramulet,
          doprtool, doprinuse, add_menu_heading, doorganize, adjust_split,
          dotypeinv, doperminv } from './invent.js';
@@ -56,7 +57,7 @@ import { cmd_safety_prevention, nomul, domove, DOMOVE_WALK,
 import { next2u } from './const.js';
 import { IS_DOOR, IS_FURNITURE, NHW_TEXT, ECMD_OK, ECMD_TIME, ECMD_CANCEL,
          ECMD_FAIL } from './const.js';
-import { dovspell, docast } from './spell.js';
+import { dovspell, docast, dowizcast } from './spell.js';
 import { dosit } from './sit.js';
 import { doinvoke } from './artifact.js';
 import { donamelevel, dooverview, recalc_mapseen } from './dungeon.js';
@@ -143,7 +144,7 @@ export function extcmds_match(findstr, ecmflags) {
             continue;
         if (!wizard && (ec.flags & WIZMODECMD))
             continue;
-        if (!ignoreac && !(ec.flags & AUTOCOMPLETE))
+        if (!ignoreac && !autocompletes(ec))
             continue;
         if (no1charcmd && (ec.ef_txt.length === 1))
             continue;
@@ -267,6 +268,22 @@ const cmd_funcs = {
     wiz_identify: () => wiz_identify(),
     wiz_intrinsic: () => wiz_intrinsic(),
     wiz_map: () => wiz_map(),
+    wiz_kill: () => wiz_kill(),
+    wiz_makemap: () => wiz_makemap(),
+    wiz_flip_level: () => wiz_flip_level(),
+    wiz_telekinesis: () => wiz_telekinesis(),
+    wiz_objprobs: () => wiz_objprobs(),
+    wiz_mon_diff: () => wiz_mon_diff(),
+    wiz_rumor_check: () => wiz_rumor_check(),
+    wiz_timeout_queue: () => wiz_timeout_queue(),
+    wiz_light_sources: () => wiz_light_sources(),
+    wiz_smell: () => wiz_smell(),
+    wiz_migrate_mons: () => wiz_migrate_mons(),
+    wiz_show_vision: () => wiz_show_vision(),
+    wiz_show_seenv: () => wiz_show_seenv(),
+    wiz_show_wmodes: () => wiz_show_wmodes(),
+    doborn: () => doborn(),
+    dowizcast: () => dowizcast(),
     wiz_detect: () => wiz_detect(),
     wiz_where: () => wiz_where(),
     wiz_polyself: () => wiz_polyself(),
@@ -394,6 +411,9 @@ export function cmdq_add_ec(fn) {
 export function cmdq_add_key(key) {
     if (!game.cmdq) game.cmdq = [];
     game.cmdq.push({ typ: 'key', key });
+}
+export function cmdq_add_userinput() {
+    (game.cmdq ??= []).push({ typ: 'userinput' });
 }
 export function cmdq_add_dir(dx, dy, dz) {
     if (!game.cmdq) game.cmdq = [];
@@ -737,8 +757,10 @@ function act_on_act(act, dx, dy) {
         cmdq_add_ec("dotravel_target");
         break;
     case MCMD_THROW_OBJ:
-        /* cmdq_add_ec(dothrow); cmdq_add_userinput(); cmdq_add_dir() */
-        throw new Error('act_on_act(): queued user-input for dothrow not ported yet');
+        cmdq_add_ec("dothrow");
+        cmdq_add_userinput();
+        cmdq_add_dir(dx, dy, 0);
+        break;
     case MCMD_OPEN_DOOR:
         cmdq_add_ec("doopen");
         cmdq_add_dir(dx, dy, 0);
@@ -750,10 +772,10 @@ function act_on_act(act, dx, dy) {
         if (!otmp)
             otmp = carrying(CREDIT_CARD);
         if (otmp) {
-            /* cmdq_add_ec(doapply), cmdq_add_key(invlet), cmdq_add_dir(),
-               then cmdq_add_key('y') answers "Lock it?" through
-               yn_function()'s command queue */
-            throw new Error('act_on_act(): queued yn_function() answer not ported yet');
+            cmdq_add_ec("doapply");
+            cmdq_add_key(otmp.invlet);
+            cmdq_add_dir(dx, dy, 0);
+            cmdq_add_key('y'); /* "Lock it?" */
         }
         break;
     case MCMD_UNTRAP_DOOR:
@@ -788,11 +810,12 @@ function act_on_act(act, dx, dy) {
         cmdq_add_dir(dx, dy, 0);
         break;
     case MCMD_REMOVE_SADDLE:
-        /* cmdq_add_ec(do_reqmenu) (m-prefix for #loot: skip any floor
-           containers), cmdq_add_ec(doloot), cmdq_add_dir(), then
-           cmdq_add_key('y') answers "Do you want to remove saddle?"
-           through yn_function()'s command queue */
-        throw new Error('act_on_act(): queued yn_function() answer not ported yet');
+        /* m-prefix for #loot: skip any floor containers */
+        cmdq_add_ec("do_reqmenu");
+        cmdq_add_ec("doloot");
+        cmdq_add_dir(dx, dy, 0);
+        cmdq_add_key('y'); /* "Do you want to remove saddle?" */
+        break;
     case MCMD_APPLY_SADDLE:
         if ((otmp = carrying(SADDLE)) != null) {
             cmdq_add_ec("doapply");
@@ -809,16 +832,19 @@ function act_on_act(act, dx, dy) {
         cmdq_add_dir(dx, dy, 0);
         break;
     case MCMD_NAME:
-        /* cmdq_add_ec(docallcmd); cmdq_add_key('m'); cmdq_add_dir(): the
-           direction is read by getpos() */
-        throw new Error('act_on_act(): queued direction for getpos() not ported yet');
+        cmdq_add_ec("docallcmd");
+        cmdq_add_key('m'); /* name a monster */
+        cmdq_add_dir(dx, dy, 0); /* getpos() will use this */
+        break;
     case MCMD_QUAFF:
-        /* cmdq_add_ec(dodrink); cmdq_add_key('y') answers "Drink from the
-           fountain?" through yn_function()'s command queue */
-        throw new Error('act_on_act(): queued yn_function() answer not ported yet');
+        cmdq_add_ec("dodrink");
+        cmdq_add_key('y'); /* "Drink from the fountain?" */
+        break;
     case MCMD_DIP:
-        /* cmdq_add_ec(dodip); cmdq_add_userinput(); cmdq_add_key('y') */
-        throw new Error('act_on_act(): queued user-input for dodip not ported yet');
+        cmdq_add_ec("dodip");
+        cmdq_add_userinput();
+        cmdq_add_key('y'); /* "Dip foo into the fountain?" */
+        break;
     case MCMD_SIT:
         cmdq_add_ec("dosit");
         break;
@@ -841,13 +867,13 @@ function act_on_act(act, dx, dy) {
         cmdq_add_ec("doloot");
         break;
     case MCMD_TIP:
-        /* cmdq_add_ec(dotip); cmdq_add_key('y') answers "There is foo
-           here; tip it?" through yn_function()'s command queue */
-        throw new Error('act_on_act(): queued yn_function() answer not ported yet');
+        cmdq_add_ec("dotip");
+        cmdq_add_key('y'); /* "There is foo here; tip it?" */
+        break;
     case MCMD_EAT:
-        /* cmdq_add_ec(doeat); cmdq_add_key('y') answers "There is foo
-           here; eat it?" through yn_function()'s command queue */
-        throw new Error('act_on_act(): queued yn_function() answer not ported yet');
+        cmdq_add_ec("doeat");
+        cmdq_add_key('y'); /* "There is foo here; eat it?" */
+        break;
     case MCMD_DROP:
         cmdq_add_ec("doddrop");
         break;
@@ -884,8 +910,9 @@ function act_on_act(act, dx, dy) {
         cmdq_add_dir(0, 0, 1);
         break;
     case MCMD_OFFER:
-        /* cmdq_add_ec(dosacrifice); cmdq_add_userinput() */
-        throw new Error('act_on_act(): queued user-input for dosacrifice not ported yet');
+        cmdq_add_ec("dosacrifice");
+        cmdq_add_userinput();
+        break;
     case MCMD_CAST_SPELL:
         cmdq_add_ec("docast");
         break;
@@ -1013,7 +1040,8 @@ async function domonability() {
     } else if (is_vampire(uptr) || is_vampshifter(game.youmonst)) {
         return await dopoly();
     } else if (u.usteed && can_breathe(u.usteed.data)) {
-        throw new Error('domonability(): pet_ranged_attk() not ported yet');
+        await pet_ranged_attk(u.usteed, true);
+        return ECMD_TIME;
     } else if (u.umonnum !== u.umonster) { /* Upolyd */
         await pline("Any special ability you may have is purely reflexive.");
     } else {
@@ -1066,7 +1094,7 @@ function doc_extcmd_flagstr(menuwin, efp) {
         return null;
     } else {
         const mprefix = accept_menu_prefix(efp),
-            autocomplete = (efp.flags & AUTOCOMPLETE) !== 0;
+            autocomplete = autocompletes(efp);
         let p = '';
 
         /* "" or "[m]" or "[A]" or "[mA]" */
@@ -1145,7 +1173,7 @@ export async function doextlist() {
                 if ((efp.flags & (CMD_NOT_AVAILABLE | INTERNALCMD)) !== 0)
                     continue;
                 /* if hiding non-autocomplete commands, skip such */
-                if (menumode === 1 && (efp.flags & AUTOCOMPLETE) === 0)
+                if (menumode === 1 && !autocompletes(efp))
                     continue;
                 /* skip wizard mode commands if not in wizard mode;
                    when showing two sections, skip wizard mode commands
@@ -1165,8 +1193,15 @@ export async function doextlist() {
                     cmd_desc = cmd_desc.replace(" been genocided or become extinct",
                                                 " been genocided"); /* strsubst() */
                 /* if searching, skip this command if it doesn't match */
-                if (searchbuf)
-                    throw new Error('doextlist(): search (pmatchi()) not ported yet');
+                if (searchbuf
+                    /* first try case-insensitive substring match */
+                    && strstri(efp.ef_txt, searchbuf) < 0
+                    && strstri(cmd_desc, searchbuf) < 0
+                    /* wildcard support; most interfaces use case-insensitive
+                       pmatch rather than regexp for menu searching */
+                    && !pmatchi(searchbuf, efp.ef_txt)
+                    && !pmatchi(searchbuf, cmd_desc))
+                    continue;
 
                 /* We're about to show an item, have we shown the menu yet?
                    Doing menu in inner loop like this on demand avoids a
@@ -1220,8 +1255,15 @@ export async function doextlist() {
             search = false;
             searchbuf = '';
         }
-        if (search)
-            throw new Error('doextlist(): search phrase (getlin(), pmatchi()) not ported yet');
+        if (search) {
+            searchbuf = await tty_getlin("Extended command list search phrase?");
+            searchbuf = mungspaces(searchbuf || '');
+            if (searchbuf[0] === '\x1b')
+                searchbuf = '';
+            if (searchbuf)
+                redisplay = true;
+            search = false;
+        }
     }
     await tty_destroy_nhwindow(menuwin);
     return ECMD_OK;
@@ -1301,9 +1343,11 @@ async function doterrain() {
         await reveal_terrain(TER_MAP | TER_FULL);
         break;
     case 5: /* map internals */
-        throw new Error('doterrain(): wiz_map_levltyp() not ported yet');
+        await wiz_map_levltyp();
+        break;
     case 6: /* internal details */
-        throw new Error('doterrain(): wiz_levltyp_legend() not ported yet');
+        await wiz_levltyp_legend();
+        break;
     default:
         break;
     }
@@ -1373,6 +1417,134 @@ function cmdbind_add(key, extcmd, user) {
         game.Cmd.userbinds.add(key);
     else
         game.Cmd.userbinds.delete(key);
+}
+
+/* extcmdlist[].flags & AUTOCOMPLETE; the commands whose setting the player
+   has changed from the default (AUTOCOMP_ADJ) are game.autocomp_adj */
+function autocompletes(ec) {
+    return ((ec.flags & AUTOCOMPLETE) !== 0)
+           !== !!game.autocomp_adj?.includes(ec.ef_txt);
+}
+
+// C ref: cmd.c count_autocompletions()
+export function count_autocompletions() {
+    return (game.autocomp_adj || []).length;
+}
+
+// C ref: cmd.c handler_change_autocompletions()
+export async function handler_change_autocompletions() {
+    const win = tty_create_nhwindow(NHW_MENU);
+    const commands = extcmdlist.filter(
+        ec => !(ec.flags & (INTERNALCMD | CMD_NOT_AVAILABLE)) && ec.ef_txt.length >= 2);
+
+    tty_start_menu(win, MENU_BEHAVE_STANDARD);
+    commands.forEach((ec, i) =>
+        tty_add_menu(win, null, i + 1, 0, 0, ATR_NONE, NO_COLOR,
+                     `${game.autocomp_adj?.includes(ec.ef_txt) ? '*' : ' '} ${
+                         ec.ef_txt}: ${ec.ef_desc}`,
+                     autocompletes(ec) ? MENU_ITEMFLAGS_SELECTED : MENU_ITEMFLAGS_NONE));
+    tty_end_menu(win, "Which commands autocomplete?");
+    const { n, selected } = await tty_select_menu(win, PICK_ANY);
+    if (n >= 0) { /* parseautocomplete() for each command */
+        const picked = new Set(selected.map(s => s.item - 1));
+        game.autocomp_adj = commands
+            .filter((ec, i) => picked.has(i) !== ((ec.flags & AUTOCOMPLETE) !== 0))
+            .map(ec => ec.ef_txt);
+    }
+    await tty_destroy_nhwindow(win);
+}
+
+// C ref: cmd.c handler_rebind_keys()
+export async function handler_rebind_keys() {
+    for (;;) {
+        const win = tty_create_nhwindow(NHW_MENU);
+        const add_choice = (id, text) =>
+            tty_add_menu(win, null, id, 0, 0, ATR_NONE, NO_COLOR, text,
+                         MENU_ITEMFLAGS_NONE);
+
+        tty_start_menu(win, MENU_BEHAVE_STANDARD);
+        add_choice(1, "bind key to a command");
+        add_choice(2, "bind command to a key");
+        if (count_bind_keys())
+            add_choice(3, "view changed key binds");
+        tty_end_menu(win, "Do what?");
+        const { n, selected } = await tty_select_menu(win, PICK_ONE);
+        await tty_destroy_nhwindow(win);
+        if (n <= 0)
+            return;
+        if (selected[0].item === 3)
+            await get_changed_key_binds();
+        else
+            await handler_rebind_keys_add(selected[0].item === 1);
+    }
+}
+
+// C ref: cmd.c handler_rebind_keys_add()
+async function handler_rebind_keys_add(keyfirst) {
+    let key = 0;
+    const ask_key = async () => {
+        await pline("Bind which key? ");
+        key = await pgetchar();
+        return key !== 0 && key !== 0x1b;
+    };
+    const unavailable = MOVEMENTCMD | INTERNALCMD | CMD_NOT_AVAILABLE;
+
+    if (keyfirst && !await ask_key())
+        return;
+    const win = tty_create_nhwindow(NHW_MENU);
+    tty_start_menu(win, MENU_BEHAVE_STANDARD);
+    if (key) {
+        const bound = cmdbind_get(key);
+        add_menu_str(win, `Key '${key2txt(key)}' is ${bound
+            ? `currently bound to "${bound.ef_txt}"` : "not bound to anything"}.`);
+        add_menu_str(win, "");
+    }
+    tty_add_menu(win, null, -1, 0, 0, ATR_NONE, NO_COLOR,
+                 "nothing: unbind the key", MENU_ITEMFLAGS_NONE);
+    add_menu_str(win, "");
+    extcmdlist.forEach((ec, i) => {
+        if (!(ec.flags & unavailable))
+            tty_add_menu(win, null, i + 1, 0, 0, ATR_NONE, NO_COLOR,
+                         `${ec.ef_txt}: ${ec.ef_desc}`, MENU_ITEMFLAGS_NONE);
+    });
+    tty_end_menu(win, key ? `Bind '${key2txt(key)}' to what command?`
+                          : "Bind what command?");
+    const { n, selected } = await tty_select_menu(win, PICK_ONE);
+    await tty_destroy_nhwindow(win);
+    if (n <= 0)
+        return;
+    const ec = (selected[0].item === -1) ? null : extcmdlist[selected[0].item - 1];
+    let cmdstr = ec ? ec.ef_txt : "nothing";
+    if (ec && (ec.flags & CMD_PARAM) !== 0)
+        cmdstr += `(${mungspaces(
+            await tty_getlin(`Command ${ec.ef_txt} requires a parameter:`))})`;
+    if (!key && !await ask_key())
+        return;
+    const prevcmd = cmdbind_get(key);
+    if (!bind_key(key, cmdstr, true))
+        await pline("Key binding failed?!");
+    else if (!prevcmd)
+        await pline(`Bound key '${key2txt(key)}' to "${cmdstr}".`);
+    else if (prevcmd !== ec)
+        await pline(`Changed key '${key2txt(key)}' from "${prevcmd.ef_txt}" to "${
+            cmdstr}".`);
+}
+
+// C ref: cmd.c get_changed_key_binds()
+async function get_changed_key_binds() {
+    const { cmdbinds, userbinds } = game.Cmd;
+    const win = tty_create_nhwindow(NHW_TEXT);
+
+    /* commands bound to different key; the newest binding is first */
+    for (const [key, cmd] of [...cmdbinds].reverse())
+        if (userbinds.has(key) && cmd && (cmd.key & 0xff) !== key)
+            await tty_putstr(win, 0, `BIND=${key2txt(key)}:${cmd.ef_txt}`);
+    /* commands which should be bound to a key, but aren't */
+    for (const ec of extcmdlist)
+        if (ec.key && !cmdbinds.has(ec.key & 0xff))
+            await tty_putstr(win, 0, `BIND=${key2txt(ec.key & 0xff)}:nothing`);
+    await tty_display_nhwindow(win, true);
+    await tty_destroy_nhwindow(win);
 }
 
 // C ref: cmd.c count_bind_keys()
@@ -1846,7 +2018,7 @@ export async function rhack(key) {
              */
             if (was_m_prefix) {
                 /* custompline(SUPPRESS_HISTORY, ...) */
-                await custompline(`The ${tlist.ef_txt} command does not accept '${which}' prefix.`);
+                await custompline(`The ${tlist.ef_txt} command does not accept '${which}' prefix.`, false, false);
             } else {
                 const ch = tlist.key;
                 const up = (ch === 0x3c || tlist.ef_funct === "doup"),
@@ -1933,7 +2105,7 @@ export async function rhack(key) {
     }
 
     /* if we reach here, cmd wasn't found in cmdlist[] */
-    await custompline(`Unknown command '${visctrl(key)}'.`); /* custompline(SUPPRESS_HISTORY) */
+    await custompline(`Unknown command '${visctrl(key)}'.`, false, false); /* custompline(SUPPRESS_HISTORY) */
     cmdq_clear_both();
     /* didn't move */
     ctx.move = 0;
@@ -2019,7 +2191,11 @@ function program_state() {
 // C ref: cmd.c pgetchar() -- courtesy of aeb@cwi.nl; the debug fuzzer
 // isn't ported
 async function pgetchar() {
-    return await nhgetch();
+    const key = await nhgetch();
+    /* tty_nhgetch(): topline has been seen */
+    if (game.ttyDisplay.toplin === TOPLINE_NEED_MORE)
+        game.ttyDisplay.toplin = TOPLINE_NON_EMPTY;
+    return key;
 }
 
 // C ref: cmd.c readchar_core() -- a key is 0..255; a meta key (M-c) is
@@ -2214,7 +2390,7 @@ export async function get_count(allowchars, /* what comes after digits; if Null,
                 qbuf = `Count: ${cnt}`;
                 backspaced = false;
             }
-            await custompline(qbuf); /* custompline(SUPPRESS_HISTORY, "%s", qbuf) */
+            await custompline(qbuf, false, false); /* custompline(SUPPRESS_HISTORY, "%s", qbuf) */
             /* mark_synch(): output flush only */
         }
     }
@@ -2692,7 +2868,7 @@ async function help_dir(sym, spkey, msg) {
                    "(Suppress this message with !cmdassist in config file.)");
     }
     await tty_display_nhwindow(win, false);
-    tty_destroy_nhwindow(win);
+    await tty_destroy_nhwindow(win);
     return true;
 }
 
@@ -2747,7 +2923,15 @@ async function dotravel() {
     }
     iflags.getloc_travelmode = true;
     if (iflags.menu_requested) {
-        throw new Error('dotravel(): getpos_menu() (m_ travel) not ported yet');
+        const gfilt = iflags.getloc_filter;
+
+        iflags.getloc_filter = GFILTER_VIEW;
+        const picked = await getpos_menu(cc, GLOC_INTERESTING);
+        iflags.getloc_filter = gfilt;
+        if (!picked) {
+            iflags.getloc_travelmode = false;
+            return ECMD_OK;
+        }
     } else {
         await pline("Where do you want to travel to?");
         if ((await getpos(cc, true, "the desired destination")) < 0) {

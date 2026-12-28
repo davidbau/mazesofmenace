@@ -9,26 +9,30 @@
 // start_tin(), opentin(), consume_tin().  Non-food and edibility prompts
 // are not ported yet.
 
+import { dismount_steed } from './steed.js';
+import { o_unleash } from './apply.js';
+import { unpunish } from './read.js';
+import { ART_ORB_OF_DETECTION } from './artilist.js';
 import { thesimpleoname } from './iactions.js';
 import { altar_wrath as altar_wrath_et } from './pray.js';
-import { selftouch } from './trap.js';
-import { Levitation, Deaf } from './youprop.js';
-import { melt_ice } from './zap.js';
+import { selftouch, float_up } from './trap.js';
+import { Levitation, Deaf, Invis, See_invisible } from './youprop.js';
+import { melt_ice, ubreatheu } from './zap.js';
 import { were_beastie, you_unwere, set_ulycn } from './were.js';
-import { polyself } from './polyself.js';
-import { POLY_NOFLAGS, EXPL_FIERY } from './const.js';
+import { polyself, change_sex } from './polyself.js';
+import { POLY_NOFLAGS, EXPL_FIERY, Is_astralevel, GETOBJ_DOWNPLAY, M_AP_NOTHING, DISMOUNT_FELL, M_AP_OBJECT, SEE_INVIS, GD_EATGOLD, A_CHA, NOSE, LEVITATION, SLEEPY } from './const.js';
 import { attrcurse } from './sit.js';
-import { yobjnam } from './objnam.js';
+import { yobjnam, obj_is_pname, Tobjnam } from './objnam.js';
 import { explode } from './explode.js';
 import { fall_asleep } from './timeout.js';
 import { olfaction, type_is_pname, humanoid, noncorporeal, carnivorous,
          herbivorous, metallivorous, is_giant, acidic, vegan, flesh_petrifies,
          slimeproof, poly_when_stoned, attacktype, cantvomit,
-         is_rider } from './mondata.js';
+         is_rider, perceives } from './mondata.js';
 import { rounddiv } from './hack.js';
 import { game } from './gstate.js';
 import { obj_stop_timers } from './timeout.js';
-import { livelog_printf, verbalize, You_feel, You_hear } from './display.js';
+import { livelog_printf, verbalize, You_feel, You_hear, newsym, flush_screen } from './display.js';
 import { LL_CONDUCT } from './const.js';
 import { rn2 } from './rng.js';
 import { pline } from './display.js';
@@ -39,21 +43,21 @@ import {
     W_RINGR,
 } from './const.js';
 import { M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE, PM_WIZARD, PM_VALKYRIE,
-         PM_ELF } from './monsters.js';
+         PM_ELF, PM_MONK } from './monsters.js';
 import { objects, RIN_SLOW_DIGESTION, MEAT_RING, RIN_PROTECTION,
-         FAKE_AMULET_OF_YENDOR, carried } from './objects.js';
+         FAKE_AMULET_OF_YENDOR, carried, AMULET_CLASS, AMULET_OF_YENDOR, ORANGE, GOLD_PIECE, PAPER, SCR_MAIL, SCR_SCARE_MONSTER, SCROLL_CLASS, POTION_CLASS, RING_CLASS, LEASH, TRIDENT, FLINT, BALL_CLASS, CHAIN_CLASS, LEATHER, BONE, DRAGON_HIDE, WAX, WEAPON_CLASS, is_metallic, RIN_SEE_INVISIBLE, RIN_INVISIBILITY, RIN_PROTECTION_FROM_SHAPE_CHAN, RIN_LEVITATION, RIN_ADORNMENT, RIN_GAIN_STRENGTH, RIN_GAIN_CONSTITUTION, RIN_INCREASE_ACCURACY, RIN_INCREASE_DAMAGE, AMULET_OF_GUARDING, RIN_FREE_ACTION, AMULET_OF_CHANGE, AMULET_OF_UNCHANGING, AMULET_OF_RESTFUL_SLEEP, RIN_SUSTAIN_ABILITY, AMULET_OF_LIFE_SAVING, AMULET_OF_FLYING, AMULET_OF_REFLECTION, GLOB_OF_GREEN_SLIME } from './objects.js';
 import { near_capacity, end_running } from './hack.js';
 import { ACURR } from './attrib.js';
 import * as M from './monsters.js';
 import { ALTAR as ALTAR_TYP, ICE as ICE_TYP } from './const.js';
 import { mons } from './monsters.js';
-import { polyfood } from './mon.js';
+import { polyfood, rescham } from './mon.js';
 import { SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN, NON_PM, NEUTRAL } from './const.js';
 import { FIRE_RES, COLD_RES, SLEEP_RES, DISINT_RES, SHOCK_RES, POISON_RES,
          ACID_RES, STONE_RES, TELEPORT, TELEPORT_CONTROL, TELEPAT,
          LAST_PROP, DISPLACED } from './const.js';
 import { can_teleport, control_teleport, telepathic, attacktype_fordmg } from './mondata.js';
-import { getobj } from './invent.js';
+import { getobj, useupall } from './invent.js';
 import { is_edible, surface } from './iactions.js';
 import { Is_airlevel, Is_waterlevel } from './const.js';
 import { can_reach_floor } from './engrave.js';
@@ -90,7 +94,7 @@ import { freeinv, addinv_nomerge, useup, useupf, will_feel_cockatrice, feel_cock
          hands_obj, carrying } from './invent.js';
 import { ECMD_CANCEL } from './const.js';
 import { inv_cnt, nomul } from './hack.js';
-import { dropy } from './do.js';
+import { dropy, dropx } from './do.js';
 import { set_occupation, stop_occupation, unmul } from './allmain.js';
 import { exercise, adjalign, change_luck, adjattrib, ABASE, ATTRMAX,
          poison_strdmg } from './attrib.js';
@@ -101,12 +105,12 @@ import { monflee } from './monmove.js';
 import { outrumor } from './rumors.js';
 import { make_confused, make_stunned, make_vomiting, make_blinded, make_deaf,
          incr_itimeout, make_slimed, make_hallucinated, make_glib, make_sick,
-         make_stoned, delayed_killer } from './potion.js';
+         make_stoned, delayed_killer, set_itimeout, self_invis_message, dopotion, trycall, set_mimic_blocking } from './potion.js';
 import { CXN_NORMAL, an } from './objnam.js';
-import { fingers_or_gloves, toggle_displacement } from './do_wear.js';
+import { fingers_or_gloves, toggle_displacement, Ring_gone } from './do_wear.js';
 import { SICK_VOMITABLE, SICK_ALL } from './const.js';
 import { paranoid_query, donull } from './cmd.js';
-import { tty_yn_function } from './wintty.js';
+import { tty_yn_function, tty_display_map_nhwindow } from './wintty.js';
 import { safe_qbuf, encumber_msg, sellobj_state } from './pickup.js';
 import { t_at, deltrap, reset_utrap } from './trap.js';
 import { mksobj, obj_extract_self } from './mkobj.js';
@@ -114,24 +118,24 @@ import { BEARTRAP } from './objects.js';
 import { BEAR_TRAP, TT_BEARTRAP, IRONBARS, W_NONDIGGABLE, u_at } from './const.js';
 import { digging_ctx } from './dig.js';
 import { on_level } from './dungeon.js';
-import { g_at } from './vault.js';
+import { g_at, vault_gd_watching } from './vault.js';
 import { Wwalking, Flying } from './youprop.js';
 import { is_clinger } from './mondata.js';
 import { still_chewing } from './hack.js';
 import { HStun, Displaced } from './youprop.js';
-import { welded } from './wield.js';
+import { welded, uwepgone, uqwepgone, uswapwepgone } from './wield.js';
 import { W_RING } from './const.js';
 import { remove_worn_item } from './steal.js';
 import { stackobj } from './invent.js';
 import { SELL_NORMAL, SELL_DONTSELL } from './const.js';
 import { touch_artifact, retouch_equipment,
-         retouch_object } from './artifact.js';
+         retouch_object, sting_done } from './artifact.js';
 import { wield_tool } from './wield.js';
 
 import { COST_OPEN, GLIB, A_DEX } from './const.js';
 import { TIN_OPENER, DAGGER, SILVER_DAGGER, ELVEN_DAGGER, ORCISH_DAGGER,
          ATHAME, KNIFE, STILETTO, CRYSKNIFE, PICK_AXE, AXE } from './objects.js';
-import { observe_object } from './o_init.js';
+import { observe_object, makeknown, objdescr_is } from './o_init.js';
 import { makeplural } from './objnam.js';
 import { acurrstr } from './attrib.js';
 import {
@@ -168,7 +172,7 @@ const MAX_EGG_HATCH_TIME = 200; /* C ref: obj.h */
 const ROT_ICE_ADJUSTMENT = 2; /* C ref: mkobj.c; rotting on ice takes 2 times as long */
 
 // C ref: eat.c tintxts[] (only the names are used so far)
-const tintxts = [
+export const tintxts = [
     "rotten", /* ROTTEN_TIN = 0 */
     "homemade", /* HOMEMADE_TIN = 1 */
     "soup made from", "french fried", "pickled", "boiled", "smoked",
@@ -176,6 +180,12 @@ const tintxts = [
     "candied", "pureed", "",
 ];
 const TTSZ = tintxts.length;
+
+// C ref: eat.c tin_variety_txt() -- the variety that s starts with
+// (followed by a space), or -1
+export function tin_variety_txt(s) {
+    return tintxts.findIndex(txt => txt && !strncmpi(s, `${txt} `, txt.length + 1));
+}
 
 /* C ref: mondata.h vegetarian() */
 export function vegetarian(ptr) {
@@ -769,7 +779,7 @@ export async function vomit() {
 
         /* currently, only yellow dragons can breathe acid */
         if (mattk)
-            throw new Error('vomit(): ubreatheu() not ported yet');
+            await ubreatheu(mattk);
         /* vomiting on an altar is, all things considered, rather impolite */
         if (g.level.at(u.ux, u.uy).typ === ALTAR_TYP)
             await altar_wrath_et(u.ux, u.uy);
@@ -896,12 +906,13 @@ async function touchfood(otmp) {
     }
 
     if (!otmp.oeaten) {
-        costly_alteration(otmp, COST_BITE);
+        await costly_alteration(otmp, COST_BITE);
         otmp.oeaten = obj_nutrition(otmp);
     }
 
     if (carried(otmp)) {
         freeinv(otmp);
+        await sting_done();
         if (inv_cnt(false) >= invlet_basic) {
             sellobj_state(SELL_DONTSELL);
             await dropy(otmp);
@@ -1237,7 +1248,7 @@ async function cprefx(pm) {
         break;
     case M.PM_LIZARD:
         if (Stoned())
-            throw new Error('cprefx(): fix_petrification() not ported yet');
+            await fix_petrification();
         break;
     case M.PM_DEATH:
     case M.PM_PESTILENCE:
@@ -1267,7 +1278,7 @@ async function cprefx(pm) {
         /* FALLTHRU */
     default:
         if (acidic(mons[pm]) && Stoned())
-            throw new Error('cprefx(): fix_petrification() not ported yet');
+            await fix_petrification();
         break;
     }
 }
@@ -1348,7 +1359,7 @@ async function givit(type, ptr) {
             H.intrinsic |= FROMOUTSIDE;
             /* If blind, make sure monsters show up. */
             if (Blind())
-                see_monsters();
+                await see_monsters();
         }
         break;
     case ACID_RES:
@@ -1392,6 +1403,60 @@ async function eye_of_newt_buzz() {
     }
 }
 
+// C ref: eat.c fix_petrification()
+export async function fix_petrification() {
+    await make_stoned(0, Hallucination()
+        ? `What a pity--you just ruined a future piece of ${
+            ACURR(A_CHA) > 15 ? "fine " : ""}art!`
+        : "You feel limber!", 0, null);
+}
+
+// C ref: eat.c eatmdone()
+/* called after mimicking is over */
+function eatmdone() {
+    const g = game;
+    /* release `eatmbuf' */
+    if (g.eatmbuf) {
+        if (g.nomovemsg === g.eatmbuf)
+            g.nomovemsg = null;
+        g.eatmbuf = null;
+    }
+    /* update display */
+    if (g.youmonst.m_ap_type) {
+        g.youmonst.m_ap_type = M_AP_NOTHING;
+        newsym(g.u.ux, g.u.uy);
+    }
+    return 0;
+}
+
+/* C ref: eat.c cpostfx(), after eating a mimic: pose for 'tmp' turns */
+async function mimic_gold(tmp) {
+    const g = game, u = g.u;
+    const tempshape = !Hallucination() ? "a pile of gold" : "an orange";
+
+    if (!u.uconduct.polyselfs++) /* you're changing form */
+        livelog_printf(LL_CONDUCT,
+            `changed form for the first time by mimicking ${tempshape}`);
+    await You_cant(`resist the temptation to mimic ${tempshape}.`);
+    /* A pile of gold can't ride. */
+    if (u.usteed)
+        await dismount_steed(DISMOUNT_FELL);
+    nomul(-tmp);
+    g.multi_reason = "pretending to be a pile of gold";
+    const self = an(Upolyd() ? pmname(g.youmonst.data, g.flags.female ? 1 : 0)
+                             : g.urace.noun);
+    g.nomovemsg = g.eatmbuf = Hallucination()
+        ? `You suddenly dread being peeled and mimic ${self} again!`
+        : `You now prefer mimicking ${self} again.`;
+    g.afternmv = eatmdone;
+    g.youmonst.m_ap_type = M_AP_OBJECT;
+    g.youmonst.mappearance = Hallucination() ? ORANGE : GOLD_PIECE;
+    newsym(u.ux, u.uy);
+    await flush_screen(1); /* curs_on_u() */
+    /* make gold symbol show up now */
+    await tty_display_map_nhwindow(true);
+}
+
 // C ref: eat.c cpostfx()
 /* called after completely consuming a corpse */
 async function cpostfx(pm) {
@@ -1403,7 +1468,7 @@ async function cpostfx(pm) {
     /* in case `afternmv' didn't get called for previously mimicking
        gold, clean up now to avoid `eatmbuf' memory leak */
     if (game.eatmbuf)
-        throw new Error('cpostfx(): eatmdone() not ported yet');
+        eatmdone();
 
     switch (pm) {
     case M.PM_WRAITH:
@@ -1428,7 +1493,18 @@ async function cpostfx(pm) {
         check_intrinsics = true; /* might also convey poison resistance */
         break;
     case M.PM_STALKER:
-        throw new Error('cpostfx(): stalker invisibility not ported yet');
+        if (!Invis()) {
+            set_itimeout(INVIS, rn1(100, 50));
+            if (!Blind() && !uprop(INVIS).blocked)
+                await self_invis_message();
+        } else {
+            if (!(uprop(INVIS).intrinsic & INTRINSIC))
+                await You_feel("hidden!");
+            uprop(INVIS).intrinsic |= FROMOUTSIDE;
+            uprop(SEE_INVIS).intrinsic |= FROMOUTSIDE;
+        }
+        newsym(u.ux, u.uy);
+        /* FALLTHRU */
     case M.PM_YELLOW_LIGHT:
     case M.PM_GIANT_BAT:
         await make_stunned((uprop(STUNNED).intrinsic & TIMEOUT) + 30, false);
@@ -1437,10 +1513,15 @@ async function cpostfx(pm) {
         await make_stunned((uprop(STUNNED).intrinsic & TIMEOUT) + 30, false);
         break;
     case M.PM_GIANT_MIMIC:
+        tmp += 10;
+        /* FALLTHRU */
     case M.PM_LARGE_MIMIC:
+        tmp += 20;
+        /* FALLTHRU */
     case M.PM_SMALL_MIMIC:
+        tmp += 20;
         if (game.youmonst.data.mlet !== M.S_MIMIC && !Unchanging())
-            throw new Error('cpostfx(): mimicking a pile of gold not ported yet');
+            await mimic_gold(tmp);
         break;
     case M.PM_QUANTUM_MECHANIC:
         await Your("velocity suddenly seems very uncertain!");
@@ -1564,7 +1645,7 @@ export const tintxt_fodder = [ 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0 ];
 // C ref: eat.c costly_tin()
 /* common code to check and possibly charge for 1 context.tin.tin,
  * will split() context.tin.tin if necessary */
-function costly_tin(alter_type) { /* COST_xxx */
+async function costly_tin(alter_type) { /* COST_xxx */
     const tc = tin_ctx();
     let tin = tc.tin;
 
@@ -1574,7 +1655,7 @@ function costly_tin(alter_type) { /* COST_xxx */
             tin = tc.tin = splitobj(tin, 1);
             tc.o_id = tin.o_id;
         }
-        costly_alteration(tin, alter_type);
+        await costly_alteration(tin, alter_type);
     }
     return tin;
 }
@@ -1629,7 +1710,7 @@ async function consume_tin(mesg) {
     r = tin_variety(tin, false);
     if (tin.otrapped || (tin.cursed && r !== HOMEMADE_TIN && !rn2(8))) {
         await b_trapped("tin", NO_PART);
-        tin = costly_tin(COST_DSTROY);
+        tin = await costly_tin(COST_DSTROY);
         await use_up_tin(tin);
         return;
     }
@@ -1644,9 +1725,9 @@ async function consume_tin(mesg) {
                                                    : "dehydrated water"}.`);
             else
                 await pline("It turns out to be empty.");
-            observe_object(tin, Hallucination());
+            observe_object(tin);
             tin.known = 1;
-            tin = costly_tin(COST_OPEN);
+            tin = await costly_tin(COST_OPEN);
             await use_up_tin(tin);
             if (always_eat)
                 await lesshungry(5); /* metallivorous hero ate the tin itself */
@@ -1678,10 +1759,10 @@ async function consume_tin(mesg) {
                 if (game.flags.verbose)
                     await You("discard the open tin.");
                 if (!Hallucination()) {
-                    observe_object(tin, Hallucination());
+                    observe_object(tin);
                     tin.known = 1;
                 }
-                tin = costly_tin(COST_OPEN);
+                tin = await costly_tin(COST_OPEN);
                 await use_up_tin(tin);
                 return;
             }
@@ -1694,10 +1775,10 @@ async function consume_tin(mesg) {
 
         await eating_conducts(mons[mnum]);
 
-        observe_object(tin, Hallucination());
+        observe_object(tin);
         tin.known = 1;
         /* charge for one at pre-eating cost */
-        tin = tc.tin = costly_tin(COST_OPEN);
+        tin = tc.tin = await costly_tin(COST_OPEN);
 
         /* cprefx() or cpostfx() might use up tin to keep it out of bones */
         await cprefx(mnum);
@@ -1739,7 +1820,7 @@ async function consume_tin(mesg) {
                 Blind() ? "" : hcolor(NH_GREEN)} substance.`);
         } else {
             await pline("It contains spinach.");
-            observe_object(tin, Hallucination());
+            observe_object(tin);
             tin.known = 1;
         }
 
@@ -1747,7 +1828,7 @@ async function consume_tin(mesg) {
             && (await tty_yn_function("Eat it?", "yn", 'n')) === 'n') { /* y_n() */
             if (game.flags.verbose)
                 await You("discard the open tin.");
-            tin = costly_tin(COST_OPEN);
+            tin = await costly_tin(COST_OPEN);
             await use_up_tin(tin);
             return;
         }
@@ -1770,7 +1851,7 @@ async function consume_tin(mesg) {
                 : (game.flags.female ? "Olive Oyl" : "Bluto")}!`);
         await gainstr(tin, 0, false);
 
-        tin = tc.tin = costly_tin(COST_OPEN);
+        tin = tc.tin = await costly_tin(COST_OPEN);
         nutamt = (tin.blessed ? 600                   /* blessed */
                   : !tin.cursed ? (400 + rnd(200))    /* uncursed */
                     : (200 + rnd(400)));              /* cursed */
@@ -1896,7 +1977,16 @@ async function start_tin(otmp) {
         /* no_opener: */
         await pline("It is not so easy to open this tin.");
         if (uprop(GLIB).intrinsic)
-            throw new Error('start_tin(): the tin slipping from Glib fingers not ported yet');
+{
+            await pline_The(`tin slips from your ${fingers_or_gloves(false)}.`);
+            if (otmp.quan > 1)
+                otmp = splitobj(otmp, 1);
+            if (carried(otmp))
+                await dropx(otmp);
+            else
+                stackobj(otmp);
+            return;
+        }
         tmp = rn1(1 + Math.trunc(500 / (ACURR(A_DEX) + acurrstr())), 10);
     }
 
@@ -2320,7 +2410,7 @@ function foodword(otmp) {
         return "food";
     if (otmp.oclass === GEM_CLASS && objects[otmp.otyp].oc_material === GLASS
         && otmp.dknown)
-        throw new Error('foodword(): makeknown() of glass not ported yet');
+        makeknown(otmp.otyp);
     return foodwords[objects[otmp.otyp].oc_material];
 }
 
@@ -2565,6 +2655,22 @@ function eat_ok(obj) {
     return GETOBJ_EXCLUDE_SELECTABLE;
 }
 
+// C ref: eat.c offer_ok()
+/* getobj callback for object to be offered (corpses and things that look like
+   the Amulet only) */
+function offer_ok(obj) {
+    if (!obj)
+        return getobj_else ? GETOBJ_EXCLUDE_NONINVENT : GETOBJ_EXCLUDE;
+    if (obj.oclass !== FOOD_CLASS && obj.oclass !== AMULET_CLASS)
+        return GETOBJ_EXCLUDE;
+    if (obj.otyp !== CORPSE && obj.otyp !== AMULET_OF_YENDOR
+        && obj.otyp !== FAKE_AMULET_OF_YENDOR)
+        return GETOBJ_EXCLUDE_SELECTABLE;
+    /* suppress corpses on astral, amulets elsewhere */
+    return Is_astralevel(game.u.uz) !== (obj.oclass === AMULET_CLASS)
+        ? GETOBJ_DOWNPLAY : GETOBJ_SUGGEST;
+}
+
 // C ref: eat.c tin_ok()
 function tin_ok(obj) {
     if (!obj)
@@ -2719,9 +2825,10 @@ export async function floorfood(verb, corpsecheck) {
     if (feeding) {
         otmp = await getobj("eat", eat_ok, GETOBJ_NOFLAGS);
     } else {
-        /* "tin"; #offer stops before it gets here */
-        otmp = await getobj(verb, tin_ok, GETOBJ_NOFLAGS);
-        if (otmp && (otmp.otyp !== CORPSE || !tinnable(otmp))) {
+        const offering = corpsecheck === 1;
+        otmp = await getobj(verb, offering ? offer_ok : tin_ok, GETOBJ_NOFLAGS);
+        if (otmp && !(offering && otmp.oclass === AMULET_CLASS)
+            && (otmp.otyp !== CORPSE || (!offering && !tinnable(otmp)))) {
             await You_cant(`${verb} that!`);
             otmp = null;
         }
@@ -2748,8 +2855,16 @@ export async function doeat() {
     if (await check_capacity(null))
         return ECMD_OK;
 
-    if (u.uedibility)
-        throw new Error('doeat(): edibility_prompts() not ported yet');
+    if (u.uedibility) {
+        const res = await edibility_prompts(otmp);
+
+        if (res) {
+            await Your(`${body_part(NOSE)} stops tingling and your sense of smell returns to normal.`);
+            u.uedibility = 0;
+            if (res === 1)
+                return ECMD_OK;
+        }
+    }
 
     /* from floorfood(), &hands_obj means iron bars at current spot */
     if (otmp === hands_obj) {
@@ -2809,6 +2924,7 @@ export async function doeat() {
                 if (otmp.owornmask)
                     await remove_worn_item(otmp, false);
                 freeinv(otmp);
+                await sting_done();
                 await dropy(otmp);
             }
             stackobj(otmp);
@@ -2816,10 +2932,15 @@ export async function doeat() {
         return ECMD_TIME;
     }
     /* KMH -- Slow digestion is... indigestible */
-    if (otmp.otyp === RIN_SLOW_DIGESTION)
-        throw new Error('doeat(): eating a ring of slow digestion not ported yet');
+    if (otmp.otyp === RIN_SLOW_DIGESTION) {
+        await pline("This ring is indigestible!");
+        await rottenfood(otmp);
+        if (otmp.dknown)
+            await trycall(otmp);
+        return ECMD_TIME;
+    }
     if (otmp.oclass !== FOOD_CLASS)
-        throw new Error('doeat(): doeat_nonfood() not ported yet');
+        return await doeat_nonfood(otmp);
 
     const v = victual();
     if (otmp === v.piece) {
@@ -2976,7 +3097,7 @@ export function eaten_stat(base, obj) {
 
     /* get full_amount first; obj_nutrition() might modify obj->oeaten */
     full_amount = obj_nutrition(obj);
-    uneaten_amt = obj.oeaten;
+    uneaten_amt = obj.oeaten || 0;
     if (uneaten_amt > full_amount) {
         /* impossible("partly eaten food more nutritious than untouched food") */
         uneaten_amt = full_amount;
@@ -3073,5 +3194,403 @@ export async function Finish_digestion() {
         await cpostfx(game.corpsenm_digested);
         game.corpsenm_digested = NON_PM;
     }
+    return 0;
+}
+
+// C ref: eat.c eatspecial()
+/* finish eating a non-food item */
+async function eatspecial() {
+    const g = game;
+    const otmp = victual().piece;
+
+    /* lesshungry wants an occupation to handle choke messages correctly */
+    set_occupation(eatfood, "eating non-food", 0);
+    await lesshungry(victual().nmod);
+    g.occupation = null;
+    clear_victual();
+
+    if (otmp.oclass === COIN_CLASS) {
+        if (otmp.where === 'OBJ_INVENT')
+            useupall(otmp);
+        else
+            await useupf(otmp, otmp.quan);
+        vault_gd_watching(GD_EATGOLD);
+        return;
+    }
+    if (objects[otmp.otyp].oc_material === PAPER) {
+        const end = otmp.blessed ? '!' : '.';
+        if (otmp.otyp === SCR_MAIL)
+            /* no nutrition */
+            await pline("This junk mail is less than satisfying.");
+        else if (otmp.otyp === SCR_SCARE_MONSTER)
+            /* to eat scroll, hero is currently polymorphed into a monster */
+            await pline(`Yuck${end}`);
+        else if (otmp.oclass === SCROLL_CLASS
+                 /* check description after checking for specific scrolls */
+                 && objdescr_is(otmp, "YUM YUM"))
+            await pline(`Yum${end}`);
+        else
+            await pline("Needs salt...");
+    }
+    if (otmp.oclass === POTION_CLASS) {
+        otmp.quan++; /* dopotion() does a useup() */
+        await dopotion(otmp);
+    } else if (otmp.oclass === RING_CLASS || otmp.oclass === AMULET_CLASS) {
+        await eataccessory(otmp);
+    } else if (otmp.otyp === LEASH && otmp.leashmon) {
+        await o_unleash(otmp);
+    }
+
+    /* KMH -- idea by "Tommy the Terrorist" */
+    if (otmp.otyp === TRIDENT && !otmp.cursed) {
+        /* sugarless chewing gum which used to be heavily advertised on TV */
+        await pline(Hallucination() ? "Four out of five dentists agree."
+                                    : "That was pure chewing satisfaction!");
+        exercise(A_WIS, true);
+    }
+    if (otmp.otyp === FLINT && !otmp.cursed) {
+        /* chewable vitamin for kids based on "The Flintstones" TV cartoon */
+        await pline("Yabba-dabba delicious!");
+        exercise(A_CON, true);
+    }
+
+    if (otmp.quan === 1) {
+        if (otmp === g.uwep)
+            uwepgone();
+        if (otmp === g.uquiver)
+            uqwepgone();
+        if (otmp === g.uswapwep)
+            uswapwepgone();
+    }
+
+    if (otmp === g.uball)
+        await unpunish();
+    if (otmp === g.uchain)
+        await unpunish(); /* but no useup() */
+    else if (otmp.where === 'OBJ_INVENT')
+        useup(otmp);
+    else
+        await useupf(otmp, 1);
+}
+
+// C ref: eat.c doeat_nonfood()
+/* hero, polymorphed into a metallivore or gelatinous cube, eats an item */
+async function doeat_nonfood(otmp) {
+    const u = game.u, v = victual();
+    const material = objects[otmp.otyp].oc_material;
+    let logged = false, nodelicious = false;
+
+    v.reqtime = 1;
+    v.piece = otmp;
+    v.o_id = otmp.o_id;
+    /* Don't split it, we don't need to if it's 1 move */
+    v.usedtime = 0;
+    v.canchoke = (u.uhs === SATIATED);
+    /* Note: gold weighs 1 pt. for each 1000 pieces (see
+       pickup.c) so gold and non-gold is consistent. */
+    if (otmp.otyp === SCR_MAIL) {
+        v.nmod = 0;
+        nodelicious = true;
+    } else if (otmp.oclass === COIN_CLASS)
+        v.nmod = (otmp.quan > 200000) ? 2000 : Math.trunc(otmp.quan / 100);
+    else if (otmp.oclass === BALL_CLASS || otmp.oclass === CHAIN_CLASS)
+        v.nmod = weight(otmp);
+    else /* oc_nutrition is usually weight anyway */
+        v.nmod = objects[otmp.otyp].oc_nutrition;
+    v.eating = 1; /* needed for lesshungry() */
+
+    if (!u.uconduct.food++) {
+        logged = true;
+        livelog_printf(LL_CONDUCT,
+            `ate for the first time (${food_xname(otmp, false)})`);
+    }
+    if (material === LEATHER || material === BONE
+        || material === DRAGON_HIDE || material === WAX) {
+        if (!u.uconduct.unvegan++ && !logged) {
+            livelog_printf(LL_CONDUCT,
+                `consumed animal products for the first time, by eating ${
+                    an(food_xname(otmp, false))}`);
+            logged = true;
+        }
+        if (material !== WAX) {
+            if (!u.uconduct.unvegetarian && !logged)
+                livelog_printf(LL_CONDUCT,
+                    `tasted meat by-products for the first time, by eating ${
+                        an(food_xname(otmp, false))}`);
+            await violated_vegetarian();
+        }
+    }
+
+    if (otmp.cursed) {
+        await rottenfood(otmp);
+        nodelicious = true;
+    } else if (material === PAPER)
+        nodelicious = true;
+
+    if (otmp.oclass === WEAPON_CLASS && otmp.otrapped /* opoisoned */) {
+        await pline("Ecch - that must have been poisonous!");
+        if (!Poison_resistance()) {
+            const pdmg = rnd(4), pblood = rnd(15); /* PRNG args in order */
+            await poison_strdmg(pdmg, pblood, xname(otmp), KILLED_BY_AN);
+        } else
+            await You("seem unaffected by the poison.");
+    } else if (!nodelicious) {
+        await pline(`${
+            (obj_is_pname(otmp) && otmp.oartifact < ART_ORB_OF_DETECTION)
+            ? "" : "This "}${
+            (otmp.oclass === COIN_CLASS) ? foodword(otmp)
+                                         : singular(otmp, xname)
+            } is delicious!`);
+    }
+    await eatspecial();
+    return ECMD_TIME;
+}
+
+// C ref: eat.c accessory_has_effect()
+const accessory_has_effect = (otmp) => pline(
+    `Magic spreads through your body as you digest the ${
+        otmp.oclass === RING_CLASS ? "ring" : "amulet"}.`);
+
+// C ref: eat.c bounded_increase()
+/* limit the bonus gained by eating rings of increase damage, &c; doesn't
+   include any amount coming from worn rings (caller handles 'protection'
+   differently) */
+function bounded_increase(old, inc, typ) {
+    const worn = [game.uright, game.uleft].reduce((sum, ring) => sum
+        + (ring && ring.otyp === typ && typ !== RIN_PROTECTION ? ring.spe : 0), 0);
+    old -= worn;
+    const absold = Math.abs(old), sgninc = Math.sign(inc);
+    let absinc = Math.abs(inc);
+
+    if (absinc === 0 || Math.sign(old) !== sgninc || absold + absinc < 10) {
+        ; /* use inc as-is */
+    } else if (absold + absinc < 20) {
+        absinc = rnd(absinc); /* 1..n */
+        if (absold + absinc < 10)
+            absinc = 10 - absold;
+        inc = sgninc * absinc;
+    } else if (absold + absinc < 40) {
+        absinc = rn2(absinc) ? 1 : 0;
+        if (absold + absinc < 20)
+            absinc = rnd(20 - absold);
+        inc = sgninc * absinc;
+    } else {
+        inc = 0; /* no further increase allowed via this method */
+    }
+    return old + worn + inc;
+}
+
+// C ref: eat.c eataccessory()
+/* eating a ring or amulet: sometimes confers its property */
+async function eataccessory(otmp) {
+    const g = game, u = g.u;
+    const typ = otmp.otyp, prop = objects[typ].oc_oprop;
+    const up = (p) => u.uprops[p];
+    const oldprop = up(prop).intrinsic;
+
+    /* Note: rings are not so common that this is unbalancing. */
+    /* (How often do you even _find_ 3 rings of polymorph in a game?) */
+    if (otmp === g.uleft || otmp === g.uright) {
+        await Ring_gone(otmp);
+        if (u.uhp <= 0)
+            return; /* died from sink fall */
+    }
+    observe_object(otmp);
+    otmp.known = 1; /* by taste */
+    if (rn2(otmp.oclass === RING_CLASS ? 3 : 5))
+        return;
+    switch (typ) {
+    default:
+        if (!prop)
+            break; /* should never happen */
+
+        if (!(up(prop).intrinsic & FROMOUTSIDE))
+            await accessory_has_effect(otmp);
+
+        up(prop).intrinsic |= FROMOUTSIDE;
+
+        switch (typ) {
+        case RIN_SEE_INVISIBLE:
+            set_mimic_blocking();
+            await see_monsters();
+            if (Invis() && !oldprop && !up(SEE_INVIS).extrinsic
+                && !perceives(g.youmonst.data) && !Blind()) {
+                newsym(u.ux, u.uy);
+                await pline("Suddenly you can see yourself.");
+                await makeknown(typ);
+            }
+            break;
+        case RIN_INVISIBILITY:
+            if (!oldprop && !up(INVIS).extrinsic && !up(INVIS).blocked
+                && !See_invisible() && !Blind()) {
+                newsym(u.ux, u.uy);
+                await Your(`body takes on a ${Hallucination() ? "normal" : "strange"} transparency...`);
+                await makeknown(typ);
+            }
+            break;
+        case RIN_PROTECTION_FROM_SHAPE_CHAN:
+            await rescham();
+            break;
+        case RIN_LEVITATION:
+            /* undo the `.intrinsic |= FROMOUTSIDE' done above */
+            up(LEVITATION).intrinsic = oldprop;
+            if (!Levitation()) {
+                await float_up();
+                incr_itimeout(up(LEVITATION), d(10, 20));
+                await makeknown(typ);
+            }
+            break;
+        }
+        break;
+
+    case RIN_ADORNMENT:
+    case RIN_GAIN_STRENGTH:
+    case RIN_GAIN_CONSTITUTION:
+        await accessory_has_effect(otmp);
+        if (await adjattrib(typ === RIN_ADORNMENT ? A_CHA
+                : typ === RIN_GAIN_STRENGTH ? A_STR : A_CON, otmp.spe, -1))
+            await makeknown(typ);
+        break;
+    case RIN_INCREASE_ACCURACY:
+        await accessory_has_effect(otmp);
+        u.uhitinc = bounded_increase(u.uhitinc || 0, otmp.spe, typ);
+        break;
+    case RIN_INCREASE_DAMAGE:
+        await accessory_has_effect(otmp);
+        u.udaminc = bounded_increase(u.udaminc || 0, otmp.spe, typ);
+        break;
+    case RIN_PROTECTION:
+    case AMULET_OF_GUARDING:
+        await accessory_has_effect(otmp);
+        up(PROTECTION).intrinsic |= FROMOUTSIDE;
+        u.ublessed = bounded_increase(u.ublessed || 0,
+            typ === RIN_PROTECTION ? otmp.spe : 2, /* fixed amount for amulet */
+            typ);
+        g.disp_botl = true;
+        break;
+    case RIN_FREE_ACTION:
+        /* Give sleep resistance instead */
+        if (!(up(SLEEP_RES).intrinsic & FROMOUTSIDE))
+            await accessory_has_effect(otmp);
+        if (!Sleep_resistance())
+            await You_feel("wide awake.");
+        up(SLEEP_RES).intrinsic |= FROMOUTSIDE;
+        break;
+    case AMULET_OF_CHANGE:
+        await accessory_has_effect(otmp);
+        await makeknown(typ);
+        await change_sex();
+        await You(`are suddenly very ${g.flags.female ? "feminine" : "masculine"}!`);
+        g.disp_botl = true;
+        break;
+    case AMULET_OF_UNCHANGING:
+        /* un-change: it's a pun */
+        if (!Unchanging() && Upolyd()) {
+            await accessory_has_effect(otmp);
+            await makeknown(typ);
+            await rehumanize();
+        }
+        break;
+    case AMULET_OF_STRANGULATION: /* bad idea! */
+        /* no message--this gives no permanent effect */
+        await choke(otmp);
+        break;
+    case AMULET_OF_RESTFUL_SLEEP: { /* another bad idea! */
+        const newnap = rnd(100), sleepy = up(SLEEPY),
+            oldnap = sleepy.intrinsic & TIMEOUT;
+
+        if (!(sleepy.intrinsic & FROMOUTSIDE))
+            await accessory_has_effect(otmp);
+        sleepy.intrinsic |= FROMOUTSIDE;
+        /* might also be wearing one; use shorter of two timeouts */
+        if (newnap < oldnap || oldnap === 0)
+            sleepy.intrinsic = (sleepy.intrinsic & ~TIMEOUT) | newnap;
+        break;
+    }
+    case RIN_SUSTAIN_ABILITY:
+    case AMULET_OF_LIFE_SAVING:
+    case AMULET_OF_FLYING:
+    case AMULET_OF_REFLECTION: /* nice try */
+        /* can't eat Amulet of Yendor or fakes,
+         * and no oc_prop even if you could -3. */
+        break;
+    }
+}
+
+// C ref: eat.c edibility_prompts()
+/* prevent the hero from eating something dangerous after blessed food
+   detection; return 0 to eat it without a warning, 1 if the hero declines,
+   2 to eat it in spite of the warning */
+async function edibility_prompts(otmp) {
+    /* 5.0: decaying globs don't become tainted anymore; in 3.6, they did */
+    const cadaver = (otmp.otyp === CORPSE), mnum = otmp.corpsenm,
+        mon = mons[mnum], conduct = game.u.uconduct,
+        material = objects[otmp.otyp].oc_material;
+    const foodsmell = Tobjnam(otmp, "smell"),
+        it_or_they = (otmp.quan === 1) ? "it" : "they";
+    let stoneorslime = false, rotted = 0, buf = '';
+
+    if (cadaver || otmp.otyp === EGG || otmp.otyp === TIN
+        || otmp.otyp === GLOB_OF_GREEN_SLIME) {
+        /* These checks must match those in eatcorpse() */
+        stoneorslime = (mon && flesh_petrifies(mon) && !Stone_resistance()
+                        && !poly_when_stoned(game.youmonst.data));
+
+        if (mnum === M.PM_GREEN_SLIME || otmp.otyp === GLOB_OF_GREEN_SLIME)
+            stoneorslime = (!Unchanging() && !slimeproof(game.youmonst.data));
+
+        if (cadaver && !nonrotting_corpse(mnum)) {
+            /* worst case rather than random
+               in this calculation to force prompt */
+            rotted = Math.trunc((game.moves - peek_at_iced_corpse_age(otmp)) / 10);
+            if (otmp.cursed)
+                rotted += 2;
+            else if (otmp.blessed)
+                rotted -= 2;
+        }
+    }
+
+    /*
+     * These problems with food should be checked in
+     * order from most detrimental to least detrimental.
+     */
+    const like = (what) => { buf = `${foodsmell} like ${it_or_they} ${what}`; };
+    const tough = material === LEATHER || material === BONE
+                  || material === DRAGON_HIDE;
+    if (cadaver && rotted > 5)
+        like(`could be tainted${Sick_resistance() ? '.' : '!'}`);
+    if ((!buf || Sick_resistance()) && stoneorslime)
+        like("could be something very dangerous!");
+    if (buf)
+        ;
+    else if (otmp.orotten || (cadaver && rotted > 3))
+        like("could be rotten!");
+    else if (cadaver && poisonous(mon) && !Poison_resistance())
+        like("might be poisonous!");
+    else if (otmp.otyp === APPLE && otmp.cursed && !Sleep_resistance())
+        /* causes sleep, for long enough to be dangerous */
+        like("might have been poisoned.");
+    else if (cadaver && !vegetarian(mon) && !conduct.unvegetarian
+             && Role_if(PM_MONK))
+        buf = `${foodsmell} unhealthy.`;
+    else if (cadaver && acidic(mon) && !Acid_resistance())
+        buf = `${foodsmell} rather acidic.`;
+    else if (Upolyd() && game.u.umonnum === M.PM_RUST_MONSTER
+             && is_metallic(otmp) && otmp.oerodeproof)
+        buf = `${foodsmell} disgusting to you right now.`;
+    /*
+     * Breaks conduct, but otherwise safe.
+     */
+    else if (!conduct.unvegan
+             && (tough || material === WAX || (cadaver && !vegan(mon))))
+        buf = `${foodsmell} foul and unfamiliar to you.`;
+    else if (!conduct.unvegetarian
+             && (tough || (cadaver && !vegetarian(mon))))
+        buf = `${foodsmell} unfamiliar to you.`;
+
+    if (buf)
+        return (await tty_yn_function(
+            `${buf}  Eat ${otmp.quan === 1 ? "it" : "one"} anyway?`,
+            "yn", 'n')) === 'n' ? 1 : 2;
     return 0;
 }

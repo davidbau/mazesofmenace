@@ -1,0 +1,266 @@
+diff --git a/include/unixconf.h b/include/unixconf.h
+index cf0af30..485ab00 100644
+--- a/include/unixconf.h
++++ b/include/unixconf.h
+@@ -439,7 +439,7 @@ extern int js_tgetch(void);
+ # define DEV_RANDOM "/dev/urandom"
+ #else
+ # if defined(BSD) || defined(MACOS)
+-#  define DEV_RANDOM "/dev/random"
++#  define DEV_RANDOM "/dev/urandom"
+ # endif
+ #endif
+ 
+diff --git a/src/cfgfiles.c b/src/cfgfiles.c
+index fdee6d0..0709b8a 100644
+--- a/src/cfgfiles.c
++++ b/src/cfgfiles.c
+@@ -262,7 +262,12 @@ fopen_config_file(const char *filename, int src)
+              * control (but SYSCF_FILE is not under the player's
+              * control so it's OK).
+              */
++#ifdef __EMSCRIPTEN__ /* the reference's (Linux) error number */
++            raw_printf("Access to %s denied (%d).", configfile,
++                       reference_errno(errno));
++#else
+             raw_printf("Access to %s denied (%d).", configfile, errno);
++#endif
+             wait_synch();
+             /* fall through to standard names */
+         } else
+diff --git a/src/files.c b/src/files.c
+index e754b47..793ebed 100644
+--- a/src/files.c
++++ b/src/files.c
+@@ -2504,7 +2504,12 @@ fopen_wizkit_file(void)
+          * place a file name may be wholly under the player's
+          * control
+          */
++#ifdef __EMSCRIPTEN__ /* the reference's (Linux) error number */
++        raw_printf("Access to %s denied (%d).", gw.wizkit,
++                   reference_errno(errno));
++#else
+         raw_printf("Access to %s denied (%d).", gw.wizkit, errno);
++#endif
+         wait_synch();
+         /* fall through to standard names */
+     } else
+diff --git a/src/hacklib.c b/src/hacklib.c
+index 7ed1591..53e3d91 100644
+--- a/src/hacklib.c
++++ b/src/hacklib.c
+@@ -29,6 +29,30 @@ nh_qsort_idx_cmp(const void *va, const void *vb)
+     return (a->idx > b->idx);
+ }
+ 
++#ifdef __EMSCRIPTEN__
++/* The JavaScript build: a comparison can have a side effect (sortloot's
++   loot_classify() discovers each object the first time it is compared),
++   so the comparisons are made in the order of the reference's glibc
++   qsort(), a top-down merge sort, not in the order of this libc's. */
++static void
++merge_sort_order(struct nh_qsort_index *order, struct nh_qsort_index *tmp,
++                 size_t n)
++{
++    size_t left = n / 2, right = n - left, i = 0, j = left, k = 0;
++
++    if (n <= 1)
++        return;
++    merge_sort_order(order, tmp, left);
++    merge_sort_order(order + left, tmp, right);
++    while (i < left && j < n)
++        tmp[k++] = (nh_qsort_idx_cmp(&order[i], &order[j]) <= 0) ? order[i++]
++                                                                 : order[j++];
++    while (i < left)
++        tmp[k++] = order[i++];
++    (void) memcpy((void *) order, (const void *) tmp, k * sizeof *order);
++}
++#endif
++
+ /* Deterministic replacement for libc qsort(), preserving original order
+  * for equal-key elements regardless of platform libc behavior.
+  */
+@@ -59,7 +83,20 @@ nh_deterministic_qsort(void *base, size_t nmemb, size_t size,
+     nh_qsort_base = bytes;
+     nh_qsort_size = size;
+     nh_qsort_cmp_fn = compar;
++#ifdef __EMSCRIPTEN__ /* compare in the reference's order (above) */
++    {
++        struct nh_qsort_index *merged = (struct nh_qsort_index *)
++            malloc(nmemb * sizeof *merged);
++
++        if (merged) {
++            merge_sort_order(order, merged, nmemb);
++            free((genericptr_t) merged);
++        } else
++            qsort((void *) order, nmemb, sizeof *order, nh_qsort_idx_cmp);
++    }
++#else
+     qsort((void *) order, nmemb, sizeof *order, nh_qsort_idx_cmp);
++#endif
+ 
+     for (i = 0; i < nmemb; ++i)
+         (void) memcpy((void *) (tmp + (i * size)),
+diff --git a/src/mdlib.c b/src/mdlib.c
+index 61c46eb..57cc13e 100644
+--- a/src/mdlib.c
++++ b/src/mdlib.c
+@@ -706,7 +706,13 @@ build_options(void)
+     STOREOPTTEXT(optbuf);
+     optbuf[0] = '\0';
+     length = COLNO + 1; /* force 1st item onto new line */
++#ifdef __EMSCRIPTEN__
++    /* JavaScript build: report the data model of the build it reproduces
++       (the macOS recorder, LP64), not wasm32's ILP32. */
++    Strcpy(buf, "I32LP64 data model,");
++#else
+     Strcat(strcpy(buf, datamodel(0)), " data model,");
++#endif
+     opt_out_words(buf, &length);
+     for (i = 0; i < SIZE(build_opts); i++) {
+ #if !defined(MAKEDEFS_C) && defined(FOR_RUNTIME)
+diff --git a/src/mkroom.c b/src/mkroom.c
+index e8bb9ce..b06789f 100644
+--- a/src/mkroom.c
++++ b/src/mkroom.c
+@@ -504,7 +504,11 @@ antholemon(void)
+     int mtyp, indx, trycnt = 0;
+ 
+     /* casts are for dealing with time_t */
++#ifdef __EMSCRIPTEN__ /* long is 32 bits here; the reference is LP64 */
++    indx = (int) ((long long) ubirthday % 3LL);
++#else
+     indx = (int) ((long) ubirthday % 3L);
++#endif
+     indx += level_difficulty();
+     /* Same monsters within a level, different ones between levels */
+     do {
+diff --git a/src/nhlua.c b/src/nhlua.c
+index a50d3ae..cd0ff42 100644
+--- a/src/nhlua.c
++++ b/src/nhlua.c
+@@ -3078,7 +3078,13 @@ UNSAFEIO:
+         {
+             const char *env_seed = nh_getenv("NETHACK_SEED");
+             if (env_seed) {
++#ifdef __EMSCRIPTEN__
++                /* JavaScript build: unsigned long is 32 bits here, 64 on the
++                   LP64 recorder; parse at the recorder's width */
++                unsigned long long seed = strtoull(env_seed, NULL, 10);
++#else
+                 unsigned long seed = strtoul(env_seed, NULL, 10);
++#endif
+                 lua_getfield(L, -1, "randomseed");
+                 lua_pushinteger(L, (lua_Integer) seed);
+                 lua_call(L, 1, 0);
+diff --git a/src/rnd.c b/src/rnd.c
+index 951269c..3f766c2 100644
+--- a/src/rnd.c
++++ b/src/rnd.c
+@@ -130,6 +130,25 @@ whichrng(int (*fn)(int))
+ void
+ init_isaac64(unsigned long seed, int (*fn)(int))
+ {
++#ifdef __EMSCRIPTEN__
++    /* The recordings come from an LP64 build, where unsigned long is 8
++       bytes and the ISAAC64 key is those 8 bytes.  wasm32 is ILP32, so
++       widen the seed to keep the same key (and the same PRNG stream). */
++    unsigned long long wseed = (unsigned long long) seed;
++    {
++        /* A seed from NETHACK_SEED keeps all 64 bits on the recorder; the
++           32-bit unsigned long passed in holds only the low half. */
++        const char *env_seed = getenv("NETHACK_SEED");
++
++        if (env_seed) {
++            unsigned long long full = strtoull(env_seed, NULL, 10);
++
++            if ((unsigned long) full == seed)
++                wseed = full;
++        }
++    }
++#define seed wseed
++#endif
+     unsigned char new_rng_state[sizeof seed];
+     unsigned i;
+     int rngindx = whichrng(fn);
+diff --git a/src/shknam.c b/src/shknam.c
+index 69598a0..7394a44 100644
+--- a/src/shknam.c
++++ b/src/shknam.c
+@@ -502,7 +502,12 @@ nameshk(struct monst *shk, const char *const *nlp)
+            and restore support which would be necessary for randomization;
+            try not to make too many assumptions about time_t's internals;
+            use ledger_no rather than depth to keep minetown distinct. */
++#ifdef __EMSCRIPTEN__ /* long is 32 bits here; the reference is LP64, so a
++                         date after 2038 must not wrap before the division */
++        int nseed = (int) ((long long) ubirthday / 257LL);
++#else
+         int nseed = (int) ((long) ubirthday / 257L);
++#endif
+ 
+         name_wanted += ledger_no(&u.uz) + (nseed % 13) - (nseed % 5);
+         if (name_wanted < 0)
+diff --git a/sys/share/posixregex.c b/sys/share/posixregex.c
+index f4b9ecb..c917fd6 100644
+--- a/sys/share/posixregex.c
++++ b/sys/share/posixregex.c
+@@ -72,6 +72,31 @@ regex_compile(const char *s, struct nhregex *re)
+     return TRUE;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++/* The JavaScript build: this libc words its regex errors differently, so
++   the reference's (glibc) explanations are given instead */
++static const char *
++glibc_regex_error(int err)
++{
++    switch (err) {
++    case REG_NOMATCH: return "No match";
++    case REG_BADPAT: return "Invalid regular expression";
++    case REG_ECOLLATE: return "Invalid collation character";
++    case REG_ECTYPE: return "Invalid character class name";
++    case REG_EESCAPE: return "Trailing backslash";
++    case REG_ESUBREG: return "Invalid back reference";
++    case REG_EBRACK: return "Unmatched [, [^, [:, [., or [=";
++    case REG_EPAREN: return "Unmatched ( or \\(";
++    case REG_EBRACE: return "Unmatched \\{";
++    case REG_BADBR: return "Invalid content of \\{\\}";
++    case REG_ERANGE: return "Invalid range end";
++    case REG_ESPACE: return "Memory exhausted";
++    case REG_BADRPT: return "Invalid preceding regular expression";
++    default: return (const char *) 0;
++    }
++}
++#endif
++
+ char *
+ regex_error_desc(struct nhregex *re, char *errbuf)
+ {
+@@ -79,6 +104,10 @@ regex_error_desc(struct nhregex *re, char *errbuf)
+         Strcpy(errbuf, "no regexp");
+     } else if (!re->err) {
+         Strcpy(errbuf, "no explanation");
++#ifdef __EMSCRIPTEN__ /* the reference's wording (above) */
++    } else if (glibc_regex_error(re->err)) {
++        Strcpy(errbuf, glibc_regex_error(re->err));
++#endif
+     } else {
+         errbuf[0] = '\0';
+         regerror(re->err, &re->re, errbuf, BUFSZ);
+diff --git a/sys/unix/unixmain.c b/sys/unix/unixmain.c
+index 3d7740f..33bd83d 100644
+--- a/sys/unix/unixmain.c
++++ b/sys/unix/unixmain.c
+@@ -804,7 +804,12 @@ sys_random_seed(void)
+     {
+         const char *env_seed = getenv("NETHACK_SEED");
+         if (env_seed) {
++#ifdef __EMSCRIPTEN__
++            /* low 32 bits; init_isaac64() recovers the rest (rnd.c) */
++            unsigned long seed = (unsigned long) strtoull(env_seed, NULL, 10);
++#else
+             unsigned long seed = strtoul(env_seed, NULL, 10);
++#endif
+             return seed;
+         }
+     }

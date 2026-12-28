@@ -1,4 +1,3 @@
-const INEDIBLE_AGE = 50;
 import { ext, stateRoot } from './runtime.js';
 import { lspo_object, lspo_monster } from './sp_lev.js';
 import { nh_qsort } from './nhsort.js';
@@ -498,7 +497,8 @@ export function is_corrodeable(otmp) {
 }
 /* C objclass.h:193 — is_organic(otmp) := objects[otmp->otyp].oc_material <= WOOD */
 function is_organic(otmp) {
-    const WOOD = 8; return ext.material(otmp) <= WOOD;
+    const WOOD = 8;
+    return ext.material(otmp) <= WOOD;
 }
 export function is_damageable(otmp) {
     return is_rustprone(otmp) || is_flammable(otmp) || is_rottable(otmp)
@@ -3012,7 +3012,8 @@ function splev_create_door_rng(room, ddMask, ddSecret) {
             const loc = game.level.at(x, y);
             if (loc) {
                 loc.typ = ddSecret ? SDOOR : DOOR;
-                const RM_FLAGS_5BIT_MASK = 31; loc.doormask = mask & RM_FLAGS_5BIT_MASK; // rm.flags is a 5-bit field (rm.h:163): D_SECRET (0x20) is truncated away, as in sp_lev.js create_door
+                const RM_FLAGS_5BIT_MASK = 31;
+                loc.doormask = mask & RM_FLAGS_5BIT_MASK; // rm.flags is a 5-bit field (rm.h:163): D_SECRET (0x20) is truncated away, as in sp_lev.js create_door
                 // lspo_room registers doors in scan order when the callback ends.
             }
             break;
@@ -5036,6 +5037,7 @@ async function mktrap_victim(trap) {
     // No RNG. Makes the trap-victim corpse "old" so dogfood()/eat classify it as
     // rotted (peek_at_iced_corpse_age(obj) + 50 <= moves is always true at age=-50).
     if (otmp) {
+        const INEDIBLE_AGE = 50;
         const deadAdventurerCorpseAge = otmp.age - (INEDIBLE_AGE + 1);
         otmp.age = deadAdventurerCorpseAge;
     }

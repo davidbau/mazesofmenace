@@ -2405,7 +2405,8 @@ async function mksobj_init(otmp, otyp, artif) {
         else if (otyp === WAN_STASIS)
             otmp.spe = rn1(4, 3);
         else {
-            const nodir = game._objDirections?.[otyp] !== undefined ? game._objDirections[otyp] === 1
+            const OC_DIR_NODIR = 1;
+            const nodir = game._objDirections?.[otyp] !== undefined ? game._objDirections[otyp] === OC_DIR_NODIR
                 : (otyp >= WAN_LIGHT && otyp <= WAN_STASIS)
                 || (otyp === WAN_NOTHING && isWanNothingNodir());
             otmp.spe = rn1(5, nodir ? 11 : 4);

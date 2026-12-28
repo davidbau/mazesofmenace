@@ -13,10 +13,10 @@ import { cansee } from './vision.js';
 import { newsym, pline } from './display.js';
 import { distant_name, doname } from './objnam.js';
 import { Monnam } from './do_name.js';
-import { stackobj, carry_obj_effects } from './invent.js';
+import { stackobj, carry_obj_effects, obfree } from './invent.js';
 import { flooreffects, obj_no_longer_held } from './do.js';
 import { droppables, obj_resists } from './dogmove.js';
-import { artifact_exists, artifact_light } from './artifact.js';
+import { artifact_exists, artifact_light, sting_done } from './artifact.js';
 import { ONAME_NO_FLAGS, RLOC_MSG } from './const.js';
 import { LOST_NONE, LOST_THROWN, LOST_DROPPED, LOST_STOLEN, W_ARM, W_WEP,
          W_SADDLE } from './const.js';
@@ -167,6 +167,7 @@ export async function stealgold(mtmp) {
         else
             setnotworn(ygold);
         freeinv(ygold);
+        await sting_done();
         add_to_minv_core(mtmp, ygold);
         await pline("Your purse feels lighter."); /* Your() */
         if (!await tele_restrict(mtmp))
@@ -245,6 +246,7 @@ async function stealarm() {
                     if (otmp.unpaid)
                         subfrombill(otmp, ushops_keeper());
                     freeinv(otmp);
+                    await sting_done();
                     await pline(`${Monnam(mtmp)} steals ${doname(otmp)}!`);
                     mpickobj(mtmp, otmp); /* may free otmp */
                     /* Implies seduction, "you gladly hand over ..."
@@ -337,7 +339,7 @@ export async function remove_worn_item(obj,
         await Blindf_off(obj);
     } else if (obj.owornmask & W_WEAPONS) {
         if (obj === g.uwep)
-            uwepgone();
+            uwepgone(), await sting_done();
         if (obj === g.uswapwep)
             uswapwepgone();
         if (obj === g.uquiver)
@@ -627,6 +629,7 @@ export async function steal(mtmp, objnambuf) {
             if (otmp.unpaid)
                 subfrombill(otmp, ushops_keeper());
             freeinv(otmp);
+            await sting_done();
 
             /* if we just gave a message about removing a worn item and there have
                been no intervening messages, shorten '<mon> stole <item>' message */
@@ -752,6 +755,7 @@ export async function stealamulet(mtmp) {
         if (otmp.unpaid)
             subfrombill(otmp, ushops_keeper());
         freeinv(otmp);
+        await sting_done();
         buf = doname(otmp);
         mpickobj(mtmp, otmp); /* could merge and free otmp but won't */
         await pline(`${Some_Monnam(mtmp)} steals ${buf}!`);
@@ -939,7 +943,15 @@ export async function relobj(mtmp, show,
 
     /* vault guard's gold goes away rather than be dropped... */
     if (mtmp.isgd && (mtmp.minvent || []).some(o => o.oclass === O.COIN_CLASS))
-        throw new Error('relobj(): vault guard gold not ported yet');
+{
+        const otmp = mtmp.minvent.findLast(o => o.oclass === O.COIN_CLASS); /* findgold() */
+
+        if (canspotmon(mtmp))
+            await pline(`${s_suffix(Monnam(mtmp))} gold ${
+                  canseemon(mtmp) ? "vanishes" : "seems to vanish"}.`);
+        obj_extract_self(otmp);
+        obfree(otmp, null);
+    }
 
     /* C's minvent chain head is the newest object, the last one in the
        JS minvent array */

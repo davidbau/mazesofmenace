@@ -75,7 +75,7 @@ function zero_you() {
             unvegetarian: 0, unvegan: 0, food: 0, gnostic: 0, weaphit: 0,
             killer: 0, literate: 0, polypiles: 0, polyselfs: 0, wishes: 0,
             wisharti: 0, hf_reserved1: 0, sokocheat: 0, pets: 0,
-            reserved1: 0, reserved2: 0, reserved3: 0, reserved4: 0,
+            undos_used: 0, reserved2: 0, reserved3: 0, reserved4: 0,
         },
         uroleplay: {},
         acurr: attribs(), aexe: attribs(), abon: attribs(), amax: attribs(),
@@ -128,7 +128,7 @@ export async function u_init_misc() {
     u.uhp = u.uhpmax = u.uhppeak = newhp();
     u.uen = u.uenmax = u.uenpeak = newpw();
     u.uspellprot = 0;
-    adjabil(0, 1);
+    await adjabil(0, 1);
     u.ulevel = u.ulevelmax = 1;
 
     await init_uhunger();
@@ -1286,6 +1286,8 @@ export async function u_init_inventory_attrs() {
 
 // C ref: invent.c money_cnt()
 export function money_cnt(otmp) {
+    if (Array.isArray(otmp)) /* a monster's minvent */
+        return otmp.find(o => o.oclass === O.COIN_CLASS)?.quan ?? 0;
     for (; otmp; otmp = otmp.nobj)
         if (otmp.oclass === O.COIN_CLASS)
             return otmp.quan;

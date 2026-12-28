@@ -1,0 +1,182 @@
+diff --git a/include/config.h b/include/config.h
+index c2dc859..1e02388 100644
+--- a/include/config.h
++++ b/include/config.h
+@@ -387,8 +387,8 @@
+ 
+ #if defined(UNIX) && !defined(ZLIB_COMP) && !defined(COMPRESS)
+ /* path and file name extension for compression program */
+-#define COMPRESS "/usr/bin/compress" /* Lempel-Ziv compression */
+-#define COMPRESS_EXTENSION ".Z"      /* compress's extension */
++/* #define COMPRESS "/usr/bin/compress" -- disabled for recording */ /* Lempel-Ziv compression */
++/* #define COMPRESS_EXTENSION ".Z" -- disabled for recording */      /* compress's extension */
+ /* An example of one alternative you might want to use: */
+ /* #define COMPRESS "/usr/local/bin/gzip" */ /* FSF gzip compression */
+ /* #define COMPRESS_EXTENSION ".gz" */       /* normal gzip extension */
+diff --git a/include/unixconf.h b/include/unixconf.h
+index a3d5860..cf0af30 100644
+--- a/include/unixconf.h
++++ b/include/unixconf.h
+@@ -316,7 +316,13 @@
+ 
+ #define HLOCK "perm" /* an empty file used for locking purposes */
+ 
++#ifdef __EMSCRIPTEN__
++/* JavaScript build: keystrokes come from the JS driver (c/jsglue.c) */
++extern int js_tgetch(void);
++#define tgetch js_tgetch
++#else
+ #define tgetch getchar
++#endif
+ 
+ #ifndef NOSHELL
+ #define SHELL /* do not delete the '!' command */
+diff --git a/src/allmain.c b/src/allmain.c
+index 6bd2976..9272c96 100644
+--- a/src/allmain.c
++++ b/src/allmain.c
+@@ -533,6 +533,9 @@ moveloop_core(void)
+     } else if (gm.multi == 0) {
+ #ifdef MAIL
+         ckmailstatus();
++#endif
++#ifdef __EMSCRIPTEN__
++ resume_command:
+ #endif
+         rhack(0);
+     }
+diff --git a/src/cmd.c b/src/cmd.c
+index f35130a..8377ad2 100644
+--- a/src/cmd.c
++++ b/src/cmd.c
+@@ -3660,6 +3660,12 @@ reset_cmd_vars(boolean reset_cmdq)
+     }
+ }
+ 
++#ifdef __EMSCRIPTEN__ /* JavaScript build: rhack() is reading the rest of a
++                         command after a prefix (F, m, g, G), which parse()
++                         must not report as a command boundary */
++static boolean js_after_prefix = FALSE;
++#endif
++
+ void
+ rhack(int key)
+ {
+@@ -3687,6 +3693,9 @@ rhack(int key)
+            to the !*cmd handling which clears out the command-queue */
+         key = (cq.typ == CMDQ_KEY) ? cq.key : 0;
+     } else if (firsttime) {
++#ifdef __EMSCRIPTEN__
++        js_after_prefix = (prefix_seen != 0);
++#endif
+         key = parse();
+         /* parse() pushed a cmd but didn't return any key */
+         if (!key && cmdq_peek(CQ_CANNED))
+@@ -5172,6 +5181,17 @@ parse(void)
+     /* affects readchar() behavior for ESC iff 'altmeta' option is On;
+        is always reset to otherInp by readchar() */
+     program_state.input_state = commandInp;
++#ifdef __EMSCRIPTEN__
++    /* JavaScript build: the next key read is a top-level command boundary
++       (the Phase II adapter reports phase 'command' there) unless it
++       finishes a prefixed command; the key read clears the flag, so a
++       count typed after it reads as 'prompt'. */
++    {
++        extern int js_cmd_boundary;
++        js_cmd_boundary = !js_after_prefix;
++        js_after_prefix = FALSE;
++    }
++#endif
+ 
+     if (!gc.Cmd.num_pad || (foo = readchar()) == gc.Cmd.spkeys[NHKF_COUNT]) {
+         /* if 'num_pad' is On then readchar() has just reset input_state;
+diff --git a/src/end.c b/src/end.c
+index 93370d3..89e7431 100644
+--- a/src/end.c
++++ b/src/end.c
+@@ -1953,6 +1953,10 @@ NH_abort(const char *why USED_FOR_CRASHREPORT)
+ #endif /* PANICTRACE */
+ #if defined(WIN32)
+     win32_abort();
++#elif defined(__EMSCRIPTEN__) /* the JavaScript build: the game ends here as
++                                 the reference's core dump ends it, without an
++                                 uncaught abort that would stop the host */
++    exit(EXIT_FAILURE);
+ #else
+     abort();
+ #endif
+diff --git a/src/files.c b/src/files.c
+index 9f74b95..e754b47 100644
+--- a/src/files.c
++++ b/src/files.c
+@@ -1617,6 +1617,13 @@ docompress_file(const char *filename, boolean uncomp)
+     boolean istty = WINDOWPORT(tty);
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++    /* JavaScript build: there is no process to fork, so save and bones
++       files stay uncompressed (the recorder's compress(1) ran silently). */
++    nhUse(filename);
++    nhUse(uncomp);
++    return;
++#endif
+ #ifdef COMPRESS_EXTENSION
+     xtra = COMPRESS_EXTENSION;
+ #else
+diff --git a/src/makemon.c b/src/makemon.c
+index 7745278..43f89d9 100644
+--- a/src/makemon.c
++++ b/src/makemon.c
+@@ -1638,6 +1638,10 @@ align_shift(struct permonst *ptr)
+     }
+     return alshift;
+ }
++#ifdef __EMSCRIPTEN__
++#undef oldmoves
++#undef lev
++#endif
+ 
+ /* return larger value if monster prefers the level temperature */
+ staticfn int
+diff --git a/src/rnd.c b/src/rnd.c
+index 88e56ed..951269c 100644
+--- a/src/rnd.c
++++ b/src/rnd.c
+@@ -143,6 +143,9 @@ init_isaac64(unsigned long seed, int (*fn)(int))
+     }
+     isaac64_init(&rnglist[rngindx].rng_state, new_rng_state,
+                  (int) sizeof seed);
++#ifdef __EMSCRIPTEN__
++#undef seed
++#endif
+ }
+ 
+ staticfn int
+diff --git a/win/tty/termcap.c b/win/tty/termcap.c
+index e43749a..4b2f75d 100644
+--- a/win/tty/termcap.c
++++ b/win/tty/termcap.c
+@@ -699,11 +699,23 @@ nomux_emit_marker(const char *kind)
+         int cx, cy;
+         size_t scr_len = scr ? strlen(scr) : 0;
+         nomux_get_cursor(&cx, &cy);
++#ifdef __EMSCRIPTEN__
++        /* JavaScript build: hand the frame straight to the JS driver
++           instead of writing an OSC marker to stdout. */
++        {
++            extern int js_cmd_boundary;
++            extern void js_screen_marker(int, int, int, int, const char *,
++                                         int, long);
++            js_screen_marker(!strcmp(kind, "input"), nomux_seq, cx, cy,
++                             scr ? scr : "", js_cmd_boundary, svm.moves);
++        }
++#else
+         fprintf(stdout, "\x1b]7777;KIND=%s;SEQ=%d;ANIM=%d;CX=%d;CY=%d;LEN=%zu\x07",
+                 kind, nomux_seq, nomux_anim_id, cx, cy, scr_len);
+         if (scr_len > 0)
+             fwrite(scr, 1, scr_len, stdout);
+         fflush(stdout);
++#endif
+     }
+ }
+ 

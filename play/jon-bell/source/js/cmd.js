@@ -12,7 +12,6 @@ export function cmdq_answer(g, answer) {
 function empty_container(obj, isStatue) {
     return (Is_container(obj) || isStatue) && !obj.cobj && ext.obj(obj)?.holds !== false;
 }
-const EXT_CMD_UNKNOWN_COMMITS_MOVE = -2;
 function loot_sort(items, mode) {
     if (items.length < 2) return items;
     const half = items.length >> 1;
@@ -1182,6 +1181,7 @@ async function tty_menu_pick_one_ext(entries, title, statusClipCol) {
 
 /* C ref: getline.c:303 suppress_history = TRUE, honoured at :217-220 — the "# cmd"
  * echo is never remembered in the message history. */
+const EXT_CMD_UNKNOWN_COMMITS_MOVE = -2;
 async function tty_get_ext_cmd() {
     const saved = game._topl_suppress_history;
     try {
@@ -10531,7 +10531,8 @@ const _CB_TER_DETECT = 0x20; /* TER_DETECT, detect.c use_crystal_ball()/furnitur
  * (u.ulycn >= LOW_PM || hates_silver(youmonst.data)). */
 function _retouch_ag(obj) {
     const u = game.u || {};
-    const SILVER = 14 /* SILVER */; return material(obj) === SILVER
+    const SILVER = 14/* SILVER */;
+    return material(obj) === SILVER
         && (((u.ulycn | 0) >= LOW_PM && (u.ulycn | 0) !== 0)
             || hates_silver(game.youmonst?.data || {}));
 }
@@ -11986,7 +11987,10 @@ function _sortloot_classify_core(obj, discovered) {
     /* C invent.c:300-304 — discovery status. */
     // A seen module object always has its own name, even when its
     // native template has a user-assigned name.
-    if (obj.mod_id) { const DISCO_OWN_NAME = 4, DISCO_UNSEEN = 1; return { subclass, disco: seen ? DISCO_OWN_NAME : DISCO_UNSEEN }; }
+    if (obj.mod_id) {
+        const DISCO_OWN_NAME = 4, DISCO_UNSEEN = 1;
+        return { subclass, disco: seen ? DISCO_OWN_NAME : DISCO_UNSEEN };
+    }
     const un = (game._oc_uname && game._oc_uname[otyp] != null) ? game._oc_uname[otyp] : null;
     const disco = !seen ? 1
         : (discovered || !getObjDescr(otyp)) ? 4

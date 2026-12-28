@@ -5,15 +5,15 @@
 // obj.h is_weptool()/bimanual(), and engrave.c freehand().
 
 import { retouch_object, arti_speak, undiscovered_artifact,
-         artifact_light } from './artifact.js';
-import { ART_EYES_OF_THE_OVERWORLD } from './artilist.js';
+         artifact_light, sting_done, defer_async } from './artifact.js';
+import { ART_EYES_OF_THE_OVERWORLD, ART_OGRESMASHER, ART_SNICKERSNEE } from './artilist.js';
 import { game } from './gstate.js';
 import { P_NONE, P_BOW, P_CROSSBOW, P_DART, P_BOOMERANG, P_POLEARMS, P_LANCE,
          W_WEP, W_SWAPWEP, W_QUIVER } from './const.js';
 import { objects, WEAPON_CLASS, TOOL_CLASS, GEM_CLASS, TIN_OPENER,
          HEAVY_IRON_BALL, IRON_CHAIN, TOWEL, CORPSE, AKLYS, SILVER, is_weptool,
          bimanual, is_launcher, is_ammo, ammo_and_launcher, is_missile,
-         is_pole, is_wet_towel, is_sword } from './objects.js';
+         is_pole, is_wet_towel, is_sword, u_wield_art } from './objects.js';
 import { ECMD_OK, ECMD_TIME, ECMD_FAIL, W_ARMOR, W_ACCESSORY,
          W_SADDLE, W_RINGL, W_RINGR, W_TOOL, W_ARM, W_ARMC, W_ARMH, W_ARMS,
          W_ARMG, W_ARMF, W_ARMU, W_AMUL, W_BALL, W_CHAIN, I_SPECIAL } from './const.js';
@@ -70,12 +70,23 @@ export function setuwep(obj) {
     if (obj === game.uwep)
         return; /* necessary to not set gu.unweapon */
     setworn(obj, W_WEP);
-    /* Ogresmasher/Sunsword handling: setworn() refuses artifacts so far */
-    void olduwep;
+    if (u_wield_art(ART_OGRESMASHER)
+        || (olduwep && olduwep.oartifact === ART_OGRESMASHER))
+        game.disp_botl = true; /* gaining or losing Con bonus */
+    /* This message isn't printed in the caller because it happens
+     * *whenever* Sunsword is unwielded, from whatever cause.
+     * (sting_done() waits for it) */
+    if (olduwep && artifact_light(olduwep) && olduwep.lamplit) {
+        end_burn(olduwep, false);
+        if (!Blind()) {
+            const msg = `${Tobjnam(olduwep, "stop")} shining.`;
+            defer_async(() => pline(msg));
+        }
+    }
     if (obj) {
         game.unweapon = (obj.oclass === WEAPON_CLASS)
             ? is_launcher(obj) || is_ammo(obj) || is_missile(obj)
-              || (is_pole(obj) && !game.u.usteed)
+              || (is_pole(obj) && !game.u.usteed && obj.oartifact !== ART_SNICKERSNEE)
             : !is_weptool(obj) && !is_wet_towel(obj);
     } else
         game.unweapon = true; /* for "bare hands" message */
@@ -223,13 +234,14 @@ async function cant_wield_corpse(obj) {
 export async function ready_weapon(wep) {
     /* Separated function so swapping works easily */
     let res = ECMD_OK;
-    const was_twoweap = game.u.twoweap, had_wep = (game.uwep != null);
+    const was_twoweap = game.u.twoweap;
 
     if (!wep) {
         /* No weapon */
         if (game.uwep) {
             await You(`are ${empty_handed_wl()}.`);
             setuwep(null);
+            await sting_done();
             res = ECMD_TIME;
         } else
             await You(`are already ${empty_handed_wl()}.`);
@@ -277,6 +289,7 @@ export async function ready_weapon(wep) {
         }
 
         setuwep(wep);
+        await sting_done();
         if (was_twoweap && !game.u.twoweap && (game.flags?.verbose ?? true)) {
             /* skip this message if we already got "empty handed" one above;
                also, Null is not safe for neither TWOWEAPOK() or bimanual() */
@@ -309,8 +322,7 @@ export async function ready_weapon(wep) {
             }
         }
     }
-    if ((had_wep !== (game.uwep != null)))
-        game.disp_botl = true; /* condtests[bl_bareh].enabled */
+    /* disp.botl isn't set here: condtests[bl_bareh].enabled is off by default */
     return res;
 }
 
@@ -531,7 +543,7 @@ export function is_plural(o) {
             || (o.oartifact === ART_EYES_OF_THE_OVERWORLD
                 && !undiscovered_artifact(ART_EYES_OF_THE_OVERWORLD)));
 }
-function pair_of(o) {
+export function pair_of(o) {
     return (o.otyp === LENSES
             || (o.oclass === ARMOR_CLASS
                 && (objects[o.otyp].oc_armcat === ARM_GLOVES
@@ -681,6 +693,7 @@ export async function doquiver_core(verb) { /* "ready" or "fire" */
         }
         /* quivering main weapon, so no longer wielding it */
         setuwep(null);
+        await sting_done();
         await untwoweapon();
         was_uwep = true;
     } else if (newquiver === game.uswapwep) {
@@ -854,6 +867,7 @@ export async function wield_tool(obj,
         } else {
             await You(`now wield ${doname_wl(obj)}.`);
             setuwep(obj);
+            await sting_done();
         }
         if (game.flags.pushweapon && oldwep && game.uwep !== oldwep)
             setuswapwep(oldwep);

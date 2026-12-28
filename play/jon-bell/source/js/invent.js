@@ -1,4 +1,4 @@
-const NUMMONS = 383, CORPSTAT_MALE = 2;
+const CORPSTAT_MALE = 2;
 export function menu_symbol(symbol, color) {
     return color === 7 || color === 8 ? symbol : `\x1b[${Display.ansiColor(color)}m${symbol}\x1b[39m`;
 }
@@ -2130,6 +2130,7 @@ export async function display_minventory(mon, title) {
     }
     if (engulfing_u(mon)) {
         if (items.length) { windowLines.push(menu_heading_text(`${_digests(mon.data) ? 'Swallowed' : 'Engulfed'} Creatures`)); lineItems.push(null); }
+        const NUMMONS = 383;
         if (_cmd_Hallucination()) rn2_on_display_rng(NUMMONS);
         /* pickup.c query_objlist(INCLUDE_HERO) hero row; windows.c:1803
          * add_menu menucolors it like any item (no SKIPMENUCOLORS). */

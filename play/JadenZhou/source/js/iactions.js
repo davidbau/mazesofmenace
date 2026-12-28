@@ -22,7 +22,7 @@ import {
     P_DAGGER, P_SABER, P_BOW, P_CROSSBOW, IS_ALTAR, IS_GRAVE, IS_FOUNTAIN,
     IS_WALL, IS_DOOR, IS_ROOM, SDOOR, STAIRS, LADDER, CORR,
     DRAWBRIDGE_UP, DRAWBRIDGE_DOWN, CLOUD, IS_AIR, Is_waterlevel,
-    Is_earthlevel, HAND, FM_FMON, SHOPBASE } from './const.js';
+    Is_earthlevel, HAND, FM_FMON, SHOPBASE, W_RINGL, W_RINGR } from './const.js';
 import { db_under_typ, stairway_at } from './display.js';
 import { is_pool, is_lava } from './makemon.js';
 import { is_ice } from './dig.js';
@@ -41,7 +41,7 @@ import { ART_EYES_OF_THE_OVERWORLD } from './artilist.js';
 import { artiname, artifact_name, undiscovered_artifact } from './artifact.js';
 import { strncmpi, lowc, strstri } from './hacklib.js';
 import { CapitalMon } from './rumors.js';
-import { cantwield, could_twoweap, metallivorous, vegan } from './mondata.js';
+import { cantwield, could_twoweap, metallivorous, vegan, digests } from './mondata.js';
 import { body_part } from './insight.js';
 import { some_mon_nam } from './do_name.js';
 import { find_mid } from './light.js';
@@ -130,7 +130,7 @@ export function surface(x, y) {
     if (u.ux === x && u.uy === y && u.uswallow
         && (u.ustuck.data.mflags1 & M.M1_ANIMAL)) /* is_animal() */
         /* 'husk' is iffy but maw is wrong for 't' class */
-        ia_not_ported('surface() inside an engulfer (digests()/enfolds())');
+        return digests(u.ustuck.data) ? "maw" : "husk";
     else if (IS_AIR(levtyp))
         return Is_waterlevel(u.uz) ? "air bubble"
                                    : (levtyp === CLOUD) ? "cloud" : "air";
@@ -162,7 +162,7 @@ export function surface(x, y) {
 }
 
 /* C ref: do_name.c objtyp_is_callable() */
-function objtyp_is_callable(i) {
+export function objtyp_is_callable(i) {
     if (objects[i].oc_uname)
         return true;
 
@@ -391,8 +391,8 @@ function armcat_to_wornmask(cat) {
     }
 }
 
-/* C ref: do_wear.c wearmask_to_obj() -- armor slots */
-function wearmask_to_obj(wornmask) {
+// C ref: worn.c wearmask_to_obj()
+export function wearmask_to_obj(wornmask) {
     switch (wornmask) {
     case W_ARM: return game.uarm || null;
     case W_ARMC: return game.uarmc || null;
@@ -401,6 +401,10 @@ function wearmask_to_obj(wornmask) {
     case W_ARMG: return game.uarmg || null;
     case W_ARMF: return game.uarmf || null;
     case W_ARMU: return game.uarmu || null;
+    case W_AMUL: return game.uamul || null;
+    case W_RINGL: return game.uleft || null;
+    case W_RINGR: return game.uright || null;
+    case W_TOOL: return game.ublindf || null;
     default: return null;
     }
 }

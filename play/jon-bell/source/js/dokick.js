@@ -615,7 +615,8 @@ export async function kick_nondoor(x, y, avrg_attrib) {
     if (IS_TREE(maploc.typ)) {
         /* C: if (rn2(3)) — nothing, 75% chance */
         if (rn2(3)) {
-            const G_GONE = 3, TREE_SWARM = 2; if (!rn2(6) && !((g.mvitals?.[PM_KILLER_BEE]?.mvflags | 0) & G_GONE)
+            const G_GONE = 3, TREE_SWARM = 2;
+            if (!rn2(6) && !((g.mvitals?.[PM_KILLER_BEE]?.mvflags | 0) & G_GONE)
                 && !(maploc.looted & TREE_SWARM)) {
                 await You_hear("a low buzzing."); /* a warning */
             }

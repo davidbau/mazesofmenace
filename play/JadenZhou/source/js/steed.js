@@ -5,17 +5,22 @@
 // stucksteed(); poly_steed() and the less common dismount cases stop
 // with "not ported yet".
 
-import { humanoid, verysmall, bigmonst, slithy } from './mondata.js';
-import { a_monnam } from './do_name.js';
-import { Lev_at_will } from './youprop.js';
+import { surface } from './iactions.js';
+import { cant_drown } from './do_wear.js';
+import { objdescr_is } from './o_init.js';
+import { remove_worn_item } from './steal.js';
+import { freeinv } from './invent.js';
+import { humanoid, verysmall, bigmonst, slithy, touch_petrifies, poly_when_stoned, likes_lava } from './mondata.js';
+import { a_monnam, y_monnam } from './do_name.js';
+import { Lev_at_will, Underwater } from './youprop.js';
 import { is_metallic, greatest_erosion } from './objects.js';
-import { Your } from './display.js';
+import { Your, canspotmon } from './display.js';
 import { sokoban_guilt } from './trap.js';
 import { game } from './gstate.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { pline, You, You_cant } from './display.js';
 import { m_at, MON_AT, can_saddle, accessible, sobj_at,
-         place_monster, is_pool, is_lava } from './makemon.js';
+         place_monster, is_pool, is_lava, put_saddle_on_mon } from './makemon.js';
 import { isok, dist2 } from './hacklib.js';
 import { near_capacity, test_move, end_running, xytodir } from './hack.js';
 import { losehp, t_at, u_locomotion, set_wounded_legs, heal_legs, mintrap,
@@ -25,9 +30,9 @@ import { mon_nam, Monnam, YMonnam, x_monnam, ARTICLE_A, SUPPRESS_IT,
          SUPPRESS_INVISIBLE, SUPPRESS_HALLUCINATION } from './do_name.js';
 import { SLT_ENCUMBER, M_AP_FURNITURE, M_AP_OBJECT, TEST_MOVE, W_SADDLE,
          HALLUC, WOUNDED_LEGS, BLINDED, TELEPAT, CONFUSION, FUMBLING, GLIB,
-         LEVITATION, HALF_PHDAM, MAXULEV, STONE_RES } from './const.js';
+         LEVITATION, HALF_PHDAM, MAXULEV, STONE_RES, Never_mind, A_WIS, A_DEX, A_CHA, P_BASIC, P_SKILLED, P_EXPERT, ARTICLE_YOUR, SUPPRESS_SADDLE, RLOC_ERR, RLOC_NOMSG } from './const.js';
 import { mons, PM_LONG_WORM, PM_KNIGHT, M1_HUMANOID, MZ_SMALL, MZ_LARGE,
-         PM_COCKATRICE, PM_CHICKATRICE } from './monsters.js';
+         PM_COCKATRICE, PM_CHICKATRICE, PM_STONE_GOLEM, PM_AMOROUS_DEMON, PM_BAT, PM_GHOST } from './monsters.js';
 import { is_swimmer, is_flyer, is_floater, throws_rocks } from './mondata.js';
 
 import { ECMD_OK, ECMD_TIME, ECMD_CANCEL } from './const.js';
@@ -39,10 +44,10 @@ import { DISMOUNT_BYCHOICE, DISMOUNT_THROWN, DISMOUNT_KNOCKED, DISMOUNT_FELL,
          has_mgivenname } from './const.js';
 import { BOULDER, is_pole } from './objects.js';
 import { PM_GRID_BUG, M1_CLING, M2_ROCKTHROW } from './monsters.js';
-import { teleds, enexto, rloc_to } from './teleport.js';
-import { steed_vs_stealth } from './polyself.js';
-import { use_skill } from './weapon.js';
-import { encumber_msg } from './pickup.js';
+import { teleds, enexto, rloc_to, rloc } from './teleport.js';
+import { steed_vs_stealth, polymon } from './polyself.js';
+import { use_skill, P_SKILL } from './weapon.js';
+import { encumber_msg, u_handsy } from './pickup.js';
 import { an } from './objnam.js';
 import { instapetrify } from './trap.js';
 import { pmname, Mgender } from './do_name.js';
@@ -60,7 +65,7 @@ import { mhe } from './mhitu.js';
 import { hliquid } from './potion.js';
 import { killed, monkilled } from './mon.js';
 import { AD_PHYS } from './monsters.js';
-import { adjalign } from './attrib.js';
+import { adjalign, exercise, ACURR } from './attrib.js';
 import { finish_meating } from './dogmove.js';
 import { helpless } from './monmove.js';
 import { highc } from './hacklib.js';
@@ -108,6 +113,110 @@ export async function stucksteed(checkfeeding) {
     return false;
 }
 
+
+// C ref: steed.c rider_cant_reach()
+/* caller has decided that hero can't reach something while mounted */
+export async function rider_cant_reach() {
+    await You(`aren't skilled enough to reach from ${y_monnam(game.u.usteed)}.`);
+}
+
+// C ref: steed.c use_saddle()
+export async function use_saddle(otmp) {
+    const g = game, u = g.u;
+
+    if (!(await u_handsy()))
+        return ECMD_OK;
+
+    /* Select an animal */
+    if (u.uswallow || Underwater() || !(await getdir(null))) {
+        await pline(Never_mind);
+        return ECMD_CANCEL;
+    }
+    if (!u.dx && !u.dy) {
+        await pline("Saddle yourself?  Very funny...");
+        return ECMD_OK;
+    }
+    const mtmp = isok(u.ux + u.dx, u.uy + u.dy)
+                 ? m_at(u.ux + u.dx, u.uy + u.dy) : null;
+    if (!mtmp || !canspotmon(mtmp)) {
+        await pline("I see nobody there.");
+        return ECMD_TIME;
+    }
+
+    /* Is this a valid monster? */
+    if ((mtmp.misc_worn_check & W_SADDLE) || which_armor(mtmp, W_SADDLE)) {
+        await pline(`${Monnam(mtmp)} doesn't need another one.`);
+        return ECMD_TIME;
+    }
+    const ptr = mtmp.data;
+    if (touch_petrifies(ptr) && !g.uarmg && !Stone_resistance()) {
+        await You(`touch ${mon_nam(mtmp)}.`);
+        if (!(poly_when_stoned(g.youmonst.data)
+              && await polymon(PM_STONE_GOLEM)))
+            await instapetrify(`attempting to saddle ${
+                an(pmname(ptr, Mgender(mtmp)))}`);
+    }
+    if (ptr === mons[PM_AMOROUS_DEMON]) {
+        await pline("Shame on you!");
+        exercise(A_WIS, false);
+        return ECMD_TIME;
+    }
+    if (mtmp.isminion || mtmp.isshk || mtmp.ispriest || mtmp.isgd
+        || mtmp.iswiz) {
+        await pline(`I think ${mon_nam(mtmp)} would mind.`);
+        return ECMD_TIME;
+    }
+    if (!can_saddle(mtmp)) {
+        await You_cant("saddle such a creature.");
+        return ECMD_TIME;
+    }
+
+    /* Calculate your chance */
+    let chance = ACURR(A_DEX) + Math.trunc(ACURR(A_CHA) / 2) + 2 * mtmp.mtame;
+    chance += u.ulevel * (mtmp.mtame ? 20 : 5);
+    if (!mtmp.mtame)
+        chance -= 10 * mtmp.m_lev;
+    if (Role_if(PM_KNIGHT))
+        chance += 20;
+    switch (P_SKILL(P_RIDING)) {
+    case P_BASIC:
+        break;
+    case P_SKILLED:
+        chance += 15;
+        break;
+    case P_EXPERT:
+        chance += 30;
+        break;
+    default: /* P_ISRESTRICTED, P_UNSKILLED */
+        chance -= 20;
+        break;
+    }
+    if (Confusion() || Fumbling() || Glib())
+        chance -= 20;
+    else if (g.uarmg && objdescr_is(g.uarmg, "riding gloves"))
+        /* Bonus for wearing "riding" (but not fumbling) gloves */
+        chance += 10;
+    else if (g.uarmf && objdescr_is(g.uarmf, "riding boots"))
+        /* ... or for "riding boots" */
+        chance += 10;
+    if (otmp.cursed)
+        chance -= 50;
+
+    /* [intended] steed becomes alert if possible */
+    await maybewakesteed(mtmp);
+
+    /* Make the attempt */
+    if (rn2(100) < chance) {
+        await You(`put the saddle on ${mon_nam(mtmp)}.`);
+        if (otmp.owornmask)
+            await remove_worn_item(otmp, false);
+        freeinv(otmp);
+        /* !can_saddle(mtmp) already eliminated above */
+        put_saddle_on_mon(otmp, mtmp);
+    } else
+        await pline(`${Monnam(mtmp)} resists!`);
+    return ECMD_TIME;
+}
 
 // C ref: steed.c doride() -- the #ride command
 export async function doride() {
@@ -616,7 +725,12 @@ export async function dismount_steed(
         /* hero's spot has a monster in it; hero must have been plucked
            from saddle as engulfer moved into his spot--other dismounts
            shouldn't run into this situation; find nearest viable spot */
-        throw new Error('dismount_steed(): steed displaced by a monster at the hero\'s spot not ported yet');
+        if (!enexto(steedcc, u.ux, u.uy, mtmp.data)
+            /* no spot? must have been engulfed by a lurker-above over
+               water or lava; try requesting a location for a flyer */
+            && !enexto(steedcc, u.ux, u.uy, mons[PM_BAT]))
+            /* still no spot; last resort is any spot within bounds */
+            enexto(steedcc, u.ux, u.uy, mons[PM_GHOST]);
     }
 
     if (!(mtmp.mhp < 1)) { /* !DEADMONSTER(mtmp) */
@@ -627,7 +741,14 @@ export async function dismount_steed(
         /* if for bones, there's no reason to place the hero;
            we want to make room for potential ghost, so move steed */
         if (reason === DISMOUNT_BONES)
-            throw new Error('dismount_steed(): DISMOUNT_BONES not ported yet');
+{
+            /* move the steed to an adjacent square */
+            if (enexto(cc, u.ux, u.uy, mtmp.data))
+                await rloc_to(mtmp, cc.x, cc.y);
+            else /* evidently no room nearby; move steed elsewhere */
+                await rloc(mtmp, RLOC_ERR | RLOC_NOMSG);
+            return;
+        }
 
         /* Set hero's and/or steed's positions.  Usually try moving the
            hero first.  Note: for DISMOUNT_ENGULFED, caller hasn't set
@@ -639,9 +760,22 @@ export async function dismount_steed(
             if (!is_flyer(mdat) && !is_floater(mdat)
                 && (!(mdat.mflags1 & M1_CLING) || !has_ceiling(u.uz))) { /* grounded(mdat) */
                 if (is_pool(u.ux, u.uy))
-                    throw new Error('dismount_steed(): steed falls into water not ported yet');
+{
+                    if (!u.uinwater)
+                        await pline(`${Monnam(mtmp)} falls into the ${surface(u.ux, u.uy)}!`);
+                    if (!cant_drown(mdat)) {
+                        await killed(mtmp);
+                        adjalign(-1);
+                    }
+                }
                 else if (is_lava(u.ux, u.uy))
-                    throw new Error('dismount_steed(): steed pulled into lava not ported yet');
+{
+                    await pline(`${Monnam(mtmp)} is pulled into the ${hliquid("lava")}!`);
+                    if (!likes_lava(mdat)) {
+                        await killed(mtmp);
+                        adjalign(-1);
+                    }
+                }
             }
             /* Steed dismounting consists of two steps: being moved to another
              * square, and descending to the floor.  We have functions to do
@@ -736,4 +870,21 @@ async function maybewakesteed(steed) {
         await pline(`${Monnam(steed)} wakes up.`);
     /* regardless of waking, terminate any meal in progress */
     finish_meating(steed);
+}
+
+// C ref: steed.c poly_steed()
+/* your steed has been polymorphed */
+export async function poly_steed(steed, oldshape) {
+    if (!can_saddle(steed) || !can_ride(steed)) {
+        await dismount_steed(DISMOUNT_FELL);
+    } else {
+        let buf = x_monnam(steed, ARTICLE_YOUR, null, SUPPRESS_SADDLE, false);
+
+        if (oldshape !== steed.data)
+            buf = buf.replace("your ", "your new ");
+        await You(`adjust yourself in the saddle on ${buf}.`);
+
+        /* riding blocks stealth unless hero+steed fly */
+        steed_vs_stealth();
+    }
 }

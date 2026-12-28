@@ -9,7 +9,7 @@ import { is_golem, nonliving, weirdnonliving } from './makemon.js';
 import { is_pool_or_lava, rounddiv } from './hack.js';
 import { new_light_source, del_light_source } from './light.js';
 import { monst_to_any } from './timeout.js';
-import { LS_MONSTER } from './const.js';
+import { LS_MONSTER, NECK } from './const.js';
 import { game } from './gstate.js';
 import { livelog_printf, urgent_pline } from './display.js';
 import { LL_CONDUCT, LL_MINORAC } from './const.js';
@@ -85,7 +85,7 @@ import { expels } from './mhitu.js';
 import { can_ride, dismount_steed } from './steed.js';
 import { end_burn } from './timeout.js';
 import { getdir } from './cmd.js';
-import { ubuzz } from './zap.js';
+import { ubuzz, ubreatheu } from './zap.js';
 import { ECMD_CANCEL, ECMD_TIME } from './const.js';
 import { AT_BREA, AD_ANY, AT_SPIT, AD_DRST, AD_ACID } from './monsters.js';
 import { throwit } from './dothrow.js';
@@ -97,15 +97,15 @@ import { find_ac } from './u_init.js';
 import { set_ustuck } from './uhitm.js';
 import { spoteffects, nomul } from './hack.js';
 import { encumber_msg } from './pickup.js';
-import { retouch_equipment, artifact_light } from './artifact.js';
+import { retouch_equipment, artifact_light, sting_done } from './artifact.js';
 import { character_race } from './role.js';
 import { dropx, canletgo } from './do.js';
 import { donning, cancel_don, Armor_gone, Cloak_off, Helmet_off,
-         Gloves_off, Shield_off, Boots_off, Blindf_off } from './do_wear.js';
+         Gloves_off, Shield_off, Boots_off, Blindf_off, can_be_strangled_you } from './do_wear.js';
 import { useup } from './invent.js';
 import { setworn, racial_exception, WrappingAllowed } from './worn.js';
 import { uwepgone, uswapwepgone, untwoweapon } from './wield.js';
-import { weapon_descr } from './insight.js';
+import { weapon_descr, body_part } from './insight.js';
 import { sticks } from './engrave.js';
 import {
     Punished, Stunned, Blind, Stoned, Strangled, Slimed, Flying, Polymorph_control, Unchanging,
@@ -117,7 +117,7 @@ import { killer as killer_ps } from './topten.js';
 import { DIED as DIED_PS } from './const.js';
 import { NO_KILLER_PREFIX as NO_KILLER_PREFIX_PS, KILLED_BY as KILLED_BY_PS } from './const.js';
 import { otense as otense_ps } from './objnam.js';
-import { observe_object as observe_object_ps, makeknown as makeknown_ps } from './o_init.js';
+import { observe_object as observe_object_ps, makeknown as makeknown_ps, makeknown } from './o_init.js';
 import { Hallucination as Hallucination_ps } from './youprop.js';
 import { arti_light_radius } from './light.js';
 import { is_clinger as is_clinger_ps, digests as digests_ps } from './mondata.js';
@@ -366,12 +366,25 @@ const no_longer_petrify_resistant =
 async function check_strangling(on) {
     /* on -- maybe resume strangling */
     if (on) {
-        if (game.uamul && game.uamul.otyp === O.AMULET_OF_STRANGULATION)
-            throw new Error('check_strangling(): can_be_strangled() not ported yet');
+        const was_strangled = Strangled();
+
+        /* when Strangled is already set, polymorphing from one
+           vulnerable form into another causes the counter to be reset */
+        if (game.uamul && game.uamul.otyp === O.AMULET_OF_STRANGULATION
+            && can_be_strangled_you()) {
+            game.u.uprops[STRANGLED].intrinsic = 6;
+            game.disp_botl = true;
+            await Your(`${simpleonames(game.uamul)} ${was_strangled
+                ? "still constricts" : "begins constricting"} your ${body_part(NECK)}!`);
+            await makeknown(O.AMULET_OF_STRANGULATION);
+        }
     /* off -- maybe block strangling */
     } else {
-        if (Strangled())
-            throw new Error('check_strangling(): can_be_strangled() not ported yet');
+        if (Strangled() && !can_be_strangled_you()) {
+            game.u.uprops[STRANGLED].intrinsic = 0;
+            game.disp_botl = true;
+            await You("are no longer being strangled.");
+        }
     }
 }
 
@@ -463,7 +476,7 @@ async function polyman(fmt, arg) {
     if (!uprop_on(LEVITATION) && !u.ustuck && is_pool_or_lava(u.ux, u.uy))
         await spoteffects(true);
 
-    see_monsters();
+    await see_monsters();
 }
 
 // C ref: polyself.c polyself()
@@ -759,7 +772,7 @@ export function poly_gender() {
 }
 
 // C ref: polyself.c change_sex()
-function change_sex() {
+export function change_sex() {
     const u = game.u;
     /* Some monsters are always of one sex and their sex can't be changed;
      * Succubi/incubi can change, but are handled below.
@@ -931,7 +944,7 @@ async function newman() {
     }
 
     game.disp_botl = true;
-    see_monsters();
+    await see_monsters();
     await encumber_msg();
 
     await retouch_equipment(2);
@@ -1231,7 +1244,7 @@ export async function polymon(mntmp) {
 
     game.disp_botl = true;
     game.vision_full_recalc = 1;
-    see_monsters();
+    await see_monsters();
     await encumber_msg();
 
     await retouch_equipment(2);
@@ -1537,6 +1550,7 @@ async function drop_weapon(alone) {
             }
             otmp = game.uwep;
             uwepgone();
+            await sting_done();
             if (!otmp.in_use && candropwep)
                 await dropx(otmp);
             /* [note: dropp vs dropx -- if heart of ahriman is wielded, we
@@ -1680,7 +1694,7 @@ export function learn_egg_type(mnum) {
 
 // C ref: mon.c egg_type_from_parent()
 /* type of egg laid by #sit; usually matches parent */
-function egg_type_from_parent(
+export function egg_type_from_parent(
     mnum, /* parent monster; caller must handle lays_eggs() check */
     force_ordinary) {
     if (force_ordinary || !BREEDER_EGG()) {
@@ -1716,7 +1730,7 @@ export async function dobreathe() {
     if (!mattk)
         impossible("bad breath attack?"); /* mouthwash needed... */
     else if (!u.dx && !u.dy && !u.dz)
-        throw new Error('dobreathe(): ubreatheu() not ported yet');
+        await ubreatheu(mattk);
     else /* BZ_U_BREATH(BZ_OFS_AD(mattk->adtyp)) */
         await ubuzz(20 + Math.abs(mattk.adtyp - AD_MAGM) % 10, mattk.damn);
     return ECMD_TIME;

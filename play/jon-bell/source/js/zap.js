@@ -5,7 +5,6 @@ import { pline_started, NH, ext, stateRoot } from './play.js';
 import { OC_NAME } from './oc_name_data.js';
 import { copy_mextra } from './mon.js';
 import { YMonnam, noit_mon_nam } from './do_name.js';
-const TIN_OTYP = 296;
 import { msgtype_type } from './options.js';
 import { nh_delay_output } from './animframes.js';
 import { fixup_oil, get_mtraits, free_omid, free_omonst, recreate_pile_at, replace_object, stone_object_type, stone_furniture_type, corpse_revive_type } from './mkobj.js';
@@ -1394,7 +1393,8 @@ export async function revive(corpse, by_hero) {
         }
         free_omid(corpse);
     }
-    const G_UNIQ = 4096; if (use_corpse_name && has_oname(corpse) && !(mon.data.geno & G_UNIQ))
+    const G_UNIQ = 4096;
+    if (use_corpse_name && has_oname(corpse) && !(mon.data.geno & G_UNIQ))
         mon = christen_monst(mon, ONAME(corpse));
     if (corpse.oeaten) mon.mhp = eaten_stat(mon.mhp, corpse);
     mon.mrevived = 1;
@@ -4315,6 +4315,7 @@ function _bhito_is_box(o) {
 }
 
 /* C zap.c:612-621 probe_objchain — reveal carried objects without RNG. */
+const TIN_OTYP = 296;
 function _zp_probe_objchain(head) {
     for (let obj = head; obj; obj = obj.nobj) {
         observe_object(obj);

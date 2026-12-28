@@ -4,6 +4,9 @@
 // C ref: mhitu.c.  Paths that aren't ported yet throw a 'not ported yet'
 // error instead of skipping their rolls.
 
+import { Role_if } from './const.js';
+import { is_quest_artifact } from './questpgr.js';
+import { mon_hates_blessings } from './mondata.js';
 import { Ring_gone } from './do_wear.js';
 import { is_hider as is_hider_mu, likes_gold as likes_gold_mu } from './mondata.js';
 import { ceiling as ceiling_mu } from './dungeon.js';
@@ -27,7 +30,7 @@ import { some_mon_nam as some_mon_nam_fg } from './do_name.js';
 import { split_mon } from './potion.js';
 import { You, verbalize, You_hear } from './display.js';
 import { DEADMONSTER } from './mon.js';
-import { is_art } from './artifact.js';
+import { is_art, sting_done } from './artifact.js';
 import { poly_gender, rehumanize, polymon } from './polyself.js';
 import { done } from './end.js';
 import { STONING } from './const.js';
@@ -92,7 +95,7 @@ import { FEMALE, A_CHA, A_INT, A_CON, A_WIS, A_DEX, A_STR, HAND, HAIR,
 import { unresponsive, remove_worn_item, mpickobj } from './steal.js';
 import { stop_donning, Ring_on } from './do_wear.js';
 import { welded } from './wield.js';
-import { ACURR, adjattrib, exercise, adjalign } from './attrib.js';
+import { ACURR, adjattrib, exercise, adjalign, minuhpmax } from './attrib.js';
 import { safe_qbuf } from './pickup.js';
 import { tty_yn_function } from './wintty.js';
 import { yname, cloak_simple_name, suit_simple_name,
@@ -916,7 +919,10 @@ export async function mattacku(mtmp) {
 
     /* make eels visible the moment they hit/miss us */
     if (mdat.mlet === M.S_EEL && mtmp.minvis && cansee(mtmp.mx, mtmp.my))
-        throw new Error('mattacku(): eel visibility not ported yet');
+{
+        mtmp.minvis = 0;
+        newsym(mtmp.mx, mtmp.my);
+    }
 
     /* when not cancelled and not in current form due to shapechange, many
        demons can summon more demons and were creatures can summon critters;
@@ -1203,6 +1209,25 @@ export function magic_negation(mon) {
     return mc;
 }
 
+// hitmu(): Death's life force drain applies some of the damage to permanent
+// hit points: all of it if polymorphed or uhpmax > 25*lvl, else 50..100% above
+// 10*lvl, 25..75% above 5*lvl and 0..50% below; never under 1 HP per level
+function drain_max_hp(damage) {
+    const { u } = game;
+    let permdmg = rn2(Math.trunc(damage / 2) + 1);
+    if (Upolyd() || u.uhpmax > 25 * u.ulevel)
+        permdmg = damage;
+    else if (u.uhpmax > 10 * u.ulevel)
+        permdmg += Math.trunc(damage / 2);
+    else if (u.uhpmax > 5 * u.ulevel)
+        permdmg += Math.trunc(damage / 4);
+    const [max, lowerlimit] = Upolyd()
+        ? ['mhmax', Math.min(game.youmonst.data.mlevel, u.ulevel)] : ['uhpmax', minuhpmax(1)];
+    /* if already at or below the minimum threshold, stay there */
+    u[max] = Math.max(u[max] - permdmg, Math.min(u[max], lowerlimit));
+    game.disp_botl = true;
+}
+
 // C ref: mhitu.c hitmu()
 /*
  * hitmu: monster hits you
@@ -1283,12 +1308,14 @@ async function hitmu(mtmp, mattk) {
 
     if (mhm.damage > 0) {
         /* [Half_physical_damage isn't applied to mhm.permdmg] */
-        if (Half_physical_damage())
+        if (Half_physical_damage()
+            /* Mitre of Holiness, even if not currently blessed */
+            || (Role_if(M.PM_CLERIC) && game.uarmh && is_quest_artifact(game.uarmh)
+                && mon_hates_blessings(mtmp)))
             mhm.damage = Math.trunc((mhm.damage + 1) / 2);
-        /* Mitre of Holiness: is_quest_artifact() isn't ported yet */
 
         if (mhm.permdmg) /* Death's life force drain */
-            throw new Error('hitmu(): permanent damage (Death) not ported yet');
+            drain_max_hp(mhm.damage);
 
         await mdamageu(mtmp, mhm.damage);
     }
@@ -2259,6 +2286,7 @@ export async function doseduce(mon) {
             if (ring.owornmask)
                 await remove_worn_item(ring, false);
             freeinv(ring);
+            await sting_done();
             mpickobj(mon, ring);
         } else {
             if (game.uleft && game.uright && game.uleft.otyp === RIN_ADORNMENT

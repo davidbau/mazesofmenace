@@ -46,7 +46,7 @@ export function get_feature_notice_ver(str) {
 }
 
 export function get_current_feature_ver() {
-    return (5n << 24n) | (1n << 8n); // FEATURE_NOTICE_VER(5, 0, 1), patchlevel.h
+    return (5n << 24n) | (0n << 16n) | (1n << 8n); // FEATURE_NOTICE_VER(5, 0, 1), patchlevel.h
 }
 
 /* global.h COLNO */

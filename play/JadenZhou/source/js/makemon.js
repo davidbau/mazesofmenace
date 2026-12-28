@@ -10,6 +10,7 @@
 // Not ported yet: newcham (shapechangers),
 // set_mimic_sym, rndghostname, worm tail segments.
 
+import { ART_EXCALIBUR, ART_DEMONBANE } from './artilist.js';
 import { onscary } from './monmove.js';
 import { fully_identify_obj } from './invent.js';
 import { shkname } from './shknam.js';
@@ -103,7 +104,7 @@ import { noteleport_level } from './teleport.js';
 import { newcham_sync } from './mon.js';
 import { mpickobj, findgold } from './steal.js';
 import { add_to_minv, weight, add_to_container } from './mkobj.js';
-import { m_dowear, which_armor, mon_adjust_speed_sync } from './worn.js';
+import { m_dowear, which_armor, mon_adjust_speed_sync, mon_set_minvis } from './worn.js';
 import { def_monsyms } from './drawing.js';
 import { get_wormno, initworm, count_wsegs, place_worm_tail_randomly,
          wseg_mon_at } from './worm.js';
@@ -1494,7 +1495,8 @@ export function makemon(ptr, x, y, mmflags) {
     mtmp.mgenmklev = game.in_mklev;
     mtmp.seen_resistance = 0; /* M_SEEN_NOTHING */
     mtmp.mpeaceful = (mmflags & MM_ANGRY) ? false : peace_minded(ptr);
-    /* MM_MINVIS -> mon_set_minvis(): ^G only */
+    if (mmflags & MM_MINVIS) /* for ^G */
+        mon_set_minvis(mtmp, false); /* call after place_monster() */
 
     switch (ptr.mlet) {
     case M.S_MIMIC:
@@ -1591,8 +1593,8 @@ export function makemon(ptr, x, y, mmflags) {
     if (is_dprince(ptr) && ptr.msound === M.MS_BRIBE) {
         mtmp.mpeaceful = mtmp.minvis = mtmp.perminvis = 1;
         mtmp.mavenge = 0;
-        /* u_wield_art(ART_EXCALIBUR/ART_DEMONBANE) should make it hostile:
-           not ported */
+        if (O.u_wield_art(ART_EXCALIBUR) || O.u_wield_art(ART_DEMONBANE))
+            mtmp.mpeaceful = mtmp.mtame = 0;
     }
     if (mndx === M.PM_RAVEN && game.uwep && game.uwep.otyp === O.BEC_DE_CORBIN)
         mtmp.mpeaceful = true;
@@ -1736,6 +1738,18 @@ function makemon_appears(mtmp, x, y, mmflags) {
 // for an occupied hero, run by the caller once makemon() returns (see the
 // Norep() comment in makemon()); kept in C's order, so the members of a
 // group (m_initgrp()'s nested makemon() calls) come before their leader
+/* makemon() from an async caller, with its message shown right away */
+export async function makemon_msg(ptr, x, y, mmflags) {
+    let mtmp;
+    game.makemon_want_msg = true;
+    try {
+        mtmp = makemon(ptr, x, y, mmflags);
+    } finally {
+        game.makemon_want_msg = false;
+    }
+    await makemon_flush_msg();
+    return mtmp;
+}
 export async function makemon_flush_msg() {
     const pending = game.makemon_pending || [];
     game.makemon_pending = [];
@@ -2755,7 +2769,6 @@ function mk_gen_ok(mndx, mvflagsmask, genomask) {
 /* monsters in order by mlet & difficulty for mkclass() */
 const mongen_order = new Array(NUMMONS).fill(0);
 const mclass_maxf = new Array(MAXMCLASSES).fill(0);
-let mongen_order_init = false;
 
 // C ref: makemon.c cmp_init_mongen_order()
 function cmp_init_mongen_order(i1, i2) {
@@ -2772,10 +2785,13 @@ function cmp_init_mongen_order(i1, i2) {
 function init_mongen_order() {
     let i, mlet;
 
-    if (mongen_order_init)
+    /* C sorts once per process, which is once per game: role_init() has
+       already changed mons[] for this game's quest monsters */
+    if (game.mongen_order_init)
         return;
 
-    mongen_order_init = true;
+    game.mongen_order_init = true;
+    mclass_maxf.fill(0);
     for (i = LOW_PM; i < NUMMONS; i++) {
         mongen_order[i] = i;
         mlet = mons[i].mlet;
@@ -2942,3 +2958,10 @@ export function adj_lev(ptr) {
 // peace_minded(), set_malign(); muse.c rnd_defensive_item(),
 // rnd_offensive_item(), rnd_misc_item(); teleport.c goodpos().
 // ============================================================
+
+// C ref: makemon.c summon_furies()
+/* occasionally called when alignment abuse is high */
+export async function summon_furies(limit) /* number to create, or 0 to create until extinct */ {
+    for (let i = 0; mk_gen_ok(M.PM_ERINYS, G_GONE, 0) && (i < limit || !limit); i++)
+        await makemon(mons[M.PM_ERINYS], game.u.ux, game.u.uy, MM_ADJACENTOK | MM_NOWAIT);
+}

@@ -4,6 +4,7 @@ export const IMMUTABLE = Symbol('immutable');
 export const CLONE = Symbol('clone');
 const MATCHING_IMAGE = Symbol('matching-image');
 const LEAF_CONTAINER = Symbol('leaf-container');
+const IMAGE_KEY_COUNT = Symbol('image-key-count');
 const MAX_MATCH_DEPTH = 500;
 const roots = [];
 const shared = new Set();
@@ -52,14 +53,31 @@ class CopyOnWriteLevels extends Map {
     forEach(fn, receiver) { for (const [key, value] of this) fn.call(receiver, value, key, this); }
 }
 
+function matchesTypedArray(value, image) {
+    let i = value.length;
+    if (i !== image.length || Object.getPrototypeOf(value) !== Object.getPrototypeOf(image))
+        return false;
+    if (value instanceof Float32Array || value instanceof Float64Array
+        || (typeof Float16Array === 'function' && value instanceof Float16Array)) {
+        while (i--) if (!Object.is(value[i], image[i])) return false;
+        return true;
+    }
+    while (i--) if (value[i] !== image[i]) return false;
+    return true;
+}
+
 function matchesSequence(value, image, copyOf, depth) {
     const len = value.length;
-    if (len === 0 || len !== image.length || Object.getPrototypeOf(value) !== Object.getPrototypeOf(image))
+    if (len !== image.length || Object.getPrototypeOf(value) !== Object.getPrototypeOf(image))
         return false;
     for (let i = 0; i < len; i++) {
         const item = value[i];
+        if (item === undefined) {
+            if (image[i] !== undefined || (i in value) !== (i in image)) return false;
+            continue;
+        }
         const resolved = copyOf && typeof item === 'object' && item !== null ? copyOf(item, depth) : item;
-        if (item === undefined || !Object.is(resolved, image[i])) return false;
+        if (!Object.is(resolved, image[i])) return false;
     }
     return true;
 }
@@ -77,10 +95,26 @@ function matchesRecord(value, image, proto, copyOf, depth) {
             return false;
         count++;
     }
-    if (count === 0) return false;
-    let imageCount = 0;
-    for (const key in image) if (plain || Object.hasOwn(image, key)) imageCount++;
+    if (!plain && count === 0) return false;
+    let imageCount = image[IMAGE_KEY_COUNT];
+    if (imageCount === undefined) {
+        imageCount = 0;
+        for (const key in image) if (plain || Object.hasOwn(image, key)) imageCount++;
+        if (Object.isExtensible(image)) Object.defineProperty(image, IMAGE_KEY_COUNT, { value: imageCount });
+    }
     return count === imageCount;
+}
+
+function matchesMap(value, image) {
+    if (!(image instanceof Map) || value.size !== image.size
+        || Object.getPrototypeOf(value) !== Object.getPrototypeOf(image))
+        return false;
+    const entries = image.entries();
+    for (const [key, item] of value) {
+        const [imageKey, imageItem] = entries.next().value;
+        if (!Object.is(key, imageKey) || !Object.is(item, imageItem)) return false;
+    }
+    return true;
 }
 
 function shallowClone(value, proto) {
@@ -94,7 +128,7 @@ function cloneGraph(source, copies, { inPlace = [], elsewhere, images, markLeafC
     const needsCopy = v => typeof v === 'object' && v !== null && (detached || !v[IMMUTABLE]);
 
     const reuseImage = (value, image, proto, depth) => {
-        const childCopy = depth < MAX_MATCH_DEPTH ? copyOf : null;
+        const childCopy = !image[LEAF_CONTAINER] && depth < MAX_MATCH_DEPTH ? copyOf : null;
         if (childCopy) copies.set(value, MATCHING_IMAGE);
         const matched = proto === undefined
             ? matchesSequence(value, image, childCopy, depth + 1)
@@ -135,14 +169,17 @@ function cloneGraph(source, copies, { inPlace = [], elsewhere, images, markLeafC
         } else {
             const proto = Object.getPrototypeOf(value);
             if (proto === Object.prototype) return cloneContainer(value, image, proto, depth);
-            if (value instanceof Map) { copy = new Map(); pending.push(value, copy); }
+            if (value instanceof Map) {
+                if (image && matchesMap(value, image)) copy = image;
+                else { copy = new Map(); pending.push(value, copy); }
+            }
             else if (value instanceof Set) { copy = new Set(); pending.push(value, copy); }
             else if (ArrayBuffer.isView(value)) {
                 if (detached) copy = new value.constructor(copyOf(value.buffer), value.byteOffset,
                     value instanceof DataView ? value.byteLength : value.length);
                 else if (value instanceof DataView)
                     copy = new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
-                else copy = image && matchesSequence(value, image) ? image : value.slice();
+                else copy = image && matchesTypedArray(value, image) ? image : value.slice();
             } else if (value instanceof RegExp) {
                 copy = new RegExp(value.source, value.flags);
                 copy.lastIndex = value.lastIndex;

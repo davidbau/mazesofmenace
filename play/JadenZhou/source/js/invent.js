@@ -2,6 +2,7 @@
 // C ref: invent.c assigninvlet(), reorder_invent(), obj_to_let(), prinv(),
 //        xprname()
 
+import { hliquid } from './potion.js';
 import { is_drawbridge_wall } from './dbridge.js';
 import { is_ice } from './dig.js';
 import { readchar } from './cmd.js';
@@ -9,12 +10,12 @@ import { cmdq_pop, cmdq_remember } from './cmdq.js';
 import { fingers_or_gloves } from './do_wear.js';
 import { addtobill, stolen_value, get_obj_location,
          picked_container } from './shk.js';
-import { in_rooms, impossible } from './hack.js';
+import { in_rooms, impossible, is_pool_or_lava } from './hack.js';
 import { hideunder_async } from './makemon.js';
 import { get_count, GC_SAVEHIST } from './cmd.js';
-import { LARGEST_INT, PLNMSG_ONE_ITEM_HERE } from './const.js';
+import { LARGEST_INT, PLNMSG_ONE_ITEM_HERE, BY_NEXTHERE } from './const.js';
 import { game } from './gstate.js';
-import { pline, You, pline_The, newsym, There } from './display.js';
+import { pline, You, pline_The, newsym, There, impossible_async } from './display.js';
 import { obj_resists } from './dogmove.js';
 import { maybe_unhide_at } from './mon.js';
 import { doname, doname_with_price, makeplural } from './objnam.js';
@@ -23,7 +24,7 @@ import { ing_suffix, visctrl, letter } from './hacklib.js';
 import { def_oc_syms } from './drawing.js';
 import { body_part, hidden_gold, currency, empty_handed } from './insight.js';
 import { money_cnt } from './u_init.js';
-import { welded } from './wield.js';
+import { welded, is_plural, pair_of } from './wield.js';
 import { stairway_at, obj_to_glyph, menu_glyphinfo, db_under_typ as db_under_typ_iv } from './display.js';
 import { an, vtense, doname_with_cgender, doname_with_price_and_cgender } from './objnam.js';
 import { t_at, trapname } from './trap.js';
@@ -52,13 +53,13 @@ import { STONE_RES, BUC_BLESSED, BUC_CURSED, BUC_UNCURSED,
          BUC_UNKNOWN } from './const.js';
 import { weight, erosion_matters, Is_candle, obj_extract_self, splitobj,
          dead_species, curse, dealloc_obj } from './mkobj.js';
-import { itemactions } from './iactions.js';
+import { itemactions, simpleonames } from './iactions.js';
 import { NON_PM, Is_knox_level,
          Is_earthlevel, Is_airlevel, Is_firelevel, Is_waterlevel } from './const.js';
 import { dunlev, depth } from './dungeon.js';
 import { is_quest_artifact } from './questpgr.js';
 import { artitouch } from './quest.js';
-import { set_artifact_intrinsic, set_artifact_intrinsic_sync } from './artifact.js';
+import { set_artifact_intrinsic, set_artifact_intrinsic_sync, defer_async } from './artifact.js';
 import { record_achievement } from './insight.js';
 import { align_str } from './insight.js';
 import { a_gname } from './pray.js';
@@ -84,8 +85,14 @@ import {
     tty_create_nhwindow, tty_start_menu, tty_add_menu, tty_end_menu,
     tty_select_menu, tty_message_menu, tty_yn_function, tty_display_nhwindow,
     tty_putstr, tty_destroy_nhwindow, add_menu_str,
+    tty_putmsghistory, tty_clear_nhwindow,
 } from './wintty.js';
-import { Blind, Hallucination } from './youprop.js';
+import { Blind, Hallucination, Underwater } from './youprop.js';
+import { def_char_to_objclass } from './drawing.js';
+import { unpaid_cost } from './shk.js';
+import { xname, distant_name } from './objnam.js';
+import { s_suffix } from './hacklib.js';
+import { COST_NOCONTENTS, GC_ECHOFIRST, GC_CONDHIST } from './const.js';
 /* display_minventory() */
 import { MINV_ALL as MINV_ALL_IV, MINV_PICKMASK as MINV_PICKMASK_IV,
          INCLUDE_HERO as INCLUDE_HERO_IV, engulfing_u as engulfing_u_iv } from './const.js';
@@ -93,10 +100,10 @@ import { s_suffix as s_suffix_iv } from './hacklib.js';
 import { noit_Monnam as noit_Monnam_iv, mon_nam } from './do_name.js';
 import { mbodypart } from './insight.js';
 import { STOMACH } from './const.js';
-import { allow_all as allow_all_iv } from './pickup.js';
+import { allow_all as allow_all_iv, query_objlist } from './pickup.js';
 import { mons as mons_iv } from './monsters.js';
 import { discover_object as discover_object_iv,
-         observe_object as observe_object_iv } from './o_init.js';
+         observe_object as observe_object_iv, observe_object } from './o_init.js';
 import { discover_artifact } from './artifact.js';
 import { ice_descr as ice_descr_iv } from './pager.js';
 import { yname as yname_iv } from './objnam.js';
@@ -320,8 +327,7 @@ const names = [
 const oth_symbols = CONTAINED_SYM;
 const oth_names = ["Bagged/Boxed items"];
 
-// C ref: options.c def_inv_order[] (flags.inv_order defaults to it;
-// the inv_order option is not parsed yet)
+// C ref: options.c def_inv_order[]
 export const def_inv_order = [
     O.COIN_CLASS, O.AMULET_CLASS, O.WEAPON_CLASS, O.ARMOR_CLASS,
     O.FOOD_CLASS, O.SCROLL_CLASS, O.SPBOOK_CLASS, O.POTION_CLASS,
@@ -329,7 +335,13 @@ export const def_inv_order = [
     O.BALL_CLASS, O.CHAIN_CLASS,
 ];
 
+// C ref: flag.h flags.inv_order -- the packorder option
+export function inv_order() {
+    return game.flags.inv_order || def_inv_order;
+}
+
 // C ref: invent.c let_to_name()
+const INVBUF_SYMPADDING = 8; /* arbitrary */
 export function let_to_name(let_, unpaid, showsym) {
     const oclass = (typeof let_ === 'number' && let_ >= 1
                     && let_ < O.MAXOCLASSES) ? let_ : 0;
@@ -344,7 +356,8 @@ export function let_to_name(let_, unpaid, showsym) {
 
     const invbuf = unpaid ? `Unpaid ${class_name}` : class_name;
     if (oclass && showsym)
-        throw new Error("let_to_name(): menu_head_objsym is not ported yet");
+        return `${invbuf}${"".padEnd(INVBUF_SYMPADDING - 1 - class_name.length)}  ('${
+            def_oc_syms[oclass]}')`;
     return invbuf;
 }
 
@@ -436,7 +449,12 @@ function sortloot_invent(sortpack) {
     const list = [];
     for (let o = game.invent; o; o = o.nobj)
         list.push({ obj: o, indx: list.length,
-                    orderclass: sortpack ? def_inv_order.indexOf(o.oclass) + 1 : 0 });
+                    orderclass: sortpack ? inv_order().indexOf(o.oclass) + 1 : 0 });
+    /* loot_classify(), for each item once two are compared by class:
+       xname() observes it too, but the menu's symbol needs it sooner */
+    if (sortpack && list.length > 1 && !Blind())
+        for (const { obj } of list)
+            observe_object(obj);
     list.sort((a, b) => {
         if (sortpack && a.orderclass !== b.orderclass)
             return a.orderclass - b.orderclass;
@@ -597,7 +615,7 @@ async function display_pickinv(lets, /* non-compacted list of invlet values */
             /* for showing a set of specific letters, skip ones not in the set */
             if (lets && !lets.includes(otmp.invlet))
                 continue;
-            if (!sortpack || otmp.oclass === def_inv_order[invlet]) {
+            if (!sortpack || otmp.oclass === (inv_order()[invlet] ?? O.VENOM_CLASS)) {
                 if (wizid && !not_fully_identified_iv(otmp))
                     continue;
                 if (inuse_only) {
@@ -611,7 +629,7 @@ async function display_pickinv(lets, /* non-compacted list of invlet values */
                     const withsym = (want_reply && game.iflags?.menu_head_objsym);
                     const class_header = inuse_only
                         ? inuse_header(srtinv.orderclass)
-                        : let_to_name(def_inv_order[invlet], false, withsym);
+                        : let_to_name(inv_order()[invlet] ?? O.VENOM_CLASS, false, withsym);
 
                     add_menu_heading(win, class_header);
                     classcount++;
@@ -639,15 +657,27 @@ async function display_pickinv(lets, /* non-compacted list of invlet values */
         }
         if (!sortpack)
             break;
-        if (++invlet < def_inv_order.length)
+        if (++invlet < inv_order().length)
             continue;
-        /* venom_inv (VENOM_CLASS) */
-        if (sortedinvent.some(s => s.obj.oclass === O.VENOM_CLASS))
-            throw new Error('display_pickinv(): venom in inventory is not ported yet');
-        break;
+        if (invlet > inv_order().length)
+            break; /* venom has been done */
+        /* venom_inv: one more pass, for a class that isn't in inv_order */
     }
-    if (game.iflags?.force_invmenu && want_reply)
-        throw new Error('display_pickinv(): force_invmenu is not ported yet');
+    /* default for force_invmenu is a menu listing likely candidates;
+       add '*' for 'list all' as an extra choice unless the menu already
+       includes everything; when reissuing the menu after player has
+       picked '*', add '?' for 'list likely candidates' to reverse that */
+    if (game.iflags.force_invmenu && want_reply) {
+        const list_all = (allowxtra && !usextra)
+                         || (lets && lets.length < inv_cnt_iv(true));
+        if (list_all || !lets) {
+            const ch = list_all ? '*' : '?';
+            add_menu_heading(win, "Special");
+            tty_add_menu(win, null, ch, ch, 0, ATR_NONE, NO_COLOR,
+                         list_all ? "(list everything)" : "(list likely candidates)",
+                         MENU_ITEMFLAGS_NONE);
+        }
+    }
 
     tty_end_menu(win, (query && query[0]) ? query : null);
     const res = await tty_select_menu(win, wizid ? PICK_ANY
@@ -702,7 +732,7 @@ export async function display_inventory(lets, want_reply) {
 }
 
 // C ref: invent.c freeinv_core()
-function freeinv_core(obj) {
+export function freeinv_core(obj) {
     const u = game.u;
 
     if (obj.oclass === O.COIN_CLASS) {
@@ -710,24 +740,24 @@ function freeinv_core(obj) {
         return;
     } else if (obj.otyp === O.AMULET_OF_YENDOR) {
         if (!u.uhave.amulet)
-            console.error("impossible: don't have amulet?");
+            defer_async(() => impossible_async("don't have amulet?"));
         u.uhave.amulet = 0;
     } else if (obj.otyp === O.CANDELABRUM_OF_INVOCATION) {
         if (!u.uhave.menorah)
-            console.error("impossible: don't have candelabrum?");
+            defer_async(() => impossible_async("don't have candelabrum?"));
         u.uhave.menorah = 0;
     } else if (obj.otyp === O.BELL_OF_OPENING) {
         if (!u.uhave.bell)
-            console.error("impossible: don't have silver bell?");
+            defer_async(() => impossible_async("don't have silver bell?"));
         u.uhave.bell = 0;
     } else if (obj.otyp === O.SPE_BOOK_OF_THE_DEAD) {
         if (!u.uhave.book)
-            console.error("impossible: don't have the book?");
+            defer_async(() => impossible_async("don't have the book?"));
         u.uhave.book = 0;
     } else if (obj.oartifact) {
         if (is_quest_artifact(obj)) {
             if (!u.uhave.questart)
-                console.error("impossible: don't have quest artifact?");
+                defer_async(() => impossible_async("don't have quest artifact?"));
             u.uhave.questart = 0;
         }
         set_artifact_intrinsic_sync(obj, 0, W_ART);
@@ -779,28 +809,28 @@ export async function addinv_core1(obj) {
         game.disp_botl = true;
     } else if (obj.otyp === O.AMULET_OF_YENDOR) {
         if (u.uhave.amulet)
-            console.error('impossible: already have amulet?');
+            await impossible_async('already have amulet?');
         u.uhave.amulet = 1;
         record_achievement(ACH_AMUL);
     } else if (obj.otyp === O.CANDELABRUM_OF_INVOCATION) {
         if (u.uhave.menorah)
-            console.error('impossible: already have candelabrum?');
+            await impossible_async('already have candelabrum?');
         u.uhave.menorah = 1;
         record_achievement(ACH_CNDL);
     } else if (obj.otyp === O.BELL_OF_OPENING) {
         if (u.uhave.bell)
-            console.error('impossible: already have silver bell?');
+            await impossible_async('already have silver bell?');
         u.uhave.bell = 1;
         record_achievement(ACH_BELL);
     } else if (obj.otyp === O.SPE_BOOK_OF_THE_DEAD) {
         if (u.uhave.book)
-            console.error('impossible: already have the book?');
+            await impossible_async('already have the book?');
         u.uhave.book = 1;
         record_achievement(ACH_BOOK);
     } else if (obj.oartifact) {
         if (is_quest_artifact(obj)) {
             if (u.uhave.questart)
-                console.error('impossible: already have quest artifact?');
+                await impossible_async('already have quest artifact?');
             u.uhave.questart = 1;
             await artitouch(obj);
         }
@@ -1118,9 +1148,13 @@ export function carry_obj_effects(obj) {
 /* return the next object of the given type after obj in its list
    (the floor's nexthere chain when by_nexthere) */
 export function nxtobj(obj, type, by_nexthere) {
+    if (by_nexthere) {
+        const pile = level_objects_at(obj.ox, obj.oy);
+        return pile.find((o, i) => i > pile.indexOf(obj) && o.otyp === type) ?? null;
+    }
     let otmp = obj; /* start with the object after this one */
     do {
-        otmp = !by_nexthere ? otmp.nobj : otmp.nexthere;
+        otmp = otmp.nobj;
         if (!otmp)
             break;
     } while (otmp.otyp !== type);
@@ -1322,7 +1356,7 @@ export async function getobj(word, /* usually a direct verb such as "drop" */
         if (!cq)
             return null;
     }
-    if (cq) {
+    if (cq && cq.typ !== 'userinput') {
         /* user-input means pick something interactively now, with more
            in the command queue for after that; if not user-input, it
            has to be a key here */
@@ -1435,7 +1469,13 @@ export async function getobj(word, /* usually a direct verb such as "drop" */
         if (game.in_doagain) {
             ilet = String.fromCharCode(await readchar());
         } else if (game.iflags?.force_invmenu) {
-            throw new Error('getobj(): force_invmenu is not ported yet');
+            /* don't overwrite a possible quitchars */
+            if (!oneloop)
+                ilet = (lets.length || altlets.length) ? '?' : '*';
+            if (!msggiven)
+                tty_putmsghistory(qbuf, false);
+            msggiven = true;
+            oneloop = true;
         } else {
             if (!buf.length)
                 qbuf += " [*]";
@@ -1484,7 +1524,9 @@ export async function getobj(word, /* usually a direct verb such as "drop" */
                     || buf[0] === HANDS_SYM)
                     handsbuf = getobj_hands_txt(word);
                 ilet = await display_pickinv(allowed_choices, handsbuf,
-                                             '', allownone, true,
+                                             game.iflags.force_invmenu
+                                                 ? `What do you want to ${word}?` : '',
+                                             allownone, true,
                                              allowcnt ? ctmp : null);
                 if (!ilet || ilet === '\0') {
                     if (oneloop)
@@ -2105,8 +2147,7 @@ export async function ddoinv() {
 export function tally_BUCX(list, by_nexthere) {
     const t = { bcnt: 0, ucnt: 0, ccnt: 0, xcnt: 0, ocnt: 0, jcnt: 0 };
 
-    if (by_nexthere && !Array.isArray(list))
-        throw new Error('tally_BUCX(): a floor pile (by_nexthere) not ported yet');
+    void by_nexthere;
     for (const o of objchain_items(list)) { /* a JS floor pile is an array */
         /* priests always know bless/curse state */
         if (game.urole.mnum === M.PM_CLERIC)
@@ -2181,6 +2222,119 @@ export async function doperminv() {
     return ECMD_OK;
 }
 
+// C ref: invent.c find_unpaid() -- the unpaid objects of an inventory or a
+// container's contents, those inside containers right after them
+function* find_unpaid(list) {
+    for (const obj of objchain_items(list)) {
+        if (obj.unpaid)
+            yield obj;
+        yield* find_unpaid(obj.cobj);
+    }
+}
+
+// C ref: shk.c unknwn_contnr_contents() -- the outermost container of obj
+// whose contents aren't known
+function unknwn_contnr_contents(obj) {
+    let result = null;
+
+    while (obj.where === 'OBJ_CONTAINED') {
+        const parent = obj.ocontainer;
+        if (!parent.cknown)
+            result = parent;
+        obj = parent;
+    }
+    return result;
+}
+
+// C ref: invent.c dounpaid() -- list the unpaid items, with their costs
+async function dounpaid(
+    count,       /* unpaid items in inventory */
+    floorcount,  /* unpaid items on floor (rare) */
+    buriedcount) /* unpaid items under the floor (extremely rare) */
+{
+    const xtracount = floorcount + buriedcount;
+    const iflags = game.iflags;
+    const priced_name = (obj, let_) => {
+        const cost = unpaid_cost(obj, COST_NOCONTENTS);
+        iflags.suppress_price = (iflags.suppress_price || 0) + 1; /* suppress "(unpaid)" suffix */
+        const line = xprname(obj, distant_name(obj, doname), let_, true, cost, 0);
+        iflags.suppress_price--;
+        return line;
+    };
+
+    if (count === 1 && !xtracount) {
+        const otmp = find_unpaid(game.invent).next().value;
+        if (!unknwn_contnr_contents(otmp)) {
+            /* 1 item; use pline instead of popup menu */
+            await pline(priced_name(otmp, otmp.where === 'OBJ_INVENT'
+                                          ? otmp.invlet : CONTAINED_SYM));
+            return;
+        }
+    }
+
+    const win = tty_create_nhwindow(NHW_MENU);
+    const carried = [...objchain_items(game.invent)];
+    const unpaid = carried.filter(obj => obj.unpaid);
+    let totcost = 0;
+
+    if (!invlet_constant())
+        reassign();
+    const sortpack = game.flags.sortpack ?? true;
+    for (const oclass of sortpack ? inv_order() : [0]) {
+        const listed = unpaid.filter(obj => !sortpack || obj.oclass === oclass);
+        if (sortpack && listed.length)
+            await tty_putstr(win, 0, let_to_name(oclass, true, false));
+        for (const otmp of listed) {
+            totcost += unpaid_cost(otmp, COST_NOCONTENTS);
+            await tty_putstr(win, 0, priced_name(otmp, otmp.invlet));
+        }
+    }
+    if (count > unpaid.length) {
+        /* something unpaid is contained */
+        if (sortpack)
+            await tty_putstr(win, 0, let_to_name(CONTAINED_SYM, true, false));
+        for (const otmp of carried) {
+            if (!otmp.cobj?.length)
+                continue;
+            let contcost = 0;
+            for (const marker of find_unpaid(otmp.cobj)) {
+                contcost += unpaid_cost(marker, COST_NOCONTENTS);
+                if (otmp.cknown)
+                    await tty_putstr(win, 0, priced_name(marker, CONTAINED_SYM));
+            }
+            totcost += contcost;
+            if (!otmp.cknown)
+                /* Shopkeeper knows what to charge for contents */
+                await tty_putstr(win, 0, xprname(null, `${s_suffix(xname(otmp))} contents`,
+                                                 CONTAINED_SYM, true, contcost, 0));
+        }
+    }
+    if (count > 0) {
+        await tty_putstr(win, 0, "");
+        await tty_putstr(win, 0, xprname(null, "Total:", '*', false, totcost, 0));
+    }
+    /* an unpaid item can be on the floor if dropped on the shop boundary
+       (then possibly moved all the way into the shop during wall repair);
+       one can be buried if it started that way and a pit was dug at its
+       spot then filled by a boulder */
+    if (xtracount > 0) {
+        const floorverb = (xtracount > 1) ? "are" : "is",
+              where = !buriedcount ? "on the floor"
+                      : !floorcount ? "under the floor" : "on or under the floor";
+        if (!count) {
+            await You(`aren't carrying any unpaid items but there ${floorverb} ${
+                xtracount} ${where}.`);
+        } else {
+            await tty_putstr(win, 0, "");
+            await tty_putstr(win, 0, `(There ${floorverb} ${xtracount} more unpaid object${
+                (xtracount > 1) ? "s" : ""} ${where}.)`);
+        }
+    }
+    if (count > 0)
+        await tty_display_nhwindow(win, false);
+    await tty_destroy_nhwindow(win);
+}
+
 // C ref: invent.c dotypeinv() -- the #inventtype command
 export async function dotypeinv() {
     const prompt = "What type of object do you want an inventory of?";
@@ -2191,7 +2345,7 @@ export async function dotypeinv() {
     let before = "", after = "";
     const billx = !!(u.ushops && u.ushops.length) && !!doinvbill_iv(0);
     const pick_list = [];
-    let traditional = true;
+    let traditional = true, not_carried = false;
 
     game.this_type = 0;
     game.this_title = null;
@@ -2233,12 +2387,34 @@ export async function dotypeinv() {
             }
         }
         if (traditional)
-            /* collect_obj_classes() and the yn_function() class prompt */
-            throw new Error('dotypeinv(): traditional menustyle prompt not ported yet');
+        {
+            /* collect list of classes of objects carried, for use as a prompt */
+            let types = collect_obj_classes(game.invent, false, null).ilets;
+            const others = [[any_unpaid, 'u'], [billx, 'x'], [bcnt, 'B'], [ucnt, 'U'],
+                            [ccnt, 'C'], [xcnt, 'X'], [jcnt, 'P']];
+            const present = others.filter(([cnt]) => cnt).map(([, ch]) => ch).join('');
+            if (present)
+                types += ' ' + present;
+            let ch = any_unpaid ? 'u' : billx ? 'x' : types[0];
+            if (types.length > 1) { /* else only one thing to itemize */
+                /* add everything not already included; user won't see these */
+                const extra_types = others.filter(([cnt]) => !cnt).map(([, o]) => o)
+                    .concat(def_oc_syms.filter(sym => !types.includes(sym))).join('');
+                ch = await tty_yn_function(prompt, `${types}\x1b${extra_types}`,
+                                           '\0', true);
+                if (ch === '\0') {
+                    tty_clear_nhwindow(game.WIN_MESSAGE);
+                    break doI;
+                }
+                not_carried = !types.includes(ch);
+            }
+            c = "BUCXPux".includes(ch) ? ch.charCodeAt(0) : def_char_to_objclass(ch);
+            game.this_type = c;
+        }
 
         if (c === chx || (c === chX && billx && !xcnt)) {
             if (billx)
-                doinvbill_iv(1);
+                await doinvbill_iv(1);
             else
                 await pline(`No used-up objects${
                     any_unpaid ? " on your shopping bill" : ""}.`);
@@ -2246,8 +2422,7 @@ export async function dotypeinv() {
         }
         if (c === chu || (c === chU && any_unpaid && !ucnt)) {
             if (any_unpaid)
-                /* dounpaid(u_carried, u_floor, u_buried) */
-                throw new Error('dotypeinv(): dounpaid() not ported yet');
+                await dounpaid(u_carried, u_floor, u_buried);
             else
                 await You("are not carrying any unpaid objects.");
             break doI;
@@ -2277,6 +2452,10 @@ export async function dotypeinv() {
             break;
         }
 
+        if (not_carried) {
+            await You(`have no ${before}objects${after}.`);
+            break doI;
+        }
         if ([chB, chU, chC, chX, chP].includes(c)) {
             /* the before and after phrases for "you have no..." can both be
                treated as mutually-exclusive suffices when creating a title */
@@ -2385,7 +2564,12 @@ async function noarmor(report_uskin) {
     if (!game.uskin || !report_uskin) {
         await You("are not wearing any armor.");
     } else {
-        throw new Error('noarmor(): dragon scales embedded in skin not ported yet');
+        /* shorten "set of <color> dragon scales" to "<color> scales"
+           and "<color> dragon scale mail" to "<color> scale mail" */
+        const uskinname = simpleonames(game.uskin).replace(/^set of /i, '')
+            .replace(/ dragon /i, ' ');
+
+        await You(`are not wearing armor but have ${uskinname} embedded in your skin.`);
     }
 }
 
@@ -3262,8 +3446,17 @@ export async function askchain(objchn, olets, allflag, fn, ckfn, mx, word) {
                     sym = 'y';
 
                 otmpo = otmp;
-                if (sym === '#')
-                    throw new Error('askchain(): a count (yn_number) not ported yet');
+                if (sym === '#') {
+                    /* Number was entered; split the object unless it
+                       corresponds to 'all'.  2 special cases: cursed
+                       loadstones and welded weapons (eg, multiple daggers)
+                       will remain as merged unit; done to avoid splitting
+                       an object that won't be droppable (even if we're
+                       picking up rather than dropping). */
+                    sym = 'y';
+                    if (game.yn_number < otmp.quan && splittable(otmp))
+                        otmp = splitobj(otmp, game.yn_number);
+                }
                 switch (sym) {
                 case 'a':
                     allflag = 1;
@@ -3444,6 +3637,32 @@ export async function doorganize() {
     return doorganize_core(obj);
 }
 
+// C ref: invent.c display_used_invlets()
+/* menu of the inventory letters in use, except avoidlet; returns the one
+   picked, or ESC when cancelled */
+async function display_used_invlets(avoidlet) {
+    if (!game.invent)
+        return null;
+    const win = tty_create_nhwindow(NHW_MENU);
+    const sortpack = game.flags.sortpack ?? true;
+    const others = [...objchain_items(game.invent)].filter(obj => obj.invlet !== avoidlet);
+
+    tty_start_menu(win, MENU_BEHAVE_STANDARD);
+    for (const oclass of sortpack ? inv_order() : [0]) {
+        const listed = others.filter(obj => !sortpack || obj.oclass === oclass);
+        if (sortpack && listed.length)
+            add_menu_heading(win, let_to_name(oclass, false, false));
+        for (const otmp of listed)
+            tty_add_menu(win, menu_glyphinfo(obj_to_glyph(otmp, rn2_on_display_rng)),
+                         otmp.invlet, otmp.invlet, 0, ATR_NONE, NO_COLOR,
+                         doname(otmp), MENU_ITEMFLAGS_NONE);
+    }
+    tty_end_menu(win, "Inventory letters used:");
+    const { n, selected } = await tty_select_menu(win, PICK_ONE);
+    await tty_destroy_nhwindow(win);
+    return (n > 0) ? selected[0].item : !n ? null : '\x1b';
+}
+
 // C ref: invent.c adjust_split()
 /* alternate version of #adjust used by itemactions() for splitting */
 export async function adjust_split() {
@@ -3459,7 +3678,22 @@ export async function adjust_split() {
         splitamount = 1;
     } else {
         /* get first digit; doesn't wait for <return> */
-        throw new Error('adjust_split(): "Split off how many?" get_count() not ported yet');
+        const dig = await tty_yn_function("Split off how many?", null, '\0', true);
+        if (!(dig >= '0' && dig <= '9')) {
+            await pline(Never_mind);
+            return ECMD_CANCEL_IV;
+        }
+        /* got first digit, get more until next non-digit (except for
+           backspace/delete which will take away most recent digit and
+           keep going; we expect one of ' ', '\n', or '\r') */
+        const let_ = String.fromCharCode(
+            await get_count(null, dig.charCodeAt(0), 0, 'adjust_split_count',
+                            GC_ECHOFIRST | GC_CONDHIST));
+        splitamount = game.adjust_split_count;
+        if (let_ === '\x1b' || !quitchars.includes(let_)) {
+            await pline(Never_mind);
+            return ECMD_CANCEL_IV;
+        }
     }
     if (splitamount < 1 || splitamount >= obj.quan) {
         const Amount = "Amount to split from current stack must be";
@@ -3568,7 +3802,15 @@ async function doorganize_core(obj) {
         let_ = !isgold ? await tty_yn_function(qbuf, null, '\0', true) /* yn_function() */
                        : GOLD_SYM;
         if (let_ === '?' || let_ === '*')
-            throw new Error('doorganize_core(): display_used_invlets() not ported yet');
+        {
+            let_ = await display_used_invlets(splitting ? obj.invlet : null);
+            if (!let_)
+                continue;
+            if (let_ === '\x1b') {
+                noadjust = true;
+                break;
+            }
+        }
         if (quitchars.includes(let_)
             /* adjusting to same slot is meaningful since all
                compatible stacks get collected along the way,
@@ -3729,7 +3971,7 @@ async function invdisp_nothing(hdr, txt) {
     add_menu_str(win, txt);
     tty_end_menu(win, null);
     await tty_select_menu(win, PICK_NONE); /* free(selected): nothing kept */
-    tty_destroy_nhwindow(win);
+    await tty_destroy_nhwindow(win);
     return;
 }
 
@@ -3739,6 +3981,37 @@ function worn_wield_only(obj) {
     /* check for things that *are* worn or wielded (only used for monsters,
        so we don't worry about excluding W_CHAIN, W_ARTI and the like) */
     return !!obj.owornmask;
+}
+
+// C ref: invent.c display_binventory()
+/* list the items buried at <x,y>, and those under water or lava there;
+   returns how many there are */
+export async function display_binventory(x, y, as_if_seen) {
+    let underwhat = "here", n2 = 0;
+    const pile = level_objects_at(x, y);
+    /* if hero is underwater, player should use the normal look_here command
+       instead of probing */
+    if (is_pool_or_lava(x, y) && !Underwater() && pile.length) {
+        const [obj] = pile, liquid = hliquid(is_pool(x, y) ? "water" : "lava");
+        n2 = pile.length;
+        if (n2 === 1) {
+            const plural = is_plural(obj);
+            await There(`${plural ? "are" : "is"} ${doname(obj)} under the ${liquid} here.`);
+            /* "pair of boots" is singular but "beneath it" sounds strange */
+            underwhat = plural || pair_of(obj) ? "under them" : "beneath it";
+        } else {
+            await query_objlist(`Things that are under the ${liquid} here:`, pile, BY_NEXTHERE,
+                                [], PICK_NONE, () => true);
+            underwhat = "beneath them";
+        }
+    }
+    const buried = (game.level.buriedobjlist || []).filter(o => o.ox === x && o.oy === y);
+    if (as_if_seen)
+        buried.forEach(o => observe_object(o));
+    if (buried.length)
+        await query_objlist(`Things that are buried ${underwhat}:`, buried, INVORDER_SORT,
+                            [], PICK_NONE, () => true);
+    return buried.length + n2;
 }
 
 // C ref: invent.c display_cinventory()

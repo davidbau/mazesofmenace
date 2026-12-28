@@ -8,7 +8,7 @@ import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 export const MODULES = 'ai.mazesofmenace.phase2.modules.v1';
 const schemaDefs = schema.$defs;
 
-export const COLUMN_DEFAULTS = {
+const COLUMN_DEFAULTS = {
     mapColumns: {
         terrain: "stone",
         ...TERRAIN_DEFAULTS,

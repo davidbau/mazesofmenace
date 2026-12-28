@@ -1,6 +1,7 @@
 const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, TERRAIN_FALLOUT_MASK = 1879048192;
 export function maybe_set_terrain_effects(mtmp) {
-    const FOUNTAIN = 28, M1_FLY_ML = 1, M1_SWIM_ML = 2, M1_AMPHIBIOUS_ML = 512, M1_BREATHLESS_ML = 1024, S_EYE_ML = 5, S_LIGHT_ML = 25, mdat = mtmp.data;
+    const FOUNTAIN = 28, M1_FLY_ML = 1, M1_SWIM_ML = 2, M1_AMPHIBIOUS_ML = 512, M1_BREATHLESS_ML = 1024, S_EYE_ML = 5, S_LIGHT_ML = 25;
+    const mdat = mtmp.data;
     if (!is_pool_or_lava(mtmp.mx, mtmp.my) && !Is_waterlevel(game.u.uz)
         && game.level.at(mtmp.mx, mtmp.my)?.typ !== FOUNTAIN)
         return;
@@ -5081,7 +5082,8 @@ export function can_carry(mtmp, otmp) {
     const newload = obj_weight(otmp);
 
     /* C: notake(mdat) → can't carry anything */
-    const M1_NOTAKE = 2048; if ((mflags1 & M1_NOTAKE) || ext.obj(otmp)?.fixed)
+    const M1_NOTAKE = 2048;
+    if ((mflags1 & M1_NOTAKE) || ext.obj(otmp)?.fixed)
         return 0;
 
     if (otyp === CORPSE_OTYP) {

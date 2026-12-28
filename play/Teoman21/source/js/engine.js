@@ -94,39 +94,6 @@ export function canonicalRngCalls(text) {
     return calls;
 }
 
-// ── The game's Lua files ──
-//
-// The level and dungeon Lua the game loads from its install directory.
-// They are the game's own source, in vendor/nethack/dat (listed in
-// files.json), so the compiled engine does not carry a second copy: they are
-// read once (from disk under Node, over HTTP in a browser) and written into
-// each game's directory before it starts.  The engine has the other data
-// files (encyclopedia, rumors, help texts) built in (c/build.sh).
-
-const DATA_DIR = new URL('../vendor/nethack/dat/', import.meta.url);
-let dataFiles = null;
-
-// A file: URL is a checkout on disk (Node); anything else is fetched, even
-// on a page that defines a `process` object.
-async function readDataFile(name) {
-    const url = new URL(name, DATA_DIR);
-    if (url.protocol === 'file:') {
-        const { readFile } = await import('node:fs/promises');
-        return new Uint8Array(await readFile(url));
-    }
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`cannot read ${url}: ${response.status}`);
-    return new Uint8Array(await response.arrayBuffer());
-}
-
-function gameDataFiles() {
-    dataFiles ??= readDataFile('files.json').then((list) => {
-        const names = JSON.parse(new TextDecoder().decode(list));
-        return Promise.all(names.map(async (name) => [name, await readDataFile(name)]));
-    });
-    return dataFiles;
-}
-
 // ── Files carried between games through the storage handle ──
 
 function bytesToLatin1(bytes) {
@@ -330,7 +297,6 @@ export class NethackEngine {
 
     // Start the game and run it to its first key read.
     async start() {
-        const data = await gameDataFiles();
         const firstPause = this.nextPause();
         this.M = await createNetHack({
             noInitialRun: true,
@@ -354,7 +320,6 @@ export class NethackEngine {
         FS.mkdirTree(this.homeDir());
         FS.mkdirTree('/tmp');
         FS.mkdirTree(`${HACKDIR}/save`);
-        for (const [name, bytes] of data) FS.writeFile(`${HACKDIR}/${name}`, bytes);
         FS.writeFile(`${this.homeDir()}/.nethackrc`, this.nethackrc);
         restoreFiles(FS, this.storage);
         // c/livesnap-import.c reads the record in place of a save file

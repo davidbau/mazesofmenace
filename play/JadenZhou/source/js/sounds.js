@@ -5,16 +5,24 @@
 // morgue_mon_sound(), zoo_mon_sound(), temple_priest_sound(), oracle_sound(),
 // dosounds(); domonnoise() except the cases its default: stop lists.
 
-import { carnivorous, herbivorous } from './mondata.js';
+import { Death_quote } from './tribute.js';
+import { doconsult } from './rumors.js';
+import { mplayer_talk } from './mplayer.js';
+import { carrying } from './invent.js';
+import { cursed } from './do_wear.js';
+import { glyph_is_statue } from './pager.js';
+import { which_armor } from './worn.js';
+import { HAIR, NECK, HEAD, BOLT_LIM, IRONBARS, nothing_happens, W_ARMH, next2u } from './const.js';
+import { carnivorous, herbivorous, humanoid, haseyes, perceives, monsndx } from './mondata.js';
 import { DEADMONSTER } from './mon.js';
 import { g_at, vault_occupied, findgd } from './vault.js';
 import { helpless } from './monmove.js';
 import { game } from './gstate.js';
-import { rn2, ROLL_FROM } from './rng.js';
-import { canseemon, verbalize, You_hear } from './display.js';
-import { vtense } from './objnam.js';
+import { rn2, ROLL_FROM, rn1 } from './rng.js';
+import { canseemon, verbalize, You_hear, You, pline_The, glyph_at, glyph_is_invisible } from './display.js';
+import { vtense, helm_simple_name, genus } from './objnam.js';
 import { wake_nearto } from './mon.js';
-import { tended_shop, noisy_shop, shop_object, price_quote } from './shk.js';
+import { tended_shop, noisy_shop, shop_object, price_quote, shk_chat } from './shk.js';
 import { nomul } from './hack.js';
 import { pline } from './display.js';
 import {
@@ -30,26 +38,26 @@ import { M1_ANIMAL, M2_LORD, M2_PRINCE, M2_MERC, S_ANT, PM_ORACLE,
          MS_SQAWK, MS_CHIRP, MS_HISS, MS_BUZZ, MS_GRUNT, MS_NEIGH, MS_MOO,
          MS_WAIL, MS_GURGLE, MS_BURBLE, MS_ANIMAL, MS_LAUGH, MS_MUMBLE,
          MS_IMITATE, MS_ORC, MS_LEADER, MS_NEMESIS, MS_GUARDIAN, MS_SELL,
-         MS_GROAN } from './monsters.js';
+         MS_GROAN, MS_RIDER } from './monsters.js';
 import { quest_chat } from './quest.js';
-import { GOLD_PIECE, STATUE } from './objects.js';
+import { GOLD_PIECE, STATUE, SPE_NOVEL } from './objects.js';
 import { canspotmon, vobj_at, map_invisible } from './display.js';
-import { m_at } from './makemon.js';
-import { Monnam, mon_nam, rndmonnam } from './do_name.js';
+import { m_at, accessible } from './makemon.js';
+import { Monnam, mon_nam, rndmonnam, noveltitle } from './do_name.js';
 import { night } from './calendar.js';
 import * as MM from './monsters.js';
-import { p_coaligned } from './priest.js';
+import { p_coaligned, priest_talk } from './priest.js';
 import { inhistemple, temple_occupied } from './priest.js';
 import { halu_gname } from './pray.js';
 import { letter } from './hacklib.js';
-import { cansee as cansee_tp } from './vision.js';
+import { cansee as cansee_tp, couldsee } from './vision.js';
 import { EPRI } from './const.js';
 import { getdir } from './cmd.js';
 import { is_flyer, is_undead, is_vampshifter, same_race, is_animal,
          is_mercenary, is_silent, is_lord, is_prince } from './mondata.js';
-import { Blind, Strangled, Hallucination, Deaf, Unaware } from './youprop.js';
+import { Blind, Strangled, Hallucination, Deaf, Unaware, Conflict, Invis } from './youprop.js';
 import { S_NYMPH as S_NYMPH_SN } from './monsters.js';
-import { could_seduce as could_seduce_sn, doseduce as doseduce_sn } from './mhitu.js';
+import { could_seduce as could_seduce_sn, doseduce as doseduce_sn, mhis } from './mhitu.js';
 import { M1_HUMANOID as M1_HUMANOID_SN } from './monsters.js';
 import { mhis as mhis_sn } from './mhitu.js';
 import { In_endgame as In_endgame_sn, Role_if as Role_if_sn } from './const.js';
@@ -65,7 +73,7 @@ import { money_cnt as money_cnt_sn } from './u_init.js';
 import { aggravate as aggravate_sn } from './potion.js';
 import { You as You_sn } from './display.js';
 import { midnight as midnight_sn } from './calendar.js';
-import { body_part as body_part_sn } from './insight.js';
+import { body_part as body_part_sn, currency } from './insight.js';
 import { an as an_sn } from './objnam.js';
 import { pmname as pmname_sn } from './do_name.js';
 import { Upolyd as Upolyd_sn, BLOOD as BLOOD_SN, FEMALE as FEMALE_SN, MALE as MALE_SN } from './const.js';
@@ -135,16 +143,16 @@ async function morgue_mon_sound(mtmp) {
     if ((is_undead(mtmp.data) || is_vampshifter(mtmp))
         && mon_in_room(mtmp, MORGUE)) {
         const hallu = Hallucination() ? 1 : 0;
-        /* body_part(HAIR) of a polymorphed hero isn't used: humanoid wording */
+        const hair = body_part_sn(HAIR); /* hair/fur/scales */
         switch (rn2(2) + hallu) {
         case 0:
             await pline("You suddenly realize it is unnaturally quiet.");
             break;
         case 1:
-            await pline("The hair on the back of your neck stands up.");
+            await pline(`The ${hair} on the back of your ${body_part_sn(NECK)} ${vtense(hair, "stand")} up.`);
             break;
         case 2:
-            await pline("The hair on your head seems to stand up.");
+            await pline(`The ${hair} on your ${body_part_sn(HEAD)} ${vtense(hair, "seem")} to stand up.`);
             break;
         }
         return true;
@@ -726,6 +734,15 @@ export function cry_sound(mtmp) {
     return ret;
 }
 
+// C ref: sounds.c mon_is_gecko()
+function mon_is_gecko(mon) {
+    /* result depends upon whether map spot shows a gecko, which will
+       be due to hallucination or to mimickery when mon isn't one */
+    return mon.data === mons[MM.PM_GECKO]
+           || (mon.data !== mons[MM.PM_LONG_WORM]
+               && glyph_at(mon.mx, mon.my).mndx === MM.PM_GECKO);
+}
+
 // C ref: sounds.c domonnoise()
 async function domonnoise(mtmp) {
     let pline_msg = null, /* Monnam(mtmp) will be prepended */
@@ -747,7 +764,7 @@ async function domonnoise(mtmp) {
         msound = MS_LEADER;
     /* make sure it's your role's quest guardian; adjust if not */
     else if (msound === MS_GUARDIAN && ptr !== mons[game.urole.guardnum])
-        throw new Error('domonnoise(): genus() for a foreign guardian not ported yet');
+        msound = mons[genus(monsndx(ptr), 1)].msound;
     /* even polymorphed, shopkeepers retain their minds and capitalist bent */
     else if (mtmp.isshk)
         msound = MS_SELL;
@@ -759,8 +776,8 @@ async function domonnoise(mtmp) {
         msound = MM.MS_HUMANOID;
     else if (msound === MS_MOO && !mtmp.mtame)
         msound = MS_BELLOW;
-    /* silliness: Hallucination && mon_is_gecko() */
-    else if (Hallucination() && ptr === mons[PM_GECKO])
+    /* silliness; formerly had a slight chance to interfere with shopping */
+    else if (Hallucination() && mon_is_gecko(mtmp))
         msound = MS_SELL;
 
     /* be sure to do this before talking; the monster might teleport away, in
@@ -1019,7 +1036,7 @@ async function domonnoise(mtmp) {
         /* FALLTHRU (MS_BOAST, peaceful) */
         if (!mtmp.mpeaceful) {
             if (In_endgame_sn(game.u.uz) && is_mplayer_sn(ptr))
-                throw new Error('domonnoise(): mplayer_talk() not ported yet');
+                await mplayer_talk(mtmp);
             else
                 pline_msg = "threatens you.";
             break;
@@ -1179,10 +1196,43 @@ async function domonnoise(mtmp) {
         }
         break;
     }
+    case MM.MS_ORACLE:
+        return await doconsult(mtmp);
+    case MM.MS_PRIEST:
+        await priest_talk(mtmp);
+        break;
+    case MM.MS_SELL: /* pitch, pay, total */
+        if (!Hallucination() || is_silent(ptr) || (mtmp.isshk && !rn2(2)))
+            await shk_chat(mtmp);
+        else
+            /* approximation of GEICO's advertising slogan (it actually
+               concludes with "save you 15% or more on car insurance.") */
+            verbl_msg = `15 minutes could save you 15 ${currency(15)}.`;
+        break;
     default:
-        /* MS_ORACLE, MS_PRIEST, MS_SELL (shopkeepers) and MS_RIDER
-           aren't ported yet */
-        throw new Error(`domonnoise(): msound ${msound} not ported yet`);
+        break;
+    case MS_RIDER: {
+        const tribute = (game.context.tribute ??= {});
+        let book = null;
+
+        /* 3.6 tribute */
+        if (ptr === mons[PM_DEATH] && !tribute.Deathnotice
+            && (book = carrying(SPE_NOVEL))) {
+            const tribtitle = noveltitle({ v: book.novelidx ?? -1 });
+            if (tribtitle)
+                verbl_msg = `Ah, so you have a copy of /${tribtitle}/.${
+                    /* no Death featured in these two, so exclude them */
+                    /^(Snuff|The Wee Free Men)$/i.test(tribtitle) ? ""
+                    : "  I may have been misquoted there."}`;
+            tribute.Deathnotice = 1;
+        } else if (ptr === mons[PM_DEATH] && rn2(3)) {
+            verbl_msg = Death_quote();
+        } else if (ptr === mons[PM_DEATH] && !rn2(10)) {
+            pline_msg = "is busy reading a copy of Sandman #8.";
+        } else
+            verbl_msg = "Who do you think you are, War?";
+        break;
+    }
     }
 
     if (pline_msg) {
@@ -1190,9 +1240,11 @@ async function domonnoise(mtmp) {
     } else if (mtmp.mcan && verbl_msg_mcan) {
         await verbalize(verbl_msg_mcan); /* verbalize1() */
     } else if (verbl_msg) {
-        if (ptr === mons[PM_DEATH])
-            throw new Error('domonnoise(): Death speech not ported yet');
-        await verbalize(verbl_msg); /* verbalize1() */
+        if (ptr === mons[PM_DEATH]) /* Death talks in CAPITAL LETTERS and
+                                       without quotation marks */
+            await pline(verbl_msg.toUpperCase());
+        else
+            await verbalize(verbl_msg); /* verbalize1() */
     }
     return ECMD_TIME;
 }
@@ -1343,3 +1395,121 @@ async function dochat() {
     return await domonnoise(mtmp);
 }
 
+
+// C ref: sounds.c tiphat() -- #tip while wearing a helmet: tip it
+export async function tiphat() {
+    const u = game.u;
+    const uarmh = game.uarmh;
+    let otmp, mtmp = null, range;
+
+    if (!uarmh) /* can't get here from there */
+        return 0;
+
+    let res = uarmh.bknown ? 0 : 1;
+    if (await cursed(uarmh)) /* "You can't.  It is cursed." */
+        return res; /* if learned of curse, use a move */
+
+    /* might choose a position, but dealing with direct lines is simpler */
+    if (!await getdir("At whom? (in what direction)")) /* bail on ESC */
+        return res;
+    res = 1; /* physical action is going to take place */
+
+    /* most helmets have a short wear/take-off delay and we could set
+       'multi' to account for that, but we'll pretend that no extra time
+       beyond the current move is necessary */
+    await You(`briefly doff your ${helm_simple_name(uarmh)}.`);
+
+    if (!u.dx && !u.dy) {
+        if (u.usteed && u.dz > 0) {
+            if (helpless(u.usteed))
+                await pline(`${Monnam(u.usteed)} doesn't notice.`);
+            else
+                await domonnoise(u.usteed);
+        } else if (u.dz) {
+            await pline(`There's no one ${u.dz < 0 ? "up" : "down"} there.`);
+        } else {
+            await pline_The("lout here doesn't acknowledge you...");
+        }
+        return res;
+    }
+
+    let vismon = false, unseen = false, statue = false;
+    let x = u.ux, y = u.uy;
+    for (range = 1; range <= BOLT_LIM + 1; ++range) {
+        x += u.dx, y += u.dy;
+        if (!isok(x, y) || (range > 1 && !couldsee(x, y))) {
+            /* switch back to coordinates for previous iteration's 'mtmp' */
+            x -= u.dx, y -= u.dy;
+            break;
+        }
+        mtmp = m_at(x, y);
+        vismon = !!(mtmp && canseemon(mtmp));
+        const glyph = glyph_at(x, y);
+        unseen = glyph_is_invisible(glyph);
+        statue = (glyph_is_statue(glyph) /* mimic or hallucinatory statue */
+                  || (!vismon && !unseen && (otmp = vobj_at(x, y))
+                      && otmp.otyp === STATUE)); /* or actual statue */
+        if (vismon && (mtmp.m_ap_type === M_AP_FURNITURE
+                       || mtmp.m_ap_type === M_AP_OBJECT))
+            vismon = false, mtmp = null;
+        if (vismon || unseen || (statue && Hallucination())
+            /* unseen adjacent monster will respond if able */
+            || (range === 1 && mtmp && responsive_mon_at(x, y)
+                && !is_silent(mtmp.data))
+            /* we check accessible() after m_at() in case there's a
+               visible monster phazing through a wall here */
+            || !(accessible(x, y) || game.level.at(x, y).typ === IRONBARS))
+            break;
+    }
+
+    if (unseen || (statue && Hallucination())) {
+        await pline(`That ${unseen ? "unseen " : ""}creature is ignoring you!`);
+    } else if (!mtmp || !responsive_mon_at(x, y)) {
+        if (vismon) /* 'vismon' is only True when 'mtmp' is non-Null */
+            await pline(`${Monnam(mtmp)} seems not to notice you.`);
+        else
+            await pline(nothing_happens);
+    } else { /* 'mtmp' is guaranteed to be non-Null if we get here */
+        /* if this monster is waiting for something, prod it into action */
+        mtmp.mstrategy = (mtmp.mstrategy || 0) & ~STRAT_WAITMASK;
+
+        if (vismon && humanoid(mtmp.data) && mtmp.mpeaceful && !Conflict()) {
+            if (!(otmp = which_armor(mtmp, W_ARMH))) {
+                await pline(`${Monnam(mtmp)} waves.`);
+            } else if (otmp.cursed) {
+                await pline(`${Monnam(mtmp)} grasps ${mhis(mtmp)} ${helm_simple_name(otmp)} but can't remove it.`);
+                otmp.bknown = 1;
+            } else {
+                await pline(`${Monnam(mtmp)} tips ${mhis(mtmp)} ${helm_simple_name(otmp)} in response.`);
+            }
+        } else if (vismon && humanoid(mtmp.data)) {
+            const reaction = ["curses", "gestures rudely", "gestures offensively"];
+            const which = !Deaf() ? rn2(3) : rn1(2, 1),
+                twice = (Deaf() || which > 0 || rn2(3)) ? 0 : rn1(2, 1);
+
+            await pline(`${Monnam(mtmp)} ${reaction[which]}${
+                twice ? " and " : ""}${twice ? reaction[twice] : ""} at you...`);
+        } else if (next2u(x, y) && !Deaf() && await domonnoise(mtmp)) {
+            if (!vismon)
+                map_invisible(x, y);
+        } else if (vismon) {
+            await pline(`${Monnam(mtmp)} doesn't respond.`);
+        } else {
+            await pline(nothing_happens);
+        }
+    }
+    return res;
+}
+
+// C ref: sounds.c responsive_mon_at()
+/* is there a monster at <x,y> which can see the hero and react? */
+function responsive_mon_at(x, y) {
+    const mtmp = isok(x, y) ? m_at(x, y) : null;
+
+    if (mtmp && (helpless(mtmp) /* immobilized monst */
+                 || !mtmp.mcansee || !haseyes(mtmp.data) /* blind monst */
+                 || (Invis() && !perceives(mtmp.data)) /* unseen hero */
+                 || (x !== mtmp.mx || y !== mtmp.my))) /* worm tail */
+        return null;
+    return mtmp;
+}

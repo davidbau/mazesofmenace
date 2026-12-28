@@ -1,25 +1,27 @@
 #!/bin/bash
 # c/build.sh — Compile NetHack (C + Lua) to plain JavaScript.
 #
-# Pipeline: the game's C (vendor/nethack, below) and ours (c/*.c) → emcc
-# (clang → WebAssembly) → wasm2js (WebAssembly → JavaScript).  The
-# output wasm2js/nethack-c.js is an ES module with no WebAssembly at run
-# time: the wasm is translated to asm.js-style JavaScript.
+# Pipeline: the Phase II reference NetHack (f08b2abe, NetHack 5.0.1
+# work-in-progress) + the contest recorder's patches (nethack-c/patches)
+# + our patches (c/patches) + our C (c/*.c) → emcc (clang → WebAssembly)
+# → wasm2js (WebAssembly → JavaScript).  The output wasm2js/nethack-c.js
+# is an ES module with no WebAssembly at run time: the wasm is translated
+# to asm.js-style JavaScript.
 #
-# vendor/nethack is the Phase II reference NetHack (f08b2abe, NetHack 5.0.1
-# work-in-progress) as this build compiles it: with the contest recorder's
-# patches (nethack-c/patches) and our JavaScript-build changes, each marked
-# #ifdef __EMSCRIPTEN__, applied; its include/config.h writes save files
-# uncompressed and include/unixconf.h seeds from /dev/urandom, as the
-# recorder's Linux build does.  It holds the files compiled (src, sys, win/tty),
-# the headers (include) and the level and data Lua (dat).  The upstream
-# checkout supplies the rest: Lua 5.5 itself (nhlua/lua).
+# c/patches holds every change we make to the game's C, each marked
+# #ifdef __EMSCRIPTEN__, one patch per purpose, applied in order:
+#   01-javascript-host     keys from and screens to the JavaScript driver,
+#                          the command-boundary flag, uncompressed saves;
+#   02-reference-platform  what the reference's LP64/glibc Linux build
+#                          does differently from ours (qsort order, seed
+#                          width, /dev/urandom, regex and errno texts);
+#   03-extensions          the calls into the extension host (c/ext.c);
+#   04-undo                #undo/#redo lines and the undo conduct;
+#   05-livesnap            the calls into Livesnap (c/livesnap*.c).
 #
-# The game's other data files (the encyclopedia, rumors, help texts, the
-# empty score files and c/sysconf) are built into the JavaScript as its
-# install directory /nh.  The Lua is not: js/engine.js writes
-# vendor/nethack/dat into /nh before a game starts, so it is not carried
-# twice.
+# The game's data files (the level and dungeon Lua, the encyclopedia,
+# rumors, help texts, the empty score files and c/sysconf) are built into
+# the JavaScript as its install directory /nh.
 #
 # Because the C is the recorder's own C, the PRNG stream, the screen
 # capture (nomux shadow buffer) and every game rule come out the same
@@ -28,11 +30,11 @@
 #
 # Usage:
 #   bash c/build.sh            # full build → wasm2js/nethack-c.js
-#   bash c/build.sh prepare    # only create the source tree
+#   bash c/build.sh prepare    # only create the patched source tree
 #   bash c/build.sh link       # relink only (after c/jsglue.c edits)
 #
 # Env:
-#   NETHACK_UPSTREAM  upstream NetHack f08b2abe, for Lua (default nethack-c/upstream)
+#   NETHACK_UPSTREAM  upstream NetHack f08b2abe (default nethack-c/upstream)
 #   NETHACK_DATADIR   installed data files from the native recorder build
 #                     (default nethack-c/recorder/install/games/lib/nethackdir)
 #   EMSDK             emsdk checkout (default .cache/emsdk)
@@ -60,13 +62,27 @@ fi
 
 MODE="${1:-all}"   # all | prepare | link
 
-# --- 1. source tree -------------------------------------------------------
+# --- 1. patched source tree -----------------------------------------------
 if [ "$MODE" != link ]; then
 echo "[1] source tree: $T"
 rm -rf "$T"
 mkdir -p "$T"
 rsync -a --exclude='.git' --exclude='*.o' --exclude='*.a' "$UPSTREAM/" "$T/"
-rsync -a "$ROOT/vendor/nethack/" "$T/"
+# As nethack-c/build-recorder.sh does: a throwaway git index, so that
+# `git apply` checks every hunk.  Its git dir is outside the tree and not
+# named .git, so it never touches this repository.
+G="$B/git-apply"
+rm -rf "$G"
+export GIT_DIR="$G" GIT_WORK_TREE="$T"
+git init -q
+git -c gc.auto=0 add -A
+git -c user.email=build@local -c user.name=build commit -q -m baseline
+for p in "$ROOT"/nethack-c/patches/*.patch "$ROOT"/c/patches/*.patch; do
+    echo "    patch ${p#$ROOT/}"
+    ( cd "$T" && git apply --recount "$p" )
+done
+unset GIT_DIR GIT_WORK_TREE
+rm -rf "$G"
 fi
 cp "$ROOT/c/jsglue.c" "$T/src/jsglue.c"   # always fresh, even in link mode
 rm -f "$B/obj/nh/jsglue.o"
@@ -168,12 +184,13 @@ for f in "$DATADIR"/*; do
     # skip the binaries and the state the recorder harness clears before a
     # session (scripts/record-session.mjs clearStaleState; it keeps *.lua)
     case "$name" in
-        *.lua) continue ;;   # read from vendor/nethack/dat by js/engine.js
+        *.lua) continue ;;   # from the patched tree, below
         nethack|recover|record|xlogfile|logfile|livelog|paniclog|perm) continue ;;
         alock.*|block.*|bon*|*.0|*wizard*|*recorder*|*agent*) continue ;;
     esac
     cp "$f" "$D/$name"
 done
+cp "$T"/dat/*.lua "$D/"
 # empty score files, as the recorder harness leaves them before a session
 : > "$D/record"; : > "$D/xlogfile"; : > "$D/logfile"; : > "$D/perm"
 cp "$ROOT/c/sysconf" "$D/sysconf"

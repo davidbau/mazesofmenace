@@ -5,19 +5,21 @@
 // Not ported yet: teleds, safe_teleds, tele, rloc and the rest of
 // teleport.c.
 
+import { surface } from './iactions.js';
+import { ATR_NONE, NO_COLOR } from './terminal.js';
 import { In_W_tower } from './dungeon.js';
 import { makeknown } from './o_init.js';
 import { WAN_TELEPORTATION } from './objects.js';
 import { is_demon, is_covetous, is_rider, is_dlord,
-         is_dprince } from './mondata.js';
+         is_dprince, is_silent } from './mondata.js';
 import { game } from './gstate.js';
 import { make_blinded } from './potion.js';
 import { remove_worm, place_worm_tail_randomly } from './worm.js';
 import { rn2, rnl } from './rng.js';
-import { pline, pline_mon, verbalize } from './display.js';
-import { tty_getlin } from './wintty.js';
+import { pline, pline_mon, verbalize, docrt } from './display.js';
+import { tty_getlin, tty_create_nhwindow, tty_start_menu, tty_add_menu, tty_end_menu, tty_select_menu, tty_destroy_nhwindow } from './wintty.js';
 import { In_endgame, In_quest, In_mines, TELEPORT_CONTROL, STUNNED, CONFUSION,
-         is_hole, is_pit } from './const.js';
+         is_hole, is_pit, NHW_MENU, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_SELECTED, MENU_ITEMFLAGS_NONE, PICK_ONE, I_SPECIAL, FORCETRAP, u_at, SHOPBASE } from './const.js';
 import { dunlevs_in_dungeon, In_hell, depth, get_level, on_level, find_hell,
          print_dungeon, ledger_no, single_level_branch } from './dungeon.js';
 import { schedule_goto, UTOTYPE_NONE, UTOTYPE_ATSTAIRS, UTOTYPE_PORTAL } from './do.js';
@@ -35,7 +37,7 @@ import { newsym, canseemon, canspotmon, sensemon, see_monsters } from './display
 import { couldsee, vision_recalc } from './vision.js';
 import { u_on_newpos, somexyspace } from './mklev.js';
 import { search_special } from './sounds.js';
-import { nomul, spoteffects, switch_terrain } from './hack.js';
+import { nomul, spoteffects, switch_terrain, invocation_message, check_special_room, in_rooms } from './hack.js';
 import { VIBRATING_SQUARE, deltrap, unconscious } from './trap.js';
 import { PASSES_WALLS, ANTIMAGIC } from './const.js';
 import { M1_FLY } from './monsters.js';
@@ -72,7 +74,7 @@ import { docrt as docrt_tp } from './display.js';
 import { getpos } from './getpos.js';
 import { u_locomotion } from './trap.js';
 import { can_teleport } from './mondata.js';
-import { known_spell, spe_Fresh, spe_Unknown } from './spell.js';
+import { known_spell, spe_Fresh, spe_Unknown, tport_spell } from './spell.js';
 import { objects, SPE_TELEPORT_AWAY } from './objects.js';
 import { PM_WIZARD, PM_GRID_BUG, S_ELEMENTAL } from './monsters.js';
 import { ACURR } from './attrib.js';
@@ -94,11 +96,11 @@ import { shieldeff } from './display.js';
 import { tty_yn_function as tty_yn_function_tp } from './wintty.js';
 import { On_W_tower_level as On_W_tower_level_tp } from './dungeon.js';
 import { inhishop, make_angry_shk, costly_spot, find_objowner,
-         onshopbill } from './shk.js';
+         onshopbill, costly_adjacent, subfrombill, addtobill } from './shk.js';
 import { inhistemple } from './priest.js';
 import { in_rooms as in_rooms_utm } from './hack.js';
 import { vault_occupied, findgd, uleftvault } from './vault.js';
-import { unstuck as unstuck_utm } from './mhitu.js';
+import { unstuck as unstuck_utm, unstuck } from './mhitu.js';
 import { TEMPLE as TEMPLE_UTM, engulfing_u as engulfing_u_utm } from './const.js';
 import { hideunder, is_home_elemental } from './makemon.js';
 import { buried_ball_to_punishment } from './dig.js';
@@ -427,7 +429,7 @@ export async function teleds(nux, nuy, teleds_flags) {
      *  is now in a new location.
      */
     newsym(u.ux0, u.uy0);
-    see_monsters();
+    await see_monsters();
     game.vision_full_recalc = 1;
     nomul(0);
     /* notice_mon_off(): a11y mon_notices is off by default */
@@ -458,9 +460,7 @@ export async function teleds(nux, nuy, teleds_flags) {
     }
     /* possible shop entry message comes after guard's shrill whistle */
     await spoteffects(true);
-    /* invocation_message(): only on the vibrating square level */
-    if (game.level.flags?.is_invocation_lev)
-        throw new Error('teleds(): invocation_message() not ported yet');
+    await invocation_message();
     /* notice_mon_on(); notice_all_mons(TRUE): a11y mon_notices is off */
 }
 
@@ -694,7 +694,7 @@ export async function scrolltele(scroll) {
 // choose among several teleport modes
 export async function dotelecmd() {
     const u = game.u;
-    let ignore_restrictions = false;
+    let ignore_restrictions = false, undo_spell = null;
 
     /* normal mode; ignore 'm' prefix if it was given */
     if (!game.flags?.debug)
@@ -705,8 +705,54 @@ export async function dotelecmd() {
     if (!game.iflags.menu_requested) {
         ignore_restrictions = true;
     } else {
-        /* the 'm ^T' teleport-mode menu and tport_spell() aren't ported */
-        throw new Error('dotelecmd(): the m ^T teleport mode menu not ported yet');
+        const tports = [
+            /* [see C for the combinations which aren't supported] */
+            ['n', "normal ^T on demand; no spell, obey restrictions"],
+            ['s', "via spellcast; no intrinsic teleport"],
+            ['t', "try ^T without having it; no spell"],
+            ['w', "debug mode; ignore restrictions"], /* trad wizard mode */
+        ];
+        let tmode;
+        const win = tty_create_nhwindow(NHW_MENU);
+        tty_start_menu(win, MENU_BEHAVE_STANDARD);
+        for (const [menulet, menudesc] of tports)
+            tty_add_menu(win, null, menulet, menulet, 0, ATR_NONE, NO_COLOR,
+                         menudesc, menulet === 'w' ? MENU_ITEMFLAGS_SELECTED
+                                                   : MENU_ITEMFLAGS_NONE);
+        tty_end_menu(win, "Which way do you want to teleport?");
+        const { n, selected } = await tty_select_menu(win, PICK_ONE);
+        await tty_destroy_nhwindow(win);
+        if (n > 0) {
+            tmode = selected[0].item;
+            /* if we got 2, use the one which wasn't preselected */
+            if (n > 1 && tmode === 'w')
+                tmode = selected[1].item;
+        } else if (n === 0) {
+            /* preselected one was explicitly chosen and got toggled off */
+            tmode = 'w';
+        } else { /* ESC */
+            return ECMD_OK;
+        }
+        if (!u.uprops[TELEPORT])
+            u.uprops[TELEPORT] = { intrinsic: 0, extrinsic: 0, blocked: 0 };
+        const up = u.uprops[TELEPORT];
+        switch (tmode) {
+        case 'n':
+            up.intrinsic |= I_SPECIAL; /* confer intrinsic teleportation */
+            undo_spell = tport_spell('hide'); /* hide teleport-away */
+            break;
+        case 's':
+            up.intrinsic = up.extrinsic = 0; /* suppress intrinsic */
+            undo_spell = tport_spell('add'); /* add teleport-away */
+            break;
+        case 't':
+            up.intrinsic = up.extrinsic = 0; /* suppress intrinsic */
+            undo_spell = tport_spell('hide'); /* hide teleport-away */
+            break;
+        case 'w':
+            ignore_restrictions = true;
+            break;
+        }
     }
 
     /* if dotele() can be fatal, final disclosure might lie about
@@ -718,13 +764,13 @@ export async function dotelecmd() {
         u.uprops[TELEPORT].intrinsic = save_HTele;
         u.uprops[TELEPORT].extrinsic = save_ETele;
     }
-    /* added != NOOP_SPELL || hidden != NOOP_SPELL: only via the menu */
+    undo_spell?.();
 
     return res ? ECMD_TIME : ECMD_OK;
 }
 
 // C ref: teleport.c dotele()
-async function dotele(break_the_rules) { /* True: wizard mode ^T */
+export async function dotele(break_the_rules) { /* True: wizard mode ^T */
     const u = game.u;
     let trap;
     let trap_once = false;
@@ -735,11 +781,24 @@ async function dotele(break_the_rules) { /* True: wizard mode ^T */
 
     if (trap) {
         if (trap.ttyp === LEVEL_TELEP && trap.tseen) {
-            throw new Error('dotele(): triggering a level teleporter not ported yet');
+            if (await tty_yn_function_tp("There is a level teleporter here. Trigger it?", "yn", 'n') === 'y') {
+                await level_tele_trap(trap, FORCETRAP);
+                /* deliberate jumping will always take time even if it doesn't
+                 * work */
+                return 1;
+            } else
+                trap = null; /* continue with normal horizontal teleport */
         } else if (trap.ttyp === TELEP_TRAP) {
             trap_once = !!trap.once; /* trap may get deleted, save this */
-            if (trap.once)
-                throw new Error('dotele(): vault teleporter not ported yet');
+            if (trap.once) {
+                await pline("This is a vault teleport, usable once only.");
+                if (await tty_yn_function_tp("Jump in?", "yn", 'n') === 'n') {
+                    trap = null;
+                } else {
+                    deltrap(trap);
+                    newsym(u.ux, u.uy);
+                }
+            }
             if (trap)
                 await You(`${u_locomotion("jump")} onto the teleportation trap.`);
         } else
@@ -1016,15 +1075,22 @@ export async function level_tele() {
         const digit = (c) => c >= '0' && c <= '9';
 
         do {
-            /* iflags.menu_requested ('m ^V') is not ported yet */
-            if (++trycnt === 2) {
+            /* wizard mode 'm ^V' skips prompting on first pass
+               (note: level Tport via menu won't have any second pass) */
+            const to_menu = game.iflags.menu_requested && wizard;
+            game.iflags.menu_requested = false;
+            if (to_menu)
+                ; /* goto levTport_menu */
+            else if (++trycnt === 2) {
                 if (wizard)
                     qbuf += " [type a number, name, or ? for a menu]";
                 else
                     qbuf += " [type a number or name]";
             }
-            buf = await tty_getlin(qbuf);
-            if (buf === "*") {
+            buf = to_menu ? "?" : await tty_getlin(qbuf);
+            if (to_menu) {
+                ;
+            } else if (buf === "*") {
                 random_levtport = true; /* goto random_levtport */
                 break;
             } else if (Confusion && rnl(5)) {
@@ -1034,7 +1100,7 @@ export async function level_tele() {
             } else if (buf === "\x1b") { /* cancelled */
                 return;
             }
-            const protolev = wizard ? find_level_substr(buf) : null;
+            const protolev = wizard && !to_menu ? find_level_substr(buf) : null;
             if (protolev) {
                 newlevel.dnum = protolev.dlevel.dnum;
                 newlevel.dlevel = protolev.dlevel.dlevel;
@@ -1075,8 +1141,23 @@ export async function level_tele() {
         else if (newlev === 0) {
             if (trycnt >= 10)
                 random_levtport = true; /* goto random_levtport */
-            else
-                throw new Error('level_tele(): "Go to Nowhere" not ported yet');
+            else {
+                const { ynq } = await import('./lock.js');
+                if (await ynq("Go to Nowhere.  Are you sure?") !== 'y')
+                    return;
+                await You(`${is_silent(g.youmonst.data) ? "writhe" : "scream"} in agony as your body begins to warp...`);
+                await tty_display_nhwindow_lt(g.WIN_MESSAGE, false);
+                await You("cease to exist.");
+                if (g.invent)
+                    await Your(`possessions land on the ${surface(u.ux, u.uy)} with a thud.`);
+                killer_lt().format = NO_KILLER_PREFIX_LT;
+                killer_lt().name = "committed suicide";
+                await done_lt(DIED_LT);
+                await pline("An energized cloud of dust begins to coalesce.");
+                await Your(`body rematerializes${g.invent
+                    ? ", and you gather up all your possessions" : ""}.`);
+                return;
+            }
         }
 
         /* if in Knox and the requested level > 0, stay put.
@@ -1424,8 +1505,15 @@ export async function rloc_to_core(mtmp, x, y, rlocflags) {
     if (mtmp.wormno) /* now put down tail */
         place_worm_tail_randomly(mtmp, x, y);
 
-    if (u.ustuck === mtmp)
-        throw new Error('rloc_to_core(): u.ustuck teleporting not ported yet');
+    if (u.ustuck === mtmp) {
+        if (u.uswallow) {
+            await u_on_newpos(mtmp.mx, mtmp.my);
+            await check_special_room(false);
+            await docrt();
+        } else if (dist2(mtmp.mx, mtmp.my, u.ux, u.uy) > 2) { /* !m_next2u() */
+            await unstuck(mtmp);
+        }
+    }
 
     maybe_unhide_at(x, y);
     newsym(x, y);      /* update new location */
@@ -1438,7 +1526,9 @@ export async function rloc_to_core(mtmp, x, y, rlocflags) {
 
         set_msg_xy(x, y);
         mtmp.mstrategy &= ~STRAT_APPEARMSG; /* one chance only */
-        if (telemsg && (couldsee(x, y) || sensemon(mtmp))) {
+        if (mtmp === u.ustuck && !u_at(u.ux0, u.uy0)) {
+            await You(`and ${mon_nam(mtmp)} teleport together.`);
+        } else if (telemsg && (couldsee(x, y) || sensemon(mtmp))) {
             await pline(`${Monnam(mtmp)} vanishes and reappears${
                 next ? next
                 : nearu ? nearu
@@ -1898,8 +1988,35 @@ export async function rloco(obj) {
     } else if (otx === 0 && oty === 0) {
         ; /* fell through a trap door; no update of old loc needed */
     } else {
-        /* shop billing (find_objowner()/costly_spot()): shops aren't
-           stocked by this port yet */
+        const shkp = find_objowner(obj, otx, oty);
+        const objinshop = shkp && costly_spot(otx, oty),
+              onboundary = shkp && costly_adjacent(shkp, otx, oty);
+
+        /*
+         * If object starts inside shop or is unpaid and on shop boundary:
+         * if hero is outside the shop, treat this as theft;
+         * otherwise, if it arrives inside same shop, remove it from bill;
+         * otherwise, if it arrives on the boundary, add it to bill;
+         * if it arrives outside the shop, treat this as a theft.
+         * Billing routines deal with obj->no_charge.
+         */
+        if (objinshop || (obj.unpaid && onboundary)) {
+            const h = in_rooms(game.u.ux, game.u.uy, SHOPBASE)[0],
+                  oo = in_rooms(otx, oty, 0)[0];
+            const hinshop = h && in_rooms(shkp.mx, shkp.my, 0).includes(h),
+                  same_shop = oo && in_rooms(tx, ty, 0).includes(oo);
+
+            if (hinshop && same_shop && costly_spot(tx, ty)) {
+                if (obj.unpaid)
+                    subfrombill(obj, shkp);
+            } else if (hinshop && same_shop && costly_adjacent(shkp, tx, ty)) {
+                if (!obj.unpaid)
+                    await addtobill(obj, false, false, false);
+            } else {
+                await stolen_value(obj, otx, oty, false, false);
+            }
+        }
+
         newsym(otx, oty); /* update old location */
     }
     place_object(obj, tx, ty);

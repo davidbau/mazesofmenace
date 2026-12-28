@@ -8,24 +8,29 @@
 // common amulets, Blindf_on(), #takeoff with the X_off() routines, and
 // donning()/doffing()/cancel_don()/cancel_doff().
 
+import { st_corpse, st_petrifies } from './pickup.js';
+import { killer_xname } from './mthrowu.js';
+import { paranoid_ynq } from './cmd.js';
+import { shk_your } from './shk.js';
 import { BATTLE_AXE } from './objects.js';
-import { ECMD_FAIL } from './const.js';
+import { ECMD_FAIL, A_NEUTRAL, A_CHAOTIC, A_LAWFUL, A_CG_HELM_ON, A_CURRENT, A_CG_HELM_OFF, CXN_ARTICLE, A_ORIGINAL } from './const.js';
 import { cmdq_pop } from './cmdq.js';
-import { ggetobj as ggetobj_dw } from './invent.js';
+import { ggetobj as ggetobj_dw, useup } from './invent.js';
+import { ALL_FINISHED } from './const.js';
 import { x_monnam, hcolor } from './do_name.js';
 import { ARTICLE_YOUR, SUPPRESS_SADDLE, SUPPRESS_HALLUCINATION, NECK,
          Is_waterlevel, Is_airlevel } from './const.js';
 import { curse } from './mkobj.js';
-import { Hallucination, Underwater, Swimming, Breathless } from './youprop.js';
-import { ACURR, ABASE, ABON, ATEMP } from './attrib.js';
+import { Hallucination, Underwater, Swimming, Breathless, See_invisible, Unchanging } from './youprop.js';
+import { ACURR, ABASE, ABON, ATEMP, uchangealign } from './attrib.js';
 import { begin_burn, end_burn } from './timeout.js';
-import { hliquid, incr_itimeout } from './potion.js';
-import { drown } from './trap.js';
+import { hliquid, incr_itimeout, trycall } from './potion.js';
+import { drown, instapetrify } from './trap.js';
 import { is_pool_or_lava } from './hack.js';
 import { set_bc } from './ball.js';
 import { M1_SWIM, M1_AMPHIBIOUS } from './monsters.js';
 import { cantweararm, WrappingAllowed, setworn } from './worn.js';
-import { has_horns } from './polyself.js';
+import { has_horns, poly_gender, change_sex } from './polyself.js';
 import { impossible } from './hack.js';
 import { is_flyer, nohands, verysmall, bigmonst, humanoid, slithy,
          is_whirly, mindless, has_head, breathless,
@@ -48,7 +53,7 @@ import { M1_NOHANDS, MZ_SMALL, MZ_LARGE, M1_NOLIMBS, M1_HUMANOID,
          PM_HORNED_DEVIL, PM_MINOTAUR, PM_ASMODEUS,
          PM_BALROG, PM_WHITE_UNICORN, PM_GRAY_UNICORN, PM_BLACK_UNICORN,
          PM_KI_RIN, PM_WIZARD } from './monsters.js';
-import { xname, an, makeplural, Tobjnam, obj_is_pname } from './objnam.js';
+import { xname, an, makeplural, Tobjnam, obj_is_pname, yname, corpse_xname, obj_pmname } from './objnam.js';
 import { vision_recalc } from './vision.js';
 import { HEAD, BLINDED, TELEPAT, INFRAVISION } from './const.js';
 import * as O from './objects.js';
@@ -75,10 +80,10 @@ import { You_cant } from './display.js';
 import { doname, cloak_simple_name, suit_simple_name, helm_simple_name,
          gloves_simple_name, boots_simple_name, shield_simple_name,
          shirt_simple_name } from './objnam.js';
-import { the, thesimpleoname, ansimpleoname } from './iactions.js';
+import { the, thesimpleoname, ansimpleoname, simpleonames } from './iactions.js';
 import { change_luck } from './attrib.js';
 import { nomul } from './hack.js';
-import { encumber_msg } from './pickup.js';
+import { encumber_msg, u_safe_from_fatal_corpse } from './pickup.js';
 import { racial_exception } from './worn.js';
 import { surface } from './iactions.js';
 import { discover_object, makeknown } from './o_init.js';
@@ -140,7 +145,7 @@ import { has_ceiling as has_ceiling_bo } from './insight.js';
 import { spoteffects as spoteffects_bo } from './hack.js';
 import { float_down as float_down_bo } from './trap.js';
 import { FROMOUTSIDE as FROMOUTSIDE_BO } from './const.js';
-import { artifact_light, retouch_object } from './artifact.js';
+import { artifact_light, retouch_object, Sting_effects, sting_done } from './artifact.js';
 import { obj_resists as obj_resists_dw } from './dogmove.js';
 import { urgent_pline as urgent_pline_dw } from './display.js';
 import { vtense as vtense_dw } from './objnam.js';
@@ -205,7 +210,7 @@ function equip_ok(obj, removing, accessory) {
 
     /* removing inaccessible equipment */
     if (removing && !game.item_action_in_progress) {
-        if (inaccessible_equipment(obj, null,
+        if (inaccessible_equipment(obj,
                                    (obj.oclass === RING_CLASS)))
             return GETOBJ_EXCLUDE_INACCESS;
     }
@@ -458,8 +463,23 @@ async function Cloak_on() {
         await toggle_displacement(g.uarmc, oldprop, true);
         break;
     case O.MUMMY_WRAPPING:
+        /* Note: it's already being worn, so we have to cheat here. */
+        if ((HInvis_rg() || uprop(INVIS).extrinsic) && !Blind()) {
+            newsym(g.u.ux, g.u.uy);
+            await You(`can ${See_invisible() ? "no longer see through yourself"
+                                             : "see yourself"}!`);
+        }
+        break;
     case O.CLOAK_OF_INVISIBILITY:
-        throw new Error('Cloak_on(): invisibility cloaks not ported yet');
+        /* since cloak of invisibility was worn, we know mummy wrapping
+           wasn't, so no need to check `oldprop' against blocked */
+        if (!oldprop && !HInvis_rg() && !Blind()) {
+            makeknown(g.uarmc.otyp);
+            newsym(g.u.ux, g.u.uy);
+            await pline(`Suddenly you can${
+                See_invisible() ? " see through" : "not see"} yourself.`);
+        }
+        break;
     case O.OILSKIN_CLOAK:
         await pline(`${Tobjnam(g.uarmc, "fit")} very tightly.`);
         break;
@@ -493,7 +513,7 @@ async function Helmet_on() {
     case O.HELM_OF_TELEPATHY:
         break;
     case O.HELM_OF_CAUTION:
-        see_monsters();
+        await see_monsters();
         break;
     case O.HELM_OF_BRILLIANCE:
         adj_abon(g.uarmh, g.uarmh.spe);
@@ -507,7 +527,12 @@ async function Helmet_on() {
         makeknown(g.uarmh.otyp);
         break;
     case O.HELM_OF_OPPOSITE_ALIGNMENT:
-        throw new Error('Helmet_on(): uchangealign() not ported yet');
+        g.uarmh.known = 1; /* do this here because uarmh could get cleared */
+        /* changing alignment can toggle off active artifact properties,
+           including levitation; uarmh could get dropped or destroyed here */
+        await uchangealign(g.u.ualign.type !== A_NEUTRAL ? -g.u.ualign.type
+                           : (g.uarmh.o_id % 2) ? A_CHAOTIC : A_LAWFUL, A_CG_HELM_ON);
+        /* FALLTHRU */
     case O.DUNCE_CAP: {
         const uarmh = g.uarmh;
         if (uarmh && !uarmh.cursed) {
@@ -677,7 +702,12 @@ async function Amulet_on(amul) {
         const was_in_poison_gas = region_danger();
         uprop(MAGICAL_BREATHING).extrinsic |= W_AMUL;
         if (was_in_poison_gas)
-            throw new Error('Amulet_on(): leaving poison gas not ported yet');
+{
+            await makeknown(O.AMULET_OF_MAGICAL_BREATHING);
+            await on_msg(game.uamul);
+            on_msg_done = true;
+            await You("are no longer bothered by the poison gas.");
+        }
         /* no need to check for becoming able to breathe underwater;
            if we are underwater, we already can or we would have drowned */
         break;
@@ -687,11 +717,49 @@ async function Amulet_on(amul) {
             await make_slimed(0, null);
         break;
     case O.AMULET_OF_CHANGE:
-        throw new Error('Amulet_on(): amulet of change (change_sex()) not ported yet');
+        {
+        const orig_sex = poly_gender();
+
+        /* in normal play it's not possible to put on an amulet of change
+           while already wearing an amulet of unchanging, but in wizard
+           mode the Unchanging attribute can be set via #wizintrinsic */
+        if (!Unchanging())
+            change_sex();
+
+        const changed = poly_gender() !== orig_sex;
+        if (changed)
+            makeknown(O.AMULET_OF_CHANGE);
+        await on_msg(g.uamul); /* show 'z - amulet of change (being worn)' */
+        on_msg_done = true;
+
+        /* Don't use same message as polymorph */
+        if (changed) {
+            newsym(g.u.ux, g.u.uy); /* glyphmon flag and tile have changed */
+            g.disp_botl = true; /* role name or rank title might have changed */
+            await You(`are suddenly very ${
+                g.flags.female ? "feminine" : "masculine"}!`);
+        } else {
+            /* already polymorphed into single-gender monster; only
+               changed the character's base sex */
+            await You("don't feel like yourself.");
+        }
+        /* livelog_newform(): only for the chronicle, not ported */
+        await pline_The("amulet disintegrates!");
+        if (!changed && g.uamul.dknown)
+            await trycall(g.uamul);
+        useup(g.uamul);
+        break;
+    }
     case O.AMULET_OF_STRANGULATION:
         /* note: might already be Strangled (via #wizintrinsic) */
-        if (can_be_strangled_you() && !uprop(STRANGLED).intrinsic)
-            throw new Error('Amulet_on(): amulet of strangulation not ported yet');
+        if (can_be_strangled_you() && !uprop(STRANGLED).intrinsic) {
+            makeknown(O.AMULET_OF_STRANGULATION);
+            uprop(STRANGLED).intrinsic = 6;
+            g.disp_botl = true;
+            await on_msg(g.uamul);
+            on_msg_done = true;
+            await pline("It constricts your throat!");
+        }
         break;
     case O.AMULET_OF_RESTFUL_SLEEP: {
         const newnap = rnd(98) + 2, oldnap = (uprop(SLEEPY).intrinsic & TIMEOUT);
@@ -748,7 +816,7 @@ export async function Amulet_off() {
         await off_msg(amul);
         early_off_msg = true;
 
-        see_monsters();
+        await see_monsters();
         break;
     case O.AMULET_OF_LIFE_SAVING:
     case O.AMULET_VERSUS_POISON:
@@ -835,7 +903,7 @@ export async function Amulet_off() {
 }
 
 // C ref: mon.c can_be_strangled() -- for the hero
-function can_be_strangled_you() {
+export function can_be_strangled_you() {
     const ptr = game.youmonst.data;
     if (!has_head(ptr))
         return false;
@@ -913,7 +981,7 @@ export async function toggle_blindness() {
     if (Blind_telepat || Infravision || Stinging)
         see_monsters(); /* also counts EWarn_of_mon monsters */
     if (Stinging)
-        throw new Error('toggle_blindness(): Sting_effects() not ported yet');
+        await Sting_effects(-1);
     /* update dknown flag for inventory picked up while blind */
     if (!Blind())
         await learn_unseen_invent();
@@ -1041,7 +1109,7 @@ export async function Ring_on(obj) {
     /* make sure ring isn't wielded; can't use remove_worn_item()
        here because it has already been set worn in a ring slot */
     if (obj === game.uwep)
-        setuwep(null);
+        setuwep(null), await sting_done();
     else if (obj === game.uswapwep)
         setuswapwep(null);
     else if (obj === game.uquiver)
@@ -1077,12 +1145,12 @@ export async function Ring_on(obj) {
         await toggle_stealth(obj, oldprop, true);
         break;
     case O.RIN_WARNING:
-        see_monsters();
+        await see_monsters();
         break;
     case O.RIN_SEE_INVISIBLE:
         /* can now see invisible monsters */
         set_mimic_blocking_rg(); /* do special mimic handling */
-        see_monsters();
+        await see_monsters();
 
         if (Invis_rg() && !oldprop && !HSee_invisible_rg() && !Blind()) {
             newsym(u.ux, u.uy);
@@ -1177,13 +1245,13 @@ async function Ring_off_or_gone(obj, gone) {
         break;
     }
     case O.RIN_WARNING:
-        see_monsters();
+        await see_monsters();
         break;
     case O.RIN_SEE_INVISIBLE:
         /* Make invisible monsters go away */
         if (!See_invisible_rg()) {
             set_mimic_blocking_rg(); /* do special mimic handling */
-            see_monsters();
+            await see_monsters();
         }
 
         if (Invisible() && !Blind()) {
@@ -1246,7 +1314,7 @@ async function Ring_off_or_gone(obj, gone) {
 // C ref: do_wear.c wielding_corpse()
 /* check for wielding cockatrice corpse after taking off gloves or yellow
    dragon scales/mail or having temporary stoning resistance time out */
-export function wielding_corpse(obj,       /* uwep, potentially a wielded cockatrice corpse */
+export async function wielding_corpse(obj,       /* uwep, potentially a wielded cockatrice corpse */
                                 how,       /* gloves or dragon armor or Null (resist timeout) */
                                 voluntary) /* True: taking protective armor off on purpose */
 {
@@ -1259,8 +1327,21 @@ export function wielding_corpse(obj,       /* uwep, potentially a wielded cockat
     if (obj !== g.uwep && (obj !== g.uswapwep || !g.u.twoweap))
         return;
 
-    if (touch_petrifies(mons[obj.corpsenm]) && !Stone_resistance())
-        throw new Error('wielding_corpse(): petrification (instapetrify()) not ported yet');
+    if (touch_petrifies(mons[obj.corpsenm]) && !Stone_resistance()) {
+        await You(`${(how && is_gloves(how)) ? "now wield" : "are wielding"} ${
+            corpse_xname(obj, null, CXN_ARTICLE)} in your bare ${makeplural(body_part(HAND))}.`);
+        /* "removing" ought to be "taking off" but that makes the
+           tombstone text more likely to be truncated */
+        const hbuf = how ? `${voluntary ? "removing" : "losing"} ${
+            is_gloves(how) ? gloves_simple_name(how)
+                : simpleonames(how).replace("set of ", "")}`
+            : "resistance timing out";
+        await instapetrify(`${hbuf} while wielding ${killer_xname(obj)}`);
+        /* life-saved or got poly'd into a stone golem; can't continue
+           wielding cockatrice corpse unless have now become resistant */
+        if (!Stone_resistance())
+            await remove_worn_item(obj, false);
+    }
 }
 
 // C ref: do_wear.c Ring_off()
@@ -1522,7 +1603,16 @@ async function accessory_or_armor_on(obj) {
         const qstart_level = g.dungeon_topology?.d_qstart_level;
         if (obj.otyp === O.HELM_OF_OPPOSITE_ALIGNMENT
             && qstart_level && qstart_level.dnum === u.uz.dnum) /* in quest */
-            throw new Error('accessory_or_armor_on(): helm of opposite alignment in the quest not ported yet');
+{
+            if (u.ualignbase[A_CURRENT] === u.ualignbase[A_ORIGINAL])
+                await You("narrowly avoid losing all chance at your goal.");
+            else /* converted */
+                await You("are suddenly overcome with shame and change your mind.");
+            u.ublessed = 0; /* lose your god's protection */
+            await makeknown(obj.otyp);
+            g.disp_botl = true; /* for AC after zeroing u.ublessed */
+            return ECMD_TIME;
+        }
     } else {
         /*
          * FIXME:
@@ -1817,8 +1907,21 @@ export async function Cloak_off() {
         await toggle_displacement(otmp, oldprop, false);
         break;
     case O.MUMMY_WRAPPING:
+        if (Invis_rg() && !Blind()) {
+            newsym(game.u.ux, game.u.uy);
+            await You(`can ${See_invisible() ? "see through yourself"
+                                             : "no longer see yourself"}.`);
+        }
+        break;
     case O.CLOAK_OF_INVISIBILITY:
-        throw new Error('Cloak_off(): invisibility cloaks not ported yet');
+        if (!oldprop && !HInvis_rg() && !Blind()) {
+            makeknown(O.CLOAK_OF_INVISIBILITY);
+            newsym(game.u.ux, game.u.uy);
+            await pline(`Suddenly you can ${
+                See_invisible() ? "no longer see through yourself"
+                                : "see yourself"}.`);
+        }
+        break;
     /* Alchemy smock gives poison _and_ acid resistance */
     case O.ALCHEMY_SMOCK:
         uprop(ACID_RES).extrinsic &= ~W_ARMC;
@@ -1859,14 +1962,15 @@ export async function Helmet_off() {
     case O.HELM_OF_CAUTION:
         /* need to update ability before calling see_monsters() */
         setworn(null, W_ARMH);
-        see_monsters();
+        await see_monsters();
         return 0;
     case O.HELM_OF_BRILLIANCE:
         if (!tk.cancelled_don)
             adj_abon(g.uarmh, -g.uarmh.spe);
         break;
     case O.HELM_OF_OPPOSITE_ALIGNMENT:
-        throw new Error('Helmet_off(): uchangealign() not ported yet');
+        await uchangealign(g.u.ualignbase[A_CURRENT], A_CG_HELM_OFF);
+        break;
     default:
         impossible(`Helmet_off(): unknown type of helmet (${g.uarmh.otyp})`);
     }
@@ -1917,11 +2021,11 @@ export async function Gloves_off() {
 
     /* prevent wielding cockatrice when not wearing gloves */
     if (g.uwep && g.uwep.otyp === O.CORPSE)
-        wielding_corpse(g.uwep, gloves, on_purpose);
+        await wielding_corpse(g.uwep, gloves, on_purpose);
     /* KMH -- ...or your secondary weapon when you're wielding it
        [This case can't actually happen; see C] */
     if (g.u.twoweap && g.uswapwep && g.uswapwep.otyp === O.CORPSE)
-        wielding_corpse(g.uswapwep, gloves, on_purpose);
+        await wielding_corpse(g.uswapwep, gloves, on_purpose);
 
     /* condtests[bl_bareh].enabled: the bareh status condition isn't
        ported (off by default) */
@@ -2077,7 +2181,7 @@ async function dragon_armor_handling(otmp,   /* armor being put on or taken off 
         } else {
             uprop(INFRAVISION).extrinsic &= ~W_ARM;
         }
-        see_monsters();
+        await see_monsters();
         break;
     case O.GOLD_DRAGON_SCALES:
     case O.GOLD_DRAGON_SCALE_MAIL:
@@ -2102,8 +2206,8 @@ async function dragon_armor_handling(otmp,   /* armor being put on or taken off 
 
             /* prevent wielding cockatrice after losing stoning resistance
                when not wearing gloves; the uswapwep case is always a no-op */
-            wielding_corpse(g.uwep, otmp, on_purpose);
-            wielding_corpse(g.uswapwep, otmp, on_purpose);
+            await wielding_corpse(g.uwep, otmp, on_purpose);
+            await wielding_corpse(g.uswapwep, otmp, on_purpose);
         }
         break;
     case O.WHITE_DRAGON_SCALES:
@@ -2454,7 +2558,7 @@ export async function cursed(otmp) {
             /* for weapon, we'll only get here via 'A )' */
             && (g.uarmg ? (otmp === g.uwep)
                         : ((otmp.owornmask & (W_WEP | W_RING)) !== 0)))
-            throw new Error('cursed(): slippery fingers message not ported yet');
+            await pline(`Despite your slippery ${fingers_or_gloves(true)}, you can't.`);
         else
             await You(`can't.  ${use_plural ? "They are" : "It is"} cursed.`);
         otmp.bknown = 1; /* set_bknown(otmp, 1) */
@@ -2677,12 +2781,14 @@ async function select_off(otmp) {
 
 // C ref: do_wear.c better_not_take_that_off()
 async function better_not_take_that_off(otmp) {
-    void otmp;
     /* carrying_stoning_corpse() */
-    for (let o = game.invent; o; o = o.nobj)
-        if (o.otyp === O.CORPSE
-            && (o.corpsenm === PM_COCKATRICE || o.corpsenm === PM_CHICKATRICE))
-            throw new Error('better_not_take_that_off(): carrying a stoning corpse not ported yet');
+    let corpse = game.invent;
+    while (corpse && !(corpse.otyp === O.CORPSE && touch_petrifies(mons[corpse.corpsenm])))
+        corpse = corpse.nobj;
+
+    if (corpse && !u_safe_from_fatal_corpse(corpse, st_corpse | st_petrifies))
+        return await paranoid_ynq(true, `Take off your ${gloves_simple_name(otmp)
+            } despite carrying a dead ${obj_pmname(corpse)}?`, false) !== 'y';
     return false;
 }
 
@@ -2698,37 +2804,43 @@ export function reset_remarm() {
 /* used by #dip, #grease, and getobj() callbacks for 'T' and 'R';
    some criteria are different than select_off()'s */
 export function inaccessible_equipment(obj,
-                                      verb, /* "dip" or "grease", or null to avoid messages */
-                                      only_if_known_cursed) /* ignore covering unless it is known to
-                                                             * be cursed */ {
+                                       only_if_known_cursed) /* ignore covering unless it is known to
+                                                              * be cursed */ {
     const g = game;
-    const anycovering = !only_if_known_cursed; /* more comprehensible... */
-    const BLOCKSACCESS = x => (anycovering || (x.cursed && x.bknown));
+    const blocks = x => !!x && (!only_if_known_cursed
+                                || (x.cursed && x.bknown));
 
     if (!obj || !obj.owornmask)
         return false; /* not inaccessible */
 
-    /* check for suit covered by cloak */
-    if (obj === g.uarm && g.uarmc && BLOCKSACCESS(g.uarmc)) {
-        if (verb)
-            throw new Error('inaccessible_equipment(): need-to-take-off message not ported yet');
-        return true;
-    }
-    /* check for shirt covered by suit and/or cloak */
-    if (obj === g.uarmu
-        && ((g.uarm && BLOCKSACCESS(g.uarm)) || (g.uarmc && BLOCKSACCESS(g.uarmc)))) {
-        if (verb)
-            throw new Error('inaccessible_equipment(): need-to-take-off message not ported yet');
-        return true;
-    }
-    /* check for ring covered by gloves */
-    if ((obj === g.uleft || obj === g.uright) && g.uarmg && BLOCKSACCESS(g.uarmg)) {
-        if (verb)
-            throw new Error('inaccessible_equipment(): need-to-take-off message not ported yet');
-        return true;
-    }
-    /* item is not inaccessible */
-    return false;
+    return (obj === g.uarm && blocks(g.uarmc)) /* suit under cloak */
+        /* shirt covered by suit and/or cloak */
+        || (obj === g.uarmu && (blocks(g.uarm) || blocks(g.uarmc)))
+        /* ring covered by gloves */
+        || ((obj === g.uleft || obj === g.uright) && blocks(g.uarmg));
+}
+
+/* the form of inaccessible_equipment() with a verb ("dip" or "grease"):
+   also tells the hero what is in the way */
+export async function inaccessible_equipment_msg(obj, verb,
+                                                 only_if_known_cursed) {
+    const g = game, { uarm, uarmc } = g;
+    let covering;
+
+    if (!inaccessible_equipment(obj, only_if_known_cursed))
+        return false;
+    if (obj === uarm)
+        covering = yname(uarmc);
+    else if (obj !== g.uarmu)
+        covering = yname(g.uarmg);
+    else if (uarm && uarmc)
+        /* if same prefix, use yname and xname to get "your cloak and suit" */
+        covering = `${yname(uarmc)} and ${
+            shk_your(uarmc) === shk_your(uarm) ? xname(uarm) : yname(uarm)}`;
+    else
+        covering = yname(uarm || uarmc);
+    await You(`need to take off ${covering} to ${verb} ${yname(obj)}.`);
+    return true;
 }
 
 // C ref: do_wear.c remove_ok()
@@ -2835,6 +2947,7 @@ export async function glibr() {
         /* xfl++; */
         otmp.quan = savequan;
         setuwep(null);
+        await sting_done();
         game.cmdq = []; /* cmdq_clear(CQ_CANNED) */
         if (await canletgo(otmp, ""))
             await dropx(otmp);
@@ -3154,6 +3267,7 @@ async function do_takeoff() {
     if (doff.what === W_WEP_DW) {
         if (!(await cursed(g.uwep))) {
             setuwep(null);
+            await sting_done();
             if (was_twoweap)
                 await You("are no longer wielding either weapon.");
             else
@@ -3370,8 +3484,11 @@ async function menu_remarm(retry) {
                 add_valid_menu_class_dw(pick_list[i].item);
         }
     } else if (menu_style === MENU_COMBINATION_DW) {
-        /* i = ggetobj("take off", select_off, 0, TRUE, &ggofeedback); */
-        throw new Error('menu_remarm(): ggetobj() (menustyle:combination) not ported yet');
+        const ggofeedback = { flags: 0 };
+        const i = await ggetobj_dw("take off", select_off, 0, true, ggofeedback);
+        if (ggofeedback.flags & ALL_FINISHED)
+            return 0;
+        all_worn_categories = (i === -2);
     }
     if (menu_class_present_dw('u'.charCodeAt(0))
         || menu_class_present_dw('B'.charCodeAt(0))

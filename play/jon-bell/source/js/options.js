@@ -1,4 +1,3 @@
-const CLR_MAX = 16;
 export { store_status_hilite };
 const perminv_modes = [
     ['none', 'off', 'no permanent inventory window'],
@@ -380,6 +379,7 @@ export function hilite_status_config_error(op) {
                 const nrm = x => x.replace(/[ \-_]/g, '');
                 if (attrnames.some(a => a.name && nrm(a.name) === nrm(sf))) continue;
                 const color = match_str2clr(sf, true);
+                const CLR_MAX = 16;
                 const unknownColor = color >= CLR_MAX;
                 if (unknownColor || coloridx !== -1) {
                     const errors = unknownColor ? ["Unknown color '%s'", sf.slice(0, 60), "bad color '%s'", `${color} ${coloridx}`]

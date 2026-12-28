@@ -1208,7 +1208,8 @@ export async function study_book_learn(spellbook) {
                  * (the y_n default is 'n': ESC/space/return decline). */
                 if (g.urole?.mnum === PM_WIZARD && read_ability < 20 && !confused) {
                     const qbuf = `This spellbook is ${read_ability < 12 ? 'very ' : ''}difficult to comprehend.  Continue?`;
-                    const CQ_CANNED = 0, CQ_REPEAT = 1, CMDQ_USER_INPUT = 3, queued = g.gc?.command_queue?.[g.gi?.in_doagain ? CQ_REPEAT : CQ_CANNED];
+                    const CQ_CANNED = 0, CQ_REPEAT = 1, CMDQ_USER_INPUT = 3;
+                    const queued = g.gc?.command_queue?.[g.gi?.in_doagain ? CQ_REPEAT : CQ_CANNED];
                     const ans = await yn_function(qbuf, 'yn', 'n', true);
                     if (ans !== 'y') {
                         /* tty_yn_function leaves the prompt painted; the menu

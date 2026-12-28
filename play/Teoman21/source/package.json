@@ -26,8 +26,8 @@
       "c/livesnap-tables.h",
       "c/livesnap.c",
       "c/livesnap.h",
+      "c/patches",
       "js",
-      "vendor/nethack",
       "wasm2js"
     ]
   }

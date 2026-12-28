@@ -114,8 +114,9 @@ export function buildMapApi() {
         return true;
     };
     map.canSee = async function canSee(x, y) {
+        const VISION_RECALC_FULL = 0;
         requireMapSquareOrThrowTypeError(x, y);
-        if (game.vision_full_recalc) await vision_recalc(0);
+        if (game.vision_full_recalc) await vision_recalc(VISION_RECALC_FULL);
         return !!cansee(x, y);
     };
     map.reflect = async function reflect(sourceX, sourceY, targetX, targetY) {

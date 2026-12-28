@@ -1,16 +1,20 @@
 // display.js — Map rendering and terminal output.
 // C ref: display.c — newsym, show_glyph, docrt, cls, flush_screen.
 
+import { is_ice } from './dig.js';
+import { Sting_effects } from './artifact.js';
 import { game } from './gstate.js';
 import { wseg_mon_at, worm_known, see_wsegs } from './worm.js';
 import { money_cnt } from './u_init.js';
 import { cansee, couldsee, vision_recalc } from './vision.js';
 import { tty_putstr, tty_display_nhwindow } from './wintty.js';
-import { rank, condtests, describe_level, extra_status } from './botl.js';
-import { near_capacity } from './hack.js';
+import { regex_match } from './posixregex.js';
+import { MSGTYP_NORMAL, MSGTYP_NOREP, MSGTYP_NOSHOW, MSGTYP_STOP, u_at, IN_SIGHT, COULD_SEE } from './const.js';
+import { rank, cond_enabled, describe_level, extra_status } from './botl.js';
+import { near_capacity, is_pool_or_lava } from './hack.js';
 import { NOT_HUNGRY, UNENCUMBERED, SICK, SICK_VOMITABLE, SICK_NONVOMITABLE, TT_LAVA,
          TT_BURIEDBALL, CONFUSION, DEAF, FLYING, HALLUC_RES, LEVITATION, SLIMED,
-         STONED, STRANGLED, STUNNED, GLIB } from './const.js';
+         STONED, STRANGLED, STUNNED, GLIB, WOUNDED_LEGS } from './const.js';
 import { ACURR } from './attrib.js';
 import { mapxy_valid } from './getpos.js';
 import {
@@ -32,7 +36,7 @@ import { SYM_OFF_P, SYM_OFF_O, SYM_OFF_M, SYM_OFF_X } from './symbols.js';
 import { visible_region_at, show_region } from './region.js';
 import { In_hell } from './dungeon.js';
 import { rn2_on_display_rng } from './rng.js';
-import { sgn } from './hacklib.js';
+import { sgn, distu } from './hacklib.js';
 import { BACKTRACK, xdir, ydir, GPCOORDS_NONE, GPCOORDS_COMFULL } from './const.js';
 import { coord_desc } from './pager.js';
 import {
@@ -192,6 +196,9 @@ export function cmap_to_glyph(sym) {
         break;
     case 78: /* S_digbeam */
         tg = { ch: '*', color: CLR_WHITE, dec: false };
+        break;
+    case 87: /* S_goodpos (HI_ZAP) */
+        tg = { ch: '$', color: CLR_BRIGHT_BLUE, dec: false };
         break;
     case 79: /* S_flashbeam */
         tg = { ch: '!', color: CLR_WHITE, dec: false };
@@ -832,7 +839,7 @@ function terrain_glyph_dec(loc, x, y) {
             /* impossible("Strange db-under: %d", ...) */
             return S_room; /* something is better than nothing */
         }
-    case DRAWBRIDGE_DOWN: return { ch: '~', color: CLR_BROWN, dec: true, asc: '#',
+    case DRAWBRIDGE_DOWN: return { ch: '~', color: CLR_BROWN, dec: true, asc: '.',
                                    cmapidx: loc.horizontal ? 43 : 42 };
     default:        return S_room;
     }
@@ -1074,7 +1081,7 @@ function tty_glyph_inverse(loc) {
         return loc.disp_attr;
     if (((loc.disp_objpile && game.iflags?.hilite_pile)
          || loc.disp_gid?.form === 'detected' /* MG_DETECT */
-         || glyph_bw_engr(loc))
+         || glyph_bw_engr(loc) || glyph_bw_terrain(loc))
         && game.iflags?.wc_inverse !== false)
         return ATR_INVERSE;
     return 0;
@@ -1087,6 +1094,19 @@ function tty_glyph_inverse(loc) {
 // is '`'.
 function glyph_bw_engr(loc) {
     return loc.disp_kind === 'engr' && loc.disp_ch === '#';
+}
+
+// C ref: display.c map_glyphinfo() -- MG_BW_LAVA, MG_BW_ICE, MG_BW_SINK:
+// without color, tell lava from water, ice from floor and a sink from a
+// fountain when they use the same symbol
+function glyph_bw_terrain(loc) {
+    if (game.iflags?.wc_color !== false || loc.disp_kind !== 'cmap')
+        return false;
+    const cmap = loc.disp_gid?.cmapidx, sym = loc.disp_ch;
+    return cmap === 40 /* S_lava */ || cmap === 41 /* S_lavawall */
+        ? sym === '}' || sym === '`'
+        : cmap === 39 /* S_ice */ ? sym === '.' || sym === '~'
+        : cmap === 36 /* S_sink */ && sym === '{';
 }
 
 /* the glyph range of a remembered glyph (lev->glyph): map_object(),
@@ -1183,6 +1203,8 @@ export function glyph_at(x, y) {
 // C compares glyph numbers; glyph_at() builds a new object each time.  A blank
 // without an identity is the unexplored glyph.
 export function same_glyph(a, b) {
+    if (!a || !b)       /* a square never seen has none */
+        return a === b;
     const blank = g => g.ch === ' ' && g.cmapidx === undefined;
     return a.kind === b.kind && a.ch === b.ch && a.color === b.color
         && (blank(a) ? blank(b) : same_gid(a, b));
@@ -1255,9 +1277,8 @@ export function MATCH_WARN_OF_MON(mon) {
 // C ref: display.h _sensemon()
 export function sensemon(mon) {
     const u = game.u;
-    if (u.uinwater)
-        throw new Error('sensemon(): Underwater not ported yet');
     return (!u.uswallow || mon === u.ustuck)
+           && (!u.uinwater || (distu(mon.mx, mon.my) <= 2 && is_pool(mon.mx, mon.my)))
            && (Detect_monsters() || tp_sensemon(mon)
                || MATCH_WARN_OF_MON(mon));
 }
@@ -1611,7 +1632,7 @@ export function map_object(obj, show) {
         const dx = x - u.ux, dy = y - u.uy;
 
         if (dx * dx + dy * dy <= neardist) {
-            observe_object(obj, Hallucination());
+            observe_object(obj);
             glyph = obj_to_glyph(obj, newsym_rn2);
         }
     }
@@ -1675,7 +1696,7 @@ export function see_nearby_objects() {
                 || (ix - u.ux) ** 2 + (iy - u.uy) ** 2 > neardist) /* distu() */
                 continue;
 
-            observe_object(obj, Hallucination());
+            observe_object(obj);
             /* operate on remembered glyph rather than current one */
             if (game.level.at(ix, iy).remembered_glyph?.generic)
                 newsym_force(ix, iy);
@@ -1787,9 +1808,9 @@ export function magic_map_background(x, y, show) {
     }
     if (game.level.flags?.hero_memory
         /* glyph_is_unexplored(lev->glyph) || glyph_is_cmap(lev->glyph);
-           engraving glyphs (S_engroom, S_engrcorr) are cmap glyphs in C */
-        && (glyph_kind(lev.remembered_glyph) === 'cmap'
-            || glyph_kind(lev.remembered_glyph) === 'engr'))
+           engraving (S_engroom, S_engrcorr) and trap glyphs are cmap
+           glyphs in C */
+        && ['cmap', 'engr', 'trap'].includes(glyph_kind(lev.remembered_glyph)))
         lev.remembered_glyph = glyph;
     if (show)
         show_glyph(x, y, glyph);
@@ -1884,6 +1905,20 @@ export async function flash_glyph_at(x, y, tg, rpt) {
         await flush_screen(1);
         await nh_delay_output();
     }
+}
+
+// C ref: display.c flash_mon()
+/* sometimes a monster can't be seen; briefly show where it is anyway */
+export async function flash_mon(mtmp) {
+    const mx = mtmp.mx, my = mtmp.my, saveviz = game.viz_array[my][mx];
+    let count = couldsee(mx, my) ? 8 : 4;
+
+    if (!game.flags.sparkle)
+        count /= 2;
+    game.viz_array[my][mx] |= (IN_SIGHT | COULD_SEE);
+    await flash_glyph_at(mx, my, mon_to_glyph(mtmp, rn2_on_display_rng), count);
+    game.viz_array[my][mx] = saveviz;
+    newsym(mx, my);
 }
 
 /* a glyph_at() glyph in the remembered-glyph form (lev->glyph = glyph) */
@@ -2257,6 +2292,13 @@ export function newsym_native(x, y) {
             display_self();
         return;
     }
+    if (game.u?.uinwater && !Is_waterlevel(game.u.uz)) { /* Underwater */
+        /* when underwater, don't do anything unless <x,y> is an
+           adjacent water or lava or ice position */
+        if (!(is_pool_or_lava(x, y) || is_ice(x, y))
+            || Math.max(Math.abs(x - game.u.ux), Math.abs(y - game.u.uy)) > 1)
+            return;
+    }
 
     /* C ref: display.c newsym(): when the spot can be seen, remember its
        lit condition (not templit, so that temporarily lit spots re-darken
@@ -2441,8 +2483,9 @@ export function feel_location(x, y) {
 
     /* The hero can't feel non pool locations while under water
        except for lava and ice. */
-    if (u.uinwater)
-        throw new Error('feel_location(): Underwater not ported yet');
+    if (u.uinwater && !Is_waterlevel(u.uz)
+        && !is_pool_or_lava(x, y) && !is_ice(x, y))
+        return;
 
     /* Set the seen vector as if the hero had seen it.
        It doesn't matter if the hero is levitating or not. */
@@ -2700,7 +2743,7 @@ export async function docrt_flags(refresh_flags) {
     } else if (u.uswallow) {
         await swallowed(1);
     } else if (u.uinwater && !Is_waterlevel(u.uz)) { /* Underwater */
-        throw new Error('docrt_flags(): under_water() not ported yet');
+        await under_water(1);
     } else if (u.uburied) { /* [not implemented] */
         throw new Error('docrt_flags(): under_ground() not ported yet');
     } else {
@@ -2733,7 +2776,7 @@ export async function docrt_flags(refresh_flags) {
         vision_recalc(0);
 
         /* overlay with monsters */
-        see_monsters();
+        await see_monsters();
     }
 
     /* post_map: */
@@ -2781,7 +2824,15 @@ export function see_monsters() {
      * Make Sting glow blue or stop glowing if required.
      */
     if (new_warn_obj_cnt !== (game.warn_obj_cnt || 0))
-        throw new Error('see_monsters(): Sting_effects() not ported yet');
+{
+        /* C calls Sting_effects(), then sets warn_obj_cnt and redraws the
+           hero; the caller waits for its message */
+        return Sting_effects(new_warn_obj_cnt).then(() => {
+            game.warn_obj_cnt = new_warn_obj_cnt;
+            if (!u.usteed)
+                newsym(u.ux, u.uy);
+        });
+    }
 
     /* when mounted, hero's location gets caught by monster loop */
     if (!u.usteed)
@@ -3197,6 +3248,7 @@ const STAT_CONDITIONS = [
     [20, ["Trap", "Trp", "Tr"]], [20, ["Out", "Out", "KO"]],
     [20, ["WLegs", "Leg", "Lg"]], [20, ["UHold", "UHld", "UHd"]],
 ];
+export function condition_ranking(idx) { return STAT_CONDITIONS[idx][0]; }
 const bl_bareh = 0, bl_blind = 1, bl_busy = 2, bl_conf = 3, bl_deaf = 4,
     bl_elf_iron = 5, bl_fly = 6, bl_foodpois = 7, bl_glowhands = 8,
     bl_grab = 9, bl_hallu = 10, bl_held = 11, bl_icy = 12, bl_inlava = 13,
@@ -3223,7 +3275,7 @@ function status_conditions() {
     const P = p => u.uprops?.[p] || { intrinsic: 0, extrinsic: 0, blocked: 0 };
     const has = p => !!((P(p).intrinsic || P(p).extrinsic) && !P(p).blocked);
     const test = new Array(STAT_CONDITIONS.length).fill(false);
-    const enabled = i => !!condtests[i]?.enabled;
+    const enabled = i => cond_enabled(i);
 
     if (P(SICK).intrinsic || P(SICK).extrinsic) {
         if (enabled(bl_foodpois)) test[bl_foodpois] = (u.usick_type & SICK_VOMITABLE) !== 0;
@@ -3265,11 +3317,20 @@ function status_conditions() {
     if (enabled(bl_icy)) test[bl_icy] = (g.level.at(u.ux, u.uy).typ === ICE);
     if (enabled(bl_slippery)) test[bl_slippery] = !!P(GLIB).intrinsic;
     if (enabled(bl_woundedl))
-        throw new Error('status_conditions(): Wounded_legs condition not ported yet');
-    /* multi < 0: unconsc/parlyz/sleeping/busy are all opt_in and off */
-    if (g.multi < 0 && (enabled(bl_unconsc) || enabled(bl_parlyz)
-                        || enabled(bl_sleeping) || enabled(bl_busy)))
-        throw new Error('status_conditions(): unconscious/paralyzed conditions not ported yet');
+        test[bl_woundedl] = !!(P(WOUNDED_LEGS).intrinsic || P(WOUNDED_LEGS).extrinsic);
+    if (g.multi < 0) {
+        const msg = g.nomovemsg || "", why = g.multi_reason || "";
+
+        if (enabled(bl_unconsc) && !u.usleep
+            && /^You (awake|regain con|are consci)/.test(msg))
+            test[bl_unconsc] = true;
+        else if (enabled(bl_parlyz) && /^(paralyzed|frozen)/.test(why))
+            test[bl_parlyz] = true;
+        else if (enabled(bl_sleeping) && u.usleep)
+            test[bl_sleeping] = true;
+        else if (enabled(bl_busy))
+            test[bl_busy] = true;
+    }
 
     /* the set conditions (tty_condition_bits), in cond_idx order */
     const out = [];
@@ -3310,7 +3371,7 @@ export function serialize_terminal_grid(display) {
 // The map window (rows 1-21) and the status window (rows 22-23) are
 // redrawn from the glyph buffer; row 0 and whatever rows a multi-line
 // message is using belong to the tty message window (wintty.js topl).
-function _buildScreenOutput(cursor_on_u, printed = null) {
+function _buildScreenOutput(cursor_on_u, printed) {
     const display = game?.nhDisplay;
     if (display?.grid) {
         const msgw = game.tty_wins?.[game.WIN_MESSAGE];
@@ -3319,7 +3380,7 @@ function _buildScreenOutput(cursor_on_u, printed = null) {
            (gnew); repainting every map row shows the same thing except
            while a menu or text window is up over the map (e.g. its
            getlin "Search for:" prompt), which tty leaves in place */
-        const overlay = !!printed && (game.tty_wins || []).some(w =>
+        const overlay = (game.tty_wins || []).some(w =>
             w && w.active && (w.type === NHW_MENU_D || w.type === NHW_TEXT_D));
         // Map — write characters to grid (DEC → Unicode for browser display)
         for (let y = 0; y < ROWNO; y++) {
@@ -3327,7 +3388,7 @@ function _buildScreenOutput(cursor_on_u, printed = null) {
             if (row < msgrows) continue;
             const shared = status_shares_row() && y === ROWNO - 1;
             for (let x = 1; x < COLNO; x++) {
-                if ((overlay || shared) && !printed?.has(y * COLNO + x))
+                if ((overlay || shared) && !printed[y * COLNO + x])
                     continue;
                 const loc = game.level?.at(x, y);
                 if (!loc?.disp_ch || (loc.disp_ch === ' ' && !tty_glyph_attr(loc))) {
@@ -3341,7 +3402,7 @@ function _buildScreenOutput(cursor_on_u, printed = null) {
                    keeps the color and attribute it was printed with (after
                    the color option is toggled, unchanged spots keep their
                    colors until the next redraw) */
-                if (printed && !printed.has(y * COLNO + x)
+                if (!printed[y * COLNO + x]
                     && display.grid[row]?.[x - 1]?.ch === ch)
                     continue;
                 display.setCell(x - 1, row, ch, tty_color(loc.disp_color), tty_glyph_attr(loc));
@@ -3384,7 +3445,7 @@ export async function flush_screen(cursor_on_u) {
     /* print_glyph() of each spot inside the changed-glyph bounding boxes
        that is gnew (or has a getpos frame color): the tty cursor is left
        just past the last one printed */
-    const printed = new Set();
+    const printed = new Uint8Array(ROWNO * COLNO); /* flags by y * COLNO + x */
     const last = await flush_gbuf(printed);
     if (last && !cursor_on_u) {
         const display = game?.nhDisplay;
@@ -3402,7 +3463,7 @@ export async function flush_screen(cursor_on_u) {
 // row's bounding box is printed if gnew, or if it gets a frame color
 // (getpos valid spots with bgcolors); gnew is cleared and the boxes reset
 // (reset_glyph_bbox()).  Returns the last spot printed, if any.
-async function flush_gbuf(printed = null) {
+async function flush_gbuf(printed) {
     const g = gbuf_bbox();
     let last = null;
     const st = game.getpos_state;
@@ -3417,7 +3478,7 @@ async function flush_gbuf(printed = null) {
                 loc.gnew = 0;
                 if (map_screen_row(y) >= 0)
                     last = { x, y };
-                printed?.add(y * COLNO + x);
+                printed[y * COLNO + x] = 1;
             }
         }
     }
@@ -3445,18 +3506,24 @@ export async function cls() {
 // C ref: display.c clear_glyph_buffer() -- the shown map glyphs (gbuf)
 // become the unexplored glyph (blank)
 function clear_glyph_buffer() {
-    if (!game.level?.at)
+    const first = game.level?.at?.(1, 0);
+    if (!first)
         return;
+    /* GLYPH_UNEXPLORED: glyph_at() reports it as 'unexplored' until
+       something else is shown there.  Every spot gets the same. */
+    show_glyph_cell(1, 0, ' ', NO_COLOR, false, 0, 'cmap', false, { unexplored: true });
     for (let x = 1; x < COLNO; x++)
-        for (let y = 0; y < ROWNO; y++)
-            if (game.level.at(x, y)) {
-                /* GLYPH_UNEXPLORED: glyph_at() reports it as 'unexplored'
-                   until something else is shown there */
-                show_glyph_cell(x, y, ' ', NO_COLOR, false, 0, 'cmap', false,
-                                { unexplored: true });
-                /* nul_gbuf.gnew: the unexplored glyph is a blank */
-                game.level.at(x, y).gnew = 0;
-            }
+        for (let y = 0; y < ROWNO; y++) {
+            const loc = game.level.at(x, y);
+            loc.disp_ch = first.disp_ch;
+            loc.disp_color = first.disp_color;
+            loc.disp_decgfx = first.disp_decgfx;
+            loc.disp_attr = first.disp_attr;
+            loc.disp_objpile = first.disp_objpile;
+            loc.disp_kind = first.disp_kind;
+            loc.disp_gid = first.disp_gid;
+            loc.gnew = 0; /* nul_gbuf.gnew: the unexplored glyph is a blank */
+        }
     const g = gbuf_bbox();
     for (let y = 0; y < ROWNO; y++) {
         g.gbuf_start[y] = 1;
@@ -3599,7 +3666,7 @@ export async function swallowed(first) {
         for (let y = game.swallow_lasty - 1; y <= game.swallow_lasty + 1; y++)
             for (let x = game.swallow_lastx - 1; x <= game.swallow_lastx + 1; x++)
                 if (isok(x, y))
-                    show_glyph_cell(x, y, ' ', NO_COLOR, false); /* GLYPH_UNEXPLORED */
+                    show_glyph_cell(x, y, ' ', NO_COLOR, false, 0, 'cmap', false, { unexplored: true });
     }
 
     const swallower = u.ustuck.data.pmidx; /* monsndx(u.ustuck->data) */
@@ -3663,7 +3730,8 @@ export function bot() {
 function render_status(timeonly) {
     const display = game?.nhDisplay;
     if (game.u && game.u.uhp !== -1) {
-        const before = game.status_shown !== false && !game.disp_botlx && game._status_lines?.[0];
+        const before = game._status_lines?.[0];
+        const redraw_all = game.status_shown === false || !!game.disp_botlx;
         const st1 = (timeonly && game._status_lines) ? game._status_lines[0]
                                                      : _statusLine1();
         game._status_lines = [st1, ..._statusLine2(timeonly && !!game._status_lines)];
@@ -3672,15 +3740,15 @@ function render_status(timeonly) {
             const shared = status_shares_row();
             put_status_lines(display, shared ? 1 : 0);
             if (shared)
-                put_changed_fields(display, before || null, game._status_lines[0]);
+                put_changed_fields(display, before, game._status_lines[0], redraw_all);
         }
     }
 }
 
 // C ref: wintty.c check_fields(), render_status() -- on the row it shares
 // with the map, the status prints only the fields that are new or have moved
-// (before is null after a clear) and leaves the map's characters elsewhere.
-function put_changed_fields(display, before, line) {
+// (all of them after a clear) and leaves the map's characters elsewhere.
+function put_changed_fields(display, before, line, redraw_all) {
     const plain = l => l.replace(/\x1b\[(\d+)C/g, (m, n) => ' '.repeat(+n));
     const fields = l => plain(l).split(/(?= (?:St|Dx|Co|In|Wi|Ch):)/);
     const row = display.rows - StatusRows();
@@ -3689,7 +3757,7 @@ function put_changed_fields(display, before, line) {
 
     fields(line).forEach((text, i) => {
         const moved = x !== oldx || text.length !== old[i]?.length;
-        if (moved || text !== old[i])
+        if (redraw_all || moved || text !== old[i])
             [...text].forEach((ch, c) => display.setCell(x + c, row, ch, NO_COLOR, 0));
         x += text.length;
         oldx += old[i]?.length ?? 0;
@@ -3818,6 +3886,9 @@ export async function pline(msg) {
     msg = a11y_msg_prefix(msg);
     if (msg === null)
         return;
+    const msgtyp = msgtype_type(msg);
+    if (hidden_by_msgtype(msg))
+        return;
     if (game.vision_full_recalc)
         vision_recalc(0);
     if (game.u?.ux)
@@ -3826,6 +3897,22 @@ export async function pline(msg) {
     /* this gets cleared after every pline message */
     if (game.iflags)
         game.iflags.last_msg = 0; /* PLNMSG_UNKNOWN */
+    if (msgtyp === MSGTYP_STOP)
+        await tty_display_nhwindow(game.WIN_MESSAGE, true); /* --more-- */
+}
+
+// C ref: options.c msgtype_type() -- game.plinemsg_types is the list of
+// { msgtype, pattern }, newest first
+function msgtype_type(msg) {
+    return game.plinemsg_types?.find(mt => regex_match(msg, mt.pattern))?.msgtype
+           ?? MSGTYP_NORMAL;
+}
+
+/* vpline()'s test for skipping a message */
+export function hidden_by_msgtype(msg) {
+    const msgtyp = msgtype_type(msg);
+    return msgtyp === MSGTYP_NOSHOW
+           || (msgtyp === MSGTYP_NOREP && msg === game.prevmsg);
 }
 
 // C ref: pline.c pline_dir()
@@ -3899,10 +3986,11 @@ export async function urgent_pline(msg) {
 }
 
 // C ref: pline.c Norep() -- pline() with PLINE_NOREPEAT: msgtype_type()
-// gives MSGTYP_NOREP (no MSGTYPE patterns are set), and vpline() skips a
-// line that is the same as gp.prevmsg
+// gives MSGTYP_NOREP when no pattern matches, and vpline() skips a line
+// that is the same as gp.prevmsg
 export async function Norep(line) {
-    if (line === game.prevmsg)
+    if (line === game.prevmsg
+        && !game.plinemsg_types?.some(mt => regex_match(line, mt.pattern)))
         return;
     await pline(line);
 }
@@ -3958,4 +4046,46 @@ export async function You_see(line) {
 // form (lev->glyph)
 export function waterlevel_glyph(typ) {
     return rememb_glyph(terrain_glyph({ typ, flags: 0 }, 0, 0));
+}
+
+// C ref: display.c under_water()
+/* Mode values:
+ *      0       normal redraw
+ *      1       full redraw, starting from a clear screen
+ *      2       delayed full redraw (the next call does it)
+ */
+export async function under_water(mode) {
+    const u = game.u;
+    const unexplored = (x, y) => {
+        if (isok(x, y))
+            show_glyph_cell(x, y, ' ', NO_COLOR, false, 0, 'cmap', false, { unexplored: true });
+    };
+
+    /* swallowing has a higher precedence than under water */
+    if (Is_waterlevel(u.uz) || u.uswallow)
+        return;
+
+    if (mode === 1 || game.under_water_delayed) { /* full update */
+        await cls();
+        game.under_water_delayed = false;
+    } else if (mode === 2) { /* delayed full update */
+        game.under_water_delayed = true;
+        return;
+    } else { /* limited update */
+        const [lastx, lasty] = game.under_water_last || [0, 0];
+
+        for (let y = lasty - 1; y <= lasty + 1; y++)
+            for (let x = lastx - 1; x <= lastx + 1; x++)
+                unexplored(x, y);
+    }
+
+    for (let x = u.ux - 1; x <= u.ux + 1; x++)
+        for (let y = u.uy - 1; y <= u.uy + 1; y++)
+            if (isok(x, y) && (is_pool_or_lava(x, y) || is_ice(x, y))) {
+                if (Blind() && !u_at(x, y))
+                    unexplored(x, y);
+                else
+                    newsym(x, y);
+            }
+    game.under_water_last = [u.ux, u.uy];
 }
