@@ -1334,11 +1334,14 @@ export const MON_BUBBLEMOVE = 0x10;
 export const MON_ENDGAME_FREE = 0x20;
 export const MON_ENDGAME_MIGR = 0x40;
 export const MON_OBLITERATE = 0x80;
-export const MON_STILL_ARRIVING = 0x100;
-export const MON_PARKED = 0x200;
+export const MON_STILL_ARRIVING = 256;
+export const MON_PARKED = 512;
 export const TERRAIN_FALLOUT_MASK = 0x70000000;
-export const MON_OFF_MAP_BITS = MON_OFFMAP | MON_DETACH | MON_LIMBO | MON_MIGRATING
-    | MON_ENDGAME_FREE | MON_ENDGAME_MIGR | MON_BUBBLEMOVE | MON_PARKED;
+export const MON_OFF_MAP_BITS = (() => {
+    const MON_OFFMAP = 1, MON_DETACH = 2, MON_MIGRATING = 4, MON_LIMBO = 8, MON_BUBBLEMOVE = 16;
+    return MON_OFFMAP | MON_DETACH | MON_LIMBO | MON_MIGRATING
+        | MON_ENDGAME_FREE | MON_ENDGAME_MIGR | MON_BUBBLEMOVE | MON_PARKED;
+})();
 export const mon_offmap = (mon) => (mon.mstate & MON_OFF_MAP_BITS) !== 0;
 // Monster chain walks can still encounter dead or displaced monsters.
 // Test the native integer HP first, before consulting the placement bits.
@@ -1347,6 +1350,8 @@ export const PARKEDMONSTER = (mon) => !!mon.isgd && mon.mx === 0;
 // hack.h enum mon_terrain_effects: set on mon.mstate, beyond the MON_ range
 export const nonflyer_vs_liquid = 0x10000000;
 export const candrown_vs_liquid = 0x20000000;
+export const CXN_ADDGNDR = 32;
+export const SUBROOM_BASE = 41; // leave space for the main-room sentinel
 export const M_AP_TYPMASK = 0x7;
 export const M_AP_F_DKNOWN = 0x8;
 export const MAX_NUM_WORMS = 32;
@@ -1537,7 +1542,6 @@ export const CXN_NO_PFX = 2;
 export const CXN_PFX_THE = 4;
 export const CXN_ARTICLE = 8;
 export const CXN_NOCORPSE = 16;
-export const CXN_ADDGNDR = 32;
 export const SELL_NORMAL = (0);
 export const SELL_DELIBERATE = (1);
 export const SELL_DONTSELL = (2);
@@ -2067,7 +2071,6 @@ export const WM_C_INNER = 2;
 
 // Maximum values
 export const MAXNROFROOMS = 40;
-export const SUBROOM_BASE = MAXNROFROOMS + 1; // leave space for the main-room sentinel
 export const MAXDUNGEON = 16;
 export const MAXLEVEL = 32;
 // MAXOCLASSES: canonical home is objects.js; MAXMCLASSES: canonical home is symbols.js

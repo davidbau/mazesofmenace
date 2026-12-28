@@ -410,8 +410,9 @@ export async function wakeup_attack(mtmp, via_attack) {
      * so it must be sampled before the call, not after. */
     const was_peaceful = mtmp.mpeaceful;
     await wakeup(mtmp, via_attack, true);
-    const attackedPeacefulPriest = via_attack && was_peaceful && mtmp.ispriest;
-    if (attackedPeacefulPriest && in_rooms(mtmp.mx, mtmp.my, TEMPLE).length)
+    const TEMPLE = 10, attackedPeacefulPriest = via_attack && was_peaceful && mtmp.ispriest;
+    if (attackedPeacefulPriest
+        && in_rooms(mtmp.mx, mtmp.my, TEMPLE).length)
         await ghod_hitsu(mtmp);
 }
 

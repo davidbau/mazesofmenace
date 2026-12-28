@@ -16,11 +16,12 @@
       "startMs": null
     },
     "JadenZhou": {
-      "commit": "96ceafcb1a01ecd73f26e31d67e55da5bbe10070",
-      "sourceSha256": null,
-      "playable": true,
-      "checkedAt": "2026-12-08T12:27:46.722Z",
-      "startMs": null
+      "commit": "72183037a81d6fc4339109f2e40343e73066e4e6",
+      "sourceSha256": "e717c7a774cb2c2af3d323b95faa2cbca426df65a18c9030b4085b1c17cb7d09",
+      "playable": false,
+      "reason": "fs.readFileSync() was called in the browser.",
+      "startMs": null,
+      "checkedAt": "2026-12-28T13:07:13.399Z"
     },
     "NoahBPeterson": {
       "commit": "94b29674f1381dc3f6451366fd31f1c36e215fcf",
@@ -108,11 +109,11 @@
       "startMs": null
     },
     "lockwo": {
-      "commit": "a9453bdc985a44bf316fa518add3c93578822e59",
-      "sourceSha256": "83e9f6534c814f274f6463878cdeb98460517f4d71d7ab50deac6f52b922316e",
+      "commit": "1fba5ebdb117bc4dd7e0dea2d2118e194a84bfd7",
+      "sourceSha256": "be792c58b29919a8cd1813151f964de58deb47303ea14f4316889a938d340e33",
       "playable": true,
-      "startMs": 1443,
-      "checkedAt": "2026-12-25T12:53:35.356Z"
+      "startMs": 1458,
+      "checkedAt": "2026-12-28T13:08:29.313Z"
     },
     "richie3366": {
       "commit": "89829cd37e62cb44043a2a52db19821d65d1071a",
@@ -171,11 +172,11 @@
       "startMs": null
     },
     "jon-bell": {
-      "commit": "a4ba224994fe815928e17182a3469d193614430d",
-      "sourceSha256": "010391517778274edb422d1c4c378942f694c95cf2acbe6a0e36cd16c6a4c45a",
+      "commit": "f4b8a950d4a638caa01a6e6d926c650b2366a135",
+      "sourceSha256": "d264b8af606d2acf9fe882ac3f207fd31e106f10e65dbc27f8106e475d7aa50a",
       "playable": true,
-      "startMs": 32604,
-      "checkedAt": "2026-12-27T18:43:48.949Z"
+      "startMs": 26028,
+      "checkedAt": "2026-12-28T13:08:20.044Z"
     },
     "vtjeng": {
       "commit": "3819dd99829be96db2f9b2f79f45173eecdefb17",

@@ -1511,13 +1511,17 @@ export function record_achievement(achidx) {
         const otyp = achidx === ACH_SOKO_PRIZE
             ? prizes?.soko_prize_otyp : prizes?.mines_prize_otyp;
         const am = _ACHIEVE_MSG[achidx];
-        if (achidx === ACH_SOKO_PRIZE && ext.branch())
-            livelog_printf(am[0], `acquired the ${ext.types.objects[prizes?.soko_prize_mod]?.name ?? _objName_full(otyp)} of ${ext.branch_name()}`);
-        else
+        {
+            const ACH_SOKO_PRIZE = 11;
+            if (achidx === ACH_SOKO_PRIZE && ext.branch())
+                livelog_printf(am[0], `acquired the ${ext.types.objects[prizes?.soko_prize_mod]?.name ?? _objName_full(otyp)} of ${ext.branch_name()}`);
+            else
         livelog_printf(am[0], '%s %s', am[1], _objName_full(otyp));
+        }
         return;
     }
     const am = _ACHIEVE_MSG[absidx];
+    const ACH_SOKO = 21;
     livelog_printf(am[0], '%s', absidx === ACH_SOKO ? `entered ${ext.branch_name()}` : am[1]);
 }
 

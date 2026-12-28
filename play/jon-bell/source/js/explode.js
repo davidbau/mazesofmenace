@@ -875,7 +875,7 @@ export async function mon_explodes(mon, mattk) {
         s_suffix(monPmname((mon.mndx ?? mon.mnum) | 0, mon.female ? FEMALE : MALE))
         + ' explosion';
     if (shapeshifterFormPm !== NON_PM && is_shapeshifter_nc(mon.data)) {
-        const gender = mon.female ? FEMALE : MALE;
+        const MALE = 0, FEMALE = 1, gender = mon.female ? FEMALE : MALE;
         game.svk.killer.name = `explosion of ${an(monPmname((mon.mndx ?? mon.mnum) | 0, gender))} morphed into ${an(monPmname(shapeshifterFormPm, gender))}`;
     }
     game.svk.killer.format = KILLED_BY_AN;

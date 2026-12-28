@@ -29,18 +29,19 @@ export const requireMapSquareOrThrowTypeError = (x, y) => {
     assertTypeError(isMapPair([x, y]), `(${x}, ${y}) off map`);
     return game.level.at(x, y);
 };
-const STONE = 0, VWALL = 1, HWALL = 2, SDOOR = 14, POOL = 16, MOAT = 17, IRONBARS = 22, DOOR = 23, CORR = 24, ROOM = 25;
+const STONE = 0, VWALL = 1, HWALL = 2, DBWALL = 12, TREE = 13, SDOOR = 14, SCORR = 15, POOL = 16, MOAT = 17, WATER = 18, LAVAPOOL = 20, LAVAWALL = 21;
+const IRONBARS = 22, DOOR = 23, CORR = 24, ROOM = 25, STAIRS = 26, LADDER = 27, FOUNTAIN = 28, THRONE = 29, SINK = 30, ALTAR = 32, ICE = 33, AIR = 35, CLOUD = 36;
 export const isWater = typ => typ === POOL || typ === MOAT;
-const MAPCHR_BY_TYP = { [STONE]: ' ', [VWALL]: '|', [SDOOR]: 'S', [NH.SCORR]: 'H', [POOL]: 'P', [MOAT]: '}', [NH.TREE]: 'T',
-    [NH.LAVAPOOL]: 'L', [IRONBARS]: 'F', [DOOR]: '+', [CORR]: '#', [NH.FOUNTAIN]: '{', [ROOM]: '.', [NH.THRONE]: '\\',
-    [NH.SINK]: 'K', [NH.AIR]: 'A', [NH.CLOUD]: 'C', [NH.ICE]: 'I', [NH.WATER]: 'W', [NH.LAVAWALL]: 'Z' };
+const MAPCHR_BY_TYP = { [STONE]: ' ', [VWALL]: '|', [SDOOR]: 'S', [SCORR]: 'H', [POOL]: 'P', [MOAT]: '}', [TREE]: 'T',
+    [LAVAPOOL]: 'L', [IRONBARS]: 'F', [DOOR]: '+', [CORR]: '#', [FOUNTAIN]: '{', [ROOM]: '.', [THRONE]: '\\',
+    [SINK]: 'K', [AIR]: 'A', [CLOUD]: 'C', [ICE]: 'I', [WATER]: 'W', [LAVAWALL]: 'Z' };
 const UNSUPPORTED_MAPCHR = 'x';
-const mapchr = typ => MAPCHR_BY_TYP[typ] ?? (typ >= HWALL && typ <= NH.DBWALL ? '-' : UNSUPPORTED_MAPCHR);
+const mapchr = typ => MAPCHR_BY_TYP[typ] ?? (typ >= HWALL && typ <= DBWALL ? '-' : UNSUPPORTED_MAPCHR);
 const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8, D_TRAPPED = 16;
 const TERRAIN_FLAGS = {
     [DOOR]: { broken: D_BROKEN, isopen: D_ISOPEN, closed: D_CLOSED, locked: D_LOCKED, trapped: D_TRAPPED },
-    [NH.ALTAR]: { shrine: 8 }, [NH.THRONE]: { looted: 1 }, [NH.TREE]: { looted: 1, swarm: 2 },
-    [NH.FOUNTAIN]: { looted: 1, warned: 2 }, [NH.SINK]: { pudding: 1, dishwasher: 2, ring: 4 },
+    [ALTAR]: { shrine: 8 }, [THRONE]: { looted: 1 }, [TREE]: { looted: 1, swarm: 2 },
+    [FOUNTAIN]: { looted: 1, warned: 2 }, [SINK]: { pudding: 1, dishwasher: 2, ring: 4 },
 };
 const EDITABLE_TERRAIN = [STONE, ROOM, CORR, POOL, MOAT, VWALL, HWALL];
 const TERRAIN = { floor: ROOM, pool: POOL, moat: MOAT };
@@ -55,7 +56,7 @@ export function buildMapApi() {
         const loc = requireMapSquareOrThrowTypeError(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
         for (const [k, bit] of entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
         if (typ === DOOR) flags.nodoor = bits === D_NODOOR;
-        const stair = (typ === NH.STAIRS || typ === NH.LADDER) && Makemon.stairway_at(x, y);
+        const stair = (typ === STAIRS || typ === LADDER) && Makemon.stairway_at(x, y);
         if (stair) flags.up = !!stair.up;
         return {
             glyph: display_glyph_number(loc.remembered_glyph ?? { cls: 'unexplored' }, loc),
@@ -64,7 +65,8 @@ export function buildMapApi() {
             roomno: loc.roomno | 0, edge: !!loc.edge, candig: !!loc.candig, has_trap: !!t_at(x, y), flags,
         };
     };
-    map.isLit = (x, y) => !!requireMapSquareOrThrowTypeError(x, y).lit || !!(game.viz_array[y][x] & NH.TEMP_LIT);
+    const TEMP_LIT = 4;
+    map.isLit = (x, y) => !!requireMapSquareOrThrowTypeError(x, y).lit || !!(game.viz_array[y][x] & TEMP_LIT);
     map.setDescription = async function setDescription(x, y, text, color, glyph) {
         requireMapSquareOrThrowTypeError(x, y);
         assertTypeError(text !== null || (color == null && glyph == null), 'bad clear');
@@ -192,10 +194,10 @@ function checkKind(table, kind) {
     assertTypeError(typeof kind === 'string' && hasOwn(table, kind), `bad kind "${kind}"`);
     return table[kind];
 }
-const MAX_MAP_DESCRIPTION_LEN = 160;
+const MAX_MAP_DESCRIPTION_LEN = 160, SYM_PCHAR = 2;
 function checkDescription(text, color, glyph) {
     assertTypeError(typeof text === 'string' && text.length >= 1 && text.length <= MAX_MAP_DESCRIPTION_LEN && /^[^\0\r\n]+$/.test(text), 'bad text');
-    assertTypeError(glyph == null || (typeof glyph === 'string' && (/^[!-~]$/.test(glyph) || LOADSYMS.some(s => s.range === NH.SYM_PCHAR && s.name === glyph))), 'bad glyph');
+    assertTypeError(glyph == null || (typeof glyph === 'string' && (/^[!-~]$/.test(glyph) || LOADSYMS.some(s => s.range === SYM_PCHAR && s.name === glyph))), 'bad glyph');
     assertTypeError(color == null || (typeof color === 'string' && colornames.some(c => c.name === color)), 'bad color');
     return { text, ...(glyph != null && { glyph }), ...(color != null && { color }) };
 }
@@ -227,8 +229,9 @@ function beginRuntimeDesign(createCoder = true) {
         assign(game.level.flags, flags);
         runtimeCoder = game.gc.coder;
     }
-    assign(game.gx, { xstart: 0, xsize: NH.COLNO });
-    assign(game.gy, { ystart: 0, ysize: NH.ROWNO });
+    const COLNO = 80, ROWNO = 21;
+    assign(game.gx, { xstart: 0, xsize: COLNO });
+    assign(game.gy, { ystart: 0, ysize: ROWNO });
     return () => {
         if (createCoder) {
             game.splev_map = map;

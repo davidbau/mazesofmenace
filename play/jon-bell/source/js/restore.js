@@ -1,9 +1,10 @@
 function restoreHidingUnderObjects(monster) {
-    const canHideUnderObjects = ((monster.data?.mflags1 | 0) & M1_CONCEAL) !== 0;
+    const M1_CONCEAL = 128, canHideUnderObjects = ((monster.data?.mflags1 | 0) & M1_CONCEAL) !== 0;
     if (canHideUnderObjects && monster.mundetected)
         hideunder(monster);
 }
-import { NH, copyGraph, checkpoint_topline } from './play.js';
+import { copyGraph, checkpoint_topline } from './play.js';
+const TERRAIN_FALLOUT_MASK = 1879048192;
 import { clear_no_charge_outside_shop } from './mkobj.js';
 import * as Level from './mklev.js';
 import { regions_copy_snapshot } from './region.js';
@@ -332,7 +333,7 @@ export async function getlev(lev, restoreFloor = null) {
         if (mtmp.isshk) set_residency(mtmp, false);
     await find_lev_obj(g.fobj);
     for (let mtmp = g.fmon; mtmp; mtmp = mtmp.nmon) {
-        g.pending_terrain_effects |= mtmp.mstate & NH.TERRAIN_FALLOUT_MASK;
+        g.pending_terrain_effects |= mtmp.mstate & TERRAIN_FALLOUT_MASK;
         /* set some monst fields to sane values when coming from a bones file */
         if (ghostly)
             mtmp.movement = 0;
@@ -720,7 +721,7 @@ export { first_getlev_place_monsters as restmonchn_place_diagnostics };
 async function find_lev_obj(fobj) {
     const chain = [];
     game.level_status.shkready = 1;
-    for (let obj = fobj; obj; obj = obj.nobj) chain.push(obj);
+    for (let o = fobj; o; o = o.nobj) chain.push(o);
     for (let i = chain.length - 1; i >= 0; i--) {
         const obj = chain[i];
         if (obj.no_charge && !costly_spot(obj.ox, obj.oy))

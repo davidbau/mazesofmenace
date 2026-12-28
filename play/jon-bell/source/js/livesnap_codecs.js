@@ -15,6 +15,7 @@ import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { frameTextUtf8 } from './frame_utf8.js';
 import { game, listNodes, ext } from './runtime.js';
 import { ledger_no } from './dungeon.js';
+import { MATERIAL_NAMES } from './ext_types.js';
 
 export { registry };
 export const enums = registry.enums;
@@ -58,9 +59,12 @@ export function forEachCell(grid, startX, visit, afterRow) {
 // value when the game has none. An optional prefix prepends `${prefix}.` to non-empty paths.
 export function fieldsOf(shared, declarations, prefix = '', sharedDefault) {
     return Object.entries(declarations).map(([wire, spec]) => {
-        const [raw, codec, wireDefault = codec.wireDefault] = spec === true ? [wire, shared, sharedDefault]
-            : typeof spec === 'string' ? [spec, shared, sharedDefault]
-            : Array.isArray(spec) ? spec : [wire, spec];
+        let row;
+        if (spec === true) row = [wire, shared, sharedDefault];
+        else if (typeof spec === 'string') row = [spec, shared, sharedDefault];
+        else if (Array.isArray(spec)) row = spec;
+        else row = [wire, spec];
+        const [raw, codec, wireDefault = codec.wireDefault] = row;
         return [wire, prefix && raw ? `${prefix}.${raw}` : raw, codec, wireDefault];
     });
 }
@@ -147,8 +151,8 @@ export const orNull = (codec, none) => ({
 });
 export const optionalText = orNull(nativeText);
 /** `codec`, reading a field the port has not set yet as `initial`. */
-export const withDefault = (codec, initial) => ({ ...codec, enc: (value, ...rest) => codec.enc(value ?? initial, ...rest) });
-export const trueByDefault = withDefault(bool, true);
+export const ifUnset = (codec, initial) => ({ ...codec, enc: (value, ...rest) => codec.enc(value ?? initial, ...rest) });
+export const nativeTrue = ifUnset(bool, true);
 /** Keep the regular decoder, but substitute a wire value for unknown native codes. */
 export const withFallback = (codec, fallback) => ({ enc: value => codec.enc(value) ?? fallback, dec: codec.dec });
 // Autopickup keeps a null head for an empty list. Other fields keep an array.
@@ -167,7 +171,10 @@ export function record(declarations, make = null) {
 /** A [x, y] pair kept in two fields of the owner. */
 export const coord = (x = 'x', y = 'y') => ({
     enc: owner => [owner?.[x] | 0, owner?.[y] | 0],
-    dec: (wire, ctx, owner, target) => { target[x] = wire[0]; target[y] = wire[1]; },
+    dec: (wire, ctx, owner, target) => {
+        target[x] = wire[0];
+        target[y] = wire[1];
+    },
 });
 /** A {x, y} object of its own. */
 export const point = { enc: coord().enc, dec: wire => ({ x: wire[0], y: wire[1] }) };
@@ -178,9 +185,9 @@ export const highestPriorityFlag = (bits, fallback) => ({
 });
 /** One boolean in a shared mask. Decode accumulates bits over preceding
 * rows (or the shell's initial value). Some native bits mean the inverse. */
-export const maskBit = (bit, whenSet = true) => ({
-    enc: mask => !!(mask & bit) === whenSet,
-    dec: (wire, ctx, owner, mask) => mask | (!!wire === whenSet ? bit : 0),
+export const maskBit = (bit, bitSet = true) => ({
+    enc: mask => !!(mask & bit) === bitSet,
+    dec: (wire, ctx, owner, mask) => mask | (!!wire === bitSet ? bit : 0),
 });
 /** Named booleans packed into a mask. As with maskBit, keep bits from earlier rows. */
 export const bitFlags = pairs => ({
@@ -200,7 +207,11 @@ export const sliceToCountOnExport = (list, encodedCountField, item, { setCount =
 /** A field on the row owner mirrored at a second path rooted at the game. */
 export const dualSync = (ownerPath, gamePath, codec) => ({
     enc: (owner, ctx) => codec.enc(readPath(owner, ownerPath) || readPath(ctx.game, gamePath), ctx),
-    dec: (wire, ctx, owner) => { const value = codec.dec(wire, ctx); writePath(owner, ownerPath, value); writePath(ctx.game, gamePath, value); },
+    dec: (wire, ctx, owner) => {
+        const value = codec.dec(wire, ctx);
+        writePath(owner, ownerPath, value);
+        writePath(ctx.game, gamePath, value);
+    },
 });
 export const moduleVariable = (accessor, codec) => ({
     enc: (state, ctx) => codec.enc(accessor(), ctx),
@@ -215,7 +226,10 @@ export function choice(keys, values = keys.map((_, i) => i), initial = values[0]
     const toValue = new Map(keys.map((key, i) => [key, values[i]]));
     return {
         enc: value => toKey.get(cmp(value ?? initial)),
-        dec: wire => { if (!toValue.has(wire)) throw new Error(`livesnap: unknown enum value "${wire}"`); return toValue.get(wire); },
+        dec: wire => {
+            if (!toValue.has(wire)) throw new Error(`livesnap: unknown enum value "${wire}"`);
+            return toValue.get(wire);
+        },
         keys, toKey, toValue,
     };
 }
@@ -328,10 +342,55 @@ export const roomString = {
 // ── static wire vocabularies ─────────────────────────────────────────────
 function buildVocabulary() {
     return {
-        ...mapEntries([
-            'mapSymbol', 'terrain', 'skill', 'trap', 'roomType', 'material', 'color', 'role',
-            'monsterSpeed', 'handedness', 'lootSort', 'discoverySort', 'objectLossReason',
-        ], name => [name, registryChoice(name)]),
+        mapSymbol: registryChoice('mapSymbol'),
+        terrain: choice([
+            'stone', 'vertical wall', 'horizontal wall', 'top-left corner wall', 'top-right corner wall',
+            'bottom-left corner wall', 'bottom-right corner wall', 'cross wall', 'tee-up wall', 'tee-down wall',
+            'tee-left wall', 'tee-right wall', 'drawbridge wall', 'tree', 'secret door',
+            'secret corridor', 'pool', 'moat', 'water', 'drawbridge up',
+            'lava pool', 'lava wall', 'iron bars', 'door', 'corridor',
+            'room', 'stairs', 'ladder', 'fountain', 'throne',
+            'sink', 'grave', 'altar', 'ice', 'drawbridge down',
+            'air', 'cloud',
+        ]),
+        skill: choice([
+            'no skill', 'dagger', 'knife', 'axe', 'pick-axe',
+            'short sword', 'broadsword', 'long sword', 'two-handed sword', 'saber',
+            'club', 'mace', 'morning star', 'flail', 'hammer',
+            'quarterstaff', 'polearms', 'spear', 'trident', 'lance',
+            'bow', 'sling', 'crossbow', 'dart', 'shuriken',
+            'boomerang', 'whip', 'unicorn horn', 'attack spells', 'healing spells',
+            'divination spells', 'enchantment spells', 'clerical spells', 'escape spells', 'matter spells',
+            'bare handed combat', 'two weapon combat', 'riding',
+        ]),
+        trap: choice([
+            'none', 'arrow trap', 'dart trap', 'falling rock trap', 'squeaky board',
+            'bear trap', 'land mine', 'rolling boulder trap', 'sleeping gas trap', 'rust trap',
+            'fire trap', 'pit', 'spiked pit', 'hole', 'trap door',
+            'teleportation trap', 'level teleporter', 'magic portal', 'web', 'statue trap',
+            'magic trap', 'anti-magic field', 'polymorph trap', 'vibrating square', 'trapped door memory',
+            'trapped chest memory',
+        ]),
+        roomType: choice([
+            'ordinary room', 'themed room', 'court', 'swamp', 'vault',
+            'beehive', 'morgue', 'barracks', 'zoo', 'Delphi',
+            'temple', 'leprechaun hall', 'cockatrice nest', 'anthole', 'shop base',
+            'armor shop', 'scroll shop', 'potion shop', 'weapon shop', 'food shop',
+            'ring shop', 'wand shop', 'tool shop', 'book shop', 'health food shop',
+            'candle shop',
+        ]),
+        material: choice(MATERIAL_NAMES),
+        role: choice([
+            'archeologist', 'barbarian', 'caveman', 'healer', 'knight',
+            'monk', 'priest', 'rogue', 'ranger', 'samurai',
+            'tourist', 'valkyrie', 'wizard',
+        ]),
+        color: choice([
+            'black', 'red', 'green', 'brown',
+            'blue', 'magenta', 'cyan', 'gray',
+            'no color', 'orange', 'bright green', 'yellow',
+            'bright blue', 'bright magenta', 'bright cyan', 'white',
+        ]),
         objectAppearance: choicePairs([
             ["scroll appearance: FOOBIE BLETCH", 344], ["scroll appearance: TEMOV", 345], ["scroll appearance: GARVEN DEH", 346],
             ["scroll appearance: READ ME", 347], ["scroll appearance: ETAOIN SHRDLU", 348], ["scroll appearance: LOREM IPSUM", 349],
@@ -367,7 +426,8 @@ function buildVocabulary() {
         race: choice(["human", "elf", "dwarf", "gnome", "orc"]),
         alignment: choicePairs([["lawful", 1], ["neutral", 0], ["chaotic", -1], ["unaligned", -128]], 0),
         gender: choice(["male", "female", "neuter", "unspecified"]),
-        commandRunMode: choicePairs([["none", 0], ["run past interest", 1], ["rush straight", 2], ["rush to interest", 3], ["automatic travel", 8]], 0),
+        commandRunMode: choicePairs([["none", 0], ["run past interest", 1], ["rush straight", 2],
+            ["rush to interest", 3], ["automatic travel", 8]], 0),
         arrivalMode: choice([
             "random location", "approximate coordinates", "exact coordinates", "up stairs", "down stairs",
             "up ladder", "down ladder", "branch stairs", "magic portal", "with hero",
@@ -386,9 +446,10 @@ function buildVocabulary() {
             "transform figurine", "shrink glob", "melt ice",
         ]),
         gameLogAttribute: choicePairs([
-            ["wish", 1], ["achievement", 2], ["unique monster", 4], ["divine gift", 8], ["life saving", 16], ["conduct", 32],
-            ["artifact", 64], ["genocide", 128], ["killed pet", 256], ["alignment", 512], ["ascension dump", 1024],
-            ["game dump", 2048], ["minor achievement", 4096], ["spoiler", 8192], ["dump only", 16384], ["debug", 32768],
+            ["wish", 1], ["achievement", 2], ["unique monster", 4], ["divine gift", 8],
+            ["life saving", 16], ["conduct", 32], ["artifact", 64], ["genocide", 128],
+            ["killed pet", 256], ["alignment", 512], ["ascension dump", 1024], ["game dump", 2048],
+            ["minor achievement", 4096], ["spoiler", 8192], ["dump only", 16384], ["debug", 32768],
         ], 0),
         tinPreparation: choicePairs([
             ["rotten", 0], ["homemade", 1], ["soup", 2], ["french fried", 3], ["pickled", 4], ["boiled", 5], ["smoked", 6],

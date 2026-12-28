@@ -23,7 +23,8 @@ function wrapRecallText(text, semantic = text, wrap = !game._getlin_hist?.has(te
     const farlookGlyph = FARLOOK_GLYPH_TAG.exec(wire);
     if (farlookGlyph) wire = String.fromCharCode(0x80 | farlookGlyph[1].charCodeAt(0)) + wire.slice(farlookGlyph[0].length);
     if (wrap) {
-        const rows = [], maxLineLen = MESSAGE_HISTORY_WRAP_COLS - 1;
+        const rows = [],
+            maxLineLen = MESSAGE_HISTORY_WRAP_COLS - 1;
         while (wire.length >= MESSAGE_HISTORY_WRAP_COLS) {
             let i = wire.lastIndexOf(' ', maxLineLen);
             if (i < 0) i = wire.indexOf(' ');
@@ -52,13 +53,15 @@ const historyLimit = () => game.iflags.msg_history | 0;
 
 export function exportMessageHistory(ctx) {
     Display.topline_started();
-    const rawHistory = game._msg_history, historyLen = rawHistory.length;
+    const rawHistory = game._msg_history,
+        historyLen = rawHistory.length;
     const filed = rawHistory.map((text, i) =>
         messageEntry(text, game._msg_moves[i], game._msg_semantics?.[i] ?? text));
     const hidden = game._topl_unfiled;
     if (hidden) filed.push(messageEntry(hidden, game._messageStarts?.find(Display.matches_start(hidden))?.move));
     const pendingMessage = !hidden && game._toplEmptyAfterSuppress ? null : filed.pop() ?? null;
-    const capacity = historyLimit(), messages = capacity ? filed.slice(-capacity) : [];
+    const capacity = historyLimit(),
+        messages = capacity ? filed.slice(-capacity) : [];
     const checkpointCopied = capacity > 0 && !!pendingMessage && !!game._ckptToplSlot && game._ckptToplHistoryLength === historyLen;
     const ringFull = messages.length === capacity;
     if (checkpointCopied) {
@@ -94,14 +97,23 @@ export const HISTORY = C.fields({
     lastMessageKind: ["iflags.last_msg", C.choice(LAST_MESSAGE_KINDS), "none"],
     lastHidingMonster: ["l.last_hider", C.idOrNull("monster"), null],
     whatDoesIntroShown: ["_whatdoes_once", C.bool],
-    versionInformationInitialized: ["", { enc: Lua.lua_version_known, dec: wire => { if (wire) Lua.get_lua_version(); } }, false],
+    versionInformationInitialized: ["", {
+        enc: Lua.lua_version_known,
+        dec: wire => { if (wire) Lua.get_lua_version(); },
+    }, false],
     simpleOptionsHelpEnabled: ["simple_options_help", C.bool],
     warningArtifactVisibleMonsterCount: ["warn_obj_cnt", C.int, 0],
     autoSelectHintWithoutConfirmationCount: ["ga.A_first_hint", C.int, 0],
     autoSelectHintWithConfirmationCount: ["ga.A_second_hint", C.int, 0],
     returningWeaponMessageCooldownMove: ["", C.moduleVariable(mtoss_annoy_move, C.int64), "0"],
-    elementalSiegeMessageCooldownMove: ["", { enc: () => C.int64.enc(msgmv), dec: wire => set_msgmv(Number(wire)) }, "0"],
-    nextCleaverSweepDirection: ["", C.moduleVariable(cleave_clockwise, C.withDefault(C.choicePairs([["clockwise", true], ["counterclockwise", false]]), false)), "counterclockwise"],
+    elementalSiegeMessageCooldownMove: ["", {
+        enc: () => C.int64.enc(msgmv),
+        dec: wire => set_msgmv(Number(wire)),
+    }, "0"],
+    nextCleaverSweepDirection: ["", C.moduleVariable(
+        cleave_clockwise,
+        C.ifUnset(C.choicePairs([["clockwise", true], ["counterclockwise", false]]), false),
+    ), "counterclockwise"],
     pendingDelayedShapeChange: ["mvl_change", C.choice(["none","polymorph","lycanthropy"]), "none"],
     lastCannibalismCheckMove: ["", C.moduleVariable(cannibal_check_move, C.int64), "0"],
     lastMentionedDecor: ["iflags.prev_decor", C.vocabulary.terrain, "stone"],
@@ -128,7 +140,10 @@ export function restoreMessageHistory(history, messageWindow, checkpointDisplace
     if (pendingMessage) lines.push(pendingMessage);
     // Hard wrapping is keyed by text. Flattening a newline onto a verbatim
     // long line would give both entries the same recall and export behavior.
-    const longLines = new Set([...checkpointCopied ? [savedMessages[0]] : [], ...lines].map(l => l.text).filter(t => Display._topl_visualLen(t) >= MESSAGE_HISTORY_WRAP_COLS));
+    const longLines = new Set(
+        [...checkpointCopied ? [savedMessages[0]] : [], ...lines]
+            .map(l => l.text).filter(t => Display._topl_visualLen(t) >= MESSAGE_HISTORY_WRAP_COLS),
+    );
     const unwrap = s => {
         const flat = s.replace(/\n/g, ' ');
         return !longLines.has(flat) && String(wrapRecallText(flat, flat, true)) === String(wrapRecallText(s, s, false)) ? flat : s;

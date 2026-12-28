@@ -39,7 +39,8 @@ function* structures() {
         const trapSquare = [trap.tx, trap.ty];
         yield ['split_trap', [trapSquare, ...trapEndpoints(trap).map(end => [end.x, end.y])]];
         const joined = [0, 1, 2, 3, 4, 5, 6, 7].filter(dir => NH.is_pit(trap.ttyp) && (trap.conjoined & (1 << dir)));
-        yield ['split_pit', [trapSquare, ...joined.map(dir => add_xy(trapSquare, [NH.xdir[dir], NH.ydir[dir]]))]];
+        const XDIR = [-1, -1, 0, 1, 1, 1, 0, -1], YDIR = [0, -1, -1, -1, 0, 1, 1, 1];
+        yield ['split_pit', [trapSquare, ...joined.map(dir => add_xy(trapSquare, [XDIR[dir], YDIR[dir]]))]];
     }
     for (const worm of listNodes(game.fmon, 'nmon'))
         if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...Worm.worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
@@ -97,8 +98,9 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     relocate(new Set(traps.flatMap(trapEndpoints)));
     relocate(listNodes(game.stairs, 'next'), 'sx', 'sy');
     relocate(level.doors ?? []);
+    const TIMER_LEVEL = 1, MELT_ICE_AWAY = 8;
     for (const timer of listNodes(game.gt?.timer_base, 'next')) {
-        if (timer.kind !== NH.TIMER_LEVEL || timer.func_index !== NH.MELT_ICE_AWAY) continue;
+        if (timer.kind !== TIMER_LEVEL || timer.func_index !== MELT_ICE_AWAY) continue;
         // MELT_ICE_AWAY packs (x, y) into a_long as (x << 16) | y.
         const [x, y] = shift([timer.arg.a_long >> 16, timer.arg.a_long & 0xffff]);
         timer.arg.a_long = (x << 16) | y;
@@ -151,7 +153,7 @@ function animationOffsets(moves, { animationStep, animationWeights }) {
         offsetsAfter(distance => Math.min(distance, (frame + 1) * animationStep)));
 }
 
-const OPEN_GROUND = [S_STONE_C, S_ROOM_C, Display.S_DARKROOM_C, S_CORR_C, Display.S_LITCORR_C];
+const S_DARKROOM_C = 20, S_LITCORR_C = 23, OPEN_GROUND = [S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C];
 
 function check_arguments(rectangles, order, options) {
     const validRectangles = Array.isArray(rectangles) && rectangles.length > 0
@@ -171,17 +173,17 @@ function check_arguments(rectangles, order, options) {
         throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
 }
 
-const open_ground = cell => cell.disp_cls === Display.GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.disp_cmap);
+const GLYPHCLS_CMAP = 'cmap', open_ground = cell => cell.disp_cls === GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.disp_cmap);
 const paint = ([x, y], cell) => Display.show_glyph_cell(x, y, cell.disp_ch, cell.disp_color, cell.disp_decgfx,
     cell.disp_attr, cell.disp_cls, false, null, null, null, cell.disp_cmap, false, null, true);
-const BLANK = { disp_ch: ' ', disp_cls: Display.GLYPHCLS_CMAP, disp_cmap: S_STONE_C };
+const BLANK = { disp_ch: ' ', disp_cls: GLYPHCLS_CMAP, disp_cmap: S_STONE_C };
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.
 async function animateRectangles(rectangles, moves, offsets) {
-    const images = rectangles.map((r, index) => ({
+    const STONE = 0, images = rectangles.map((r, index) => ({
         index, squares: squaresOf(r), move: moves[index], drawnAt: [0, 0],
-    })).filter(({ squares, move }) => (move[0] || move[1]) && squares.some(([x, y]) => game.level.at(x, y).typ !== NH.STONE));
+    })).filter(({ squares, move }) => (move[0] || move[1]) && squares.some(([x, y]) => game.level.at(x, y).typ !== STONE));
     if (!images.length) {
         // No pre-animation flush. Leave the command's line for the final cls().
         Display.restore_command_topline();
@@ -204,7 +206,8 @@ async function animateRectangles(rectangles, moves, offsets) {
         // Uncover remembered terrain with its own landmark.
         // A live redraw could expose an actor.
         game.level.mapdesc = descriptions;
-        Display._show_remembered_glyph(...sq, game.level.at(...sq).remembered_glyph ?? { ch: ' ', cls: Display.GLYPHCLS_UNEXPLORED });
+        const GLYPHCLS_UNEXPLORED = 'unexplored';
+        Display._show_remembered_glyph(...sq, game.level.at(...sq).remembered_glyph ?? { ch: ' ', cls: GLYPHCLS_UNEXPLORED });
         game.level.mapdesc = undefined;
     };
     const openGround = images.filter(image => image.isOpenGround);

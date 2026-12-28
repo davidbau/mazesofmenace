@@ -929,7 +929,7 @@ export function set_malign(mtmp) {
         return;
     let mal = role_maligntyp(mndx, row[4]); /* permonst.maligntyp */
     const isNem = ROLE_NEMNUM[(game.flags?.initrole ?? -1) | 0] === mndx;
-    const mf2 = isNem ? ((row[7] >>> 0) & ~M2_PEACEFUL) | M2_HOSTILE : (row[7] >>> 0); /* mflags2 */
+    const M2_PEACEFUL = 2097152, M2_HOSTILE = 1048576, mf2 = isNem ? ((row[7] >>> 0) & ~M2_PEACEFUL) | M2_HOSTILE : (row[7] >>> 0); /* mflags2 */
     const msound = MONS_MSOUND[mndx] | 0;
     const peaceful = !!mtmp.mpeaceful;
 

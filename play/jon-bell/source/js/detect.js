@@ -538,7 +538,7 @@ function skip_premap_detect(loc) {
  * hero's map memory, and reveals every trap.  Consumes NO RNG. */
 // A runtime rectangle preserves visible squares' live lighting; startup maps all.
 export function premap_detect(rect = null) {
-    const [x1, y1, x2, y2] = rect ?? [1, 0, COLNO - 1, ROWNO - 1];
+    const COLNO = 80, ROWNO = 21, [x1, y1, x2, y2] = rect ?? [1, 0, COLNO - 1, ROWNO - 1];
     /* C 2140-2151: map the background and boulders */
     for (let x = x1; x <= x2; x++) {
         for (let y = y1; y <= y2; y++) {

@@ -87,10 +87,10 @@ export function ext_api(mod) {
     api.pline = text => pline('%s', nativeText(text));
     api.yn = question => (restore_command_topline(), Cmd.yn_function(nativeText(question), 'yn', 'n', false));
     api.hero = function hero(oid) {
-        const { u } = game;
+        const { u } = game, A_DEX = 3, A_CHA = 5;
         const view = {
             x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
-            dex: acurr(u, NH.A_DEX), cha: acurr(u, NH.A_CHA), female: !!game.flags.female, role: game.urole.name.m,
+            dex: acurr(u, A_DEX), cha: acurr(u, A_CHA), female: !!game.flags.female, role: game.urole.name.m,
             inventory: objChain(game.invent).map(obj => ({ ...objectView(obj), lit: !!obj.lamplit })),
             amulet: !!u.uhave?.amulet, dungeon: u.uz.dnum === game.sokoban_dnum ? 'Sokoban' : game.dungeons[u.uz.dnum].dname,
             level: ext.level_id(), place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`, zone: heroZone(),
@@ -141,11 +141,11 @@ export function ext_api(mod) {
     };
     api.hurtle = (dx, dy, distance) => Cmd.hurtle(dx, dy, distance, false);
     api.teleport = async function teleport(x, y) {
-        const { u } = game;
+        const { u } = game, LR_UPTELE = 5, TELEDS_NO_FLAGS = 0;
         if (x === undefined && y === undefined) {
             const from = [u.ux, u.uy], r = game.updest ?? {};
             const placed = await place_lregion(r.lx | 0, r.ly | 0, r.hx | 0, r.hy | 0,
-                r.nlx | 0, r.nly | 0, r.nhx | 0, r.nhy | 0, NH.LR_UPTELE, null);
+                r.nlx | 0, r.nly | 0, r.nhx | 0, r.nhy | 0, LR_UPTELE, null);
             [x, y] = [u.ux, u.uy];
             [u.ux, u.uy] = from;
             if (!placed) return false;
@@ -153,7 +153,7 @@ export function ext_api(mod) {
             const typ = requireMapSquareOrThrowTypeError(x, y).typ;
             if ((!isAccessibleDoorOrOpen(typ) && !(isWater(typ) && ext.float_at(x, y))) || m_at(x, y)) return false;
         }
-        await teleds(x, y, NH.TELEDS_NO_FLAGS);
+        await teleds(x, y, TELEDS_NO_FLAGS);
         return true;
     };
     api.transfer = async function transfer(levelId, message, at) {
@@ -175,13 +175,13 @@ export function ext_api(mod) {
         assertTypeError(spec.artifact === undefined || artifact?.object.id === spec.id, `bad artifact "${spec.artifact}"`);
         let obj = await makeObject(spec);
         if (artifact) {
-            const existence = _artiexist();
+            const existence = _artiexist(), ONAME_LEVEL_DEF = 16, ONAME_KNOW_ARTI = 256;
             if (exist_artifact(obj.otyp, artifact.name, obj.mod_id) && !wasConsumedArtifact(existence[artifact.index])) {
                 await obfree(obj, null);
                 return null;
             }
             delete existence[artifact.index];
-            await oname(obj, artifact.name, NH.ONAME_LEVEL_DEF | NH.ONAME_KNOW_ARTI);
+            await oname(obj, artifact.name, ONAME_LEVEL_DEF | ONAME_KNOW_ARTI);
             obj.dknown = obj.known = obj.rknown = 1;
             discover_artifact(artifact.index);
         }
@@ -196,7 +196,7 @@ export function ext_api(mod) {
     api.consume = async function consume(oid) {
         const held = findNested(game.invent, oid), found = held ?? findNested(game.fobj, oid);
         if (!found) return false;
-        const { obj, within } = found, artifact = ext.artifact(obj);
+        const { obj, within } = found, artifact = ext.artifact(obj), W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024;
         if (within.length) {
             if (obj.quan > 1) { obj.quan -= 1; obj.owt = Obj.weight(obj); }
             else Obj.obj_extract_self(obj);
@@ -204,7 +204,7 @@ export function ext_api(mod) {
             if (obj.where === OBJ_FREE) await obfree(obj, null);
             if (held) Invent.update_inventory();
         } else if (!held) await Invent.useupf(obj, 1);
-        else if (obj.owornmask & ~(NH.W_WEP | NH.W_SWAPWEP | NH.W_QUIVER)) return false;
+        else if (obj.owornmask & ~(W_WEP | W_SWAPWEP | W_QUIVER)) return false;
         else await Invent.useup(obj);
         if (artifact) assign(_artiexist()[artifact.index], CLEARED_ARTIFACT_ORIGINS);
         return true;
@@ -221,21 +221,21 @@ export function ext_api(mod) {
         return true;
     };
     api.markPrize = function markPrize(oid) {
-        const obj = levelObject(oid)?.obj, prize = (game.context.achieveo ??= {});
-        if (!obj || ext.branch()?.id !== mod.id || prize.soko_prize_oid || game.u.uachieved?.includes(NH.ACH_SOKO_PRIZE))
+        const obj = levelObject(oid)?.obj, prize = (game.context.achieveo ??= {}), ACH_SOKO_PRIZE = 11;
+        if (!obj || ext.branch()?.id !== mod.id || prize.soko_prize_oid || game.u.uachieved?.includes(ACH_SOKO_PRIZE))
             return false;
         assign(prize, { soko_prize_oid: oid, soko_prize_otyp: obj.otyp, soko_prize_mod: obj.mod_id });
         obj.nomerge = 1;
         return true;
     };
     api.sendObject = async function sendObject(oid, levelId) {
-        const branchLevelsOnly = true, level = levelNamed(mod, levelId, branchLevelsOnly);
+        const branchLevelsOnly = true, level = levelNamed(mod, levelId, branchLevelsOnly), MIGR_RANDOM = 0, MIGR_NOBREAK = 1024;
         const found = findNested(game.fobj, oid);
         if (!found || on_level(level, game.u.uz)) return false;
         const { ox, oy } = found.within[0] ?? found.obj;
         await extractObject(found);
         Obj.add_to_migration(found.obj);
-        assign(found.obj, { ox: level.dnum, oy: level.dlevel, owornmask: NH.MIGR_RANDOM | NH.MIGR_NOBREAK });
+        assign(found.obj, { ox: level.dnum, oy: level.dlevel, owornmask: MIGR_RANDOM | MIGR_NOBREAK });
         newsym(ox, oy);
         return true;
     };

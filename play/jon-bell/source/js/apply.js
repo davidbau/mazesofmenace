@@ -3049,7 +3049,7 @@ export async function doapply() {
                     /* pline.c:246-262: a MSGTYPE hide/norep rule applies too. */
                     if (g._pending_message || msgtype_suppressed(plainMsg)) await pline('%s', plainMsg);
                     else g._pending_message = plainMsg;
-                    if (g._pending_message.length >= TOPL_LIMIT) await flush_screen(1); /* topl.c:274 */
+                    const TOPL_LIMIT = 71; if (g._pending_message.length >= TOPL_LIMIT) await flush_screen(1); /* topl.c:274 */
                 }
             } else if (_standEsc) {
                 /* ESC at the standing page's more() set WIN_STOP (topl.c:232-235):

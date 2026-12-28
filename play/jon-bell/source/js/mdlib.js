@@ -1,4 +1,3 @@
-import * as NH from './const.js';
 // js/mdlib.js
 // JavaScript port of nethack-c/src/mdlib.c
 
@@ -31,11 +30,12 @@ const MAXOPT = 60;
  * on the reference build (macOS arm64/x86_64: 2/4/8/8/8). */
 const DATAMODEL = "I32LP64";
 
-const VERSION_NUMBER = `${NH.VERSION_MAJOR}.${NH.VERSION_MINOR}.${NH.PATCHLEVEL}`;
+const VERSION_MAJOR = 5, VERSION_MINOR = 0, PATCHLEVEL = 1, EDITLEVEL = 0;
+const VERSION_NUMBER = `${VERSION_MAJOR}.${VERSION_MINOR}.${PATCHLEVEL}`;
 
 /* mdlib.c:306-315 mdlib_version_string(outbuf, "."): NH_DEVEL_STATUS is not
  * NH_STATUS_RELEASED (patchlevel.h:35), so "-EDITLEVEL" follows the number. */
-export const mdlib_version_string = `${VERSION_NUMBER}-${NH.EDITLEVEL}`;
+export const mdlib_version_string = `${VERSION_NUMBER}-${EDITLEVEL}`;
 
 /* mdlib.c:597 save_bones_compat_buf, as built by build_savebones_compat_string()
  * (mdlib.c:392-415): VERSION_COMPATIBILITY is 0x05000000L (patchlevel.h:72),

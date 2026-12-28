@@ -22,7 +22,6 @@ import {
     TLCORNER, TRCORNER, BLCORNER, BRCORNER, MELT_ICE_AWAY, D_NODOOR,
     RLOC_ERR, RLOC_MSG, OBJ_MINVENT, OBJ_INVENT,
     ARTICLE_A, STRANGLED,
-    MON_PARKED, TERRAIN_FALLOUT_MASK,
 } from './const.js';
 import { dist2 } from './hacklib.js';
 import { rn2 } from './rnd.js';
@@ -858,6 +857,7 @@ async function gd_mongone(grd) {
 
 /* C ref: vault.c:144-151 restfakecorr(grd) — "it seems you left the corridor,
  * let the guard disappear". */
+const MON_PARKED = 512, TERRAIN_FALLOUT_MASK = 1879048192;
 async function restfakecorr(grd) {
     if (await clear_fcorr(grd, false)) {
         grd.isgd = 0; /* dmonsfree() should delete this mon */

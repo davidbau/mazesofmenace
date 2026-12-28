@@ -6747,7 +6747,7 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
         obj_gone: false,
     };
 
-    await hmon_hitmon_do_hit(hmd, mon, obj, _hmon_hitmon_weapon, _hmon_hitmon_misc_obj);
+    await _hmon_hitmon_do_hit(hmd, mon, obj, u, uwep);
     // C uhitm.c:1805-1809. Helpers receive obj by value.
     if (hmd.obj_gone) obj = null;
     if (hmd.doreturn)

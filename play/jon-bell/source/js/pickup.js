@@ -2864,7 +2864,7 @@ export async function in_container(obj) {
         if (!floorContainer)
             await useup(box);
         else {
-            const bagLeftOnFloorAfterExplosion = (box.where | 0) === OBJ_FLOOR;
+            const OBJ_FLOOR = 1, bagLeftOnFloorAfterExplosion = (box.where | 0) === OBJ_FLOOR;
             if (bagLeftOnFloorAfterExplosion)
                 await useupf(box, box.quan);
             else

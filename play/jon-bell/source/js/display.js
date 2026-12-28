@@ -1123,9 +1123,10 @@ function _monster_glyph_id(mndx, female, kind) {
 }
 
 export const WALL_NAMES = [, ...Object.keys(_WALL_KEY_CMAP).slice(1)];
-const ALTAR_GLYPH_ALIGNMENTS = [null, AM_CHAOTIC, AM_NEUTRAL, AM_LAWFUL];
-const HIGH_ALTAR_GLYPH = ALTAR_GLYPH_ALIGNMENTS.length;
 function _altar_glyph_index(glyph, loc) {
+    const AM_CHAOTIC = 1, AM_NEUTRAL = 2, AM_LAWFUL = 4, AM_MASK = 7, AM_SANCTUM = 16, CLR_RED = 1, CLR_BRIGHT_MAGENTA = 13;
+    const ALTAR_GLYPH_ALIGNMENTS = [null, AM_CHAOTIC, AM_NEUTRAL, AM_LAWFUL];
+    const HIGH_ALTAR_GLYPH = ALTAR_GLYPH_ALIGNMENTS.length;
     const alignMask = glyph?.altarAlign ?? loc?.flags ?? AM_NEUTRAL;
     if (glyph?.color === CLR_BRIGHT_MAGENTA || (alignMask & AM_SANCTUM) === AM_SANCTUM) return HIGH_ALTAR_GLYPH;
     if (glyph?.color === CLR_RED) return 0;
@@ -1629,7 +1630,7 @@ export function pager_water_classes(x, y, glyph) {
             waterbodyNames[idx] = types.map(typ => {
                 loc.typ = typ;
                 /* A module water name stays out of the match list; lookat() names it. */
-                const text = typ === MOAT && ext.water_name(x, y) ? 'moat' : waterbody_name(x, y);
+                const MOAT = 17, text = typ === MOAT && ext.water_name(x, y) ? 'moat' : waterbody_name(x, y);
                 return text === 'pool of water' ? 'pool' : text === 'molten lava' ? 'lava' : text;
             });
         }
@@ -4198,7 +4199,7 @@ export function show_reflection(x, y, [sx, sy]) {
     /* a hallucinating hero sees a random monster for himself there too */
     let cell = null;
     if (isHero && !_hallucinating_dsp()) {
-        const hg = _hero_glyph();
+        const CLR_YELLOW = 11, NO_COLOR = 8, hg = _hero_glyph();
         cell = { ch: hg.ch, color: rogue_ibm_color() ? (fem ? NO_COLOR : CLR_YELLOW) : hg.color, decgfx: false,
             cls: GLYPHCLS_MON, attr: _wizmgender_attr(fem), glyph: _monster_glyph_id(hg.mndx, fem, 'normal') };
     } else if (isHero || mon) {
@@ -17193,7 +17194,7 @@ export function glyph_is_statue(glyph) {
 }
 export function glyph_is_normal_piletop_obj(glyph) {
     const g = glyph | 0;
-    const MAXOCLASSES = 18;
+    const MAXOCLASSES = 18, GLYPH_OBJ_PILETOP_OFF = 7992, NUM_OBJECTS = 481;
     return g === GLYPH_OBJ_PILETOP_OFF
         || (g >= GLYPH_OBJ_PILETOP_OFF + MAXOCLASSES - 1 && g < GLYPH_OBJ_PILETOP_OFF + NUM_OBJECTS);
 }
@@ -18142,7 +18143,7 @@ export async function retouch_object_hero(obj, loseit) {
         await pline(_blast);
     }
     if (touched) {
-        const ag = (ext.material(obj) === SILVER) && (((game.u?.ulycn ?? -1) | 0) >= LOW_PM || !!(game.youmonst?.data && _rt_hates_silver(game.youmonst.data)));
+        const SILVER = 14, LOW_PM = 0, ag = (ext.material(obj) === SILVER) && (((game.u?.ulycn ?? -1) | 0) >= LOW_PM || !!(game.youmonst?.data && _rt_hates_silver(game.youmonst.data)));
         const bane = _rt_bane_applies_hero(obj.oartifact | 0);
         if (!ag && !bane) return 1;
         await pline(`You can't handle ${_rt_yname(obj)}${obj.owornmask ? ' anymore' : ''}!`);
@@ -18618,6 +18619,8 @@ export function is_safemon(mtmp) {
     return true;
 }
 
+export const NOMUX_OUT_SIZE = 24 * 256;
+
 /* Decode a frame string (SGR / ESC[nC / SO-SI wire format) into the nomux
  * shadow cells: fg 0..15 with 7 = default, attr bits 1 inverse / 2 bold /
  * 4 underline, decgfx flag. */
@@ -18700,6 +18703,112 @@ export function nomuxSerialize(cells) {
     return p;
 }
 
+export const NOMUX_LAYOUTS = {
+    x86_64: { active: 0, row: 4, col: 8, obuf: 0x130, bufsiz: 1024 },
+    arm64: { active: 2, row: 6, col: 10, obuf: 0x12a, bufsiz: 1024 },
+};
+export const NOMUX_LAYOUT = NOMUX_LAYOUTS.x86_64;
+
+export function nomuxCanonScreen(s) {
+    const blank = () => ({ ch: ' ', fg: 39, attr: 0, dec: 0 });
+    const grid = Array.from({ length: 24 }, () => Array.from({ length: 80 }, blank));
+    let row = 0, col = 0, fg = 39, attr = 0, dec = 0, i = 0;
+    while (i < s.length) {
+        const c = s[i];
+        if (c === '\n') { row++; col = 0; i++; continue; }
+        if (c === '\x0e') { dec = 1; i++; continue; }
+        if (c === '\x0f') { dec = 0; i++; continue; }
+        if (c === '\x1b' && s[i + 1] === '[') {
+            let j = i + 2;
+            while (j < s.length && /[0-9;?]/.test(s[j])) j++;
+            const params = s.slice(i + 2, j), fin = s[j];
+            i = j + 1;
+            if (fin === 'C') col += parseInt(params, 10) || 1;
+            else if (fin === 'm') {
+                for (const tok of (params === '' ? '0' : params).split(';')) {
+                    const n = parseInt(tok || '0', 10);
+                    if (n === 0) { fg = 39; attr = 0; }
+                    else if (n === 1) attr |= 2; else if (n === 4) attr |= 4; else if (n === 7) attr |= 1;
+                    else if (n === 22) attr &= ~2; else if (n === 24) attr &= ~4; else if (n === 27) attr &= ~1;
+                    else if (n === 39) fg = 39;
+                    else if ((n >= 30 && n <= 37) || (n >= 90 && n <= 97)) fg = n;
+                }
+            }
+            continue;
+        }
+        if (row >= 0 && row < 24 && col >= 0 && col < 80) grid[row][col] = { ch: c, fg, attr, dec };
+        col++; i++;
+    }
+    const sgr = (cf, ca, wf, wa) => {
+        if (cf === wf && ca === wa) return '';
+        const codes = [];
+        if (((ca & 2) && !(wa & 2)) || ((ca & 4) && !(wa & 4)) || ((ca & 1) && !(wa & 1))) {
+            codes.push(0);
+            if (wa & 2) codes.push(1); if (wa & 4) codes.push(4); if (wa & 1) codes.push(7);
+            if (wf !== 39) codes.push(wf);
+        } else {
+            if ((wa & 2) && !(ca & 2)) codes.push(1); if ((wa & 4) && !(ca & 4)) codes.push(4);
+            if ((wa & 1) && !(ca & 1)) codes.push(7);
+            if (wf !== cf) codes.push(wf);
+        }
+        return codes.length ? `\x1b[${codes.join(';')}m` : '';
+    };
+    const empty = (k) => k.ch === ' ' && k.fg === 39 && k.attr === 0 && !k.dec;
+    let lastRow = 0;
+    for (let r = 0; r < 24; r++)
+        for (let c = 0; c < 80; c++) if (!empty(grid[r][c])) { lastRow = r; break; }
+    let out = '', cf = 39, ca = 0, inDec = 0;
+    for (let r = 0; r <= lastRow; r++) {
+        let lastCol = -1;
+        for (let c = 79; c >= 0; c--) if (!empty(grid[r][c])) { lastCol = c; break; }
+        if (lastCol >= 0) {
+            for (let c = 0; c <= lastCol;) {
+                const cell = grid[r][c];
+                let n = 0;
+                if (cell.ch === ' ') {
+                    while (c + n <= lastCol) {
+                        const k = grid[r][c + n];
+                        if (k.ch !== ' ' || k.fg !== cell.fg || k.attr !== cell.attr || k.dec !== cell.dec) break;
+                        n++;
+                    }
+                }
+                out += sgr(cf, ca, cell.fg, cell.attr);
+                cf = cell.fg; ca = cell.attr;
+                if (cell.dec !== inDec) { out += cell.dec ? '\x0e' : '\x0f'; inDec = cell.dec; }
+                if (n >= 5) { out += `\x1b[${n}C`; c += n; continue; }
+                out += cell.ch;
+                c++;
+            }
+            if (inDec) { out += '\x0f'; inDec = 0; }
+            out += sgr(cf, ca, 39, 0);
+            cf = 39; ca = 0;
+        }
+        if (r < lastRow) out += '\n';
+    }
+    return out;
+}
+
+export function nomuxCapture(state, screen, cursor, kind, seq, anim, lay = NOMUX_LAYOUT) {
+    const P = nomuxSerialize(nomuxCellsFromScreen(screen));
+    const L = P.length;
+    const span = lay.col + 4;
+    if (L >= NOMUX_OUT_SIZE) {
+        const bytes = state ? state.slice() : new Uint8Array(span);
+        for (let k = NOMUX_OUT_SIZE; k <= L && k < NOMUX_OUT_SIZE + span; k++)
+            bytes[k - NOMUX_OUT_SIZE] = k < L ? P.charCodeAt(k) & 0xff : 0;
+        state = bytes;
+    }
+    const spill = nomuxOverflowCursor(state, lay);
+    const base = NOMUX_OUT_SIZE + lay.obuf;
+    if (L <= base)
+        return { state, screen, cursor: spill };
+    const cur = spill || cursor || [0, 0, 1];
+    const H = `\x1b]7777;KIND=${kind};SEQ=${seq};ANIM=${anim};CX=${cur[0] | 0};CY=${cur[1] | 0};LEN=${L}\x07`;
+    const S = (H + P).slice(0, lay.bufsiz);
+    const W = P.slice(0, base) + S.slice(0, L - base) + P.slice(base + lay.bufsiz);
+    return { state, screen: nomuxCanonScreen(W), cursor: spill };
+}
+
 export function nomuxRawEmitApply(str) {
     const raw = game?._rawterm;
     if (game?._rawCursorFrozen && raw?.rows && raw._cells && raw._cellsRows === raw.rows) {
@@ -18715,6 +18824,12 @@ export function nomuxRawEmitApply(str) {
         for (let i = 0; i < 24; i++)
             raw.rows[i] = lines[i] || '';
     }
+}
+
+export function nomuxOverflowCursor(bytes, lay = NOMUX_LAYOUT) {
+    if (!bytes) return null;
+    const int32 = (o) => (bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24));
+    return int32(lay.active) ? [int32(lay.col), int32(lay.row), 1] : null;
 }
 
 export function magic_map_background(loc, x, y, show = false) {

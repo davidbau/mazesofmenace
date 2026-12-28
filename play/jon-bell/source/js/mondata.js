@@ -1748,7 +1748,7 @@ export function name_to_monplus(in_str, remainder_p, gender_name_var, includeMod
         }
     }
 
-    const limit = includeModules ? MONS_CT.length : NUMMONS;
+    const LOW_PM = 0, NUMMONS = 383, limit = includeModules ? MONS_CT.length : NUMMONS;
     for (let i = LOW_PM; i < limit; i++) {
         for (let mgend = MALE; mgend < NUM_MGENDERS; mgend++) {
             let mname;

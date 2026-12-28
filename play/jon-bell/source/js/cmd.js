@@ -6,11 +6,13 @@ stateRoot(() => Uint32Array.from(EXTCMDLIST, e => e.flags), saved => {
 stateRoot(() => _getpos_menu_shown, saved => { _getpos_menu_shown = saved; });
 stateRoot(() => _win_next_id, saved => { _win_next_id = saved; });
 export function cmdq_answer(g, answer) {
+    const CQ_REPEAT = 1;
     if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, answer.charCodeAt(0));
 }
 function empty_container(obj, isStatue) {
     return (Is_container(obj) || isStatue) && !obj.cobj && ext.obj(obj)?.holds !== false;
 }
+const EXT_CMD_UNKNOWN_COMMITS_MOVE = -2;
 function loot_sort(items, mode) {
     if (items.length < 2) return items;
     const half = items.length >> 1;
@@ -795,7 +797,7 @@ function extcmd_candidates(wizard) {
             continue;
         if (!wizard && (flags & WIZMODECMD_F))
             continue;
-        const autocompletes = !!(flags & AUTOCOMPLETE_F);
+        const AUTOCOMPLETE_F = 2, autocompletes = !!(flags & AUTOCOMPLETE_F);
         if (!autocompletes)
             continue;
         out.push(e.name);
@@ -1180,7 +1182,6 @@ async function tty_menu_pick_one_ext(entries, title, statusClipCol) {
 
 /* C ref: getline.c:303 suppress_history = TRUE, honoured at :217-220 — the "# cmd"
  * echo is never remembered in the message history. */
-const EXT_CMD_UNKNOWN_COMMITS_MOVE = -2;
 async function tty_get_ext_cmd() {
     const saved = game._topl_suppress_history;
     try {
@@ -3426,7 +3427,8 @@ async function flooreffects_fire_damage(obj, force, x, y) {
         return false;
 
     if (Is_container(obj) || otyp === _LD_STATUE) {
-        switch (ext.obj(obj) ? 0 : otyp) { /* a module box is neither chest nor large box */
+        const MODULE_BOX_DEFAULT_CHANCE = 0;
+        switch (ext.obj(obj) ? MODULE_BOX_DEFAULT_CHANCE : otyp) { /* a module box is neither chest nor large box */
         case _LD_STATUE:
         case _LD_ICE_BOX:
             return false; /* Immune */
@@ -5921,7 +5923,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
         && !g.iflags?.force_invmenu && !g.iflags?.menu_requested) {
         const mesg = `- - ${xtraChoice}.`;
         Display.message_started(mesg);
-        const morc = await force_more(mesg, 45 /* HANDS_SYM */);
+        const HANDS_SYM = 45 /* HANDS_SYM */, morc = await force_more(mesg, HANDS_SYM);
         g._topl_win_stop = g._topl_win_stop_armed = false; /* wintty.c:2843 */
         if (morc === 45 && countRef) countRef.count = -1;
         if (morc === 45 || morc === 27 /* ESC */) return morc;
@@ -10529,7 +10531,7 @@ const _CB_TER_DETECT = 0x20; /* TER_DETECT, detect.c use_crystal_ball()/furnitur
  * (u.ulycn >= LOW_PM || hates_silver(youmonst.data)). */
 function _retouch_ag(obj) {
     const u = game.u || {};
-    return material(obj) === 14 /* SILVER */
+    const SILVER = 14 /* SILVER */; return material(obj) === SILVER
         && (((u.ulycn | 0) >= LOW_PM && (u.ulycn | 0) !== 0)
             || hates_silver(game.youmonst?.data || {}));
 }
@@ -11958,12 +11960,13 @@ function _sortloot_classify_core(obj, discovered) {
         break;
     }
     case _SL_TOOL_CLASS:
-        if (seen && discovered && !obj.mod_id && (otyp === 220 /*BAG_OF_TRICKS*/ || otyp === 252 /*HORN_OF_PLENTY*/))
+        { const BAG_OF_TRICKS = 220 /*BAG_OF_TRICKS*/, HORN_OF_PLENTY = 252 /*HORN_OF_PLENTY*/;
+        if (seen && discovered && !obj.mod_id && (otyp === BAG_OF_TRICKS || otyp === HORN_OF_PLENTY))
             k = 2; /* known pseudo-container */
         else if (Is_container(obj))
             k = 1; /* regular container or unknown bag of tricks */
         else
-            k = (!obj.mod_id && _SL_INSTRUMENTS.has(otyp)) ? 3 : 4;
+            k = (!obj.mod_id && _SL_INSTRUMENTS.has(otyp)) ? 3 : 4; }
         break;
     case _SORTLOOT_FOOD_CLASS:
         k = _sortloot_food_subclass(obj);
@@ -11983,7 +11986,7 @@ function _sortloot_classify_core(obj, discovered) {
     /* C invent.c:300-304 — discovery status. */
     // A seen module object always has its own name, even when its
     // native template has a user-assigned name.
-    if (obj.mod_id) return { subclass, disco: seen ? 4 : 1 };
+    if (obj.mod_id) { const DISCO_OWN_NAME = 4, DISCO_UNSEEN = 1; return { subclass, disco: seen ? DISCO_OWN_NAME : DISCO_UNSEEN }; }
     const un = (game._oc_uname && game._oc_uname[otyp] != null) ? game._oc_uname[otyp] : null;
     const disco = !seen ? 1
         : (discovered || !getObjDescr(otyp)) ? 4
@@ -12789,6 +12792,7 @@ async function doborn_cmd() {
 
 async function doperminv_cmd() {
     const g = game;
+    const WC_PERM_INVENT = 134217728;
     if (g.windowprocs && !(g.windowprocs.wincap & WC_PERM_INVENT)) {
         await pline("Persistent inventory display is not supported by '%s'.",
                     g.windowprocs?.name || 'tty');
@@ -14334,7 +14338,7 @@ export async function rhack(key, resuming = false) {
         let tlist = cmdq_ec || g.gc.cmd_bind?.cmd;
         let res;
         if (tlist) {
-            const admitted = await can_do_extcmd(tlist);
+            const ECMD_OK = 0, ECMD_TIME = 1, admitted = await can_do_extcmd(tlist);
             if (!admitted) {
                 reset_cmd_vars(true);
                 res = ECMD_OK;
@@ -16001,7 +16005,7 @@ async function native_lookat(x, y) {
     /* pager.c:741-795 lookat() switches on glyph_at(): a secret door PAINTED as
      * a closed/open door cmap reads that door's defsym explanation ("closed
      * door"), not "wall" -- leave it to the cmap-default arm below. */
-    const _sdoorPaintedDoor = !!cell && ((cell.typ | 0) === SDOOR || (IS_WALL(cell.typ) && cell.typ !== DBWALL))
+    const SDOOR = 14, DBWALL = 12, _sdoorPaintedDoor = !!cell && ((cell.typ | 0) === SDOOR || (IS_WALL(cell.typ) && cell.typ !== DBWALL))
         && dglyph?.cls === GLYPHCLS_CMAP && _is_cmap_door(dglyph.cmap | 0);
     if (cell && !_wallPaintedCorr && !_sdoorPaintedDoor && ((IS_WALL(cell.typ) && cell.typ !== DBWALL) || (cell.typ | 0) === SDOOR || _doorAsWall)) {
         /* pager.c:707 lookat() dispatches on the PAINTED glyph.  A reveal_terrain
@@ -17836,7 +17840,7 @@ async function there_cmd_menu_self(x, y) {
         if (ttmp && ttmp.tseen && (ttmp.ttyp | 0) !== VIBRATING_SQUARE)
             items.push({ act: 'UNTRAP_HERE', txt: 'Attempt to disarm trap' });
     }
-    const jumping = u.uprops?.[JUMPING];
+    const JUMPING = 45, jumping = u.uprops?.[JUMPING];
     const heroCanJump = jumping?.intrinsic || jumping?.extrinsic || u.HJumping;
     if (heroCanJump)
         items.push({ command: 'dojump', txt: 'Jump' });
@@ -19120,8 +19124,8 @@ export function recalc_mapseen_rooms() {
      * for historical overview rows.  C's `Sokoban` is the level's rules flag,
      * not merely membership in the Sokoban dungeon. */
     const sokoFlags = (game._level_soko_solved = game._level_soko_solved || {});
-    sokoFlags[`${u.uz.dnum | 0}:${u.uz.dlevel | 0}`] = In_sokoban(u.uz)
-        && (ext.level_solved(u.uz.dlevel) ?? !g.level?.flags?.sokoban_rules);
+    sokoFlags[`${u.uz.dnum | 0}:${u.uz.dlevel | 0}`] = !!(In_sokoban(u.uz)
+        && (ext.level_solved(u.uz.dlevel) ?? !g.level?.flags?.sokoban_rules));
     /* C dungeon.c:3122-3129 — this is a mapseen flag, so retain it by
      * level for later overview rows; recalc clears it after quest completion,
      * expulsion, or leader death. */

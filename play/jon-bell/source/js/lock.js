@@ -824,7 +824,7 @@ export async function picklock() {
         x.usedtime = 0; return 0;
     }
     /* C lock.c:138 — success path. */
-    const [pickVerb] = lock_action().split(' ');
+    const FINGER = 3, [pickVerb] = lock_action().split(' ');
     pick_door(PICK_SUCCESS_BY_VERB[pickVerb]);
     await pline(`You succeed in ${lock_action()}.`);
     if (x.door) {
@@ -1365,7 +1365,7 @@ export async function pick_lock(pick, rx, ry, container) {
         return PICKLOCK_LEARNED_SOMETHING;
     }
     const door = g.level?.at?.(cx, cy) ?? null;
-    const report = ext.doorAt(cx, cy, 'lock');
+    const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_LOCKED = 8, report = ext.doorAt(cx, cy, 'lock');
     if (!door || !_IS_DOOR(door.typ)) {
         let res = PICKLOCK_DID_NOTHING;
         if (door) {

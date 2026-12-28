@@ -12,7 +12,7 @@ import { def_oc_syms_chars } from './drawing.js';
 // (`game._livesnapGameId ?? 'game:'+seed+':'+datetime`) and restored from `manifest.gameId`.
 export const IDENTITY = C.fieldsOf(C.int64, {
     nextEntity: "context.ident",
-    nextTimer: ["svt.timer_id", C.withDefault(C.int64, 1)],
+    nextTimer: ["svt.timer_id", C.ifUnset(C.int64, 1)],
     nextLightSource: ["_livesnapNextLightSource", {
         enc: (next, ctx, state) => C.int64.enc(Math.max(next ?? 0, state.context.ident)),
         dec: C.int64.dec,
@@ -27,17 +27,21 @@ export const TIME = C.fields({
     moves: C.int64,
     turnSequence: ["moves", C.derived(C.int64.enc)],
     elapsedSimulationSeconds: ["", C.constant('0')],
-    birthDatetime: ["u.ubirthday", { enc: s => new Date(s * 1000).toISOString().replace('.000', ''), dec: wire => Date.parse(wire) / 1000 }],
+    birthDatetime: ["u.ubirthday", {
+        enc: s => new Date(s * 1000).toISOString().replace('.000', ''),
+        dec: wire => Date.parse(wire) / 1000,
+    }],
     realTimeSeconds: ["urealtime.realtime", C.int64],
 });
 const preferredPet = C.choicePairs([[null, undefined], ['little dog', 'd'], ['kitten', 'c'], ['pony', 'h']]);
+const HERO_BASE_ORIGINAL_ALIGNMENT = "u.ualignbase.1";
 export const PLAYER = C.fieldsOf(C.nativeText, {
     name: "plname",
     role: ["flags.initrole", C.vocabulary.role],
     race: ["flags.initrace", C.vocabulary.race],
     gender: ["flags.female", C.vocabulary.gender],
     initialGender: ["flags.initgend", C.vocabulary.gender],
-    alignment: ["u.ualignbase.1", C.vocabulary.alignment],
+    alignment: [HERO_BASE_ORIGINAL_ALIGNMENT, C.vocabulary.alignment],
     characterCode: ["pl_character", C.text],
     preferredPet: ["preferred_pet", C.withFallback(preferredPet, null), null],
     dogName: "flags.dogname",
@@ -58,13 +62,10 @@ const DISCLOSURE_MODES = [
     ['prompt choose order', '?'],
 ];
 const DISCLOSE = C.choicePairs(DISCLOSURE_MODES);
-const discloseChar = (letters, idx) => DISCLOSE.enc(letters === 'none' ? '-' : letters?.[idx] ?? 'n');
+const DISCLOSURE_FIELDS = ['inventory', 'attributes', 'vanquished', 'genocided', 'conduct', 'overview'];
 const disclosurePolicy = {
-    enc: letters => ({
-        inventory: discloseChar(letters, 0), attributes: discloseChar(letters, 1), vanquished: discloseChar(letters, 2),
-        genocided: discloseChar(letters, 3), conduct: discloseChar(letters, 4), overview: discloseChar(letters, 5),
-    }),
-    dec: wire => ['inventory', 'attributes', 'vanquished', 'genocided', 'conduct', 'overview'].map(k => DISCLOSE.dec(wire[k])).join(''),
+    enc: letters => Object.fromEntries(DISCLOSURE_FIELDS.map((k, i) => [k, DISCLOSE.enc(letters === 'none' ? '-' : letters?.[i] ?? 'n')])),
+    dec: wire => DISCLOSURE_FIELDS.map(k => DISCLOSE.dec(wire[k])).join(''),
 };
 const DIRECTION_KEY_LAYOUTS = [
     { key: 'vi', num_pad: false, num_pad_mode: 0 },
@@ -107,7 +108,10 @@ const AUTOPICKUP_EXCEPTION = C.fields({
 });
 const messageRule = C.record({
     pattern: ["", pattern],
-    action: ["type", C.choicePairs([["show", "show"], ["hide", "hide"], ["stop for acknowledgement", "stop"], ["suppress repeats", "norep"]])],
+    action: ["type", C.choicePairs([
+        ["show", "show"], ["hide", "hide"],
+        ["stop for acknowledgement", "stop"], ["suppress repeats", "norep"],
+    ])],
 }, () => ({ type: null, regex: null }));
 /** Rebuild the command table from the ruleset defaults, directionKeyLayout and restOnSpace. */
 const AUTOCOMPLETE = 2, AUTOCOMP_ADJ = 8192;
@@ -166,94 +170,71 @@ const commandAutocompletions = C.orderedSet({
     },
 }, '_livesnapAutocompleteOrder', row => row.command);
 
-const on = path => [path, C.trueByDefault];
-
 export const GAMEPLAY_FLAGS = [
     ...C.fieldsOf(C.bool, {
-        acoustics: C.trueByDefault,
         autoDig: "autodig",
         autoQuiver: "autoquiver",
-        autoOpen: on("autoopen"),
         beginner: true,
-        mailEnabled: on("biff"),
-        bonesEnabled: on("bones"),
-        confirmTameAttack: on("confirm"),
         debugMode: "debug",
         exploreMode: "explore",
-        helpEnabled: on("help"),
-        tipsEnabled: on("tips"),
-        tutorialEnabled: on("tutorial"),
         ignoreInterrupts: "ignintr",
-        insuranceCheckpoint: on("ins_chkpt"),
-        constantInventoryLetters: on("invlet_constant"),
         mentionDecor: "mention_decor",
         mentionWalls: "mention_walls",
         timedDelay: "nap",
-        pickupDropped: ["nopick_dropped", C.withDefault({ enc: value => !value, dec: wire => !wire }, true), false],
+        pickupDropped: ["nopick_dropped", C.ifUnset({
+            enc: value => !value,
+            dec: wire => !wire,
+        }, true), false],
         pickup: true,
-        pickupStolen: on("pickup_stolen"),
-        pickupThrown: on("pickup_thrown"),
         pushOldWeapon: "pushweapon",
         quickFarsight: "quick_farsight",
         restOnSpace: "rest_on_space",
-        safePet: on("safe_dog"),
-        safeWait: on("safe_wait"),
         armorStatus: "armorstatus",
-        darkRoom: on("dark_room"),
         goldUsesUnknownClass: "goldX",
-        implicitUncursed: on("implicit_uncursed"),
         litCorridor: "lit_corridor",
         showOwnScores: "end_own",
         showExperience: "showexp",
         showScore: "showscore",
         showVersion: "showvers",
-        silentBell: on("silent"),
-        sortInventory: on("sortpack"),
-        sparkleEffects: on("sparkle"),
         standoutMore: "standout",
         terrainStatus: "terrainstatus",
         showTime: "time",
-        tombstone: C.trueByDefault,
-        verboseCombat: on("verbose"),
         weaponStatus: "weaponstatus",
         showHeroAsRace: "showrace",
-        travelCommandEnabled: on("travelcmd"),
         fruitCreated: "made_fruit",
     }, 'flags'),
-    ...C.fieldsOf(C.bool, {
-        commandAssistance: on("cmdassist"),
-        fireAssist: on("fireassist"),
-        autoDescribe: on("autodescribe"),
-    }, 'iflags'),
-    ['accessibleMessages', 'a11y.accessiblemsg', C.bool],
-    ...C.fieldsOf(C.bool, {
-        combineMetaEscape: "altmeta",
-        eightBitInput: "wc_eight_bit_input",
-        extendedCommandMenu: "extmenu",
-        inventorySelectionMenus: "force_invmenu",
-        locationCommandMenu: "herecmd_menu",
-        queryMenus: "query_menu",
-        popupDialogs: "wc_popup_dialog",
-        showDamageMessages: "showdamage",
-        showPriceQuotes: "pricequotes",
-    }, 'iflags'),
-    ...C.fieldsOf(C.bool, {
-        announceMonsterSpots: "mon_notices",
-        announceMonsterMovement: "mon_movement",
-        announceMapChanges: "glyph_updates",
-    }, 'a11y'),
-    ['statusUpdates', 'iflags.status_updates', C.trueByDefault, true],
-    ...C.fields({
-        paranoidConfirmations: ["paranoia_bits", C.withDefault(C.int64, PARANOID_DEFAULT)],
-        versionComponents: ["versinfo", C.withDefault(C.int64, 1)],
-        autoUnlockActions: ["autounlock", C.withDefault(C.int64, AUTOUNLOCK_APPLY_KEY)],
-        pileLimit: ["pile_limit", C.withDefault(C.int, 5)],
-        scoreListTop: ["end_top", C.withDefault(C.int, 3)],
-        scoreListAround: ["end_around", C.withDefault(C.int, 2)],
+    ...C.fieldsOf(C.nativeTrue, {
+        acoustics: true,
+        autoOpen: "autoopen",
+        mailEnabled: "biff",
+        bonesEnabled: "bones",
+        confirmTameAttack: "confirm",
+        helpEnabled: "help",
+        tipsEnabled: "tips",
+        tutorialEnabled: "tutorial",
+        insuranceCheckpoint: "ins_chkpt",
+        constantInventoryLetters: "invlet_constant",
+        pickupStolen: "pickup_stolen",
+        pickupThrown: "pickup_thrown",
+        safePet: "safe_dog",
+        safeWait: "safe_wait",
+        darkRoom: "dark_room",
+        implicitUncursed: "implicit_uncursed",
+        silentBell: "silent",
+        sortInventory: "sortpack",
+        sparkleEffects: "sparkle",
+        tombstone: true,
+        verboseCombat: "verbose",
+        travelCommandEnabled: "travelcmd",
     }, 'flags'),
-    ['messageHistoryLimit', 'iflags.msg_history', C.withDefault(C.int, 20)],
     ...C.fields({
-        pickupBurden: ["pickup_burden", C.withDefault(C.vocabulary.burden, 2)],
+        paranoidConfirmations: ["paranoia_bits", C.ifUnset(C.int64, PARANOID_DEFAULT), "0"],
+        versionComponents: ["versinfo", C.ifUnset(C.int64, 1)],
+        autoUnlockActions: ["autounlock", C.ifUnset(C.int64, AUTOUNLOCK_APPLY_KEY)],
+        pileLimit: ["pile_limit", C.ifUnset(C.int, 5)],
+        scoreListTop: ["end_top", C.ifUnset(C.int, 3)],
+        scoreListAround: ["end_around", C.ifUnset(C.int, 2)],
+        pickupBurden: ["pickup_burden", C.ifUnset(C.vocabulary.burden, 2)],
         vanquishedSort: ["vanq_sortmode", C.vocabulary.vanquishedSort],
         selectedPantheon: ["pantheon", C.vocabulary.pantheon],
         suppressAlertsBefore: ["suppress_alert", {
@@ -264,7 +245,7 @@ export const GAMEPLAY_FLAGS = [
                 return (major << 24) | (minor << 16) | (patch << 8);
             },
         }],
-        discoverySort: ["discosort", C.withDefault(C.choicePairs([
+        discoverySort: ["discosort", C.ifUnset(C.choicePairs([
             ["discovery order", "o"], ["loot order", "s"], ["alphabetical within class", "c"], ["alphabetical across classes", "a"],
         ], 0), "o")],
         lootSort: ["sortloot", C.choicePairs([["none", "n"], ["loot", "l"], ["full", "f"]], 0)],
@@ -274,16 +255,43 @@ export const GAMEPLAY_FLAGS = [
             dec: wire => wire.map(key => def_oc_syms_chars[objectClass.dec(key)]).join(''),
         }, []],
         menuStyle: ["menu_style", C.vocabulary.menuStyle],
-        lootLetterStyle: ["lootabc", C.withDefault({ enc: value => value ? 'a/b/c' : 'object/inventory/both', dec: wire => wire === 'a/b/c' }, false)],
+        lootLetterStyle: ["lootabc", C.ifUnset({
+            enc: value => value ? 'a/b/c' : 'object/inventory/both',
+            dec: wire => wire === 'a/b/c',
+        }, false)],
         runDisplayMode: ["runmode", C.vocabulary.runDisplayMode],
         disclosurePolicy: ["end_disclose", disclosurePolicy],
     }, 'flags'),
-    ...C.fields({
-        directionKeyLayout: ["iflags", directionKeyLayout, "vi"],
-        menuInvertBehavior: ["iflags.menuinvertmode", C.withDefault(C.choice(MENU_INVERT_BEHAVIORS), 1), "skip protected rows when selecting"],
-        previousMessageDisplay: ["iflags.prevmsg_window", C.withDefault(C.choicePairs([
+    ...C.fieldsOf(C.bool, {
+        combineMetaEscape: "altmeta",
+        eightBitInput: "wc_eight_bit_input",
+        extendedCommandMenu: "extmenu",
+        inventorySelectionMenus: "force_invmenu",
+        locationCommandMenu: "herecmd_menu",
+        queryMenus: "query_menu",
+        popupDialogs: "wc_popup_dialog",
+        showDamageMessages: "showdamage",
+        showPriceQuotes: "pricequotes",
+        messageHistoryLimit: ["msg_history", C.ifUnset(C.int, 20)],
+        menuInvertBehavior: ["menuinvertmode", C.ifUnset(C.choice(MENU_INVERT_BEHAVIORS), 1), "skip protected rows when selecting"],
+        previousMessageDisplay: ["prevmsg_window", C.ifUnset(C.choicePairs([
             ["single message", "s"], ["combination", "c"], ["full history", "f"], ["reversed history", "r"],
         ]), "s"), "single message"],
+    }, 'iflags'),
+    ...C.fieldsOf(C.nativeTrue, {
+        commandAssistance: "cmdassist",
+        fireAssist: "fireassist",
+        autoDescribe: "autodescribe",
+        statusUpdates: ["status_updates", C.nativeTrue, true],
+    }, 'iflags'),
+    ...C.fieldsOf(C.bool, {
+        accessibleMessages: "accessiblemsg",
+        announceMonsterSpots: "mon_notices",
+        announceMonsterMovement: "mon_movement",
+        announceMapChanges: "glyph_updates",
+    }, 'a11y'),
+    ...C.fields({
+        directionKeyLayout: ["iflags", directionKeyLayout, "vi"],
         autopickupExceptions: ["apelist", C.listOf(C.record(AUTOPICKUP_EXCEPTION), { emptyAsNull: true }), []],
         messageRules: ["msgtypes", C.listOf(messageRule), []],
         commandBindings: ["", commandBindings, []],

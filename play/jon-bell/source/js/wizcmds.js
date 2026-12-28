@@ -1,5 +1,5 @@
 export { levltyp };
-import { NH, ext, pline_more } from './play.js';
+import { ext, pline_more } from './play.js';
 import { show_obj_syms } from './tty_menu.js';
 import { menucolor_row } from './coloratt.js';
 import { menuitem_invert_test } from './windows.js';
@@ -2961,8 +2961,9 @@ async function makemap_unmakemon(mtmp, migratory) {
         await setpaid(mtmp);
     }
     if (migratory) {
+        const MON_MIGRATING = 4, MON_LIMBO = 8, MON_ENDGAME_MIGR = 64, TERRAIN_FALLOUT_MASK = 1879048192;
         mtmp.mstate = ((mtmp.mstate | 0) | 0x01 /* MON_OFFMAP */)
-            & ~(NH.MON_MIGRATING | NH.MON_LIMBO | NH.MON_ENDGAME_MIGR | NH.TERRAIN_FALLOUT_MASK);
+            & ~(MON_MIGRATING | MON_LIMBO | MON_ENDGAME_MIGR | TERRAIN_FALLOUT_MASK);
         mtmp.nmon = g.fmon;
         g.fmon = mtmp;
     }

@@ -9,7 +9,9 @@ import { _engr_map } from './mklev.js';
 import { align_shift_cache, mongen_order_state } from './makemon.js';
 import { des_coder_state } from './sp_lev.js';
 import { ledger_no } from './dungeon.js';
-import { encode, int64, nativeText, monsterKey, mapSymbol, mapEntries, pick, definedFields, forEachCell, jsonEqual } from './livesnap_codecs.js';
+import {
+    encode, int64, nativeText, monsterKey, mapSymbol, mapEntries, pick, definedFields, forEachCell, jsonEqual,
+} from './livesnap_codecs.js';
 import { glyph, drawnDescriptor } from './livesnap_map_levels.js';
 import { MAP_WINDOW, DISPLAY_OPTIONS } from './livesnap_presentation.js';
 import { resumableCommandWork } from './livesnap_command_context.js';
@@ -28,18 +30,18 @@ const isStatusCacheField = key => key.startsWith('_botl')
     || key.startsWith('_status')
     || (key.startsWith('_bl') && key[3] >= 'A' && key[3] <= 'Z');
 const ttyFieldNames = () => [...TTY_FIELDS, ...Object.keys(game).filter(isStatusCacheField)];
-const encodePrivateValue = value => JSON.parse(JSON.stringify(value, (_, entry) => (
-    typeof entry === 'bigint' ? { $big: String(entry) }
-    : entry instanceof Map ? { $map: [...entry] }
-    : entry instanceof Set ? { $set: [...entry] }
-    : entry
-)));
-const decodePrivateValue = value => JSON.parse(JSON.stringify(value), (_, entry) => (
-    entry?.$big ? BigInt(entry.$big)
-    : entry?.$map ? new Map(entry.$map)
-    : entry?.$set ? new Set(entry.$set)
-    : entry
-));
+const encodePrivateValue = value => JSON.parse(JSON.stringify(value, (_, entry) => {
+    if (typeof entry === 'bigint') return { $big: String(entry) };
+    if (entry instanceof Map) return { $map: [...entry] };
+    if (entry instanceof Set) return { $set: [...entry] };
+    return entry;
+}));
+const decodePrivateValue = value => JSON.parse(JSON.stringify(value), (_, entry) => {
+    if (entry?.$big) return BigInt(entry.$big);
+    if (entry?.$map) return new Map(entry.$map);
+    if (entry?.$set) return new Set(entry.$set);
+    return entry;
+});
 // These two caches index the port's unbounded history. Wire indices are
 // relative to its end because importing retains only the configured ring.
 function shiftHistoryIndexes(field, value, shift) {
@@ -94,7 +96,9 @@ export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tt
         Glyphs.clear_all_glyphmap_colors();
         Glyphs.apply_customizations(colorSlot, 1);
     }
-    Display.check_gold_symbol(); Display.reglyph_darkroom(); Vision.vision_reset();
+    Display.check_gold_symbol();
+    Display.reglyph_darkroom();
+    Vision.vision_reset();
     // Bubble movement can unblock a square still covered by a gas cloud.
     // Replay the incremental grid's exceptions before deriving visibility.
     for (const [x, y, clear] of visionClear) (clear ? Vision.unblock_point : Vision.block_point)(x, y);
@@ -142,6 +146,29 @@ export function presentationDocument(level, topline, history, ctx) {
             drawnGlyphs.push({ x, y, glyph: drawn });
     });
     const { _botlPaintedMoves: paintedMoves, _glyphColorSlot: colorSlot } = game;
+    const tty = mapEntries(PRIVATE_STATE, ([key, get]) => [key, get()]);
+    if (colorSlot != null && colorSlot !== (game.gs.symset[1].name ? 1 : 0)) tty.colorSlot = colorSlot;
+    if (game.gg.gmst_stored) tty.tutorialAlignment = [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`];
+    if (visionClear.length) tty.visionClear = visionClear;
+    if (NH.Is_airlevel(game.u.uz)) tty.visionPointers = { left: vision.left, right: vision.right };
+    tty.screen = game._screen_output;
+    if (game._topl_unfiled) tty.unfiled = true;
+    if (ctx.checkpointDisplaced !== undefined) tty.checkpointDisplaced = ctx.checkpointDisplaced;
+    if (game.iflags.prevmsg_window === 'c' && !game._msg_ring_imported
+        && history.messages.length === game.iflags.msg_history)
+        tty.comboLength = game._msg_history.length + (game._comboSkipped || 0);
+    tty.fields = mapEntries(
+        ttyFieldNames().filter(key => game[key] !== undefined && (key !== '_redrawClean' || game[key])),
+        key => [key, shiftHistoryIndexes(key,
+            key === '_r1wipe' && game[key] ? { ...game[key], lvl: undefined } : game[key], -game._msg_history.length)],
+    );
+    for (const [wire, prop, fields] of TTY_BOXES) tty[wire] = definedFields(game[prop], fields);
+    tty.paint = [...painted ?? []].map(([cellIndex, cell]) => [cellIndex, ...cellPaint(cell)]);
+    tty.buffer = buffer;
+    if (backdrops.length) tty.backdrops = backdrops;
+    if (ctx.moduleMemory.length) tty.moduleMemory = ctx.moduleMemory;
+    if (game._topl_move != null && resumableCommandWork(game)) tty.pendingToplineMove = game._topl_move;
+    if (game.ext?.transfer) tty.transferLanding = game.ext.transfer;
     return {
         format: 'nethack-livesnap-presentation-1', schemaVersion: 1, partId: 'presentation',
         terminal: { columns: COLNO, rows: TERMINAL_ROWS },
@@ -154,29 +181,7 @@ export function presentationDocument(level, topline, history, ctx) {
         statusTimeShown: game.flags.time && paintedMoves != null && paintedMoves !== game.moves ? int64.enc(paintedMoves) : null,
         // A glyph can still occupy nul_gbuf's literal blank, or have paint from an earlier
         // symset/colour option. Glyph identity alone cannot describe these tty cells.
-        extensions: { [TTY_EXTENSION]: encodePrivateValue({
-            ...mapEntries(PRIVATE_STATE, ([key, get]) => [key, get()]),
-            ...colorSlot != null && colorSlot !== (game.gs.symset[1].name ? 1 : 0) && { colorSlot },
-            ...game.gg.gmst_stored && { tutorialAlignment: [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`] },
-            ...visionClear.length && { visionClear },
-            ...NH.Is_airlevel(game.u.uz) && { visionPointers: { left: vision.left, right: vision.right } },
-            screen: game._screen_output,
-            ...game._topl_unfiled && { unfiled: true },
-            ...ctx.checkpointDisplaced !== undefined && { checkpointDisplaced: ctx.checkpointDisplaced },
-            ...game.iflags.prevmsg_window === 'c' && !game._msg_ring_imported
-                && history.messages.length === game.iflags.msg_history
-                && { comboLength: game._msg_history.length + (game._comboSkipped || 0) },
-            fields: mapEntries(
-                ttyFieldNames().filter(key => game[key] !== undefined && (key !== '_redrawClean' || game[key])),
-                key => [key, shiftHistoryIndexes(key, key === '_r1wipe' && game[key] ? { ...game[key], lvl: undefined } : game[key], -game._msg_history.length)],
-            ),
-            ...mapEntries(TTY_BOXES, ([wire, prop, fields]) => [wire, definedFields(game[prop], fields)]),
-            paint: [...painted ?? []].map(([cellIndex, cell]) => [cellIndex, ...cellPaint(cell)]), buffer,
-            ...backdrops.length && { backdrops },
-            ...ctx.moduleMemory.length && { moduleMemory: ctx.moduleMemory },
-            ...game._topl_move != null && resumableCommandWork(game) && { pendingToplineMove: game._topl_move },
-            ...game.ext?.transfer && { transferLanding: game.ext.transfer },
-        }) },
+        extensions: { [TTY_EXTENSION]: encodePrivateValue(tty) },
     };
 }
 
@@ -269,10 +274,12 @@ export function restorePrivateTty(savedTty, history, historyLength, ctx) {
             const loc = game.level.locations[x][y];
             drawGlyph(x, y, loc, wire, ctx, !!painted);
             if (wire.kind === 'warning' && !monster) {
-                loc.disp_cls = 'warning'; loc.disp_is_warning = false;
+                loc.disp_cls = 'warning';
+                loc.disp_is_warning = false;
             }
             if (monster) {
-                loc.disp_mon_pm = null; [loc.disp_mon_kind, loc.disp_mon_female] = monster;
+                loc.disp_mon_pm = null;
+                [loc.disp_mon_kind, loc.disp_mon_female] = monster;
                 if (paint) loc.disp_glyphmap_color = paint[1];
             }
             if (painted) bufferedPaint.set(y * COLNO + x, paint ?? bufferPaint(loc));
@@ -320,8 +327,11 @@ export function paintWithoutTerrainAnnouncements(paint) {
 }
 
 function showGlyph(x, y, desc) {
-    if (desc?.cls === 'mon') Display.show_detected_monster_glyph(x, y, desc.pm, { female: desc.female, mtame: desc.kind === 'pet' }, desc.kind === 'detected');
-    else if (desc?.cls === 'warning') Display.show_warning_glyph(x, y, desc.level);
+    if (desc?.cls === 'mon') {
+        Display.show_detected_monster_glyph(
+            x, y, desc.pm, { female: desc.female, mtame: desc.kind === 'pet' }, desc.kind === 'detected',
+        );
+    } else if (desc?.cls === 'warning') Display.show_warning_glyph(x, y, desc.level);
     else if (desc) Display._show_remembered_glyph(x, y, desc);
     else Display.show_glyph_cell(x, y, ' ', undefined, false, 0, 'unexplored');
 }
@@ -342,7 +352,8 @@ export function drawGlyph(x, y, loc, wire, ctx, buffered = false) {
 export async function showStatusTime(shown) {
     const { moves } = game;
     await Display.bot();
-    game.moves = shown; game.disp.time_botl = true;
+    game.moves = shown;
+    game.disp.time_botl = true;
     Display.timebot();
     game.moves = moves;
     game._timeBotlFrozenMoves = shown;

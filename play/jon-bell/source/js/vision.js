@@ -134,7 +134,7 @@ export function restoreVisionPointerState({ left, right }) {
 // Blocking changes outside the visible area need not dirty the current view.
 // Compare its geometry with a fresh cast without changing the live cast globals.
 function staleSightGeometry() {
-    const u = game.u;
+    const COLNO = 80, ROWNO = 21, COULD_SEE = 1, u = game.u;
     if (Blind() || u.uswallow || u.uinwater || Is_rogue_level(u.uz)
         || (u.utrap && u.utraptype === TT_PIT)) return false;
     const rows = Array.from({ length: ROWNO }, () => new Uint8Array(COLNO));
@@ -153,6 +153,7 @@ function staleSightGeometry() {
 // Runtime lighting can leave the current sight grid out of step with the map.
 // The unused work buffer is cleared on the next recalc and has no authority here.
 export function captureStaleVisionState() {
+    const COULD_SEE = 1, IN_SIGHT = 2, TEMP_LIT = 4, SDOOR = 14, DOOR = 23;
     const u = game.u, range = Math.max(u.nv_range ?? 1, u.xray_range ?? -1);
     // A forced move can leave the active view centered on the previous square.
     // Ignore off-center area callbacks which don't fill the active buffer.

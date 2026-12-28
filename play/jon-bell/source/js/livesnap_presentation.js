@@ -1,6 +1,6 @@
 // Display options, symbol sets, menu colors, status and map windows.
 import * as Symbols from './symbols.js';
-import { bool, choice, choicePairs, fieldsOf, int, nativeText, orderedSet, withDefault, trueByDefault,
+import { bool, choice, choicePairs, fieldsOf, int, nativeText, orderedSet, ifUnset, nativeTrue,
 } from './livesnap_codecs.js';
 import * as Colors from './coloratt.js';
 import { regcomp } from './posixregex.js';
@@ -38,7 +38,8 @@ const customGlyphOverrides = slot => ({
         for (const symbolSet of [...otherSets, selectedSet]) loadSymbolSet(symbolSet, slot);
     },
 });
-const SYM_CONTROL = 1, SYM_BOULDER = 2, SYM_X_OFFSET = 190, BOULDER_IDX = SYM_X_OFFSET + SYM_BOULDER, BOULDER_DEFAULT = 96;
+const SYM_CONTROL = 1, SYM_BOULDER = 2, SYM_X_OFFSET = 190;
+const BOULDER_IDX = SYM_X_OFFSET + SYM_BOULDER, BOULDER_DEFAULT = 96;
 const boulderCodePoint = state => state._livesnapBoulderCodePoint ?? (state.go?.ov_primary_syms?.[BOULDER_IDX] || BOULDER_DEFAULT);
 const symbols = Symbols.LOADSYMS.filter(sp => sp.range !== SYM_CONTROL);
 export const symbolNames = choice(symbols.map(sp => sp.name), symbols.map(sp => sp.idx));
@@ -72,12 +73,11 @@ const MENU_COLORS = [
     ["orange", 9], ["light green", 10], ["yellow", 11], ["light blue", 12],
     ["light magenta", 13], ["light cyan", 14], ["white", 15], ["no color", 8],
 ];
-export const menuColor = withDefault(choicePairs(MENU_COLORS), 8);
-export const menuAttribute = withDefault(choicePairs([["none", 0], ["bold", 1], ["dim", 2], ["italic", 3], ["underline", 4], ["blink", 5], ["inverse", 7]]), 7);
-const DEFAULT_STATUS_CONDITIONS = [
-    "blind", "conf", "deaf", "iron", "fly", "foodPois", "grab", "hallucinat",
-    "lava", "levitate", "ride", "slime", "stone", "strngl", "stun", "termIll",
-];
+export const menuColor = ifUnset(choicePairs(MENU_COLORS), 8);
+export const menuAttribute = ifUnset(choicePairs([
+    ["none", 0], ["bold", 1], ["dim", 2], ["italic", 3],
+    ["underline", 4], ["blink", 5], ["inverse", 7],
+]), 7);
 const PERSISTENT_INVENTORY_MODES = [
     ["none", 0],
     ["all except gold", 1],
@@ -96,19 +96,25 @@ const MENU_OBJECT_SYMBOL_MODES = [
 //   - `warningCodePoints`: `gw.warnsyms ?? DEF_WARN` (6); `menuColorRules`: reversed `menu_colorings` + `color_attr_parse_str` + `regcomp`.
 //   - `statusConditions`: `CONDTESTS`/`cond_enabled_arr()` -> `game._condEnabled`;
 //     `statusHighlightRules`: `status_hilite_linestr_gather()` (js/botl.js) <-> `store_status_hilite()` (js/options.js).
+const STATUS_CONDITION_KEYS = [
+    "barehanded", "blind", "busy", "conf", "deaf", "iron", "fly", "foodPois", "glowhands", "grab",
+    "hallucinat", "held", "ice", "lava", "levitate", "paralyzed", "ride", "sleep", "slime", "slip",
+    "stone", "strngl", "stun", "submerged", "termIll", "tethered", "trap", "unconscious", "woundedlegs", "holding",
+];
 export const DISPLAY_OPTIONS = [
     ...fieldsOf(bool, {
-        useColor: ["wc_color", trueByDefault, true],
-        useInverse: ["wc_inverse", trueByDefault, true],
-        customColors: ["customcolors", trueByDefault, true],
-        customSymbols: ["customsymbols", trueByDefault, true],
+        useColor: ["wc_color", nativeTrue, true],
+        useInverse: ["wc_inverse", nativeTrue, true],
+        customColors: ["customcolors", nativeTrue, true],
+        customSymbols: ["customsymbols", nativeTrue, true],
         primarySymbolSet: ["", portableSymbolSet(0), null],
         rogueSymbolSet: ["", portableSymbolSet(1), null],
         boulderCodePoint: ["", {
             enc: boulderCodePoint,
             dec: (wire, ctx, state) => {
                 state._livesnapBoulderCodePoint = wire;
-                Symbols.init_ov_primary_symbols(); Symbols.init_ov_rogue_symbols();
+                Symbols.init_ov_primary_symbols();
+                Symbols.init_ov_rogue_symbols();
                 if (wire !== BOULDER_DEFAULT) state.go.ov_primary_syms[BOULDER_IDX] = state.go.ov_rogue_syms[BOULDER_IDX] = wire;
             },
         }, BOULDER_DEFAULT],
@@ -126,17 +132,21 @@ export const DISPLAY_OPTIONS = [
         statusHighlightRules: ["", {
             enc: () => status_hilite_linestr_gather().map(line => nativeText.enc(line.str)),
             dec: (rules, ctx, game) => {
-                game.status_field_hilites = []; game.status_condition_hilites = [];
+                game.status_field_hilites = [];
+                game.status_condition_hilites = [];
                 for (const rule of rules) Options.store_status_hilite(nativeText.dec(rule));
             },
         }, []],
         statusConditions: ["", orderedSet({
-            enc: () => Options.CONDTESTS.filter((_, i) => Options.cond_enabled_arr()[i]).map(row => row[0]),
+            enc: () => STATUS_CONDITION_KEYS.filter((_, i) => Options.cond_enabled_arr()[i]),
             dec: (keys, ctx, state) => {
-                state._condEnabled = Options.CONDTESTS.map(row => keys.includes(row[0]));
-                for (const [name] of Options.CONDTESTS) state.flags[`cond_${name}`] = keys.includes(name);    // the word the status line reads
+                state._condEnabled = STATUS_CONDITION_KEYS.map(name => keys.includes(name));
+                for (const name of STATUS_CONDITION_KEYS) state.flags[`cond_${name}`] = keys.includes(name);    // the word the status line reads
             },
-        }, '_livesnapStatusConditionOrder'), DEFAULT_STATUS_CONDITIONS],
+        }, '_livesnapStatusConditionOrder'), [
+            "blind", "conf", "deaf", "iron", "fly", "foodPois", "grab", "hallucinat",
+            "lava", "levitate", "ride", "slime", "stone", "strngl", "stun", "termIll",
+        ]],
     }, 'iflags'),
     ['statusConditionSort', 'condmenu_sortorder', choice(["alphabetical","ranking"]), "alphabetical"],
     ...fieldsOf(bool, {
@@ -144,8 +154,8 @@ export const DISPLAY_OPTIONS = [
         persistentInventoryMode: ["perminv_mode", choicePairs(PERSISTENT_INVENTORY_MODES), "none"],
         menuHeadingColor: ["menu_headings.color", menuColor, "no color"],
         menuHeadingAttribute: ["menu_headings.attr", menuAttribute, "inverse"],
-        menuObjectSymbols: ["menuobjsyms", withDefault(choice(MENU_OBJECT_SYMBOL_MODES), 4), "entries without headers"],
-        menuOverlay: ["menu_overlay", trueByDefault, true],
+        menuObjectSymbols: ["menuobjsyms", ifUnset(choice(MENU_OBJECT_SYMBOL_MODES), 4), "entries without headers"],
+        menuOverlay: ["menu_overlay", nativeTrue, true],
         useMenuColor: "use_menu_color",
         menuColorRules: ["", {
             enc: state => (state.menu_colorings ?? []).toReversed().map(record => ({
@@ -164,12 +174,17 @@ export const DISPLAY_OPTIONS = [
         topScoresWindow: "toptenwin",
     }, 'iflags'),
 ];
-const COORD_DISPLAY = choicePairs([["none", "n"], ["map", "m"], ["compass", "c"], ["full compass", "f"], ["screen", "s"]]);
+const COORD_DISPLAY = choicePairs([
+    ["none", "n"], ["map", "m"], ["compass", "c"], ["full compass", "f"], ["screen", "s"],
+]);
 export const MAP_WINDOW = fieldsOf(bool, {
     highlightPets: "wc_hilite_pet",
     highlightObjectPiles: "hilite_pile",
     useLocationMenus: "getloc_usemenu",
-    coordinateDisplay: ["getpos_coords", { enc: value => COORD_DISPLAY.enc(value || 'n'), dec: COORD_DISPLAY.dec }, "none"],
+    coordinateDisplay: ["getpos_coords", {
+        enc: value => COORD_DISPLAY.enc(value || 'n'),
+        dec: COORD_DISPLAY.dec,
+    }, "none"],
     locationFilter: ["getloc_filter", choice(["none","view","area"]), "none"],
     skipSimilarTerrain: "getloc_moveskip",
     petHighlightAttribute: ["wc2_petattr", menuAttribute, "inverse"],

@@ -3035,7 +3035,7 @@ export async function recalc_mapseen() {
         }
     }
     mptr.flags.knownbones = 0;
-    mptr.flags.sokosolved = (In_sokoban(game.u?.uz) && !Sokoban()) ? 1 : 0;
+    mptr.flags.sokosolved = (In_sokoban(game.u?.uz) && levelSolved(game.u.uz, !Sokoban())) ? 1 : 0;
     /* mptr->flags.bigroom retains previous value when hero can't see */
     if (!Blind())
         mptr.flags.bigroom = Is_bigroom(game.u?.uz) ? 1 : 0;

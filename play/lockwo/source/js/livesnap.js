@@ -108,7 +108,6 @@ import REGISTRY from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import SCHEMA from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import { GameMap } from './game.js';
 import { ledger_no } from './dungeon.js';
-import { levelSolved } from './extension-branch.js';
 import { isaac64_init } from './isaac64.js';
 import { cmdbind_get, commandByName, ecname_from_fn, get_changed_key_binds } from './cmd.js';
 import { parse_config_line } from './options.js';
@@ -2325,8 +2324,6 @@ function exportKnowledgeState(objectTypeKnowledge) {
             finalRestingPlaces: graves(ms.final_resting_place ?? (id === current && game.level.bonesinfo)),
             rooms: (ms.msrooms ?? []).flatMap((r, n) => (r.seen || r.untended
                 ? [{ room: `room:${n}`, seen: !!r.seen, untended: !!r.untended }] : [])) });
-        // As in #overview, the module's completion state overrides Sokoban.
-        overview[id].flags.sokobanSolved = !!levelSolved(ms.lev, ms.flags.sokosolved);
     }
     return {
         objectDiscoveries: discoveries(disco_view()),

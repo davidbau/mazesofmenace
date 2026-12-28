@@ -1836,7 +1836,7 @@ export async function playChargen(ctx) {
             if (searchBlankedRow0) menu.screen = menu.screen.replace(/^[^\n]*/, '');
             const raw = await read(menu.screen, menu.cursor);
             const item = items.find((module) => module.letter === String.fromCharCode(raw));
-            const key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
+            const K_ESC = 27, key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
             if (item) toggle(item);
             else if (ch >= '0' && ch <= '9') { counted ||= ch !== '0'; continue; }
             else if (isMenuDefaultKey(key) || !key) { ext.selector_accept(ext.idsOf(ext.enabled(items))); break; }

@@ -540,7 +540,7 @@ export async function nhlib_fill_ghost_rng(floorCells, makemonFn, mkobjFn, mksob
         // it can see the hero (m_canseeu clears WAITFORU at monmove.c:732-734).  Omitting
         // The makemonFn wrapper (mklev.js) sets the asleep/waiting flags on the created
         // ghost before this fill continues with the dropped objects.
-        await mfn(287, lx, ly, 0, female); // PM_GHOST = 287 (ghost is named — not MM_NONAME)
+        { const PM_GHOST = 287, MM_NAMED = 0; await mfn(PM_GHOST, lx, ly, MM_NAMED, female); } // PM_GHOST = 287 (ghost is named — not MM_NONAME)
     // C ref: themerms.lua ghost fill lines 227-245 — 6 conditional percent() checks.
     // Each percent() consumes rn2(100). If true, des.object() fires mkobj_at() immediately
     // (before the next percent() check) — consuming class-selection + next_ident + init RNG.

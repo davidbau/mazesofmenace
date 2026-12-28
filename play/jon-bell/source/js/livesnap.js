@@ -35,7 +35,7 @@ import { OC_DESCR } from './oc_descr_data.js';
 import { OC_DIR, MKOBJ_OC_CLASS, MKOBJ_OC_COLOR, MKOBJ_OC_OPROP } from './nhlobj.js';
 import { bubbles_up } from './mkmaze.js';
 import { quest_text_loaded } from './nhlib.js';
-import { light_chain, lights_rest_snapshot } from './light.js';
+import { light_chain, lights_rest_snapshot as prependLightSourcesSnapshot } from './light.js';
 import * as Worm from './worm.js';
 import * as Region from './region.js';
 import * as Objects from './o_init.js';
@@ -45,7 +45,7 @@ const { encode, decode, int64, nativeText, mapEntries, idNum } = C;
 // A settled command boundary becomes a portable bundle; Undo remains owned by the session.
 const RULESET = C.registry.ruleset;
 const SESSION_FORMAT = 'mazes-phase2-session-3';
-const EXPORTED_CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
+const MATCHED_CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
 const MAP_DESCRIPTIONS = 'ai.mazesofmenace.phase2.map-descriptions.v1';
 const withLaunchDefaults = config => ({ ...config, tzOffset: config?.tzOffset ?? 0, nethackrc: config?.nethackrc ?? '' });
 
@@ -61,7 +61,9 @@ export function exportPortableSave(config, topline) {
     // FIELDS.md 2.1: manifest.levels MUST be sorted lexicographically by levelId
     // ("level:10" before "level:2"), distinct from the numeric batch order above.
     levels.sort((a, b) => a.levelId < b.levelId ? -1 : 1);
-    parts.presentation = Tty.presentationDocument(game.level, topline, parts.global.history, { ...ctx, part: currentLevel, wallSet: wallSet(game.u.uz) });
+    parts.presentation = Tty.presentationDocument(
+        game.level, topline, parts.global.history, { ...ctx, part: currentLevel, wallSet: wallSet(game.u.uz) },
+    );
     const moves = int64.enc(game.moves);
     const manifest = {
         ...header('manifest'), profile: 'continuous', ruleset: RULESET,
@@ -71,7 +73,9 @@ export function exportPortableSave(config, topline) {
         requirements: [
             ...values(parts).some(p => p.extensions?.[MAP_DESCRIPTIONS]) ? [MAP_DESCRIPTIONS] : [],
             // An opaque optional extension must not become a required capability.
-            ...keys(parts.global.extensions).filter(key => key === MODULES || game._livesnapRequirements?.includes(key)),
+            ...keys(parts.global.extensions).filter(
+                requiredCapability => requiredCapability === MODULES || game._livesnapRequirements?.includes(requiredCapability),
+            ),
         ].sort(),
         presentation: partRef(parts.presentation),
     };
@@ -79,7 +83,7 @@ export function exportPortableSave(config, topline) {
     const record = {
         format: SESSION_FORMAT,
         config: {
-            tzOffset: 0, ...C.definedFields(withLaunchDefaults(config), EXPORTED_CONFIG_KEYS),
+            tzOffset: 0, ...C.definedFields(withLaunchDefaults(config), MATCHED_CONFIG_KEYS),
             ...ext.loaded().length && { jsModules: enabledJsModules },
         },
         settings: { historyEnabled: game.iflags.undo !== false },
@@ -90,6 +94,7 @@ export function exportPortableSave(config, topline) {
     return record;
 }
 
+const SQUEAKY_BOARD_MAX_NOTE_INDEX = 11;
 const refuse = why => { throw new Error(`livesnap: ${why}`); };
 
 // Preflight runs before the adapter closes the current session.
@@ -105,7 +110,13 @@ export function preflightEnvelopeAndConfigBeforeClose(record, config) {
     if (bundle.format !== 'nethack-livesnap-bundle-1') refuse('invalid bundle format');
     const levelParts = (bundle.manifest.levels ?? []).map(level => level.part?.partId);
     if (!levelParts.includes(bundle.manifest.currentLevel)) refuse(`level part ${bundle.manifest.currentLevel} is missing`);
-    for (const partId of levelParts) if (!bundle.parts[partId]) refuse(`level part ${partId} is missing`);
+    for (const partId of levelParts) {
+        if (!bundle.parts[partId]) refuse(`level part ${partId} is missing`);
+        for (const trap of values(bundle.parts[partId].entities?.traps ?? {}))
+            if (trap.noteIndex !== undefined
+                && (!Number.isInteger(trap.noteIndex) || trap.noteIndex < 0 || trap.noteIndex > SQUEAKY_BOARD_MAX_NOTE_INDEX))
+                refuse(`squeaky board noteIndex out of range 0..${SQUEAKY_BOARD_MAX_NOTE_INDEX}`);
+    }
     validatePortableWornMasks(bundle.parts);
     for (const id of global.ordering?.billObjects ?? []) {
         const shopkeeper = entityAt(bundle.parts, global.entities.objects[id]?.placement.shopkeeper);
@@ -123,7 +134,7 @@ export function preflightEnvelopeAndConfigBeforeClose(record, config) {
 
 function validateLaunchConfig(record, config) {
     const launchConfig = withLaunchDefaults(config), savedConfig = withLaunchDefaults(record.config);
-    for (const key of EXPORTED_CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
+    for (const key of MATCHED_CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
 }
 
 function enabledModuleIdentities() {
@@ -148,10 +159,10 @@ function validateModules(savedSources, savedState, launchModules) {
     if (Boolean(savedSources?.length) !== Boolean(savedState)) refuse('jsModules and modules extension disagree');
     const moduleSourceFingerprint = ({ id, entry, files }) => JSON.stringify([id, entry, entries(files ?? {}).sort()]);
     const launchSources = launchModules.map(moduleSourceFingerprint);
-    let searchFrom = 0;
+    let launchIdx = 0;
     for (const mod of savedSources ?? []) {
-        searchFrom = launchSources.indexOf(moduleSourceFingerprint(mod), searchFrom) + 1;
-        if (!searchFrom) refuse(`module ${mod.id} is not configured as the record has it`);
+        launchIdx = launchSources.indexOf(moduleSourceFingerprint(mod), launchIdx) + 1;
+        if (!launchIdx) refuse(`module ${mod.id} is not configured as the record has it`);
     }
     if (!savedState) return;
     const savedModules = savedState.modules ?? [];
@@ -181,7 +192,8 @@ function validateModules(savedSources, savedState, launchModules) {
 }
 
 const MAX_COMMAND_PARAMETER_LENGTH = 30;
-const PM_MONK = 336, WEAPON_CLASS = 2, OBJ_FREE = 0, OBJ_DELETED = 9, MAX_TYPE = 37, MAX_NUM_WORMS = 32, MON_DETACH = 2, MON_MIGRATING = 4, MON_LIMBO = 8;
+const PM_MONK = 336, WEAPON_CLASS = 2, OBJ_FREE = 0, OBJ_DELETED = 9, MAX_TYPE = 37;
+const MAX_NUM_WORMS = 32, MON_DETACH = 2, MON_MIGRATING = 4, MON_LIMBO = 8;
 const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, NHCORE_ENTER_TUTORIAL = 5, NHCORE_LEAVE_TUTORIAL = 6;
 const CMD_PARAM = 16384, INTERNALCMD = 64, SUBROOM_BASE = 41, VISITED = 1, LFILE_EXISTS = 4, MV_KNOWS_EGG = 8;
 
@@ -233,7 +245,11 @@ function entityAt(parts, ref, part = 'global') {
     return parts[C.refPart(ref, part)]?.entities[kind]?.[id];
 }
 
-const W_ARM = 1, W_ARMOR = 127, W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024, W_AMUL = 65536, W_SADDLE = 1048576, I_SPECIAL = 536870912;
+const W_ARM = 1, W_ARMOR = 127, W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024, W_ART = 4096, W_ARTI = 8192;
+const W_AMUL = 65536, W_RINGL = 131072, W_RINGR = 262144, W_TOOL = 524288;
+const W_SADDLE = 1048576, W_BALL = 2097152, W_CHAIN = 4194304, I_SPECIAL = 536870912;
+const ALLOWED_WORN_MASK = BigInt(W_ARMOR | W_WEP | W_QUIVER | W_SWAPWEP | W_ART | W_ARTI
+    | W_AMUL | W_RINGL | W_RINGR | W_TOOL | W_SADDLE | W_BALL | W_CHAIN | I_SPECIAL);
 function validatePortableWornMasks(parts) {
     const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
     const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
@@ -257,7 +273,7 @@ function validatePortableWornMasks(parts) {
     const monsterNonWeaponWornMask = BigInt(W_ARMOR | W_AMUL | W_SADDLE);
     for (const [part, body] of entries(parts)) {
         for (const object of values(body.entities?.objects ?? {}))
-            if (mask(object) & ~545208191n) refuse('unknown worn bit');
+            if (mask(object) & ~ALLOWED_WORN_MASK) refuse('unknown worn bit');
         for (const monster of values(body.entities?.monsters ?? {})) {
             const inventory = (monster.inventory ?? []).map(id => body.entities.objects[id]);
             checkSlots({ primaryWeapon: monster.wielded }, { primaryWeapon: ['primary weapon'] }, inventory, part);
@@ -314,132 +330,155 @@ export async function importPortableSave(record) {
     _gm_migrating().migrating_objs = C.objChain.dec(ordering.migratingObjects, ctx);
     // The port reads punishment through both the global and hero worn-slot views.
     game.uball = u.uball; game.uchain = u.uchain;
-    // worn.c:setworn tracks worn items with oc_oprop == 0 in u.uprops[0].extrinsic.
-    u.uprops[0] = { intrinsic: 0, extrinsic: 0, blocked: 0 };
-    for (const [mask, slot] of worn) {
-        const owner = u[slot];
-        if (owner && (mask & ~(W_SWAPWEP | W_QUIVER)) && !MKOBJ_OC_OPROP[owner.otyp] && (mask !== W_WEP || owner.oclass === WEAPON_CLASS || is_weptool(owner)))
-            u.uprops[0].extrinsic |= mask;
-    }
-    // derivations.json rebuilds on import: `adj_erinys`, `align_shift_cache`, `tux_penalty` (Monk
-    // body-armor penalty when wearing `u.uarm`), prize `nomerge = 1` (`mines_prize_oid`/`soko_prize_oid`),
-    // off-map `_mapRemoved` (`MON_LIMBO|MON_DETACH` in `restoreLevelView()` and `u.usteed` below),
-    // `iflags.purge_monsters`, `pending_terrain_effects`, `youmonst` template, and `place_wsegs()`.
-    iflags.tux_penalty = !!(u.uarm && game.urole?.mnum === PM_MONK && game.urole.spelarmr);
-    for (const oid of [game.context.achieveo?.mines_prize_oid, game.context.achieveo?.soko_prize_oid]) {
-        const prize = oid > 0 && ctx.made.get(`object:${oid}`);
-        if (prize) prize.nomerge = 1;
-    }
+    let activePart, activeMons, reflections, heroCell, heroMemory;
+    restoreWornSlotExtrinsics();
     importKnowledge(ctx);
     restoreTutorialSuspension(global.tutorial, ctx);
+    await activateCurrentLevelAndEntities();
+    await restoreScriptCallbacks();
+    await restorePresentationAndTty();
+    restorePendingTravelAndClicklook();
+    return finishImportAtPrompt;
 
-    // Activate the current level; the other views remain in numeric storage.
-    // The manifest sorts level ids lexicographically. Preserve the supplied parts
-    // order separately so moving the active level out of storage and back
-    // does not silently reorder the next export.
-    const views = new Map(keys(parts)
-        .filter(id => levels.some(level => level.levelId === id))
-        .map(id => [idNum(id), restoreLevelView(parts[id], ctx)]));
-    game.levelStore = views;
-    game._livesnapLevelOrder = [...views.keys()];
-    // the current level leaves the store and becomes the level in play
-    const current = ledger_no(u.uz), view = views.get(current);
-    views.delete(current);
-    game.level_info[current].flags &= ~LFILE_EXISTS;   // do.c:1651: a level is filed when it is left
-    for (const stored of views.values()) stored.level.flags.stasis_until -= stored.omoves;   // save.c:570
-    clear_level_structures();
-    game.gx.xstart = game.gy.ystart = 0;    // mklev.c:1555 leaves the map origin zero; nhlobj.c:424 still reads it
-    assign(game, C.pick(view, LEVEL_PIECES));
-    assign(game._track, view.track);
-    _engr_map.clear();
-    for (const [positionKey, engr] of view.engravings) _engr_map.set(positionKey, engr);
-    const activePart = parts[currentLevel];
-    if (activePart.waterLevel) waterLevel.dec(activePart.waterLevel);
-    Worm.worms_rest_snapshot(view.worms);
-    Region.regions_rest_snapshot(view.regions, 0, true);
-    const activeMons = listNodes(game.fmon, 'nmon');
-    for (const mon of activeMons) if (onLevelWormNumber(mon)) await Worm.place_wsegs(mon, null);
-    iflags.purge_monsters = activeMons.filter(m => (m.mstate & MON_DETACH) && m.mhp <= 0).length;
-    game.pending_terrain_effects = activeMons.reduce((mask, m) => mask | (m.mstate & (nonflyer_vs_liquid | candrown_vs_liquid)), 0);
-    restoreTimerQueueAndLightSourceOrder(parts, views, currentLevel, ctx);
-    // derivations.json monster-template-from-species, for the hero's current form
-    const mnum = u.umonnum;
-    assign(game.youmonst, { mnum, data_mndx: mnum, data: permonstTemplate(mnum) });
-
-    // Restore Lua callbacks and presentation options before redrawing.
-    // 11.5: each registered callback is the tutorial's one Lua function for that event (dat/nhlib.lua)
-    const script = global.scriptState.data;
-    game.nhcore_call_available[NHCORE_ENTER_TUTORIAL] = game.nhcore_call_available[NHCORE_LEAVE_TUTORIAL]
-        = script.tutorialTransitionAvailable;
-    for (const [i, [name, , luaFunction]] of TUTORIAL_LUA_CALLBACKS.entries()) {
-        const enabled = !!script.callbacks[name].length;
-        if (!!game.nhcb_counts[i] !== enabled) await Lua.nhl_callback(Lua.nhcb_name[i], luaFunction, !enabled);
+    function restoreWornSlotExtrinsics() {
+        // worn.c:setworn tracks worn items with oc_oprop == 0 in u.uprops[0].extrinsic.
+        u.uprops[0] = { intrinsic: 0, extrinsic: 0, blocked: 0 };
+        for (const [mask, slot] of worn) {
+            const owner = u[slot];
+            if (owner && (mask & ~(W_SWAPWEP | W_QUIVER)) && !MKOBJ_OC_OPROP[owner.otyp]
+                && (mask !== W_WEP || owner.oclass === WEAPON_CLASS || is_weptool(owner)))
+                u.uprops[0].extrinsic |= mask;
+        }
+        // derivations.json rebuilds on import: `adj_erinys`, `align_shift_cache`, `tux_penalty` (Monk
+        // body-armor penalty when wearing `u.uarm`), prize `nomerge = 1` (`mines_prize_oid`/`soko_prize_oid`),
+        // off-map `_mapRemoved` (`MON_LIMBO|MON_DETACH` in `restoreLevelView()` and `u.usteed` below),
+        // `iflags.purge_monsters`, `pending_terrain_effects`, `youmonst` template, and `place_wsegs()`.
+        iflags.tux_penalty = !!(u.uarm && game.urole?.mnum === PM_MONK && game.urole.spelarmr);
+        for (const oid of [game.context.achieveo?.mines_prize_oid, game.context.achieveo?.soko_prize_oid]) {
+            const prize = oid > 0 && ctx.made.get(`object:${oid}`);
+            if (prize) prize.nomerge = 1;
+        }
     }
-    if (modules) ext.restore(modules.moduleState);
-    game.context.move = 0;   // allmain.c:94 moveloop_preamble(): no time passes before the first command
-    game.program_state.resumed_at_prompt = true;   // nor is the map redrawn for it (allmain.js faithful_input_redraw)
-    game._ff_sanity_done = true;   // pre-prompt sanity check already ran before the checkpoint
-    game.ffruit = fruits.dec(global.staticOverlays.fruits);
-    const { mapWindow, displayOptions, drawnGlyphs, statusTimeShown, messageWindow } = presentation ?? {};
-    const colors = iflags.customcolors !== false, symbols = iflags.customsymbols !== false;
-    const statusLines = iflags.wc2_statuslines ?? 2;
-    if (mapWindow) decode(MAP_WINDOW, game, mapWindow, ctx);
-    if (displayOptions) decode(DISPLAY_OPTIONS, game, displayOptions, ctx);
-    if (statusLines !== (iflags.wc2_statuslines ?? 2)) Display.newclipping();
-    // Reuse the saved viewport before docrt parks the import cursor on the hero.
-    const ttyFields = savedTty?.fields;
-    if (ttyFields) for (const key of ['_ttyClipY', '_ttyClipYmax', '_dfr_pre_msg', '_dfr_post_msg']) if (key in ttyFields) game[key] = ttyFields[key];
-    // Sync aliased color flag and drop stale bootstrap terrain status before redraw.
-    iflags.use_color = iflags.wc_color !== false;
-    delete game._gm_use_color;
-    delete iflags._blTerrain;
-    iflags.terrain_typ = MAX_TYPE;
-    // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
-    for (const key of keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(key)) delete game[key];
 
-    await Tty.redrawWithoutLearning(ctx, activeMons, colors, symbols, savedTty, importKnowledge);
-    // Supplied drawn glyphs already resolve reflections, including
-    // hallucinations. Suspend live overlays through the first input paint
-    // to avoid resolving the same reflection twice.
-    const reflections = !savedTty && drawnGlyphs && structuredClone(game.ext.reflect);
-    if (reflections) game.ext.reflect = {};
-    // Keep terrain announcements suppressed for both the saved glyphs
-    // and the later restoration of the private buffer.
-    Tty.paintWithoutTerrainAnnouncements(() => restoreMapMemoryAndDrawnGlyphs(game.level, activePart.map,
-        drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) }));
-    const heroCell = game.level.at(game.u.ux, game.u.uy), heroMemory = heroCell?.remembered_glyph;
-    // Public object glyphs name the prototype; own saves retain module memory separately.
-    for (const [part, cellIndex, id] of savedTty?.moduleMemory ?? []) {
-        const level = part === currentLevel ? game.level : game.levelStore.get(idNum(part))?.level;
-        const [x, y] = C.cellXY(cellIndex);
-        const loc = level?.locations[x]?.[y];
-        if (loc?.remembered_glyph) loc.remembered_glyph.mod_id = id;
+    async function activateCurrentLevelAndEntities() {
+        // Activate the current level; the other views remain in numeric storage.
+        // The manifest sorts level ids lexicographically. Preserve the supplied parts
+        // order separately so moving the active level out of storage and back
+        // does not silently reorder the next export.
+        const views = new Map(keys(parts)
+            .filter(id => levels.some(level => level.levelId === id))
+            .map(id => [idNum(id), restoreLevelView(parts[id], ctx)]));
+        game.levelStore = views;
+        game._livesnapLevelOrder = [...views.keys()];
+        // the current level leaves the store and becomes the level in play
+        const current = ledger_no(u.uz), view = views.get(current);
+        views.delete(current);
+        game.level_info[current].flags &= ~LFILE_EXISTS;   // do.c:1651: a level is filed when it is left
+        for (const stored of views.values()) stored.level.flags.stasis_until -= stored.omoves;   // save.c:570
+        clear_level_structures();
+        game.gx.xstart = game.gy.ystart = 0;    // mklev.c:1555 leaves the map origin zero; nhlobj.c:424 still reads it
+        assign(game, C.pick(view, LEVEL_PIECES));
+        assign(game._track, view.track);
+        _engr_map.clear();
+        for (const [positionKey, engr] of view.engravings) _engr_map.set(positionKey, engr);
+        activePart = parts[currentLevel];
+        if (activePart.waterLevel) waterLevel.dec(activePart.waterLevel);
+        Worm.worms_rest_snapshot(view.worms);
+        Region.regions_rest_snapshot(view.regions, 0, true);
+        activeMons = listNodes(game.fmon, 'nmon');
+        for (const mon of activeMons) if (onLevelWormNumber(mon)) await Worm.place_wsegs(mon, null);
+        iflags.purge_monsters = activeMons.filter(m => (m.mstate & MON_DETACH) && m.mhp <= 0).length;
+        game.pending_terrain_effects = activeMons.reduce((mask, m) => mask | (m.mstate & (nonflyer_vs_liquid | candrown_vs_liquid)), 0);
+        restoreTimerQueueAndLightSourceOrder(parts, views, currentLevel, ctx);
+        // derivations.json monster-template-from-species, for the hero's current form
+        const mnum = u.umonnum;
+        assign(game.youmonst, { mnum, data_mndx: mnum, data: permonstTemplate(mnum) });
     }
-    if (statusTimeShown != null) await Tty.showStatusTime(Number(statusTimeShown));
 
-    restoreMessageHistory(history, messageWindow, savedTty?.checkpointDisplaced);
-    const repeat = commands.repeatCommand[0]?.command;
-    // Self-travel leaves inspection in travel mode until another picker
-    // clears it. Use the last recorded travel exchange when no target remains.
-    if (!savedTty && !commands.rememberedTravelTarget
-        && [...history.messages, history.pendingMessage].findLast(m =>
-            m?.text === 'You are already here.' || m?.text.startsWith('Where do you want to travel to?')
-        )?.text === 'You are already here.')
-        game.iflags.getloc_travelmode = true;
-    // A queued clicklook used getdir's displacement unless the here menu
-    // could offer Look at map symbol too. No turn passed before this prompt.
-    const { ux, uy, dx, dy } = game.u;
-    if (repeat === 'clicklook'
-        && !NH.Upolyd(game.u) && Display.glyph_matches_hero_at(ux, uy))
-        game.clicklook_cc = { x: ux + dx, y: uy + dy };
-    const { pendingToplineMove = null, transferLanding } = savedTty ?? {};
-    // A standing message's move is not the resumable action's fallback clock.
-    if (resumableCommandWork(game)) game._topl_move = pendingToplineMove;
-    if (transferLanding) game.ext.transfer = structuredClone(transferLanding);
+    async function restoreScriptCallbacks() {
+        // Restore Lua callbacks and presentation options before redrawing.
+        // 11.5: each registered callback is the tutorial's one Lua function for that event (dat/nhlib.lua)
+        const script = global.scriptState.data;
+        game.nhcore_call_available[NHCORE_ENTER_TUTORIAL] = game.nhcore_call_available[NHCORE_LEAVE_TUTORIAL]
+            = script.tutorialTransitionAvailable;
+        for (const [i, [name, , luaFunction]] of TUTORIAL_LUA_CALLBACKS.entries()) {
+            const enabled = !!script.callbacks[name].length;
+            if (!!game.nhcb_counts[i] !== enabled) await Lua.nhl_callback(Lua.nhcb_name[i], luaFunction, !enabled);
+        }
+        if (modules) ext.restore(modules.moduleState);
+        game.context.move = 0;   // allmain.c:94 moveloop_preamble(): no time passes before the first command
+        game.program_state.resumed_at_prompt = true;   // nor is the map redrawn for it (allmain.js faithful_input_redraw)
+        game._ff_sanity_done = true;   // pre-prompt sanity check already ran before the checkpoint
+        game.ffruit = fruits.dec(global.staticOverlays.fruits);
+    }
+
+    async function restorePresentationAndTty() {
+        const { mapWindow, displayOptions, drawnGlyphs, statusTimeShown, messageWindow } = presentation ?? {};
+        const colors = iflags.customcolors !== false, symbols = iflags.customsymbols !== false;
+        const statusLines = iflags.wc2_statuslines ?? 2;
+        if (mapWindow) decode(MAP_WINDOW, game, mapWindow, ctx);
+        if (displayOptions) decode(DISPLAY_OPTIONS, game, displayOptions, ctx);
+        if (statusLines !== (iflags.wc2_statuslines ?? 2)) Display.newclipping();
+        // Reuse the saved viewport before docrt parks the import cursor on the hero.
+        const ttyFields = savedTty?.fields;
+        if (ttyFields) for (const key of ['_ttyClipY', '_ttyClipYmax', '_dfr_pre_msg', '_dfr_post_msg'])
+            if (key in ttyFields) game[key] = ttyFields[key];
+        // Sync aliased color flag and drop stale bootstrap terrain status before redraw.
+        iflags.use_color = iflags.wc_color !== false;
+        delete game._gm_use_color;
+        delete iflags._blTerrain;
+        iflags.terrain_typ = MAX_TYPE;
+        // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
+        for (const key of keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(key)) delete game[key];
+
+        await Tty.redrawWithoutLearning(ctx, activeMons, colors, symbols, savedTty, importKnowledge);
+        // Supplied drawn glyphs already resolve reflections, including
+        // hallucinations. Suspend live overlays through the first input paint
+        // to avoid resolving the same reflection twice.
+        reflections = !savedTty && drawnGlyphs && structuredClone(game.ext.reflect);
+        if (reflections) game.ext.reflect = {};
+        // Keep terrain announcements suppressed for both the saved glyphs
+        // and the later restoration of the private buffer.
+        Tty.paintWithoutTerrainAnnouncements(() => restoreMapMemoryAndDrawnGlyphs(game.level, activePart.map,
+            drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) }));
+        heroCell = game.level.at(game.u.ux, game.u.uy);
+        heroMemory = heroCell?.remembered_glyph;
+        // Public object glyphs name the prototype; own saves retain module memory separately.
+        for (const [part, cellIndex, id] of savedTty?.moduleMemory ?? []) {
+            const level = part === currentLevel ? game.level : game.levelStore.get(idNum(part))?.level;
+            const [x, y] = C.cellXY(cellIndex);
+            const loc = level?.locations[x]?.[y];
+            if (loc?.remembered_glyph) loc.remembered_glyph.mod_id = id;
+        }
+        if (statusTimeShown != null) await Tty.showStatusTime(Number(statusTimeShown));
+        restoreMessageHistory(history, messageWindow, savedTty?.checkpointDisplaced);
+    }
+
+    function restorePendingTravelAndClicklook() {
+        const repeat = commands.repeatCommand[0]?.command;
+        // Self-travel leaves inspection in travel mode until another picker
+        // clears it. Use the last recorded travel exchange when no target remains.
+        if (!savedTty && !commands.rememberedTravelTarget
+            && [...history.messages, history.pendingMessage].findLast(m =>
+                m?.text === 'You are already here.' || m?.text.startsWith('Where do you want to travel to?')
+            )?.text === 'You are already here.')
+            game.iflags.getloc_travelmode = true;
+        // A queued clicklook used getdir's displacement unless the here menu
+        // could offer Look at map symbol too. No turn passed before this prompt.
+        const { ux, uy, dx, dy } = game.u;
+        if (repeat === 'clicklook'
+            && !NH.Upolyd(game.u) && Display.glyph_matches_hero_at(ux, uy))
+            game.clicklook_cc = { x: ux + dx, y: uy + dy };
+        const { pendingToplineMove = null, transferLanding } = savedTty ?? {};
+        // A standing message's move is not the resumable action's fallback clock.
+        if (resumableCommandWork(game)) game._topl_move = pendingToplineMove;
+        if (transferLanding) game.ext.transfer = structuredClone(transferLanding);
+    }
+
     // Input housekeeping can file the standing message and draw again.
     // Wait for it before setting recall offsets, RNG streams and tty paint.
     // Undo can revisit this boundary, so each call needs fresh mutable data.
-    return function finishImportAtPrompt() {
+    function finishImportAtPrompt() {
         if (game._pendingDeleted) {
             game.objs_deleted = C.linkList(game._pendingDeleted, 'nobj');
             delete game._pendingDeleted;
@@ -460,7 +499,7 @@ export async function importPortableSave(record) {
         // Portable-only import keeps the redraw. It populated just one
         // status bank. Seed both so the next HP or Pw drop compares correctly.
         for (const slots of values(game._blPctSlots ?? {})) slots.fill(slots[0] || slots[1]);
-    };
+    }
 }
 
 function exportPortablePrngStreams() {
@@ -480,7 +519,8 @@ export function prepareSavedCharacterWithoutPrompts(record) {
     game.flags.initalign = C.enums.alignment.findIndex(e => e.key === player.alignment);
     game.tutorial_set_in_config = true;
     const savedIds = ids(record.config.jsModules ?? []);
-    game.ext.enabled = ids(ext.list()).filter(id => savedIds.includes(id));
+    const extraStayDisabled = ids(ext.list()).filter(id => savedIds.includes(id));
+    game.ext.enabled = extraStayDisabled;
 }
 
 const pileChain = C.chain('object', 'nexthere');
@@ -541,7 +581,7 @@ function ownedEntities(ctx) {
 }
 const partLights = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
 
-const COLNO = 80, ROWNO = 21, MAP_CELLS = 1680, LEVEL_FIRST_X = 0;
+const COLNO = 80, ROWNO = 21, MAP_COLUMN_CELLS = 1680, LEVEL_FIRST_X = 0;
 
 // A column covers the entire map (80 × 21 cells), one value per y * width + x.
 // Compress whole columns only. Default cells inside a present column stay.
@@ -549,7 +589,7 @@ const COLNO = 80, ROWNO = 21, MAP_CELLS = 1680, LEVEL_FIRST_X = 0;
 // decomposed fields have no independent source. Empty object and
 // objectColor columns both use null, even for a colored remembered glyph.
 function compressMapColumns(level, ctx) {
-    const mapColumn = value => Array(MAP_CELLS).fill(value);
+    const mapColumn = value => Array(MAP_COLUMN_CELLS).fill(value);
     const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
     C.forEachCell(level.locations, LEVEL_FIRST_X, (loc, cellIndex) => {
         const cell = mapCell.enc(loc);
@@ -667,7 +707,10 @@ const DUNGEON_META = [
     ...C.fields({
         levelAnchors: ['', C.record(LEVEL_ANCHORS)],
         planeBubbleTraversal: ['', C.moduleVariable(bubbles_up, C.choicePairs([['forward', true], ['reverse', false]]))],
-        invocationPosition: ['svi.inv_pos', { enc: pos => pos?.x ? C.point.enc(pos) : null, dec: wire => wire ? C.point.dec(wire) : { x: 0, y: 0 } }],
+        invocationPosition: ['svi.inv_pos', {
+            enc: pos => pos?.x ? C.point.enc(pos) : null,
+            dec: wire => wire ? C.point.dec(wire) : { x: 0, y: 0 },
+        }],
     }),
 ];
 function exportDungeonState(ctx) {
@@ -689,7 +732,7 @@ function exportDungeonState(ctx) {
         // C sorts a branch whose near end is not placed yet after all the others
         branches: keyRecordsById(branchRecords),
         branchOrder: unchanged ? traversal
-            : ids(branches.toSorted((a, b) => (a.endpointA.kind === 'unplaced') - (b.endpointA.kind === 'unplaced'))),
+            : ids(branches.toSorted((a, b) => Number(a.endpointA.kind === 'unplaced') - Number(b.endpointA.kind === 'unplaced'))),
         specialLevels, specialLevelOrder: keys(specialLevels),
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: levelAddress.enc(C.ledgerLevel(ledger), ctx),
@@ -726,8 +769,8 @@ function exportKnowledgeState(ctx) {
         objectDiscoveries: discoveryOrder(game._disco),
         objectTypeKnowledge: fromEntries([
             ...C.enums.object.map(({ key, cIndex }) => [key, objectTypeKnowledge.enc(cIndex)]),
-            ...values(types.objects).map(type => {
-                const key = C.moduleKey(type);
+            ...values(types.objects).map(modObj => {
+                const key = C.moduleKey(modObj);
                 return [key, { ...objectTypeKnowledge.enc(key), encountered: true, nameKnown: true }];
             }),
         ]),
@@ -761,7 +804,10 @@ const progressTable = (types, fields) => ({
 });
 const artifacts = progressTable(C.artifactKey, ARTIFACT);
 const vitality = progressTable(C.monsterKey, MONSTER_VITALITY);
-const eggKnowledge = vitals => mapEntries(C.monsterKey.all().filter(([, mndx]) => vitals?.[mndx]?.mvflags & MV_KNOWS_EGG), ([key]) => [key, true]);
+const eggKnowledge = vitals => mapEntries(
+    C.monsterKey.all().filter(([, mndx]) => vitals?.[mndx]?.mvflags & MV_KNOWS_EGG),
+    ([key]) => [key, true],
+);
 /** The suspended ordinary game shares the active game's entity registry. */
 const suspendedRealGame = () => ({ ...game, u: copy_you(game.gg.gmst_ubak ?? game.u), invent: game.gg.gmst_invent,
     spl_book: game.gg.gmst_spl_book, context: { travel: false }, unweapon: false, youmonst: { cham: -1 } });
@@ -769,11 +815,11 @@ function exportTutorialState(ctx) {
     const gg = game.gg;
     let suspension = null;
     if (gg.gmst_stored) {
-        const parked = suspendedRealGame(), inv = listNodes(parked.invent, 'nobj');
+        const parked = suspendedRealGame(), suspendedFreePlacementInv = listNodes(parked.invent, 'nobj');
         const isEmbeddedSkin = o => (o.owornmask & (W_ARM | I_SPECIAL)) === (W_ARM | I_SPECIAL);
-        parked.u.uskin = inv.find(isEmbeddedSkin) ?? null;
+        parked.u.uskin = suspendedFreePlacementInv.find(isEmbeddedSkin) ?? null;
         for (const [mask, slot] of worn)
-            parked.u[slot] = inv.find(o => (o.owornmask & mask) && !(slot === 'uarm' && isEmbeddedSkin(o))) ?? null;
+            parked.u[slot] = suspendedFreePlacementInv.find(o => (o.owornmask & mask) && !(slot === 'uarm' && isEmbeddedSkin(o))) ?? null;
         suspension = { moves: int64.enc(gg.gmst_moves), hero: encode(HERO, parked, { ...ctx, game: parked }),
             objectDiscoveries: discoveryOrder(gg.gmst_disco), monsterVitality: vitality.enc(gg.gmst_mvitals, ctx),
             eggKnowledge: eggKnowledge(gg.gmst_mvitals) };
@@ -794,8 +840,14 @@ function restoreTutorialSuspension(tutorial, ctx) {
 const PROGRESS = C.fields({
     quest: ['quest_status', C.record(QUEST)],
     artifacts: ['_artiexist', artifacts],
-    artifactDiscoveryOrder: ['artidisco', { enc: list => (list ?? []).filter(Boolean).map(C.artifactKey.enc), dec: wire => wire.map(C.artifactKey.dec) }],
-    monsterVitality: ['mvitals', { enc: (v, ctx) => vitality.enc(v, ctx), dec: (w, ctx) => vitality.dec(w ?? {}, ctx, ctx.global.knowledge.eggKnowledge) }],
+    artifactDiscoveryOrder: ['artidisco', {
+        enc: list => (list ?? []).filter(Boolean).map(C.artifactKey.enc),
+        dec: wire => wire.map(C.artifactKey.dec),
+    }],
+    monsterVitality: ['mvitals', {
+        enc: (v, ctx) => vitality.enc(v, ctx),
+        dec: (w, ctx) => vitality.dec(w ?? {}, ctx, ctx.global.knowledge.eggKnowledge),
+    }],
     remainingOracles: ['', C.moduleVariable(oracle_keys, C.same)],
     castleTune: ['_tune', C.text],
     immediateKiller: ['svk.killer', {
@@ -818,7 +870,11 @@ function objectDefinition({ cIndex, class: oclass }) {
         color: colorKey.enc(game._objColors?.[cIndex] ?? MKOBJ_OC_COLOR[cIndex]),
         material: materialKey.enc(materials[cIndex]),
         tough: Objects.object_tough(cIndex), generationProbability: probabilities[cIndex],
-        directionBehavior: objectDirection.enc(game._objDirections?.[cIndex] ?? (cIndex === WAN_NOTHING && Objects.isWanNothingNodir() ? 1 : OC_DIR[cIndex]), ZAP_CLASSES.includes(oclass)),
+        directionBehavior: objectDirection.enc(
+            game._objDirections?.[cIndex]
+                ?? (cIndex === WAN_NOTHING && Objects.isWanNothingNodir() ? 1 : OC_DIR[cIndex]),
+            ZAP_CLASSES.includes(oclass),
+        ),
         descriptionSource: shown === cIndex ? null : C.objectSlot.enc(shown),
     };
 }
@@ -868,7 +924,8 @@ function exportGlobalDocument(ctx) {
         ...tables, identity: { gameId: ctx.gameId, ...tables.identity },
         rng: exportPortablePrngStreams(),
         tutorial: exportTutorialState(ctx), dungeon: exportDungeonState(ctx), knowledge: exportKnowledgeState(ctx),
-        progress: encode(PROGRESS, game, ctx), staticOverlays: exportStaticOverlays(), scriptState: upstreamScriptState(), history: exportMessageHistory(ctx),
+        progress: encode(PROGRESS, game, ctx), staticOverlays: exportStaticOverlays(),
+        scriptState: upstreamScriptState(), history: exportMessageHistory(ctx),
         entities: {
             ...ownedEntities(ctx),
             timers: keyRecordsById(ctx.timers), lightSources: keyRecordsById(partLights(ctx)),
@@ -928,7 +985,7 @@ function exportContext(config, current) {
 
     // Bills, timers and lights use the same traversal. The manifest
     // has a separate ordering rule and never determines these queues.
-    const batches = [...views].sort(([a], [b]) => (b === current) - (a === current) || a - b);
+    const batches = [...views].sort(([a], [b]) => Number(b === current) - Number(a === current) || a - b);
     ctx.billObjects = batches.flatMap(([, view]) => C.objChain.enc(view.billobjs));
     ctx.timerLevels = new Map(batches.flatMap(([ledger, view]) =>
         (view.timers ?? []).map(timer => [timer, `level:${ledger}`])));
@@ -951,7 +1008,8 @@ function exportContext(config, current) {
 // A worn slot or linked list can reference a record we have yet to decode.
 // Allocate once on first mention, then fill that same object when its part
 // arrives. All paths to a given id must still alias after import.
-const OBJECT_SHELL = { nobj: null, nexthere: null, cobj: null, oextra: null, lua_ref_cnt: 0, in_use: 0, nomerge: 0, named_how: 0, usecount: 0, ox: 0, oy: 0 };
+const OBJECT_SHELL = { nobj: null, nexthere: null, cobj: null, oextra: null, lua_ref_cnt: 0, in_use: 0,
+    nomerge: 0, named_how: 0, usecount: 0, ox: 0, oy: 0 };
 function importContext(global) {
     const made = new Map();
     return {
@@ -1008,9 +1066,9 @@ function restoreEntityRecords(part, ctx, parts) {
     for (const [id, rec] of entries(part.entities.objects)) {
         // obfree can give a merged floor stack the discarded object's ID.
         // The pending deletion must not reuse the live stack's shell.
-        const discarded = rec.placement.kind === 'deleted'
+        const deletedCollidesWithLiveStack = rec.placement.kind === 'deleted'
             && values(parts).some(p => p !== part && p.entities?.objects[id]);
-        const obj = object.dec(rec, ctx, discarded ? newobj(OBJECT_SHELL) : ctx.resolveEntity('object', id));
+        const obj = object.dec(rec, ctx, deletedCollidesWithLiveStack ? newobj(OBJECT_SHELL) : ctx.resolveEntity('object', id));
         obj.oclass = MKOBJ_OC_CLASS[obj.otyp];
         ctx.owners.set(obj, part.partId);
         // Bootstrap drains objs_deleted before input. Keep these objects in
@@ -1136,7 +1194,7 @@ function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
         batchOf(part).light_sources.push(lightSource.dec(parts[part].entities.lightSources[id], ctx));
     }
     (game.gt ??= {}).timer_base = C.linkList(active.timers);
-    lights_rest_snapshot({ global: active.light_sources.reverse(), local: [] });   // it prepends each in turn
+    prependLightSourcesSnapshot({ global: active.light_sources.reverse(), local: [] });   // it prepends each in turn
 }
 
 // docrt() looks again at every square in view, which rewrites what the hero

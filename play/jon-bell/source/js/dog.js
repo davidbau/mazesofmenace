@@ -1,5 +1,6 @@
 import ext from './ext.js';
-import { TERRAIN_FALLOUT_MASK, live_on_map } from './const.js';
+import { live_on_map } from './const.js';
+const TERRAIN_FALLOUT_MASK = 1879048192;
 // @ts-nocheck
 import { pline_mon } from './pline.js';
 import { ledger_no } from './dungeon.js';

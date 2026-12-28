@@ -35,7 +35,7 @@ const readSlot = (table, row, ctx) => row ? C.decode(table, {}, row, ctx)
 // ── 3.4 Properties: u.uprops[] keyed by every ruleset property ─────────────
 const PROPERTY_SLOTS = [...C.vocabulary.property.toValue];
 const SKILL_SLOTS = [...C.vocabulary.skill.toValue];
-const PROPERTY = C.fieldsOf(C.int64, { intrinsic: true, extrinsic: true, blocked: true });
+const PROPERTY = C.fieldsOf(C.int64, { intrinsic: C.int64, extrinsic: C.int64, blocked: C.int64 });
 const DEAF = 16, TIMEOUT = 0xffffff;
 /** C's one HDeaf is two words in the port: u.uprops[DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
 const properties = {
@@ -64,13 +64,14 @@ const levelTransition = {
     enc: mask => ({ mechanism: mechanism.enc(mask), ...transitionFlags.enc(mask) }),
     dec: wire => (typeof wire.mechanism === 'string' && mechanism.dec(wire.mechanism)) | transitionFlags.dec(wire),
 };
-const HERO_TRAP_KINDS = C.choicePairs([["none", 0], ["bear trap", 1], ["pit", 2], ["web", 3], ["lava", 4], ["embedded in floor", 5], ["buried ball", 6]], 0);
+const HERO_TRAP_KINDS = C.choicePairs([["none", 0], ["bear trap", 1], ["pit", 2], ["web", 3],
+    ["lava", 4], ["embedded in floor", 5], ["buried ball", 6]], 0);
 const heroTrap = {
     enc: u => ({ kind: u.utrap ? HERO_TRAP_KINDS.enc(u.utraptype | 0) : 'none', remainingTurns: u.utrap ?? 0 }),
     dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = HERO_TRAP_KINDS.toValue.get(wire.kind) ?? 0; },
 };
 export const HUNGER = C.choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"]);
-const SKILL = C.fieldsOf(C.int, { current: "skill", maximum: "max_skill", advance: true });
+const SKILL = C.fieldsOf(C.int, { current: "skill", maximum: "max_skill", advance: C.int });
 const skillMap = {
     enc: (skills, ctx) => C.mapEntries(SKILL_SLOTS, ([key, index]) => [key, C.encode(SKILL, skills?.[index] ?? {}, ctx)]),
     dec: (wire, ctx) => SKILL_SLOTS.map(([key]) => readSlot(SKILL, wire?.[key], ctx)),
@@ -112,22 +113,22 @@ const BC_ORDERS = Object.assign([], {
 const CONDUCT_STATE = C.recordOf(C.int, {
     animalFood: "unvegetarian",
     animalProduct: "unvegan",
-    food: true,
-    gnostic: true,
+    food: C.int,
+    gnostic: C.int,
     weaponHits: "weaphit",
     kills: "killer",
-    literate: true,
+    literate: C.int,
     objectPolymorphs: "polypiles",
     selfPolymorphs: "polyselfs",
-    wishes: true,
+    wishes: C.int,
     artifactWishes: "wisharti",
     historicElbereth: "hf_reserved1",
     sokobanCheats: "sokocheat",
     petsObtained: "pets",
-    reserved1: true,
-    reserved2: true,
-    reserved3: true,
-    reserved4: true,
+    reserved1: C.int,
+    reserved2: C.int,
+    reserved3: C.int,
+    reserved4: C.int,
 });
 
 // Every path is explicit and starts at the game or its hero record.
@@ -137,8 +138,9 @@ export const HERO = [
     ...C.fieldsOf(C.int, {
         position: ["u", C.coord('ux', 'uy')],
         previousPosition: ["u", C.coord('ux0', 'uy0')],
-        direction: ["u", C.recordOf(C.int, { dx: true, dy: true, dz: true })],
-        travelTarget: ["", { enc: state => state.context.travel ? [state.u.tx | 0, state.u.ty | 0] : null, dec: (wire, ctx, state) => { if (wire) [state.u.tx, state.u.ty] = wire; } }, null],
+        direction: ["u", C.recordOf(C.int, { dx: C.int, dy: C.int, dz: C.int })],
+        travelTarget: ["", { enc: state => state.context.travel ? [state.u.tx | 0, state.u.ty | 0] : null,
+            dec: (wire, ctx, state) => { if (wire) [state.u.tx, state.u.ty] = wire; } }, null],
         level: ["u.uz", C.levelId],
         previousLevel: ["u.uz0", C.levelId],
         destinationLevel: ["u.utolev", { enc: (level, ctx, state) => state.u.utotype ? C.levelId.enc(level) : null, dec: C.levelId.dec }, null],

@@ -6,7 +6,9 @@ import { game, listNodes, stateRoot } from './runtime.js';
 import { permonstTemplate } from './makemon.js';
 
 export const levelAddress = {
-    enc: value => value?.dlevel ? { levelId: C.levelId.enc(value), dungeon: C.dungeonName(value.dnum), depth: depth(value), ledger: ledger_no(value) } : null,
+    enc: value => value?.dlevel
+        ? { levelId: C.levelId.enc(value), dungeon: C.dungeonName(value.dnum), depth: depth(value), ledger: ledger_no(value) }
+        : null,
     dec: wire => C.levelId.dec(wire?.levelId ?? null),
 };
 export const arrival = C.vocabulary.arrivalMode;
@@ -63,12 +65,15 @@ export const appearance = {
         const value = (kind === M_AP_OBJECT && moduleAppearances().find(e => e.mon === mon)?.key)
             || APPEARANCE_VALUES[kind].enc(mon.mappearance);
         const detailType = kind === M_AP_OBJECT ? C.objectKey.enc(mon.mappearance) : value;
-        return {
-            kind: APPEARANCE_KINDS[kind], value, descriptionKnown: !!(mon.m_ap_type & M_AP_F_DKNOWN),
-            ...detailType === 'altar' && { altarAlignment: C.alignMask.enc(detail) },
-            ...detailType === 'slime mold' && { fruit: `fruit:${detail}` },
-            ...SPECIES_OBJECTS.includes(detailType) && { objectSpecies: C.species.enc(detail) },
+        const out = {
+            kind: APPEARANCE_KINDS[kind],
+            value,
+            descriptionKnown: !!(mon.m_ap_type & M_AP_F_DKNOWN),
         };
+        if (detailType === 'altar') out.altarAlignment = C.alignMask.enc(detail);
+        if (detailType === 'slime mold') out.fruit = `fruit:${detail}`;
+        if (SPECIES_OBJECTS.includes(detailType)) out.objectSpecies = C.species.enc(detail);
+        return out;
     },
     // The row targets the monster itself, including game.youmonst for a polymorphed hero.
     dec: ({ kind: name, value, descriptionKnown, altarAlignment, fruit, objectSpecies }, ctx, owner, mon) => {
@@ -86,8 +91,10 @@ export const appearance = {
             }
             entry.key = value;
         }
-        const detail = altarAlignment !== undefined ? C.alignMask.dec(altarAlignment)
-            : fruit ? C.idNum(fruit) : objectSpecies !== undefined ? C.species.dec(objectSpecies) : null;
+        let detail = null;
+        if (altarAlignment !== undefined) detail = C.alignMask.dec(altarAlignment);
+        else if (fruit) detail = C.idNum(fruit);
+        else if (objectSpecies !== undefined) detail = C.species.dec(objectSpecies);
         if (detail !== null) (mon.mextra ??= {}).mcorpsenm = detail;
     },
 };
@@ -98,12 +105,12 @@ const PET = C.fieldsOf(C.int, {
     parentMonster,
     lastDropMove: ["droptime", C.int64],
     lastDropDistance: "dropdist",
-    apport: true,
+    apport: C.int,
     lastWhistleMove: ["whistletime", C.int64],
     hungryAtMove: ["hungrytime", C.int64],
     previousGoal: ["ogoal", C.point],
-    abuse: true,
-    revivals: true,
+    abuse: C.int,
+    revivals: C.int,
     maximumHpPenalty: "mhpmax_penalty",
     heroTriedToKill: ["killed_by_u", C.flag],
 });
@@ -134,10 +141,10 @@ const billEntry = C.recordOf(C.int64, {
 const BILL_RECHECK = -1000;
 const SHOPKEEPER = C.fieldsOf(C.int64, {
     parentMonster,
-    robbed: true,
-    credit: true,
-    debit: true,
-    loan: true,
+    robbed: C.int64,
+    credit: C.int64,
+    debit: C.int64,
+    loan: C.int64,
     shopType: ["shoptype", C.vocabulary.roomType],
     shopRoom: ["shoproom", C.roomNumber],
     following: C.bool,
@@ -147,7 +154,10 @@ const SHOPKEEPER = C.fieldsOf(C.int64, {
     doorPosition: ["shd", C.point],
     shopLevel: ["shoplevel", C.levelId],
     bill: ["", C.sliceToCountOnExport('bill', 'billct', billEntry, { setCount: true }), []],
-    occupancyRecheckPending: ["bill_p", { enc: value => value === BILL_RECHECK, dec: (wire, ctx, eshk) => wire ? BILL_RECHECK : eshk.bill }, false],
+    occupancyRecheckPending: ["bill_p", {
+        enc: value => value === BILL_RECHECK,
+        dec: (wire, ctx, eshk) => wire ? BILL_RECHECK : eshk.bill,
+    }, false],
     breakSequence: ["break_seq", C.int],
     sequenceWasPeaceful: ["seq_peaceful", C.flag],
     visitCount: ["visitct", C.int],
@@ -160,8 +170,8 @@ const BONES = C.fieldsOf(C.flag, {
     race: C.vocabulary.race,
     oldAlignment: ["oldalign", C.recordOf(C.int, {
         type: C.vocabulary.alignment,
-        record: true,
-        abuse: true,
+        record: C.int,
+        abuse: C.int,
     })],
     experienceLevelAtDeath: ["deathlevel", C.int],
     luck: C.int,
@@ -181,7 +191,9 @@ const VAULT_GUARD = C.fieldsOf(C.int, {
     parentMonster,
     restoreCursor: "fcbeg",
     constructedLength: constructedLengthField,
-    fakeCorridor: ["", C.sliceToCountOnExport('fakecorr', constructedLengthField, fakeCorridorCell, { padOnImportTo: FCSIZ, empty: emptyCorridorCell }), []],
+    fakeCorridor: ["", C.sliceToCountOnExport(
+        'fakecorr', constructedLengthField, fakeCorridorCell, { padOnImportTo: FCSIZ, empty: emptyCorridorCell },
+    ), []],
     vaultRoom: ["vroom", C.prefixed('room')],
     goal: ["", C.coord('gdx', 'gdy')],
     previousPosition: ["", C.coord('ogx', 'ogy')],
@@ -201,12 +213,15 @@ const EXTRA = C.fields({
     pet: extraRecord("edog", PET),
     bones: extraRecord("ebones", BONES),
 }, 'mextra');
-const PLACEMENT_BITS = { floor: 0, following: 0, migrating: MON_MIGRATING, limbo: MON_LIMBO | MON_MIGRATING, detached: MON_DETACH, deleted: MON_DETACH };
+const PLACEMENT_BITS = {
+    floor: 0, following: 0, migrating: MON_MIGRATING,
+    limbo: MON_LIMBO | MON_MIGRATING, detached: MON_DETACH, deleted: MON_DETACH,
+};
 function placementOf(mon, ctx) {
-    return mon.mstate & MON_LIMBO ? 'limbo'
-        : mon.mstate & MON_MIGRATING ? 'migrating'
-        : mon.mstate & MON_DETACH ? (mon.mhp > 0 ? 'detached' : 'deleted')
-        : ctx.following?.has(mon) ? 'following' : 'floor';
+    if (mon.mstate & MON_LIMBO) return 'limbo';
+    if (mon.mstate & MON_MIGRATING) return 'migrating';
+    if (mon.mstate & MON_DETACH) return mon.mhp > 0 ? 'detached' : 'deleted';
+    return ctx.following?.has(mon) ? 'following' : 'floor';
 }
 const isMigratingOrLimbo = mon => !!(mon.mstate & MON_MIGRATING);
 const trackSlots = fill => Array.from({ length: MTSZ }, fill);
@@ -276,7 +291,7 @@ export const MONSTER = C.fieldsOf(C.int, {
     maximumHitPoints: "mhpmax",
     level: "m_lev",
     alignmentValue: "malign",
-    movement: true,
+    movement: C.int,
     speed: ["mspeed", monsterSpeed],
     intrinsicSpeed: ["permspeed", monsterSpeed],
     lastMove: ["mlstmv", C.int64],
@@ -286,8 +301,14 @@ export const MONSTER = C.fieldsOf(C.int, {
     fleeTurns: "mfleetim",
     blindTurns: "mblinded",
     frozenTurns: "mfrozen",
-    strategy: ["mstrategy", { enc: value => String(value < 0 ? value >>> 0 : value ?? 0), dec: Number }],
-    trapKnowledge: ["mtrapseen", { enc: mask => mask === -1 ? '-1' : C.int64.enc(mask), dec: C.int64.dec }],
+    strategy: ["mstrategy", {
+        enc: value => String(value < 0 ? value >>> 0 : value ?? 0),
+        dec: Number,
+    }],
+    trapKnowledge: ["mtrapseen", {
+        enc: mask => mask === -1 ? '-1' : C.int64.enc(mask),
+        dec: C.int64.dec,
+    }],
     transitState: ["", C.derived(mon => transit.enc(mon.mstate))],
     intrinsicResistances: ["mintrinsics", C.int64],
     extrinsicResistances: ["mextrinsics", C.int64],
@@ -307,9 +328,12 @@ export const MONSTER = C.fieldsOf(C.int, {
     weaponPreference: ["weapon_check", C.vocabulary.weaponCheck],
     wormState: ["wormno", {
         // keepdogs also parks the segment count in wormno until mon_arrive.
-        enc: (n, ctx, mon) => (isMigratingOrLimbo(mon) || ctx.following.has(mon)) && (n || mon.emptyDetachedTail)
-            ? { kind: 'detached segments', segmentCount: n }
-            : n ? { kind: 'level worm', wormId: `worm:${n}` } : { kind: 'none' },
+        enc: (n, ctx, mon) => {
+            if ((isMigratingOrLimbo(mon) || ctx.following.has(mon)) && (n || mon.emptyDetachedTail))
+                return { kind: 'detached segments', segmentCount: n };
+            if (n) return { kind: 'level worm', wormId: `worm:${n}` };
+            return { kind: 'none' };
+        },
         dec: (wire, ctx, mon) => {
             if (wire.segmentCount === 0) mon.emptyDetachedTail = true;
             return wire.segmentCount ?? C.idNum(wire.wormId ?? 'worm:0');

@@ -3,6 +3,7 @@ async function tether_comes_off() {
     await pline('The tether comes off your %s.', body_part(ARM));
     tmp_at(DISP_END, 0);
 }
+const THIT_MAT_GEMSTONE = 20;
 import { pline_more, msgtype_is_stop, ext } from './play.js';
 import { simpleonames } from './objnam.js';
 import { check_caitiff as checkKnightSamuraiConduct } from './uhitm.js';
@@ -703,6 +704,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
         /* C zap.c:3862-3867 — a tethered aklys animates as DISP_TETHER, not
          * DISP_FLASH; the glyph it leaves on the last square is the one the
          * player sees while the kill's --More-- is up (dothrow.c:1523). */
+        const DISP_TETHER = -3, DISP_FLASH = -4;
         tmp_at(_tetheredAklys ? DISP_TETHER : DISP_FLASH, obj_to_glyph(thrownObj));
     }
     /* C dothrow.c:1674 — even a zero-vector throw runs bhit (for example,
@@ -970,6 +972,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
         && (!_boomerangHandled || u.uswallow)) {
         const returnsToHero = rn2(100) !== 0;
         if (returnsToHero) {
+            const BACKTRACK = -1;
             if (_tetheredAklys) tmp_at(DISP_END, BACKTRACK);
             else if ((_throwDx || _throwDy) && (_lx !== u.ux || _ly !== u.uy)) {
                 tmp_at(DISP_FLASH, obj_to_glyph(_landedObj));
@@ -996,7 +999,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                 if (_tetheredAklys) {
                     const _held = await addinv_before(_landedObj, _throwOldslot);
                     await encumber_msg();
-                    if (_held.owornmask & W_QUIVER_C) await setuqwep(null);
+                    const W_QUIVER_C = 512; if (_held.owornmask & W_QUIVER_C) await setuqwep(null);
                     if (cansee(_lx, _ly)) newsym(_lx, _ly);
                 }
                 if (!returnHitsArm) {
@@ -1011,6 +1014,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                             makeplural_objnam(body_part(FOOT)));
                     }
                 } else {
+                    const KILLED_BY = 1;
                     let returnDamage = 1 + rnd(3);
                     if (_tetheredAklys)
                         await pline('Your tethered %s returns and hits your %s!',
@@ -1544,7 +1548,6 @@ async function thit_gem_accept(mon, obj) {
 const THIT_M2_DOMESTIC = 0x00400000; /* monflag.h:144 */
 
 const THIT_MAT_VEGGY = 3;            /* objclass.h:16 VEGGY */
-const THIT_MAT_GEMSTONE = 20;
 
 const THIT_PM_MONKEY = 233, THIT_PM_APE = 234; /* pm.generated.js */
 
@@ -2350,7 +2353,7 @@ async function mhurtle_step(mon, x, y) {
                 mon.mtame ? ARTICLE_YOUR : ARTICLE_A, 'hurtling',
                 EXACT_NAME | SUPPRESS_NAME, false)}`;
             // C writes the name even when instapetrify returns for resistance.
-            const killer = (game.svk ||= {}).killer ||= { format: KILLED_BY_AN };
+            const KILLED_BY_AN = 0, killer = (game.svk ||= {}).killer ||= { format: KILLED_BY_AN };
             killer.name = str;
             await instapetrify(str);
             newsym(u.ux, u.uy);

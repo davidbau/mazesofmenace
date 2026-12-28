@@ -650,6 +650,7 @@ export async function monkilled_dies(mtmp, fltxt, nocorpse) {
      * ride". */
     if (mtmp === game.u.usteed)
         await dismount_steed(DISMOUNT_GENERIC);
+    const MON_DETACH = 2;
     if (!((mtmp.mstate | 0) & MON_DETACH)) {
         prepare_mon_detach(mtmp);
         mtmp.mstate |= MON_DETACH;
@@ -1216,6 +1217,7 @@ export function maybe_finish_sokoban() {
     const sokonum = (dgn?.entry_lev | 0) - (uz.dlevel | 0) + 1;
     flags.sokoban_rules = false;
     game.sokoban = false;
+    const LL_MINORAC = 4096, LL_DUMP = 16384;
     livelog_printf(LL_MINORAC | LL_DUMP, `completed ${sokonum}${ordin(sokonum)} ${ext.branch_name(true)} level`);
 }
 export function sokoban_guilt() {

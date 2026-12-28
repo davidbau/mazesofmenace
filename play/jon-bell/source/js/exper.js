@@ -522,7 +522,7 @@ export function rndexp(gaining, ulevel, uexp) {
 
 const M2_NASTY_UH = 0x02000000; /* C monflag.h:147 M2_NASTY */
 
-const M1_AMPHIBIOUS_UH = 0x00000200; /* C monflag.h M1_AMPHIBIOUS */
+const M1_AMPHIBIOUS_UH = 512; /* C monflag.h M1_AMPHIBIOUS */
 
 const MAGICAL_BREATHING_IDX_UH = 52; /* C prop.h MAGICAL_BREATHING */
 

@@ -1,6 +1,6 @@
+const MS_ANIMAL = 17;
 import { says } from './shk.js';
 import { Deaf_mu, mhis_mon } from './mhitu.js';
-import { MS_ANIMAL } from './cmd.js';
 import { retouch_object_hero } from './display.js';
 // wield.js — C ref: wield.c.
 import { arti_speak, is_art } from './artifact.js';

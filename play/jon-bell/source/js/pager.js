@@ -1222,7 +1222,7 @@ async function look_engrs(nearby) {
                 const outbuf = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
                 // Count each glyph at its encoded length. Only the engraving can be clipped.
                 const encodedSuffixLength = obscuringSuffix ? obscuringSuffix.length + ENCGLYPH_LEN - 1 : 0;
-                const clippedEngraving = lookbuf.slice(0,
+                const BUFSZ = 256, clippedEngraving = lookbuf.slice(0,
                     BUFSZ - outbuf.length - ENCGLYPH_LEN - encodedSuffixLength);
                 lines.push(outbuf + pager_mixed_text(clippedEngraving + obscuringSuffix));
             }

@@ -498,7 +498,7 @@ export function is_corrodeable(otmp) {
 }
 /* C objclass.h:193 — is_organic(otmp) := objects[otmp->otyp].oc_material <= WOOD */
 function is_organic(otmp) {
-    return ext.material(otmp) <= WOOD;
+    const WOOD = 8; return ext.material(otmp) <= WOOD;
 }
 export function is_damageable(otmp) {
     return is_rustprone(otmp) || is_flammable(otmp) || is_rottable(otmp)
@@ -1045,6 +1045,7 @@ export function clear_level_structures(newMapseen = false) {
     carry_gbuf_across_level_rebuild(_oldLevelForGbuf, g.level);
     // lastseentyp is a separate C plane: clear_level_structures leaves it alone.
     // New levels clear it through init_mapseen; a wizard script reload keeps it.
+    const COLNO = 80, ROWNO = 21;
     for (let x = 0; x < COLNO; ++x)
         for (let y = 0; y < ROWNO; ++y)
             g.level.at(x, y).lastseentyp = newMapseen ? 0 : _oldLevelForGbuf?.at(x, y)?.lastseentyp ?? 0;
@@ -2148,7 +2149,7 @@ const MASSACRE_MONNAMES = [
 /* C sp_lev.c lspo_object — the montype name scan: the monster index and the
  * CORPSTAT gender flag of a gender-specific name. */
 function massacre_montype(name) {
-    const [MALE, FEMALE, NEUTRAL] = [0, 1, 2];
+    const MALE = 0, FEMALE = 1, NEUTRAL = 2, CORPSTAT_FEMALE = 1, CORPSTAT_MALE = 2;
     const genderFlag = [CORPSTAT_MALE, CORPSTAT_FEMALE, 0];
     for (let i = 0; i < MONS_PMNAMES_ROWS.length; i++) {
         const row = MONS_PMNAMES_ROWS[i];
@@ -3011,7 +3012,7 @@ function splev_create_door_rng(room, ddMask, ddSecret) {
             const loc = game.level.at(x, y);
             if (loc) {
                 loc.typ = ddSecret ? SDOOR : DOOR;
-                loc.doormask = mask & 0x1f; // rm.flags is a 5-bit field (rm.h:163): D_SECRET (0x20) is truncated away, as in sp_lev.js create_door
+                const RM_FLAGS_5BIT_MASK = 31; loc.doormask = mask & RM_FLAGS_5BIT_MASK; // rm.flags is a 5-bit field (rm.h:163): D_SECRET (0x20) is truncated away, as in sp_lev.js create_door
                 // lspo_room registers doors in scan order when the callback ends.
             }
             break;

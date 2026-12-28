@@ -1076,7 +1076,7 @@ export async function rcfile_mention_decor() {
     config_error_done();
     if (value === undefined) return;
     game.flags.mention_decor = value;
-    game.iflags.prev_decor = PROPS.STONE; /* C options.c:5433 */
+    const STONE = 0; game.iflags.prev_decor = STONE; /* C options.c:5433 */
 }
 // C ref: hack.c:4161 nomul(nval) — cancel running and queued commands,
 // or set a negative multi-turn delay without shortening an existing delay.

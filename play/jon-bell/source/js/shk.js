@@ -1156,7 +1156,7 @@ async function buy_container(shkp, indx, ibillct, ibill) {
 /* C shk.c:1772 ia_buy() — the item action's "buy this item" (internal command
  * "altbuy"); consumes the action's selection before any billing prompts. */
 export async function ia_buy() {
-    const obj = await getobj('buy', otmp => otmp?.unpaid ? NH.GETOBJ_SUGGEST : NH.GETOBJ_EXCLUDE, NH.GETOBJ_NOFLAGS);
+    const GETOBJ_SUGGEST = 2, GETOBJ_EXCLUDE = 0, GETOBJ_NOFLAGS = 0, obj = await getobj('buy', otmp => otmp?.unpaid ? GETOBJ_SUGGEST : GETOBJ_EXCLUDE, GETOBJ_NOFLAGS);
     return obj?.unpaid ? await dopay(obj) : ECMD_CANCEL;
 }
 
@@ -2790,7 +2790,7 @@ export function block_entry(x, y) {
     /* x,y must be in a shop room */
     const shops = in_rooms(x, y, SHOPBASE);
     const roomno = shops.length > 0 ? shops[0] : 0;
-    const shopIndex = roomno - ROOMOFFSET;
+    const ROOMOFFSET = 3, shopIndex = roomno - ROOMOFFSET;
     if (shopIndex < 0 || !IS_SHOP(shopIndex))
         return false;
 

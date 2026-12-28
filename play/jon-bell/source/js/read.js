@@ -1530,7 +1530,7 @@ async function read_scroll(scroll) {
     const moduleScroll = !!ext.obj(scroll);
     if (moduleScroll || otyp !== SCR_BLANK_PAPER) {
         const silently = !_can_chant();
-        const nodisappear = !moduleScroll && (otyp === SCR_FIRE
+        const SCR_FIRE = 339, nodisappear = !moduleScroll && (otyp === SCR_FIRE
                              || (otyp === SCR_REMOVE_CURSE && !!scroll.cursed));
         if (_Blind())
             await pline(nodisappear

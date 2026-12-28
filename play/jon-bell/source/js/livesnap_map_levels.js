@@ -140,7 +140,7 @@ const CLR_UNALIGNED_ALTAR = 1, CLR_ALIGNED_ALTAR = 7, CLR_SANCTUM_HIGH_ALTAR = 1
 const altarGlyphAlignment = (desc, loc) => desc.color === CLR_UNALIGNED_ALTAR ? 'unaligned'
     : desc.color === CLR_SANCTUM_HIGH_ALTAR ? null
     : alignMask.enc(desc.altarAlign ?? (loc?.flags & AM_MASK));
-const STATUE = 476, CORPSE = 265;
+const STATUE = 476, CORPSE = 265, PM_GIANT_ANT = 0;
 const sex = female => female ? 'female' : 'male';
 // Preserve supplied generic arms and explicit module identities. Newly
 // drawn module objects still use their prototype's glyph (§4.1.1, API §2).
@@ -166,7 +166,8 @@ export const glyph = {
             // The remembered engraving symbol can outlive the square's current terrain.
             case 'engr': return { kind: 'terrain', symbol: mapSymbol.enc((desc.bwengr ?? (ctx.loc?.typ === CORR)) ? S_ENGRCORR : S_ENGROOM) };
             case 'cmap': {
-                const cmap = desc.cmap != null && desc.cmap >= 0 ? desc.cmap : desc.wallSymbol ? WALL_NAMES.indexOf(desc.wallSymbol) : (ctx.loc?.typ === ROOM ? S_ROOM_C : S_STONE_C);
+                let cmap = desc.cmap;
+                if (!(cmap >= 0)) cmap = desc.wallSymbol ? WALL_NAMES.indexOf(desc.wallSymbol) : (ctx.loc?.typ === ROOM ? S_ROOM_C : S_STONE_C);
                 if (cmap >= FIRST_TRAP && cmap <= LAST_TRAP) return { kind: 'trap', trap: trapKey.enc(cmap - FIRST_TRAP + 1) };
                 return {
                     kind: 'terrain', symbol: mapSymbol.enc(cmap),
@@ -176,7 +177,8 @@ export const glyph = {
             }
             case 'trap': return { kind: 'trap', trap: trapKey.enc(desc.ttyp) };
             case 'obj': return { kind: 'object', detail: objectDetail(desc), pileTop: !!desc.objpile };
-            case 'mon': return { kind: 'monster', species: monsterKey.enc(desc.pm), gender: sex(desc.female), presentation: desc.kind ?? 'normal' };
+            case 'mon': return { kind: 'monster', species: monsterKey.enc(desc.pm ?? PM_GIANT_ANT),
+                gender: sex(desc.female), presentation: desc.kind ?? 'normal' };
             case 'invis': return { kind: 'invisible monster' };
             case 'warning': return { kind: 'warning', level: desc.level };
             case 'nothing': return { kind: 'nothing' };
@@ -189,17 +191,24 @@ export const glyph = {
             case 'terrain': {
                 const cmap = mapSymbol.dec(wire.symbol);
                 if (cmap === S_ENGROOM || cmap === S_ENGRCORR) return remember({ cls: 'engr', bwengr: cmap === S_ENGRCORR });
-                return remember({ cls: 'cmap', cmap, ...wire.wallSet && { wallSymbol: WALL_NAMES[cmap], wallSet: wire.wallSet },
-                    ...cmap === S_ALTAR && { color: wire.altarAlignment === 'unaligned' ? CLR_UNALIGNED_ALTAR : wire.altarAlignment ? CLR_ALIGNED_ALTAR : CLR_SANCTUM_HIGH_ALTAR,
-                        ...wire.altarAlignment && { altarAlign: alignMask.dec(wire.altarAlignment) } } });
+                const cell = { cls: 'cmap', cmap, ...wire.wallSet && { wallSymbol: WALL_NAMES[cmap], wallSet: wire.wallSet } };
+                if (cmap === S_ALTAR) {
+                    const align = wire.altarAlignment;
+                    cell.color = align === 'unaligned' ? CLR_UNALIGNED_ALTAR : align ? CLR_ALIGNED_ALTAR : CLR_SANCTUM_HIGH_ALTAR;
+                    if (align) cell.altarAlign = alignMask.dec(align);
+                }
+                return remember(cell);
             }
             case 'trap': return remember({ cls: 'trap', ttyp: trapKey.dec(wire.trap) });
             case 'object': {
                 const { detail, pileTop } = wire, { kind, object, appearance, objectClass, gender, species } = detail;
                 const modObj = object && moduleObjectTypeByKey(object);
-                const otyp = modObj ? modObj.like : kind === 'statue' ? STATUE : kind === 'corpse' ? CORPSE
-                : kind === 'object class' ? enums.object.find(e => e.class === objectClass && e.cIndex > 0 && e.cIndex < FIRST_OBJECT).cIndex
-                : objectSlot.dec(object ?? appearance);
+                let otyp = modObj ? modObj.like : objectSlot.dec(object ?? appearance);
+                if (!modObj && kind === 'statue') otyp = STATUE;
+                else if (!modObj && kind === 'corpse') otyp = CORPSE;
+                else if (!modObj && kind === 'object class') {
+                    otyp = enums.object.find(e => e.class === objectClass && e.cIndex > 0 && e.cIndex < FIRST_OBJECT).cIndex;
+                }
                 return remember({ cls: 'obj', otyp, objpile: pileTop, female: gender === 'female',
                     ...(modObj || (otyp > 0 && otyp < FIRST_OBJECT)) && { savedDetail: { ...detail } },
                     ...(otyp === STATUE || otyp === CORPSE) && kind === 'object' && { glyph: GLYPH_OBJ_OFF + otyp },
@@ -292,7 +301,8 @@ export const levelRoom = record({
     roomNumberIndex: ["", { enc: room => room.madeAs ?? room.roomnoidx, dec: (wire, ctx, room) => { room.madeAs = wire; } }],
     subrooms: ["sbrooms", listOf({ enc: (room, ctx) => ctx.roomIds.get(room), dec: (wire, ctx) => ctx.room(wire) }), []],
     resident: ["resident", monsterRef, null],
-    fillingMode: ["needfill", { enc: value => value === FILL_LVFLAGS ? 'level flags only' : undefined, dec: wire => wire ? FILL_LVFLAGS : undefined }],
+    fillingMode: ["needfill", { enc: value => value === FILL_LVFLAGS ? 'level flags only' : undefined,
+        dec: wire => wire ? FILL_LVFLAGS : undefined }],
 });
 // This chain can survive terrain replacement. Store only the local position
 // and the destination level, independent of the map's terrain and flags.
@@ -346,7 +356,10 @@ const UNPLACED_LUDIOS_DLEVEL = 18;
 const floatingEndpoint = {
     ...endpoint,
     enc: (branch, ctx) => branch.end1_floating ? { kind: 'unplaced' } : endpoint.enc(branch.end1, ctx),
-    dec: (wire, ctx, branch) => { branch.end1_floating = wire.kind === 'unplaced'; branch.end1 = branch.end1_floating ? { dnum: 0, dlevel: UNPLACED_LUDIOS_DLEVEL } : endpoint.dec(wire); },
+    dec: (wire, ctx, branch) => {
+        branch.end1_floating = wire.kind === 'unplaced';
+        branch.end1 = branch.end1_floating ? { dnum: 0, dlevel: UNPLACED_LUDIOS_DLEVEL } : endpoint.dec(wire);
+    },
 };
 export const BRANCH = fields({
     id: prefixed('branch'),
@@ -394,14 +407,19 @@ export const LEVEL_ANCHORS = fieldsOf(levelId, {
 }, '', null);
 export const DUNGEON_NUMBERS = [
     ['mainDungeon', '', constant('The Dungeons of Doom')],
-    ...['mines', 'quest', 'sokoban', 'tutorial', 'tower'].map(name => [`${name}Dungeon`, `${name}_dnum`, dungeonKey]),
+    ['minesDungeon', 'mines_dnum', dungeonKey],
+    ['questDungeon', 'quest_dnum', dungeonKey],
+    ['sokobanDungeon', 'sokoban_dnum', dungeonKey],
+    ['tutorialDungeon', 'tutorial_dnum', dungeonKey],
+    ['towerDungeon', 'tower_dnum', dungeonKey],
 ];
 
 // ── 11.2 KnowledgeState ────────────────────────────────────────────────────
 const roomType = vocabulary.roomType;
 /** cmd.js _mapseen_feat() reports a shop without its shopkeeper as SHOPBASE - 1. */
 const UNTENDED_SHOP = 13;
-const shopType = { enc: value => value === UNTENDED_SHOP ? 'untended' : roomType.enc(value), dec: wire => wire === 'untended' ? UNTENDED_SHOP : roomType.dec(wire) };
+const shopType = { enc: value => value === UNTENDED_SHOP ? 'untended' : roomType.enc(value),
+    dec: wire => wire === 'untended' ? UNTENDED_SHOP : roomType.dec(wire) };
 export const LEVEL_MEMORY_FLAGS = fieldsOf(flag, {
     notReachable: "unreachable",
     forgotten: "forgot",
@@ -442,9 +460,9 @@ export const LEVEL_MEMORY = fields({
         thrones: "nthrone",
         graves: "ngrave",
         trees: "ntree",
-        water: true,
-        lava: true,
-        ice: true,
+        water: int,
+        lava: int,
+        ice: int,
         shops: "nshop",
         temples: "ntemple",
         altarAlignment: ["msalign", orNull(choice([null, 'chaotic', 'neutral', 'lawful']), 0), null],
@@ -593,7 +611,8 @@ export const TRAP_SHELL = () => ({ vl: {}, launch: { x: -1, y: -1 }, teledest: {
 
 /** 9.2 — text and remembered are the visible suffixes; `off` characters before them were wiped. */
 const recoverableText = (visibleSuffix, hidden) => ({
-    enc: engr => engr[hidden] > 0 || engr[hidden + '_explicit'] ? nativeText.enc(engr_text_prefix(engr, hidden) + engr[visibleSuffix]) : undefined,
+    enc: engr => engr[hidden] > 0 || engr[hidden + '_explicit']
+        ? nativeText.enc(engr_text_prefix(engr, hidden) + engr[visibleSuffix]) : undefined,
     dec: (wire, ctx, engr) => {
         const saved = wire === undefined ? '' : nativeText.dec(wire);
         engr[hidden] = wire === undefined ? 0 : saved.length - engr[visibleSuffix].length;
@@ -622,8 +641,8 @@ export const ENGRAVING = fieldsOf(flag, {
 // Water and Air store the inclusive bounce limits. The ordinary 80 x 21
 // map has outer x = 3..78, y = 1..20, so the wire uses x = 4..77, y = 2..19.
 // Expand by one when restoring the runtime rectangle, including stored levels.
-const decodeBubbles = ({ bounds, bubbles, order }) => ({
-    xmin: bounds.lowX - 1, ymin: bounds.lowY - 1, xmax: bounds.highX + 1, ymax: bounds.highY + 1,
+const decodeBubbles = ({ bounds: wireInnerBounds, bubbles, order }) => ({
+    xmin: wireInnerBounds.lowX - 1, ymin: wireInnerBounds.lowY - 1, xmax: wireInnerBounds.highX + 1, ymax: wireInnerBounds.highY + 1,
     records: order.map(id => {
         const { origin: [x, y], velocity, width, height, rows } = bubbles[id];
         return { x, y, ...velocity, bm: [width, height, ...rows] };
@@ -680,16 +699,17 @@ export const lightSource = {
         const isObject = light.type === LS_OBJECT;
         const target = isObject ? light.id.a_obj : light.id.a_monst;
         const hero = !isObject && target === ctx.game.youmonst;
+        const id = light.livesnapId ?? (hero ? 'light:hero' : isObject ? `light:object:${target.o_id}` : `light:monster:${target.m_id}`);
         return {
-            id: light.livesnapId ?? (hero ? 'light:hero' : isObject ? `light:object:${target.o_id}` : `light:monster:${target.m_id}`),
-            target: hero ? null : (isObject ? objectRef : monsterRef).enc(target, ctx),
+            id, target: hero ? null : (isObject ? objectRef : monsterRef).enc(target, ctx),
             radius: light.range, heroAttached: hero,
         };
     },
     dec: (wire, ctx) => {
         const isObject = wire.target?.$ref.includes('/objects/');
         const target = wire.heroAttached ? ctx.game.youmonst : (isObject ? objectRef : monsterRef).dec(wire.target, ctx);
-        return { livesnapId: wire.id, type: isObject ? LS_OBJECT : LS_MONSTER, id: { a_obj: target, a_monst: target }, range: wire.radius, flags: 0, x: 0, y: 0, next: null };
+        return { livesnapId: wire.id, type: isObject ? LS_OBJECT : LS_MONSTER,
+            id: { a_obj: target, a_monst: target }, range: wire.radius, flags: 0, x: 0, y: 0, next: null };
     },
 };
 
@@ -699,9 +719,15 @@ const REGION = fields({
     kind: ["", constant('gas cloud')],
     rectangles: ["rects", listOf(rect)],
     attachment: ["", {
-        enc: (reg, ctx) => reg.attach_2_u ? { kind: 'hero' }
-            : reg.attach_2_m ? { kind: 'monster', monster: monsterRef.enc(ctx.monsters.get(reg.attach_2_m), ctx) } : { kind: 'none' },
-        dec: (wire, ctx, reg) => { reg.attach_2_u = wire.kind === 'hero'; reg.attach_2_m = wire.monster ? idNum(wire.monster.$ref) : 0; },
+        enc: (reg, ctx) => {
+            if (reg.attach_2_u) return { kind: 'hero' };
+            if (reg.attach_2_m) return { kind: 'monster', monster: monsterRef.enc(ctx.monsters.get(reg.attach_2_m), ctx) };
+            return { kind: 'none' };
+        },
+        dec: (wire, ctx, reg) => {
+            reg.attach_2_u = wire.kind === 'hero';
+            reg.attach_2_m = wire.monster ? idNum(wire.monster.$ref) : 0;
+        },
     }],
     enterMessage: ["enter_msg", orNull(nativeText, null)],
     leaveMessage: ["leave_msg", orNull(nativeText, null)],
@@ -717,13 +743,15 @@ const REGION = fields({
         dec: (wire, ctx, reg) => { reg.max_monst = wire ?? reg.n_monst; },
     }],
     visible: bool,
-    displaySymbol: ["", { enc: reg => reg.arg.a_int > 0 ? 'poison cloud' : 'cloud', dec: (wire, ctx, reg) => { reg.glyph = cmap_to_glyph(mapSymbol.dec(wire)); } }],
+    displaySymbol: ["", { enc: reg => reg.arg.a_int > 0 ? 'poison cloud' : 'cloud',
+        dec: (wire, ctx, reg) => { reg.glyph = cmap_to_glyph(mapSymbol.dec(wire)); } }],
     damage: ["arg.a_int", int],
 });
 export const region = {
     enc: (reg, ctx) => encode(REGION, reg, ctx),
     dec: (wire, ctx) => {
-        const reg = decode(REGION, { player_flags: 0, expire_f: 1, can_enter_f: -1, enter_f: -1, can_leave_f: -1, leave_f: -1, inside_f: 0 }, wire, ctx);
+        const reg = decode(REGION, { player_flags: 0, expire_f: 1, can_enter_f: -1, enter_f: -1,
+            can_leave_f: -1, leave_f: -1, inside_f: 0 }, wire, ctx);
         const bound = (fn, side) => fn(...reg.rects.map(rect => rect[side]));
         reg.bounding_box = { lx: bound(Math.min, 'lx'), ly: bound(Math.min, 'ly'), hx: bound(Math.max, 'hx'), hy: bound(Math.max, 'hy') };
         reg.nrects = reg.rects.length;

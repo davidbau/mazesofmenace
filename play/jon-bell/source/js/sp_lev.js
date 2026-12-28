@@ -3195,7 +3195,7 @@ function sp_amask_to_amask(sp_amask) {
 }
 
 export function find_montype(s) {
-    const { mntmp: i, gender: nameGend } = name_to_mon(s, null, true);
+    const LOW_PM = 0, NUMMONS = 383, { mntmp: i, gender: nameGend } = name_to_mon(s, null, true);
     if (i >= LOW_PM && (i < NUMMONS || ext.mon(i))) {
         let mgend;
         if (is_male_mndx(i) || is_female_mndx(i))
@@ -4119,11 +4119,13 @@ function flip_visuals(flp, minx, miny, maxx, maxy) {
     }
 }
 
-const isPaintField = k => typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_');
 function _flip_keep_gbuf_in_place(a, b) {
-    const keys = Reflect.ownKeys(a).filter(isPaintField);
+    const keys = [];
+    for (const k of Reflect.ownKeys(a))
+        if (typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_')) keys.push(k);
     for (const k of Reflect.ownKeys(b))
-        if (isPaintField(k) && !keys.includes(k)) keys.push(k);
+        if ((typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_'))
+            && !keys.includes(k)) keys.push(k);
     for (const k of keys) {
         const t = a[k];
         a[k] = b[k];
