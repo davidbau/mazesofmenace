@@ -31,7 +31,8 @@ const DEFAULT_FG = 39;
 // Otherwise nomux_capture_screen treats a zero foreground as the default.
 function colorToFg(color) {
     if (color === 0) return game.flags?.use_darkgray === false ? DEFAULT_FG : 90;
-    if (color === 7 || color === 8 || color < 0 || color > 15) return DEFAULT_FG;
+    if (color === 7) return DEFAULT_FG;
+    if (color === 8 || color < 0 || color > 15) return DEFAULT_FG;
     return color < 8 ? 30 + color : 90 + (color - 8);
 }
 

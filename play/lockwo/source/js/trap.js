@@ -6,12 +6,12 @@
 import { search_special } from './mkroom.js';
 import { HInvis_hero, Half_physical_damage_hero, Half_spell_damage_hero, Lev_at_will_hero, Levitation_hero, Flying_hero, Swimming_hero, Passes_walls_hero, Fumbling_hero, Wwalking_hero } from './youprop.js';
 import { has_mgivenname, Trap_Effect_Finished, MON_DETACH, MON_ENDGAME_FREE } from './const.js';
-import { clear_flags as clear_flags_of } from './const.js';
 import { count_level_features } from './mklev.js';
 import { resists_ston, monstseesu, monstunseesu } from './mondata.js';
 import { level_difficulty } from './dungeon.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { sokoName, extension_water_support_at } from './extension-branch.js';
+import { set_uinwater } from './do.js';
 import { cant_squeeze_thru_hero, set_msg_xy } from './hack.js';
 import { s_suffix, upstart } from './hacklib.js';
 import { is_in_usignarr } from './hacklib.js';
@@ -25,11 +25,11 @@ import { rank_of, has_innate } from './exper.js';
 import { del_engr_at } from './engrave.js';
 import { Blind, recalc_block_point, cansee, couldsee, vision_recalc } from './vision.js';
 import { corpse_xname, Tobjnam, yname, body_part, near_capacity, update_inventory, delobj, xname, uslinging,
+         o_on,
          Ring_off, off_msg, obj_doname, carried, otense, obj_extract_self,
          obj_resists, useupall, remove_worn_item, is_plural, simpleonames,
          stackobj, freeinv, inventoryArray, welded, worn_extrinsic, worn_blocked,
          splitobj, dropx, carried_weight, youmonst_data_pub, bimanual, useup, Free_action, Yname2, Yobjnam2, setnotworn, currency } from './invent.js';
-import { o_on } from './invent.js';
 import { locomotion, bad_rock as bad_rock_hero } from './monmove.js';
 import { the } from './objnam.js';
 import { makeplural } from './plural.js';
@@ -44,6 +44,7 @@ import { vtense } from './dothrow.js';
 import { get_obj_location, emits_light, del_light_source, LS_MONSTER } from './light.js';
 import { wormgone } from './worm.js';
 import {
+    clear_flags as clear_flags_of,
     HOLE, TRAPDOOR, SQKY_BOARD, is_hole, In_quest,
     RUST_TRAP, BEAR_TRAP, DART_TRAP, MAGIC_TRAP, PIT, SPIKED_PIT,
     TT_BEARTRAP, TT_PIT, TT_LAVA, A_DEX, A_STR, A_CON, A_CHA, A_MAX, FOOT, LEG, HEAD, SPINE, LEFT_SIDE, RIGHT_SIDE, BOTH_SIDES,
@@ -78,6 +79,7 @@ import {
     is_pool_or_lava, is_pool, is_lava, is_ice
 } from './const.js';
 import {
+    Is_container, is_lockbox_otyp as Is_box_otyp,
     objects, mksobj, weight, place_object, BOULDER, STATUE as STATUE_OTYP, CORPSE,
     LARGE_BOX, CHEST,
     mkcorpstat, add_to_container, ROCK, ARROW,
@@ -87,7 +89,6 @@ import {
     SPE_NOVEL, has_omonst, remove_object, HEAVY_IRON_BALL, KICKING_BOOTS,
     erosion_matters, is_flammable, obj_ice_effects, stop_object_timer,
 } from './mkobj.js';
-import { is_lockbox_otyp as Is_box_otyp } from './mkobj.js';
 import { spot_stop_timers } from './timeout.js';
 // C ref: objects.h IRON_SHOES (js/do_wear.js:66).
 const IRON_SHOES_OTYP = 164;
@@ -901,10 +902,10 @@ async function splash_lit(obj) {
 // C ref: obj.h:337-344 — Is_container / Is_box / Waterproof_container.  otyps
 // from mkobj.js's OBJECT_DATA order (LARGE_BOX 214 .. BAG_OF_TRICKS 220).
 const LARGE_BOX_OTYP = 214, CHEST_OTYP = 215, ICE_BOX_OTYP = 216,
-      OILSKIN_SACK_OTYP = 218, BAG_OF_TRICKS_OTYP = 220,
+      OILSKIN_SACK_OTYP = 218,
       TOWEL_OTYP = 234, CAN_OF_GREASE_OTYP = 240;
 function Is_container_otyp(o) {
-    return (o.otyp >= LARGE_BOX_OTYP && o.otyp <= BAG_OF_TRICKS_OTYP) || !!objects[o.otyp]?.mod_box;
+    return Is_container(o.otyp);
 }
 function Waterproof_container(o) {
     return o.otyp === OILSKIN_SACK_OTYP || o.otyp === ICE_BOX_OTYP
@@ -4585,7 +4586,7 @@ export async function float_down(hmask = 0, emask = 0) {
         }
         /* drown() and lava_effects() supply their own landing messages */
         if (supported)
-            await (await import('./do.js')).set_uinwater(0);
+            await set_uinwater(0);
         else if (pool && !Wwalking_fu() && !Swimming_fu() && !u.uinwater)
             no_msg = await drown();
         if (is_lava(u.ux, u.uy) && !game._in_lava_effects) {
@@ -5045,7 +5046,6 @@ export async function drown() {
             await placebc();
         }
         vision_recalc(2); /* unsee old position */
-        const { set_uinwater } = await import('./do.js');
         await set_uinwater(1);
         await under_water(1);
         game.vision_full_recalc = 1;
@@ -5100,7 +5100,6 @@ export async function drown() {
         /* still too much weight */
         await update_topl('But in vain.');
     }
-    const { set_uinwater } = await import('./do.js');
     await set_uinwater(1);
     await urgent_topl('You drown.');
     /* first pass is survivable by using up an amulet of life-saving or by
@@ -5159,7 +5158,6 @@ async function mark_lava_inventory() {
                 protect_oid.push(obj.o_id);
                 obj.in_use = 0;
             } else {
-                const { impossible } = await import('./display.js');
                 await impossible(`lava_effects: '${simpleonames(obj)}' (#${obj.o_id}) is in use; so are ${protect_oid.length} others.`);
             }
             continue;
@@ -5415,7 +5413,7 @@ function surface_liquid_word() { return hliquid('water'); }
 export async function pooleffects(newspot) {
     const u = game.u;
     if (is_pool(u.ux, u.uy) && extension_water_support_at(u.ux, u.uy)) {
-        await (await import('./do.js')).set_uinwater(0);
+        await set_uinwater(0);
         return false;
     }
     /* check for leaving water */
@@ -5444,7 +5442,6 @@ export async function pooleffects(newspot) {
         }
         if (!still_inwater) {
             const was_underwater = !!u.uinwater && !Is_waterlevel(u.uz);
-            const { set_uinwater } = await import('./do.js');
             await set_uinwater(0); /* leave the water */
             if (was_underwater) { /* restore vision */
                 await docrt();

@@ -1,8 +1,3 @@
-function restoreHidingUnderObjects(monster) {
-    const M1_CONCEAL = 128, canHideUnderObjects = ((monster.data?.mflags1 | 0) & M1_CONCEAL) !== 0;
-    if (canHideUnderObjects && monster.mundetected)
-        hideunder(monster);
-}
 import { copyGraph, checkpoint_topline } from './play.js';
 import { clear_no_charge_outside_shop } from './mkobj.js';
 import * as Level from './mklev.js';
@@ -74,6 +69,11 @@ import { TRICKED } from './const.js'; // relocate-fns
 /* C ref: mondata.h:90 hides_under(ptr) — ((ptr)->mflags1 & M1_CONCEAL). */
 const M1_CONCEAL = 0x00000080; /* C monflag.h:101 */
 
+function restoreHidingUnderObjects(monster) {
+    const canHideUnderObjects = hides_under(monster.data);
+    if (canHideUnderObjects && monster.mundetected)
+        hideunder(monster);
+}
 
 function hides_under(ptr) {
     return (((ptr?.mflags1) | 0) & M1_CONCEAL) !== 0;

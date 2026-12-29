@@ -58,6 +58,7 @@ import {
     is_crackable,
     is_corrodeable,
     is_rottable,
+    is_lockbox_otyp,
 } from './mkobj.js';
 import { P_BOOMERANG, P_DART, P_BOW, P_CROSSBOW, P_SHURIKEN,
     WT_IRON_BALL_INCR, P_POLEARMS, P_HAMMER, ONAME_WISH, ONAME_NO_FLAGS,
@@ -158,7 +159,7 @@ function gemBase() {
 function Luck() { return (game.u?.uluck | 0) + (game.u?.moreluck | 0); }
 // C ref: obj.h Is_box(o) / NON_PM.
 const NON_PM = -1, LOW_PM = 0;
-function Is_box(o) { return o.otyp === OT('LARGE_BOX') || o.otyp === OT('CHEST') || !!objects[o.otyp]?.mod_box; }
+function Is_box(o) { return is_lockbox_otyp(o.otyp); }
 
 // C ref: objclass.h FIRST_GLASS_GEM..LAST_GLASS_GEM — the worthless glass run.
 function firstGlassGem() { return OT('WORTHLESS_WHITE_GLASS'); }

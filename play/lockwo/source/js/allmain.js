@@ -595,7 +595,8 @@ async function enter_tutorial_level() {
     g.u.uz = { dnum: dest.dnum, dlevel: dest.dlevel };
     // C ref: do.c:1697 goto_level() — the deepest level reached in this dungeon.
     const dng = g.dungeons?.[dest.dnum];
-    if (dng && dest.dlevel > (dng.dunlev_ureached | 0)) dng.dunlev_ureached = dest.dlevel;
+    if (dng && dest.dlevel > (dng.dunlev_ureached | 0))
+        dng.dunlev_ureached = dest.dlevel;
 
     // C ref: do.c goto_level() `if (new)` — describe_level(dloc, 2) logs
     // "entered level 1, the Tutorial" (LL_DEBUG, still listed by #chronicle).
@@ -1989,10 +1990,9 @@ export async function end_turn_callbacks() {
     // running hero with the 'time' option gets the whole status line marked
     // dirty, so the next bot() publishes T: mid-run (a teleport-mode travel's
     // --More-- shows it).  flags.runmode is stored by name here (hack.js).
-    if ((!svc_context_run() || g.flags?.runmode === 'teleport') && g.multi
-        && (!g.context.travel ? !(g.multi % 7) : !((g.moves | 0) % 7))) {
-        if (g.flags?.time && svc_context_run()) g.botl = true;
-    }
+    if (g.flags?.time && g.flags.runmode === 'teleport' && svc_context_run() && g.multi
+        && !(g.context.travel ? (g.moves | 0) % 7 : g.multi % 7))
+        g.botl = true;
     if (g._tutorial_active)
         await (await import('./nhlua.js')).tutorial_turn();
     if (!g.program_state?.gameover && g.extensions?.listeners.has('end_turn')) {

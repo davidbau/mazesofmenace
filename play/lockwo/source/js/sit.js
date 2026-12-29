@@ -16,7 +16,6 @@ import { t_at, dotrap, water_damage } from './trap.js';
 import { exercise } from './attrib.js';
 import { useupf, youmonst_data_pub } from './invent.js';
 import { In_V_tower, Is_waterlevel, ROOM, A_MAX, INTRINSIC, FROMOUTSIDE, SICK_ALL, NO_MM_FLAGS, UTOTYPE_NONE, KILLED_BY_AN, EYE, HEAD, FOOT, is_pool, is_lava as is_lava_at, is_ice as is_ice_at } from './const.js';
-import { clear_flags } from './const.js';
 import { amorphous_flag, mflags1_of, M1_SLITHY, M1_OVIPAROUS, M1_SWIM, is_hider_flag } from './monflags_data.js';
 import { objects, COIN_CLASS, CORPSE, WATER_WALKING_BOOTS } from './mkobj.js';
 import { xname_flags, the } from './objnam.js';
@@ -25,6 +24,7 @@ import { humanoid } from './monflags_data.js';
 import { sticks } from './monattk_data.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import {
+    clear_flags,
     FOUNTAIN, STAIRS, LADDER, DRAWBRIDGE_DOWN, ICE, POOL, MOAT, WATER,
     IS_SINK, IS_ALTAR, IS_GRAVE, IS_THRONE, CXN_NORMAL,
     VIASITTING, A_WIS, A_STR, A_CON,

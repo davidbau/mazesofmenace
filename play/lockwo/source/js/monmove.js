@@ -73,7 +73,6 @@ import {
     Is_botlevel, Is_stronghold, MIGR_RANDOM, MON_FLOOR, EMIN, A_LAWFUL, NC_SHOW_MSG, G_GENOD,
     is_ice
 } from './const.js';
-import { mon_offmap, clear_flags, In_sokoban } from './const.js';
 import { phase_of_the_moon, NEW_MOON, night, midnight } from './calendar.js';
 import { Amonnam as Amonnam_dn, mhis, mhim, y_monnam, YMonnam, hliquid, Adjmonnam } from './do_name.js';
 import { quest_talk, com_pager, quest_stat_check, angry_guards } from './questpgr.js';
@@ -160,6 +159,7 @@ import { Monnam, mon_nam, canspotmon, make_corpse, dmgval,
     setmangry, is_blunt_weapon_uh } from './uhitm.js';
 import { is_flimsy } from './mkobj.js';
 import { NATTK, M_ATTK_MISS, M_ATTK_HIT, M_ATTK_AGR_DIED, M_ATTK_AGR_DONE, M_ATTK_DEF_DIED, M_AP_TYPE, SLT_ENCUMBER, FORCETRAP, FORCEBUNGLE, Unaware,
+    mon_offmap, clear_flags, In_sokoban,
     M_POISONGAS_OK, M_POISONGAS_MINOR, M_POISONGAS_BAD, HURTLING } from './const.js';
 import { visible_region_at as visible_region_at_mf, region_is_poisoncloud } from './region.js';
 import { wipe_engr_at, engr_at, sengr_at } from './engrave.js';
@@ -7088,7 +7088,7 @@ export async function ohitmon(mtmp, otmp, range, verbose, bx, by, thrower) {
     // C ref: mthrowu.c:334 — gn.notonhead is set from bhitpos vs the monster's
     // own square (a long worm's tail); potionhit() reads it for "head"/"body".
     game.notonhead = (bx !== mtmp.mx || by !== mtmp.my);
-    if (mtmp.data.mod_id && !await extensionAttack(mtmp, 'projectile', false)) {
+    if (!await extensionAttack(mtmp, 'projectile', false)) {
         if (!range) {
             await drop_thrown_missile(thrower,otmp,bx,by,0);
             return true;

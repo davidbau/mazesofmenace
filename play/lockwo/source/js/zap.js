@@ -12,10 +12,10 @@ import { get_obj_location } from './light.js';
 import { hard_helmet } from './do_wear.js';
 import { rn2, rn1, rnd, rnl, d } from './rng.js';
 import { pline, newsym, m_at, show_glyph_cell, update_topl, urgent_topl, topl_more, y_n,
+         symOverrideChar, newsym_force,
          bot, flush_screen, canseemon_shared, map_invisible, unmap_object, shieldeff,
          impossible, display_nhwindow_message, useDECgraphics, You_hear, You_feel, Deaf_hero,
          Hallucination_u as Hallucination, nh_delay_output } from './display.js';
-import { symOverrideChar, newsym_force } from './display.js';
 import { getobj, makeknown, useupall, useup, delobj, GETOBJ_SUGGEST, GETOBJ_EXCLUDE,
          GETOBJ_NOFLAGS, xname, near_capacity, check_capacity, splitobj, delobj_core, obfree,
          obj_extract_self, sobj_at, encumber_msg, is_weptool, update_inventory,
@@ -50,6 +50,7 @@ import { WAND_CLASS, GEM_CLASS, TOOL_CLASS, POTION_CLASS, SCROLL_CLASS, WEAPON_C
          has_omonst, get_mtraits, has_omid, OMID, free_omid, free_omonst,
          obj_ice_effects, dealloc_obj, eaten_stat, weight, age_is_relative } from './mkobj.js';
 import { A_WIS, A_STR, A_INT, A_CON, A_DEX, A_CHA, ROWNO, COLNO, ZAP_POS, IS_DOOR, IS_ROOM, IS_WALL, isok, ROOM, STONE,
+         clear_flags, has_mgivenname, MGIVENNAME,
          D_CLOSED, D_LOCKED, CORPSTAT_INIT, EXT_ENCUMBER, HEADSTONE, ENGRAVE, TELEDS_TELEPORT,
          DUST, MM_NOMSG, In_mines, W_ARM, W_ARMC, W_ARMH, W_ARMS, W_ARMG,
          W_ARMF, W_ARMU, POOL, IS_FOUNTAIN, Is_waterlevel,
@@ -75,8 +76,8 @@ import { A_WIS, A_STR, A_INT, A_CON, A_DEX, A_CHA, ROWNO, COLNO, ZAP_POS, IS_DOO
          Is_airlevel, Is_rogue_level, SDOOR, SCORR, DOOR, WM_MASK, D_NODOOR, D_BROKEN,
          SHOP_DOOR_COST, M_SEEN_REFL, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, ERODE_BURN, EF_GREASE, ER_NOTHING, PLNMSG_ENVELOPED_IN_GAS, PLNMSG_OBJ_GLOWS, TIMEOUT, INTRINSIC,
     is_pool, is_ice, is_lava, is_moat } from './const.js';
-import { clear_flags } from './const.js';
 import { extensionDoorMessage, extensionAttack, extensionMagicKind } from './extensions.js';
+import { christen_monst, noit_mon_nam, YMonnam } from './do_name.js';
 import { in_rooms } from './shkroom.js';
 import { create_gas_cloud } from './region.js';
 import { CLR_ORANGE, CLR_BLACK, CLR_GREEN, CLR_YELLOW, CLR_WHITE, CLR_BRIGHT_BLUE } from './terminal.js';
@@ -1038,7 +1039,6 @@ export async function bhito(obj, otmp) {
                     const pname = !!cptr && (mflags2_of(cptr) & M2_PNAME) !== 0;
                     if (cansee(ox, oy)) {
                         if (canspotmon(mtmp)) {
-                            const { YMonnam } = await import('./do_name.js');
                             await pline(`${mtmp.mtame ? YMonnam(mtmp) : Monnam(mtmp)} is resurrected!`);
                             learn_it = by_u ? true : !!game.zap_oseen;
                         } else {
@@ -1473,8 +1473,7 @@ export async function bhitm(mtmp, otmp) {
     if (!mtmp || !otmp) return 0;
     /* dozap() tracks the wand being zapped through current_wand */
     const tracked = (otmp === game.current_wand);
-    if (otmp.otyp !== WAN_NOTHING && game.extensions?.modules.length
-        && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
+    if (otmp.otyp !== WAN_NOTHING && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
     const u = game.u;
     let ret = 0;
     let wake = true;            /* most 'zaps' should wake monster */
@@ -2610,7 +2609,7 @@ export async function dobuzz(type, nd, sx, sy, dx, dy,
     // steed that takes the bolt aimed at its rider.  Returns true where C
     // breaks out of the beam loop (a Rider or Death absorbing the ray).
     const buzzmonst = async (mon, redirectedToSteed = false) => {
-        if (game.extensions?.modules.length && (type < 0 || !redirectedToSteed)) {
+        if (type < 0 || !redirectedToSteed) {
             const kind = 'magic:' + ['magic-missile', 'fire', 'cold', 'sleep', 'death', 'lightning', 'poison-gas', 'acid'][damgtype];
             if (!await extensionAttack(mon, kind, type >= 0)) return false;
         }
@@ -3068,7 +3067,8 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
     // C ref: zap.c:5397-5487.  Doors absorb a ray; destructive rays update
     // vision before the feedback message, which can pause with --More--.
     if (lev && (lev.typ === SDOOR || closed_door_at(x, y))) {
-        const doorText = (action, message) => extensionDoorMessage(x, y, action, 'magic', message);
+        let action = 'revealed';
+        const doorText = message => extensionDoorMessage(x, y, action, 'magic', message);
         const yourzap = type >= 0 && !exploding_wand_typ;
         const fltyp = zaptype(type);
         const zapverb = exploding_wand_typ || fltyp >= 20 ? 'blast'
@@ -3082,7 +3082,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
             recalc_block_point(x, y);
             newsym(x, y);
             if (see_it)
-                await update_topl(await doorText('revealed', `${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`));
+                await update_topl(await doorText(`${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`));
             else if (Is_rogue_level(game.u?.uz)) {
                 const { draft_message } = await import('./dig.js');
                 await draft_message(false);
@@ -3091,7 +3091,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
         if (closed_door_at(x, y)) {
             rangemod = -1000;
             let newmask = -1, see_txt, sense_txt, hear_txt;
-            let action;
+            action = 'absorbed';
             switch (damgtype) {
             case ZT_FIRE:
                 action = 'burned';
@@ -3127,19 +3127,19 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
                 lev.doormask = newmask;
                 recalc_block_point(x, y);
                 if (see_it) {
-                    await update_topl(await doorText(action, see_txt));
+                    await update_topl(await doorText(see_txt));
                     newsym(x, y);
-                } else if (sense_txt) await update_topl(await doorText(action, sense_txt));
-                else if (hear_txt) await You_hear(hear_txt, message => doorText(action, message));
+                } else if (sense_txt) await update_topl(await doorText(sense_txt));
+                else if (hear_txt) await You_hear(hear_txt, doorText);
                 const { picking_at, reset_pick } = await import('./lock.js');
                 if (picking_at(x, y)) {
                     await stop_occupation_zap();
                     reset_pick();
                 }
             } else if (see_it) {
-                await update_topl(await doorText('absorbed', exploding_wand_typ ? 'The door remains intact.'
+                await update_topl(await doorText(exploding_wand_typ ? 'The door remains intact.'
                     : `The door absorbs ${yourzap ? 'your' : 'the'} ${zapverb}!`));
-            } else await You_feel('vibrations.', message => doorText('absorbed', message));
+            } else await You_feel('vibrations.', doorText);
         }
     }
     if (pile_at(x, y).length && damgtype === ZT_FIRE) {
@@ -3465,8 +3465,8 @@ export async function miss(str, mon) {
     const { The } = await import('./objnam.js');
     const bp = game.bhitpos || { x: mon?.mx, y: mon?.my };
     const named = (cansee(bp.x, bp.y) || canspotmon(mon)) && game.flags?.verbose !== false;
-    const { noit_mon_nam } = await import('./do_name.js');
-    await update_topl(`${The(str)} ${vtense(str, 'miss')} ${named ? (mon.mtame ? noit_mon_nam(mon) : mon_nam(mon)) : 'it'}.`);
+    const name = mon?.mtame ? noit_mon_nam : mon_nam;
+    await update_topl(`${The(str)} ${vtense(str, 'miss')} ${named ? name(mon) : 'it'}.`);
 }
 // C ref: mon.c wakeup(mon, via_attack).  uhitm.js's wakeupAttack() is the full
 // port (seemimic, finish_meating() ending a pet's meal, setmangry(), the
@@ -4919,11 +4919,7 @@ export async function dozap() {
         if (!Blind()) await pline(`The ${xname(obj)} glows and fades.`);
         /* make him pay for knowing !NODIR */
     } else if (need_dir && !u.dx && !u.dy && !u.dz) {
-        // C ref: dozap() — getdir() returned self (dx=dy=dz=0), so the wand's
-        // effect lands on the hero.  zapyourself() returns the physical damage to
-        // charge via losehp(); WAN_DEATH runs done(DIED) itself and returns 0.
-        // The effect might use up the wand, so name it first and track it
-        // through current_wand, which dealloc_obj() clears.
+        // Name a self-zap's cause before the effect can use up the wand.
         const { killer_xname } = await import('./objnam.js');
         const him = game.u.Upolyd ? (game.u.mfemale ? 'her' : 'him')
                                   : (game.flags?.female ? 'her' : 'him');
@@ -4934,8 +4930,8 @@ export async function dozap() {
         game.current_wand = 0;
         if (damage)
             await losehp(Maybe_Half_Phys(damage),
-            buf,
-            NO_KILLER_PREFIX);
+                         buf,
+                         NO_KILLER_PREFIX);
     } else {
         game.current_wand = obj;
         await weffects(obj);
@@ -5807,9 +5803,7 @@ export async function revive(corpse, by_hero) {
                     mtmp.mtame = ghost.mtame;
                 }
             }
-            const { has_mgivenname, MGIVENNAME } = await import('./const.js');
             if (has_mgivenname(ghost)) {
-                const { christen_monst } = await import('./do_name.js');
                 mtmp = christen_monst(mtmp, MGIVENNAME(ghost));
                 use_corpse_name = false;
             }
@@ -5823,10 +5817,8 @@ export async function revive(corpse, by_hero) {
     }
 
     /* monster retains its name */
-    if (use_corpse_name && has_oname(corpse) && !unique_corpstat(mtmp.data)) {
-        const { christen_monst } = await import('./do_name.js');
+    if (use_corpse_name && has_oname(corpse) && !unique_corpstat(mtmp.data))
         mtmp = christen_monst(mtmp, ONAME(corpse));
-    }
     /* partially eaten corpse yields wounded monster */
     if (corpse.oeaten)
         mtmp.mhp = eaten_stat(mtmp.mhp, corpse);

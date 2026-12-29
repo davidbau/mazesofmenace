@@ -62,8 +62,12 @@ export async function dowrite(pen) {
         return ECMD_CANCEL;
 
     /* C write.c:102-105 — the noun used in every message below. */
-    const typeword = ((paper.otyp | 0) === _WRITE_SPE_NOVEL) ? 'book'
-        : ((paper.oclass | 0) === OCLASS_SPBOOK) ? 'spellbook' : 'scroll';
+    function paperType() {
+        const typeword = ((paper.otyp | 0) === _WRITE_SPE_NOVEL) ? 'book'
+            : ((paper.oclass | 0) === OCLASS_SPBOOK) ? 'spellbook' : 'scroll';
+        return !paper.mod_id || typeword !== 'book' ? typeword : 'spellbook';
+    }
+    const typeword = paperType();
 
     /* C write.c:106-116 — Blind guards.  If the hero is blind and doesn't
      * know the paper, or is blind and trying to write a spellbook, bail. */

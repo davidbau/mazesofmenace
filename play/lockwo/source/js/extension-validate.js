@@ -78,7 +78,9 @@ export function checkExtensionState(key, value) {
 // expressions inside template strings). Only module specifiers are rewritten.
 // `variables` reports a top-level let or var: module state of its own.
 export function rewriteModuleImports(source, staticURL, dynamicName) {
-    const token = /\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[$\w]+|./gsy;
+    // A lone quote is still a token if the literal is unfinished. The
+    // module loader reports syntax errors after rewriting its specifiers.
+    const token = /(\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)|(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2|(["'])|[$\w]+|./gsy;
     const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
     const regexp = /\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
     let pos = 0, copied = 0, out = '', dynamic = false, variables = false;
@@ -90,9 +92,9 @@ export function rewriteModuleImports(source, staticURL, dynamicName) {
         let prev = '', before = '', prevPos = 0, depth = 0;
         while (pos < source.length) {
             const start = token.lastIndex = pos;
-            let t = token.exec(source)[0];
+            let [t, ignored, quote, loneQuote] = token.exec(source);
             pos = token.lastIndex;
-            if (/^\s/.test(t) || t.startsWith('//') || t.startsWith('/*')) continue;
+            if (ignored) continue;
             if (t === '`') {
                 for (;;) {
                     template.lastIndex = pos;
@@ -107,7 +109,7 @@ export function rewriteModuleImports(source, staticURL, dynamicName) {
                 if (regexp.exec(source)) { pos = regexp.lastIndex; t = '/regexp/'; }
             } else if (t === '{') depth++;
             else if (t === '}' && --depth < 0 && substitution) return;
-            else if ((t[0] === '"' || t[0] === "'") && (prev === 'from' || prev === 'import')) {
+            else if ((quote || loneQuote) && (prev === 'from' || prev === 'import')) {
                 // Let the JS engine decode escapes in a quoted specifier. t
                 // is exactly one string token, never an arbitrary expression.
                 const spec = t.includes('\\') ? Function(`"use strict"; return ${t}`)() : t.slice(1, -1);
@@ -145,38 +147,36 @@ export function canonicalJSON(value) {
     return JSON.stringify(ordered(value));
 }
 
-// Content field tables also define the allowed keys. null defers validation
-// to the registry, where native prototypes and engine color names are known.
+// Content field tables also define the allowed keys. An empty rule
+// defers validation of a prototype, material or color to the registry.
 function typeFields(spec, rules, kind, fail) {
     checkClosedRecord(spec, ['id', 'name', ...Object.keys(rules)], kind, fail);
-    for (const [key, rule] of Object.entries(rules)) {
-        if (!rule || spec[key] === undefined) continue;
-        const [check, label = key] = rule;
-        if (!check(spec[key])) fail(`invalid ${label}`);
-    }
+    for (const [key, [check, label = key]] of Object.entries(rules))
+        if (check && spec[key] !== undefined && !check(spec[key])) fail(`invalid ${label}`);
 }
 
-const objectRules = {
-    like: null,
-    weight: [integer(0, 30000), 'object weight'],
-    cost: [integer(0, 30000), 'object cost'],
-    invokable: [boolean], holds: [boolean],
-    fixed: [value => plain(value, 1, 80), 'fixed message'],
-    material: null,
+const contentRules = {
+    object: {
+        like: [],
+        weight: [integer(0, 30000), 'object weight'],
+        cost: [integer(0, 30000), 'object cost'],
+        invokable: [boolean], holds: [boolean],
+        fixed: [value => plain(value, 1, 80), 'fixed message'],
+        material: [],
+    },
+    monster: {
+        like: [],
+        ...Object.fromEntries(Object.entries(monsterNumbers).map(([key, [, low, high]]) => [key, [integer(low, high)]])),
+        flying: [boolean], breathless: [boolean], no_corpse: [boolean], killer: [name],
+        diet: [value => ['none', 'carnivore', 'herbivore', 'omnivore', 'metal'].includes(value)],
+        sound: [value => value !== null && sounds.includes(value)],
+        resistances: [values => Array.isArray(values) && new Set(values).size === values.length
+            && Array.from(values).every(r => resistances.includes(r))],
+        attacks: [values => Array.isArray(values) && values.length <= 6],
+        color: [],
+    },
+    artifact: { object: [], cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] },
 };
-const monsterRules = {
-    like: null,
-    ...Object.fromEntries(Object.entries(monsterNumbers).map(([key, [, low, high]]) => [key, [integer(low, high)]])),
-    flying: [boolean], breathless: [boolean], no_corpse: [boolean], killer: [name],
-    diet: [value => ['none', 'carnivore', 'herbivore', 'omnivore', 'metal'].includes(value)],
-    sound: [value => value !== null && sounds.includes(value)],
-    resistances: [values => Array.isArray(values) && new Set(values).size === values.length
-        && Array.from(values).every(r => resistances.includes(r))],
-    attacks: [values => Array.isArray(values) && values.length <= 6],
-    color: null,
-};
-const contentRules = { object: objectRules, monster: monsterRules,
-    artifact: { object: null, cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] } };
 
 // Content declarations (API.md §2): check namespaced IDs across all type kinds,
 // admissible overrides, and artifact ownership. registerContent resolves the
@@ -203,19 +203,18 @@ export function validateContent({ id, content }) {
             if (kind === 'artifact') {
                 if (spec.name === undefined) fail('invalid artifact name');
                 if (!content.objects.some(object => object.id === spec.object)) fail('artifact must use an owned object type');
-                continue;
-            }
-            if (!plain(spec.like, 1, 80)) fail(`invalid ${kind} prototype`);
-            if (kind === 'object') {
+            } else if (!plain(spec.like, 1, 80)) {
+                fail(`invalid ${kind} prototype`);
+            } else if (kind === 'object') {
                 if (spec.holds !== undefined && !boxPrototypes.includes(spec.like)) fail('holds requires a box prototype');
-                continue;
-            }
-            for (const attack of spec.attacks || []) {
-                checkClosedRecord(attack, ['type', 'damage', 'dice', 'sides'], 'attack', fail);
-                if (!hasName(attacks, attack.type)) fail('invalid attack type');
-                if (attack.damage !== undefined && !hasName(damages, attack.damage)) fail('invalid attack damage');
-                if (attack.dice === undefined || attack.sides === undefined) fail('attack dice and sides required');
-                for (const key of ['dice', 'sides']) if (!inRange(attack[key], 0, 100)) fail(`invalid attack ${key}`);
+            } else {
+                for (const attack of spec.attacks || []) {
+                    checkClosedRecord(attack, ['type', 'damage', 'dice', 'sides'], 'attack', fail);
+                    if (!hasName(attacks, attack.type)) fail('invalid attack type');
+                    if (attack.damage !== undefined && !hasName(damages, attack.damage)) fail('invalid attack damage');
+                    if (attack.dice === undefined || attack.sides === undefined) fail('attack dice and sides required');
+                    for (const key of ['dice', 'sides']) if (!inRange(attack[key], 0, 100)) fail(`invalid attack ${key}`);
+                }
             }
         }
     }

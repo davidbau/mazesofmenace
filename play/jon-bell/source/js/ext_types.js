@@ -54,11 +54,11 @@ const NUM_OBJECTS = 481, NUMMONS = 383, NROFARTIFACTS = 33, NATTK = 6, NO_COLOR 
 
 // The spec words of API.md, in the order of the C enums they name.
 const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7, spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
-const DAMAGE_TYPE = { physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4, shock: 6, poison: 7, acid: 8,
+const ATTACK_DAMAGE_TYPE = { physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4, shock: 6, poison: 7, acid: 8,
     blind: 11, stun: 12, slow: 13, paralyze: 14, drain_life: 15, drain_energy: 16, wound_legs: 17,
     stick: 19, rust: 24, confuse: 25, drain_dexterity: 30, drain_constitution: 31,
     disease: 33, decay: 34, hallucinate: 36, corrode: 42 };
-const DEFAULT_DAMAGE_TYPE = 'physical';
+const DEFAULT_ATTACK_DAMAGE_TYPE = 'physical';
 const RESISTANCE = { fire: 0, cold: 1, sleep: 2, disintegration: 3, shock: 4, poison: 5, acid: 6, stone: 7 };
 const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk: 7, chirp: 8,
     hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
@@ -171,7 +171,7 @@ function monster_type(spec) {
         if (attack && (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100)))
             invalid(`${spec.id} has an attack out of range`);
         return !attack ? none : { aatyp: named(ATTACK_TYPE, attack.type, 'attack type'),
-            adtyp: named(DAMAGE_TYPE, attack.damage ?? DEFAULT_DAMAGE_TYPE, 'damage type'), damn: attack.dice, damd: attack.sides };
+            adtyp: named(ATTACK_DAMAGE_TYPE, attack.damage ?? DEFAULT_ATTACK_DAMAGE_TYPE, 'damage type'), damn: attack.dice, damd: attack.sides };
     });
     return type;
 }

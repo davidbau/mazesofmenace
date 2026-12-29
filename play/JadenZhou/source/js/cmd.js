@@ -3,36 +3,28 @@
 // (commands_init()/reset_commands()) and the command functions ported so
 // far; hack.c domove() is in hack.js.
 
-import { pet_ranged_attk } from './dogmove.js';
-import { txt2key } from './options.js';
-import { tty_putmsghistory } from './wintty.js';
-import { dolookaround } from './lookaround.js';
-import { dip_into } from './potion.js';
-import { doremring, remarm_swapwep } from './do_wear.js';
-import { doclassdisco } from './o_init.js';
-import { doidtrap } from './pager.js';
-import { tty_doprev_message } from './wintty.js';
-import { cmdq_pop, cmdq_remember, cmdq_clear_both } from './cmdq.js';
 import { split_mon } from './potion.js';
 import { dryup } from './fountain.js';
 import { is_pool } from './makemon.js';
-import { There, docrt, Norep } from './display.js';
+import { There } from './display.js';
 import { impossible } from './hack.js';
 import { nhcb_counts, nhcb_name } from './nhlua.js';
-import { NHCB_CMD_BEFORE, GFILTER_VIEW, GLOC_INTERESTING } from './const.js';
+import { NHCB_CMD_BEFORE } from './const.js';
 import { dobreathe, dospit, dohide, doremove, dosummon,
          domindblast, dospinweb, dogaze, dopoly } from './polyself.js';
 import { game } from './gstate.js';
 import { nhgetch } from './input.js';
 import { newsym, flush_screen, pline, You_cant, You } from './display.js';
-import { getpos, getpos_menu } from './getpos.js';
+import { getpos } from './getpos.js';
 import { vision_recalc } from './vision.js';
 import { tty_start_menu, tty_add_menu, tty_end_menu, tty_select_menu,
+    tty_putmsghistory, tty_doprev_message,
          add_menu_str, custompline } from './wintty.js';
 import { reveal_terrain } from './detect.js';
 import { NO_COLOR, ATR_NONE } from './terminal.js';
 import { NHW_MENU, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, MENU_ITEMFLAGS_SELECTED,
-         PICK_ONE, PICK_ANY, TOPLINE_NEED_MORE, TOPLINE_NON_EMPTY, TER_MAP, TER_TRP, TER_OBJ, TER_FULL } from './const.js';
+    GFILTER_VIEW, GLOC_INTERESTING, PICK_ANY, TOPLINE_NEED_MORE, TOPLINE_NON_EMPTY,
+         PICK_ONE, TER_MAP, TER_TRP, TER_OBJ, TER_FULL } from './const.js';
 import { tty_clear_nhwindow, tty_get_ext_cmd, tty_yn_function, tty_create_nhwindow,
          tty_putstr, tty_display_nhwindow, tty_destroy_nhwindow,
          tty_getlin } from './wintty.js';
@@ -44,20 +36,25 @@ import { extcmdlist, CMD_NOT_AVAILABLE, INTERNALCMD, WIZMODECMD, AUTOCOMPLETE,
          MOVEMENTCMD, CMD_PARAM, CMD_M_PREFIX, CMD_gGF_PREFIX,
          GENERALCMD } from './func_tab.js';
 import { strcmpi, strncmpi, highc, visctrl, strstri, sgn,
-         upstart, mungspaces, pmatchi } from './hacklib.js';
+    pmatchi,
+         upstart, mungspaces } from './hacklib.js';
 import { dosearch } from './detect.js';
 import { level_tele, dotelecmd } from './teleport.js';
-import { wiz_level_change, wiz_wish, wiz_debug_cmd_bury, wiz_identify, wiz_intrinsic, wiz_map,
-         wiz_detect, wiz_polyself, wiz_where, wiz_kill, wiz_smell, wiz_migrate_mons, wiz_show_vision, wiz_show_seenv, wiz_show_wmodes, doborn, wiz_map_levltyp, wiz_levltyp_legend, wiz_timeout_queue, wiz_light_sources, wiz_makemap, wiz_flip_level, wiz_telekinesis, wiz_objprobs, wiz_mon_diff, wiz_rumor_check } from './wizcmds.js';
+import { wiz_level_change, wiz_wish, wiz_identify, wiz_intrinsic, wiz_map,
+    wiz_debug_cmd_bury, wiz_kill, wiz_smell, wiz_migrate_mons, wiz_show_vision, wiz_show_seenv, wiz_show_wmodes,
+    doborn, wiz_map_levltyp, wiz_levltyp_legend, wiz_timeout_queue, wiz_light_sources, wiz_makemap, wiz_flip_level,
+    wiz_telekinesis, wiz_objprobs, wiz_mon_diff, wiz_rumor_check,
+         wiz_detect, wiz_polyself, wiz_where } from './wizcmds.js';
 import { ddoinv, dolook, doprgold, doprwep, doprarm, doprring, dopramulet,
+    doperminv,
          doprtool, doprinuse, add_menu_heading, doorganize, adjust_split,
-         dotypeinv, doperminv } from './invent.js';
+         dotypeinv } from './invent.js';
 import { cmd_safety_prevention, nomul, domove, DOMOVE_WALK,
          DOMOVE_RUSH, confdir } from './hack.js';
 import { next2u } from './const.js';
 import { IS_DOOR, IS_FURNITURE, NHW_TEXT, ECMD_OK, ECMD_TIME, ECMD_CANCEL,
          ECMD_FAIL } from './const.js';
-import { dovspell, docast, dowizcast } from './spell.js';
+import { dovspell, docast } from './spell.js';
 import { dosit } from './sit.js';
 import { doinvoke } from './artifact.js';
 import { donamelevel, dooverview, recalc_mapseen } from './dungeon.js';
@@ -82,18 +79,20 @@ import { dountrap } from './trap.js';
 import { doeat } from './eat.js';
 import { dowear, doputon, dotakeoff, ia_dotakeoff, doddoremarm } from './do_wear.js';
 import { dodrink, dodip, aggravate } from './potion.js';
-import { dopay, ia_buy } from './shk.js';
+import { dopay } from './shk.js';
 import { dotogglepickup, doset_simple, doset } from './options.js';
 import { doread } from './read.js';
 import { doengrave } from './engrave.js';
 import { set_occupation } from './allmain.js';
 import { dohelp, dowhatis, doquickwhatis, dowhatdoes, dowhatdoes_core,
+    doidtrap,
          dohistory } from './pager.js';
-import { doextversion, doversion } from './mdlib.js';
+import { doextversion } from './mdlib.js';
 import { doopen, doforce, doclose } from './lock.js';
 import { dosave } from './save.js';
 import { done2 } from './end.js';
 import { stairway_at, glyph_at, glyph_is_invisible, canspotmon,
+    docrt, Norep,
          glyph_kind } from './display.js';
 import { can_reach_floor } from './engrave.js';
 import { x_monnam, mon_nam } from './do_name.js';
@@ -124,6 +123,17 @@ import { is_were, is_vampire, is_vampshifter, hides_under, is_hider, webmaker,
          attacktype } from './mondata.js';
 import { show_menu_controls as show_menu_controls_cm } from './pager.js';
 import { level_objects_at } from './mkobj.js';
+import { pet_ranged_attk } from './dogmove.js';
+import { txt2key } from './options.js';
+import { dolookaround } from './lookaround.js';
+import { dip_into } from './potion.js';
+import { doremring, remarm_swapwep } from './do_wear.js';
+import { doclassdisco } from './o_init.js';
+import { cmdq_pop, cmdq_remember, cmdq_clear_both } from './cmdq.js';
+import { getpos_menu } from './getpos.js';
+import { dowizcast } from './spell.js';
+import { ia_buy } from './shk.js';
+import { doversion } from './mdlib.js';
 import { Jumping } from './youprop.js';
 import { ext_command } from './ext_events.js';
 export { domove };
@@ -1454,29 +1464,21 @@ export async function handler_change_autocompletions() {
     await tty_destroy_nhwindow(win);
 }
 
-// C ref: cmd.c handler_rebind_keys()
-export async function handler_rebind_keys() {
-    for (;;) {
-        const win = tty_create_nhwindow(NHW_MENU);
-        const add_choice = (id, text) =>
-            tty_add_menu(win, null, id, 0, 0, ATR_NONE, NO_COLOR, text,
-                         MENU_ITEMFLAGS_NONE);
+// C ref: cmd.c get_changed_key_binds()
+async function get_changed_key_binds() {
+    const { cmdbinds, userbinds } = game.Cmd;
+    const win = tty_create_nhwindow(NHW_TEXT);
 
-        tty_start_menu(win, MENU_BEHAVE_STANDARD);
-        add_choice(1, "bind key to a command");
-        add_choice(2, "bind command to a key");
-        if (count_bind_keys())
-            add_choice(3, "view changed key binds");
-        tty_end_menu(win, "Do what?");
-        const { n, selected } = await tty_select_menu(win, PICK_ONE);
-        await tty_destroy_nhwindow(win);
-        if (n <= 0)
-            return;
-        if (selected[0].item === 3)
-            await get_changed_key_binds();
-        else
-            await handler_rebind_keys_add(selected[0].item === 1);
-    }
+    /* commands bound to different key; the newest binding is first */
+    for (const [key, cmd] of [...cmdbinds].reverse())
+        if (userbinds.has(key) && cmd && (cmd.key & 0xff) !== key)
+            await tty_putstr(win, 0, `BIND=${key2txt(key)}:${cmd.ef_txt}`);
+    /* commands which should be bound to a key, but aren't */
+    for (const ec of extcmdlist)
+        if (ec.key && !cmdbinds.has(ec.key & 0xff))
+            await tty_putstr(win, 0, `BIND=${key2txt(ec.key & 0xff)}:nothing`);
+    await tty_display_nhwindow(win, true);
+    await tty_destroy_nhwindow(win);
 }
 
 // C ref: cmd.c handler_rebind_keys_add()
@@ -1530,21 +1532,29 @@ async function handler_rebind_keys_add(keyfirst) {
             cmdstr}".`);
 }
 
-// C ref: cmd.c get_changed_key_binds()
-async function get_changed_key_binds() {
-    const { cmdbinds, userbinds } = game.Cmd;
-    const win = tty_create_nhwindow(NHW_TEXT);
+// C ref: cmd.c handler_rebind_keys()
+export async function handler_rebind_keys() {
+    for (;;) {
+        const win = tty_create_nhwindow(NHW_MENU);
+        const add_choice = (id, text) =>
+            tty_add_menu(win, null, id, 0, 0, ATR_NONE, NO_COLOR, text,
+                         MENU_ITEMFLAGS_NONE);
 
-    /* commands bound to different key; the newest binding is first */
-    for (const [key, cmd] of [...cmdbinds].reverse())
-        if (userbinds.has(key) && cmd && (cmd.key & 0xff) !== key)
-            await tty_putstr(win, 0, `BIND=${key2txt(key)}:${cmd.ef_txt}`);
-    /* commands which should be bound to a key, but aren't */
-    for (const ec of extcmdlist)
-        if (ec.key && !cmdbinds.has(ec.key & 0xff))
-            await tty_putstr(win, 0, `BIND=${key2txt(ec.key & 0xff)}:nothing`);
-    await tty_display_nhwindow(win, true);
-    await tty_destroy_nhwindow(win);
+        tty_start_menu(win, MENU_BEHAVE_STANDARD);
+        add_choice(1, "bind key to a command");
+        add_choice(2, "bind command to a key");
+        if (count_bind_keys())
+            add_choice(3, "view changed key binds");
+        tty_end_menu(win, "Do what?");
+        const { n, selected } = await tty_select_menu(win, PICK_ONE);
+        await tty_destroy_nhwindow(win);
+        if (n <= 0)
+            return;
+        if (selected[0].item === 3)
+            await get_changed_key_binds();
+        else
+            await handler_rebind_keys_add(selected[0].item === 1);
+    }
 }
 
 // C ref: cmd.c count_bind_keys()

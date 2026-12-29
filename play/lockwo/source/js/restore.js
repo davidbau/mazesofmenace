@@ -318,7 +318,8 @@ const UNSAVED_GLOBALS = [
     'msgtypes', 'msgtype_type', 'menucolors', 'status_hilites', 'cond_hilites',
     'conds', 'rfilter',
     '_winStop', '_winNoStop', '_yn_need_more', '_startup_selected_character',
-    '_nomux_raw', '_nomux_raw_last', 'early_raw_messages',
+    '_nomux_raw', 'early_raw_messages',
+    '_nomux_raw_last',
     /* gc./gd./ge./gf. */
     'cmd_bind', '_cmdq_repeat', '_cmdq_canned', 'last_command_count', 'domove_attempting',
     'did_dig_msg', 'current_wand', 'clicklook_cc', 'item_action_in_progress',
@@ -475,9 +476,7 @@ export async function dorestore() {
     const keepDisplay = game.nhDisplay;
     const keepHook = game._preNhgetchHook;
     const keepAnimHook = game._animationFrameHook;
-    const keepExtensions = game.extensions;
     const keepDatetime = game.datetime;
-    const keepTzOffset = game.tzOffset;
     const keepStorage = game.storage;
     const keepMock = game.mockStorage;
     const keepCoreCtx = game.coreCtx;
@@ -485,15 +484,15 @@ export async function dorestore() {
     const keepSeed = game.currentSeed;
     const fresh = { ...game };
     Object.assign(game, saved);
-    game.extensions = keepExtensions;
-    if (keepExtensions?.modules.length) restoreExtensionReflections();
+    game.extensions = fresh.extensions;
+    if (game.extensions?.modules.length) restoreExtensionReflections();
     reset_unsaved_globals(fresh);
     reset_iflags_type_options(fresh);
     game.nhDisplay = keepDisplay;
     game._preNhgetchHook = keepHook;
     game._animationFrameHook = keepAnimHook;
     game.datetime = keepDatetime;
-    game.tzOffset = keepTzOffset;
+    game.tzOffset = fresh.tzOffset;
     game.storage = keepStorage;
     game.mockStorage = keepMock;
     game.coreCtx = keepCoreCtx;

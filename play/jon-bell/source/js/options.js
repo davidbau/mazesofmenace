@@ -1,50 +1,3 @@
-export { store_status_hilite };
-const perminv_modes = [
-    ['none', 'off', 'no permanent inventory window'],
-    ['all', 'on', 'all inventory except for gold'],
-    ['full', 'gold', 'full inventory including gold'],
-    null, null,
-    ['on+grid', null, 'all except gold, plus unused letters'],
-    ['gold+grid', null, 'full inventory, plus unused letters'],
-    null,
-    ['in-use', 'inuse-only', 'subset: items currently in use'],
-];
-
-/* C options.c:3115-3133 optfn_perminv_mode(get_val); `op` is null when
- * handler_perminv_mode() reports the mode it has just set. */
-const PERMINV_IN_USE = 8;
-export function perminv_mode_val(noteWhenOff) {
-    const { iflags } = game, mode = iflags.perminv_mode | 0;
-    const [, , description] = perminv_modes[mode];
-    if (!mode || iflags.perm_invent || !noteWhenOff) return description;
-    const shortened = mode === PERMINV_IN_USE
-        ? description.replace(' currently', '') : description.replace(' inventory', ' invent');
-    return shortened + " ('perm_invent' is Off)";
-}
-
-async function handler_perminv_mode(preserveStatus = false) {
-    const ATR_NONE = 0, PICK_ONE = 1;
-    const { iflags } = game, oldMode = iflags.perminv_mode | 0, wasEnabled = !!iflags.perm_invent;
-    const menu = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
-    perminv_modes.forEach((mode, index) => {
-        const [name, alias, description] = mode ?? [];
-        const selectableInMenu = Boolean(alias);
-        if (!selectableInMenu) return;
-        const label = iflags.menu_tab_sep ? name + '\t' : name.padEnd(11);
-        menu.add_menu(index + 1, name[0], ATR_NONE, label + description, false, index === oldMode, String(index));
-    });
-    menu.end_menu('Choose permanent inventory mode:');
-    const { count, picks } = await menu.select_menu(PICK_ONE);
-    if (count < 0) return;
-    const pickedOtherThanOld = count > 1 && picks[0] - 1 === oldMode;
-    const newMode = count > 0
-        ? (iflags.perminv_mode = picks[pickedOtherThanOld ? 1 : 0] - 1)
-        : oldMode;
-    await pline("'perminv_mode' %s '%s' (%s).", newMode !== oldMode ? 'changed to' : 'is still', perminv_modes[newMode][0], perminv_mode_val(null));
-    if (newMode && !wasEnabled) iflags.perm_invent = can_set_perm_invent();
-    else if (!newMode && wasEnabled) iflags.perm_invent = false;
-    if (newMode !== oldMode || !!iflags.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
-}
 import { message_started, pline_more, menu_count_digit, ext } from './play.js';
 import { reset_raw_mode } from './rawterm.js';
 import { OPTION_DEFINITIONS } from './options_data.js';
@@ -2833,7 +2786,7 @@ export function optfn_fruit_set(op) {
     return `Fruit is now "${g.pl_fruit}".`;
 }
 
-
+export { store_status_hilite };
 function store_status_hilite(op) {
     /* C botl.c:2605-2639 parse_status_hl1(): a space ends one rule and starts
      * the next ("hitpoints/always/red&bold condition/blind/blue"), except in
@@ -4565,6 +4518,52 @@ export async function handler_pickup_burden(preserveStatus = false) {
 /* C options.c:225-240 perminv_modes[]: name, alias, description.
  * Grid modes can appear in saves. A missing alias excludes them from
  * both this build's option parser and its interactive menu. */
+const perminv_modes = [
+    ['none', 'off', 'no permanent inventory window'],
+    ['all', 'on', 'all inventory except for gold'],
+    ['full', 'gold', 'full inventory including gold'],
+    null, null,
+    ['on+grid', null, 'all except gold, plus unused letters'],
+    ['gold+grid', null, 'full inventory, plus unused letters'],
+    null,
+    ['in-use', 'inuse-only', 'subset: items currently in use'],
+];
+
+/* C options.c:3115-3133 optfn_perminv_mode(get_val); `op` is null when
+ * handler_perminv_mode() reports the mode it has just set. */
+const PERMINV_IN_USE = 8;
+export function perminv_mode_val(noteWhenOff) {
+    const { iflags } = game, mode = iflags.perminv_mode | 0;
+    const [, , description] = perminv_modes[mode];
+    if (!mode || iflags.perm_invent || !noteWhenOff) return description;
+    const shortened = mode === PERMINV_IN_USE
+        ? description.replace(' currently', '') : description.replace(' inventory', ' invent');
+    return shortened + " ('perm_invent' is Off)";
+}
+
+async function handler_perminv_mode(preserveStatus = false) {
+    const ATR_NONE = 0, PICK_ONE = 1;
+    const { iflags } = game, oldMode = iflags.perminv_mode | 0, wasEnabled = !!iflags.perm_invent;
+    const menu = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
+    perminv_modes.forEach((mode, index) => {
+        const [name, alias, description] = mode ?? [];
+        const selectableInMenu = Boolean(alias);
+        if (!selectableInMenu) return;
+        const label = iflags.menu_tab_sep ? name + '\t' : name.padEnd(11);
+        menu.add_menu(index + 1, name[0], ATR_NONE, label + description, false, index === oldMode, String(index));
+    });
+    menu.end_menu('Choose permanent inventory mode:');
+    const { count, picks } = await menu.select_menu(PICK_ONE);
+    if (count < 0) return;
+    const pickedOtherThanOld = count > 1 && picks[0] - 1 === oldMode;
+    const newMode = count > 0
+        ? (iflags.perminv_mode = picks[pickedOtherThanOld ? 1 : 0] - 1)
+        : oldMode;
+    await pline("'perminv_mode' %s '%s' (%s).", newMode !== oldMode ? 'changed to' : 'is still', perminv_modes[newMode][0], perminv_mode_val(null));
+    if (newMode && !wasEnabled) iflags.perm_invent = can_set_perm_invent();
+    else if (!newMode && wasEnabled) iflags.perm_invent = false;
+    if (newMode !== oldMode || !!iflags.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
+}
 
 /* C options.c:6123 handler_runmode. */
 const runmodes = ['teleport', 'run', 'walk', 'crawl'];

@@ -30,7 +30,8 @@ import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import { menu_ctx } from './windows.js';
 import { paintMenuLine } from './invent.js';
 import { display_file } from './pager.js';
-import { MENU_TRADITIONAL, MENU_COMBINATION, Is_rogue_level } from './const.js';
+import { MENU_TRADITIONAL, MENU_COMBINATION } from './const.js';
+import { Is_rogue_level } from './const.js';
 import { OPTMENUHELP } from './pager_data.js';
 import { attr2attrname, color_attr_to_str } from './coloratt.js';
 import * as OPTS from './options.js';
@@ -39,7 +40,6 @@ import { OPT_MENU_DRIVER, handler_number_pad,
          handler_menu_colors, handler_statuslines, paranoid_confirmation_val, scores_val } from './options.js';
 import { count_status_hilites, count_cond } from './botl.js';
 import { status_version_str } from './botl.js';
-import { PERMINV_MODE_DESCR } from './options.js';
 import { mungspaces } from './hacklib.js';
 import { get_sortdisco } from './o_init.js';
 import { set_vanq_order, vanqorders } from './insight.js';
@@ -272,8 +272,8 @@ function rawBoolValue(name) {
     case 'autodescribe': return game.iflags?.autodescribe;
     case 'price_quotes': return game.iflags?.pricequotes;
     case 'query_menu': return game.iflags?.query_menu;
-    case 'perm_invent': return game.iflags?.perm_invent;
-    case 'undo': return game.iflags?.undo;
+    case 'perm_invent':
+    case 'undo': return game.iflags?.[name];
     case 'mon_movement': return game.a11y?.mon_movement;
     default:
         if (WIZ_IFLAGS_FIELD[name]) {
@@ -586,7 +586,7 @@ const OPT_VALUE = {
     fruit: () => fruitStr(),
     perminv_mode: () => {
         const mode = game.iflags?.perminv_mode ?? 0;
-        let text = PERMINV_MODE_DESCR[mode] || PERMINV_MODE_DESCR[0];
+        let text = OPTS.PERMINV_MODE_DESCR[mode] || OPTS.PERMINV_MODE_DESCR[0];
         if (mode && !game.iflags?.perm_invent)
             text = mode === 8 ? text.replace(' currently', '') + ' (Off)'
                               : text.replace(' inventory', ' invent') + " ('perm_invent' is Off)";
@@ -1789,11 +1789,12 @@ export function applyBooleanToggle(name, turnOn) {
     // land under a different field than game.flags[name] when set from an
     // rc line; the interactive menu must write the same place.
     case 'fixinv': game.flags.invlet_constant = turnOn; break;
+    case 'undo':
     case 'perm_invent':
-        (game.iflags = game.iflags || {}).perm_invent = turnOn;
-        if (turnOn && !game.iflags.perminv_mode) game.iflags.perminv_mode = 1;
+        (game.iflags ||= {})[name] = turnOn;
+        if (name === 'perm_invent' && turnOn && !game.iflags.perminv_mode)
+            game.iflags.perminv_mode = 1;
         break;
-    case 'undo': (game.iflags = game.iflags || {}).undo = turnOn; break;
     case 'altmeta': (game.iflags = game.iflags || {}).altmeta = turnOn; break;
     // C: optlist.h NHOPTB bp column (same storage as options.js set_boolean()).
     case 'autodescribe': (game.iflags = game.iflags || {}).autodescribe = turnOn; break;
@@ -1824,7 +1825,8 @@ export function applyBooleanToggle(name, turnOn) {
     case 'time':
         game.flags[name] = turnOn;
         // options.c optfn_boolean: status_initialize(REASSESS_ONLY), then botl.
-        game.botl = game.botlx = game._statusUpdateAll = game._engineUpdateAll = true;
+        game._engineUpdateAll = true;
+        game.botl = game.botlx = game._statusUpdateAll = true;
         game._ttyPolyFields = !!game.u?.Upolyd;
         break;
     case 'hitpointbar':

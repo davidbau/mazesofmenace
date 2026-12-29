@@ -49,6 +49,10 @@ const MATCHED_CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_
 const MAP_DESCRIPTIONS = 'ai.mazesofmenace.phase2.map-descriptions.v1';
 const withLaunchDefaults = config => ({ ...config, tzOffset: config?.tzOffset ?? 0, nethackrc: config?.nethackrc ?? '' });
 
+// All five documents use the same format version. Only some carry a ruleset.
+const header = kind => ({ format: `nethack-livesnap-${kind}-1`, schemaVersion: 1 });
+const partRef = part => ({ partId: part.partId, format: part.format });
+
 // Export owns entities first, writes parts in traversal order, then omits wire defaults.
 export function exportPortableSave(config, topline) {
     const current = ledger_no(game.u.uz), currentLevel = `level:${current}`;
@@ -525,9 +529,6 @@ export function prepareSavedCharacterWithoutPrompts(record) {
 
 const pileChain = C.chain('object', 'nexthere');
 const keyRecordsById = records => mapEntries(records, record => [record.id, record]);
-// All five documents use the same format version. Only some carry a ruleset.
-const header = kind => ({ format: `nethack-livesnap-${kind}-1`, schemaVersion: 1 });
-const partRef = part => ({ partId: part.partId, format: part.format });
 const GLOBAL_TABLES = [
     ['identity', IDENTITY], ['time', TIME], ['player', PLAYER],
     ['gameplayFlags', GAMEPLAY_FLAGS], ['hero', HERO], ['commandContext', COMMAND_CONTEXT],
@@ -579,7 +580,7 @@ function ownedEntities(ctx) {
         objects: rows('o_id', 'object', object.enc),
     };
 }
-const partLights = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
+const lightSourcesForPart = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
 
 const COLNO = 80, ROWNO = 21, MAP_COLUMN_CELLS = 1680, LEVEL_FIRST_X = 0;
 
@@ -656,7 +657,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         ...region.enc(reg, { ...ctx, lastActive: view.omoves, current: !!view.regions.current }) }));
     // Each of these chains supplies both a dictionary and its ordered
     // ids. Keep the same field order in both sections of the record.
-    const chains = entries({ traps, engravings, stairs, regions, lightSources: partLights(ctx), worms });
+    const chains = entries({ traps, engravings, stairs, regions, lightSources: lightSourcesForPart(ctx), worms });
     // `ordering.piles` walks `levelObjects[x][y]` in row-major order via `pileChain` (`nexthere`),
     // independent of `ordering.floorObjects` (`objChain.enc(view.fobj)` along `nobj`).
     const piles = [];
@@ -928,7 +929,7 @@ function exportGlobalDocument(ctx) {
         scriptState: upstreamScriptState(), history: exportMessageHistory(ctx),
         entities: {
             ...ownedEntities(ctx),
-            timers: keyRecordsById(ctx.timers), lightSources: keyRecordsById(partLights(ctx)),
+            timers: keyRecordsById(ctx.timers), lightSources: keyRecordsById(lightSourcesForPart(ctx)),
         },
         ordering: {
             migratingMonsters: C.monChain.enc(game.migrating_mons), migratingObjects: C.objChain.enc(game.migrating_objs),
@@ -996,6 +997,29 @@ function exportContext(config, current) {
         return { part, record: lightSource.enc(light, { ...ctx, part }) };
     });
     return ctx;
+}
+
+/**
+ * Timers and light sources go to the batch of the part that owns their target (10.2, 10.3):
+ *   - `batchOf`: `'global'` or `currentPart` -> `active`; other `level:<N>` -> `views.get(N)`.
+ *   - Timers (`timerQueue`): routed by `record.target.level ?? ctx.owners.get(timer.arg.a_obj)`;
+ *     active timers link via `.next` into `game.gt.timer_base`.
+ *   - Light sources (`ordering.lightSources`): routed by `$ref` part prefix (`'global'` when local);
+ *     active lights pass `active.light_sources.reverse()` to `lights_rest_snapshot()` (which prepends each).
+ */
+function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
+    const active = { timers: [], light_sources: [] }, { global } = parts;
+    const batchOf = part => part === 'global' || part === currentPart ? active : views.get(idNum(part)) ?? active;
+    for (const id of global.scheduler.timerQueue) {
+        const rec = global.entities.timers[id], timer = decode(TIMER, { needs_fixup: 0, next: null }, rec, ctx);
+        batchOf(rec.target.level ?? ctx.owners.get(timer.arg.a_obj)).timers.push(timer);
+    }
+    for (const ref of global.ordering.lightSources) {
+        const part = C.refPart(ref), id = ref.$ref.split('/').at(-1);
+        batchOf(part).light_sources.push(lightSource.dec(parts[part].entities.lightSources[id], ctx));
+    }
+    (game.gt ??= {}).timer_base = C.linkList(active.timers);
+    prependLightSourcesSnapshot({ global: active.light_sources.reverse(), local: [] });   // it prepends each in turn
 }
 
 // ── import ─────────────────────────────────────────────────────────────────
@@ -1172,29 +1196,6 @@ function restoreLevelView(part, base) {
         ...arrivalAreas.dec(part.arrival, ctx),
         track: decode(HERO_TRACK.slice(1), {}, part.heroTrack, ctx),
     };
-}
-
-/**
- * Timers and light sources go to the batch of the part that owns their target (10.2, 10.3):
- *   - `batchOf`: `'global'` or `currentPart` -> `active`; other `level:<N>` -> `views.get(N)`.
- *   - Timers (`timerQueue`): routed by `record.target.level ?? ctx.owners.get(timer.arg.a_obj)`;
- *     active timers link via `.next` into `game.gt.timer_base`.
- *   - Light sources (`ordering.lightSources`): routed by `$ref` part prefix (`'global'` when local);
- *     active lights pass `active.light_sources.reverse()` to `lights_rest_snapshot()` (which prepends each).
- */
-function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
-    const active = { timers: [], light_sources: [] }, { global } = parts;
-    const batchOf = part => part === 'global' || part === currentPart ? active : views.get(idNum(part)) ?? active;
-    for (const id of global.scheduler.timerQueue) {
-        const rec = global.entities.timers[id], timer = decode(TIMER, { needs_fixup: 0, next: null }, rec, ctx);
-        batchOf(rec.target.level ?? ctx.owners.get(timer.arg.a_obj)).timers.push(timer);
-    }
-    for (const ref of global.ordering.lightSources) {
-        const part = C.refPart(ref), id = ref.$ref.split('/').at(-1);
-        batchOf(part).light_sources.push(lightSource.dec(parts[part].entities.lightSources[id], ctx));
-    }
-    (game.gt ??= {}).timer_base = C.linkList(active.timers);
-    prependLightSourcesSnapshot({ global: active.light_sources.reverse(), local: [] });   // it prepends each in turn
 }
 
 // docrt() looks again at every square in view, which rewrites what the hero

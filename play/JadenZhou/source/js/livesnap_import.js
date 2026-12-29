@@ -18,17 +18,18 @@
 // The tables of livesnap_fields.js are read with fromWire() here and with
 // toWire() in livesnap_export.js, whose functions these mirror.
 
+import * as F from './livesnap_fields.js';
 import { restore_bindings } from './cmd.js';
 import { get_lua_version } from './mdlib.js';
 import { NO_COLOR } from './terminal.js';
-import { Is_rogue_level, PRIMARYSET, ROGUESET } from './const.js';
+import { Is_rogue_level, PRIMARYSET, ROGUESET, WRITING, FREEING, REST_LEVELS, NHCORE_ENTER_TUTORIAL,
+    NHCORE_LEAVE_TUTORIAL, COLNO, ROWNO, MAXNROFROOMS, MAX_NUM_WORMS, FCSIZ, I_SPECIAL, MV_KNOWS_EGG, TIMER_LEVEL,
+    TIMER_OBJECT, LS_OBJECT, LS_MONSTER, VISITED, LFILE_EXISTS, M_AP_F_DKNOWN, MON_OFF_MAP_BITS, REG_HERO_INSIDE,
+    REG_NOT_HEROS } from './const.js';
 import { game } from './gstate.js';
 import { GameMap } from './game.js';
 import { mons, G_NOCORPSE } from './monsters.js';
 import { objects, NUM_OBJECTS, LEASH, SADDLE } from './objects.js';
-import { WRITING, FREEING, REST_LEVELS, NHCORE_ENTER_TUTORIAL, NHCORE_LEAVE_TUTORIAL, COLNO, ROWNO, MAXNROFROOMS,
-         MAX_NUM_WORMS, FCSIZ, I_SPECIAL, MV_KNOWS_EGG, TIMER_LEVEL, TIMER_OBJECT, LS_OBJECT, LS_MONSTER, VISITED,
-         LFILE_EXISTS, M_AP_F_DKNOWN, MON_OFF_MAP_BITS, REG_HERO_INSIDE, REG_NOT_HEROS } from './const.js';
 import { place_monster } from './makemon.js';
 import { place_wsegs } from './worm.js';
 import { create_region, INSIDE_GAS_CLOUD, EXPIRE_GAS_CLOUD } from './region.js';
@@ -51,10 +52,9 @@ import { MODULES } from './livesnap_schema.js';
 import { CALLBACKS, modules } from './livesnap_export.js';
 import { restore_extensions, rebuild_reflections } from './ext_host.js';
 import { level_key } from './ext_events.js';
-import * as F from './livesnap_fields.js';
 import { link, fromWire, idNumber } from './livesnap_fields.js';
-import { state_from_wire } from './livesnap_objects.js';
-import { cell_from_wire, shopDamage, FAKE_CORRIDOR } from './livesnap_map.js';
+import { type_fields_from_wire } from './livesnap_objects.js';
+import { map_square_from_wire, shopDamage, FAKE_CORRIDOR } from './livesnap_map.js';
 import { glyph_from_wire, glyph_to_wire, wall_set } from './livesnap_glyphs.js';
 
 // The id a reference { $ref: "<part>#/entities/<kind>/<id>" } names
@@ -100,7 +100,7 @@ class LiveEntities {
             nobj: null, where: WHERE[placement.kind] };
         this.built.set(w.id, o);
         fromWire(F.OBJECT, w, o);
-        state_from_wire(w, o);
+        type_fields_from_wire(w, o);
         [o.ox, o.oy] = w.position ?? [0, 0];
         if (w.timersAttached)
             o.timed = w.timersAttached;
@@ -264,7 +264,7 @@ function build_level(part, things) {
 function build_map(L, { columns, memory }) {
     for (let i = 0; i < COLNO * ROWNO; i++) {
         const x = i % COLNO, y = (i - x) / COLNO, loc = L.at(x, y);
-        cell_from_wire(field => columns[field]?.[i], loc);
+        map_square_from_wire(field => columns[field]?.[i], loc);
         const seen = memory.rememberedGlyph?.[i];
         remember(loc, seen && glyph_from_wire(seen));
     }
@@ -556,6 +556,9 @@ function progress_from_wire(P) {
 function context_from_wire(C, things) {
     const g = game, { warntype } = fromWire(F.CONTEXT, C, g.context, things), attempt = C.lockAttempt;
     fromWire(F.STATICS, C, g);
+    g.saved_hs = !!C.savedMealHungerCategory;
+    if (g.saved_hs)
+        g.save_hs = F.hungerState.get(C.savedMealHungerCategory);
     warntype.species = warntype.speciesidx >= 0 ? mons[warntype.speciesidx] : null;
     if (attempt) {
         const { method, target } = attempt, spot = target?.kind === 'door' ? target.position : attempt.door;
@@ -747,13 +750,13 @@ export async function restore_from_record(record) {
 // set_uasmon() for the hero's present form, keeping what the record says of
 // the properties it would grant.
 function rebuild_form() {
-    const { u, youmonst, context } = game, { umovement } = u, { warntype } = context;
+    const { u, youmonst, context } = game, { umovement, mcham } = u, { warntype } = context;
     const props = u.uprops.map(p => ({ ...p }));
     set_uasmon();
     u.umovement = umovement;
     u.uprops.forEach((p, i) => Object.assign(p, props[i]));
     context.warntype = warntype;
-    youmonst.cham = u.mcham;
+    youmonst.cham = u.mcham = mcham;
 }
 
 // Draws the screen the exporting game showed.  docrt() draws what the hero

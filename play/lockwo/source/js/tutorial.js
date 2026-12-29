@@ -16,12 +16,12 @@
 import { game, register_process_static } from './gstate.js';
 import { rn2, rnd } from './rng.js';
 import {
+    MM_NOCOUNTBIRTH,
     COLNO, ROWNO, STONE, VWALL, HWALL, DBWALL, TREE, SDOOR, POOL, MOAT, WATER,
     LAVAPOOL, LAVAWALL, IRONBARS, DOOR, CORR, ROOM, STAIRS, FOUNTAIN, THRONE, ALTAR, ICE,
     MAX_TYPE, INVALID_TYPE, NO_ROOM, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED,
     W_NONDIGGABLE, LA_DOWN, ENGRAVE, BURN, NON_PM, SPACE_POS,
     MAGIC_PORTAL, WEB, TRAPDOOR, SQKY_BOARD, SLP_GAS_TRAP, OBJ_FLOOR, STRAT_WAITFORU } from './const.js';
-import { MM_NOCOUNTBIRTH } from './const.js';
 import { GameMap } from './game.js';
 import { wallification, set_wall_state, mkstairs } from './mklev.js';
 import { bound_digging } from './mklev.js';

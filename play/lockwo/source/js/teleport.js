@@ -1,4 +1,3 @@
-import { mon_offmap, MON_OFF_MAP_BITS } from './const.js';
 // teleport.js — C ref: src/teleport.c.
 //
 // The monster-relocation half of teleport.c: goodpos(), rloc_pos_ok(),
@@ -33,6 +32,7 @@ import { Monnam, canspotmon, mon_nam } from './uhitm.js';
 import { sensemon } from './mon.js';
 import { canseemon_shared as canseemon_tele } from './display.js';
 import {
+    mon_offmap, MON_OFF_MAP_BITS,
     COLNO, ROWNO, DOOR, POOL, DRAWBRIDGE_UP, LAVAPOOL, LAVAWALL,
     D_CLOSED, D_LOCKED, STRAT_APPEARMSG, BOLT_LIM, TEMPLE, engulfing_u,
     MM_IGNOREWATER, MM_IGNORELAVA, IS_WATERWALL, Is_waterlevel, A_INT, A_CHA, LR_MONGEN,

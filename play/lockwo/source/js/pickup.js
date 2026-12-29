@@ -16,6 +16,7 @@ import { display_nhwindow_message, newsym_force } from './display.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
 import {
+    OBJ_FREE, OBJ_DELETED, Sokoban,
     isok, is_pit, is_hole, TT_PIT,
     SLT_ENCUMBER, MOD_ENCUMBER, HVY_ENCUMBER, EXT_ENCUMBER,
     UNENCUMBERED, OVERLOADED,
@@ -23,15 +24,14 @@ import {
     T_LOOTED, MENU_TRADITIONAL, MENU_COMBINATION, MENU_FULL, MENU_PARTIAL, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT,
     ROT_CORPSE, REVIVE_MON, SHRINK_GLOB, OMONST,
     is_pool, is_lava, A_WIS, HAND } from './const.js';
-import { OBJ_FREE, OBJ_DELETED, Sokoban } from './const.js';
 import {
+    Is_container as is_container_otyp, is_lockbox_otyp,
     COIN_CLASS, MAXOCLASSES, CORPSE, STATUE, BOULDER, LOADSTONE, GOLD_PIECE,
     SCR_SCARE_MONSTER, WAN_CANCELLATION, AMULET_OF_YENDOR, BELL_OF_OPENING,
     LARGE_BOX, CHEST, ICE_BOX, BAG_OF_HOLDING, BAG_OF_TRICKS, HORN_OF_PLENTY,
     objects, weight, add_to_container, place_object, start_corpse_timeout,
     stop_object_timer, has_omonst, get_mtraits, start_glob_timeout, age_is_relative,
 } from './mkobj.js';
-import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
 import { extensionEvent, extensionObjectEvent, toObjectView } from './extensions.js';
 import {
     invlet_basic, inventoryArray, near_capacity, inv_weight, xname, corpse_xname, killer_xname,
@@ -124,7 +124,7 @@ function ustate() { game.u = game.u || {}; return game.u; }
 /* gv.valid_menu_classes, gc.class_filter, gb.bucx_filter, gs.shop_filter,
    gp.picked_filter, gv.val_for_n_or_more, ga.abort_looting,
    gc.current_container, gs.sellobj_first, gl.loot_reset_justpicked */
-export function pickup_state() { return P(); }
+export { P as pickup_state };
 function P() {
     if (!game._pickup) {
         game._pickup = {
@@ -1167,8 +1167,9 @@ export async function carry_count(obj, container, count, telekinesis, wts) {
 /* pickup.c:1705 lift_object() — able AND willing?  1 lift, 0 decline,
    -1 stop the whole pickup loop. */
 export async function lift_object(obj, container, cnt_p, telekinesis) {
-    if (objects[obj.otyp]?.fixed) {
-        await pline(objects[obj.otyp].fixed);
+    const fixed = objects[obj.otyp]?.fixed;
+    if (fixed) {
+        await pline(fixed);
         return -1;
     }
     if (obj.otyp === BOULDER && Sokoban()) {
@@ -1317,9 +1318,7 @@ export async function pickup_object(obj, count, telekinesis) {
        chaining the recorded frames depend on. */
     const inv = await import('./invent.js');
     const held = await inv.pick_one_obj(obj, count);
-    if (held && game.extensions?.listeners.has('pickup')) {
-        await extensionEvent('pickup', { ...toObjectView(held), quantity: count });
-    }
+    if (held) await extensionEvent('pickup', { ...toObjectView(held), quantity: count });
     /* C ref: pickup.c pickup_object() `if (obj->ghostly) fix_ghostly_obj(obj)` */
     if (held?.ghostly) await (await import('./bones.js')).fix_ghostly_obj(held);
     return 1;

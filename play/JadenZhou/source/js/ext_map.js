@@ -11,16 +11,13 @@
 // pieces over the old map; move_contents() moves the squares and everything
 // that has a position; then walls, vision and the screen are made anew.
 
-import { game } from './gstate.js';
-import {
-    COLNO, ROWNO, STONE, VWALL, HWALL, SDOOR, DOOR, CORR, ROOM, POOL, MOAT, IRONBARS,
-    STAIRS, LADDER, ALTAR, THRONE, TREE, FOUNTAIN, SINK, IS_WALL,
-    D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED, AM_SHRINE, T_LOOTED,
-    TREE_LOOTED, TREE_SWARM, F_LOOTED, F_WARNED, S_LPUDDING, S_LDWASHER, S_LRING,
-    TEMP_LIT, MELT_ICE_AWAY, W_NONDIGGABLE, W_NONPASSWALL, SVALL, is_pit,
-    DRAWBRIDGE_UP, DRAWBRIDGE_DOWN, DBWALL, ROLLING_BOULDER_TRAP, isok,
-} from './const.js';
 import * as TERMINAL from './terminal.js';
+import { game } from './gstate.js';
+import { COLNO, ROWNO, STONE, VWALL, HWALL, SDOOR, DOOR, CORR, ROOM, POOL, MOAT, IRONBARS, STAIRS, LADDER, ALTAR,
+    THRONE, TREE, FOUNTAIN, SINK, IS_WALL, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED, AM_SHRINE,
+    T_LOOTED, TREE_LOOTED, TREE_SWARM, F_LOOTED, F_WARNED, S_LPUDDING, S_LDWASHER, S_LRING, TEMP_LIT, MELT_ICE_AWAY,
+    W_NONDIGGABLE, W_NONPASSWALL, SVALL, is_pit, DRAWBRIDGE_UP, DRAWBRIDGE_DOWN, DBWALL, ROLLING_BOULDER_TRAP,
+    isok } from './const.js';
 import { BOULDER } from './objects.js';
 import { typ2chr } from './nhlua.js';
 import { t_at } from './trap.js';
@@ -37,11 +34,9 @@ import { place_worm_seg } from './worm.js';
 import { mons } from './monsters.js';
 import { tty_display_nhwindow } from './wintty.js';
 import { cmap_index } from './symbols.js';
-import {
-    newsym, newsym_native, map_background, map_object, map_trap, show_glyph,
-    flush_screen, docrt, set_wall_state, nh_delay_output, stairway_at, obj_to_glyph,
-    newsym_rn2, hero_glyph, mon_to_glyph, shown_cell, show_cell, clear_cell,
-} from './display.js';
+import { newsym, newsym_native, map_background, map_object, map_trap, show_glyph, flush_screen, docrt, set_wall_state,
+    nh_delay_output, stairway_at, obj_to_glyph, newsym_rn2, hero_glyph, mon_to_glyph, shown_cell, show_cell,
+    clear_cell } from './display.js';
 import { ext_description, level_key, water_support_at } from './ext_events.js';
 
 // Throw unless (x, y) is a square of the map.
@@ -124,7 +119,7 @@ export async function reveal(x1, y1, x2, y2) {
         if (!cansee(x, y))
             loc.waslit = true;
         if (loc.typ === SDOOR)
-            loc.wall_info = loc.flags = 0;
+            loc.flags = 0;
         map_background(x, y, 1);
         const boulder = sobj_at(BOULDER, x, y);
         if (boulder)
@@ -219,7 +214,6 @@ export async function set_structure(x, y, kind) {
         return false;
     set_levltyp(x, y, typ);
     loc.flags = mask;
-    loc.wall_info = 0;
     const walled = (wx, wy) => isok(wx, wy) && IS_WALL(game.level.at(wx, wy).typ);
     loc.horizontal = typ === HWALL || (typ === DOOR || typ === SDOOR
         ? (walled(x - 1, y) || walled(x + 1, y)) && !(walled(x, y - 1) && walled(x, y + 1))
@@ -245,7 +239,7 @@ export async function set_terrain(x, y, kind) {
     if (![STONE, ROOM, CORR, POOL, MOAT, VWALL, HWALL].includes(loc.typ) || loc.typ === typ)
         return false;
     set_levltyp(x, y, typ);
-    loc.flags = loc.wall_info = 0;
+    loc.flags = 0;
     loc.horizontal = false;
     recalc_block_point(x, y);
     game.vision_full_recalc = 1;

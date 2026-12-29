@@ -24,7 +24,8 @@ import { A_WIS, A_INT, A_STR, P_UNSKILLED, P_EXPERT, P_SKILLED, P_BASIC,
          CLOUD, N_DIRS, xdir, ydir, SPINE, NO_MINVENT, ACH_INVK, ACH_NOVL,
          Is_waterlevel, NO_KILLER_PREFIX, EXPL_FIERY, EXPL_FROSTY, HEAD } from './const.js';
 import { p_skill_of, use_skill } from './enhance.js';
-import { monster_by_pmidx, makemon, makemon_announced, makemon_appears_msg, set_malign, name_to_pmidx } from './makemon.js';
+import { monster_by_pmidx, makemon, makemon_appears_msg, set_malign, name_to_pmidx } from './makemon.js';
+import { makemon_announced } from './makemon.js';
 import { mflags2_of, M2_UNDEAD,
          is_animal } from './monflags_data.js';
 import { discover_object, observe_object } from './o_init.js';
@@ -1747,8 +1748,7 @@ export async function cast_chain_lightning() {
             /* damage any monster that was hit */
             const mon = m_at(zap.x, zap.y);
 
-            if (mon && (!mon.data.mod_id
-                || await (await import('./extensions.js')).extensionAttack(mon,'magic:lightning',false))) {
+            if (mon && await (await import('./extensions.js')).extensionAttack(mon,'magic:lightning',false)) {
                 game.notonhead = (mon.mx !== (game.bhitpos?.x ?? mon.mx)
                                   || mon.my !== (game.bhitpos?.y ?? mon.my));
                 const dmg = await sp_zhitm(mon, BZ_U_SPELL(AD_ELEC - 1), 2);

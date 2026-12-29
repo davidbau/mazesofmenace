@@ -8,15 +8,80 @@
 // lines before it.  /$/ appends to the file.  Lua comments and blank lines of
 // the C files are left out.
 
-const luaMons = (rows, pct) => rows.map(([id, name, female, keepInvent]) =>
-    `${pct ? `if percent(${pct}) then ` : ''}des.monster({id="${id}",name="${name}",female=${female},peaceful=1${keepInvent ? '' : ',keep_default_invent=false'}})${pct ? ' end' : ''}`).join('\n');
-
 const LUA_EVENT_CALLBACKS_IN_NAME_ORDER = ['   for k, v in pairs(nh_lua_variables[cbname]) do',
     'local names={}; $& names[#names+1]=k; end; table.sort(names); for _,k in ipairs(names) do'];
 
 const UNLOCK_WATER_VAULT_CHEST_FOR_GLASS = ['olocked = "no"', 'locked = false'];
 
+const MONK_LOCATE_FORMATIONS = {
+    'wu wei': `[[
+......................xxxx
+..L............L...L....xx
+..LLLLLLLLL.....L..L.....x
+.L.L.L.L.L....LLLLLLLLL..x
+...L.L.L.L........L...L...
+.LLLLLLLLLLL.....LLLLLLL..
+...L.L.L.L.......L.....L..
+...L.L.L.L......LLLLLLLLL.
+..LLLLLLLLL....L........L.
+..............L.L.L.L.L.L.
+..L.L..L..L.....L.L.L...L.
+.L...L..L..L...L..L....LL.
+..........................
+]]`,
+    alternate: `[[
+..........................
+.LLLLL.L...........LLLLL..
+...L...LLLLL.......L......
+...L...L..L....LLLLLLLLLL.
+..L..L.L..L....L...L....L.
+.LLLL.L.L.L....L.LLLLLL...
+...L....L.L....L...L...L..
+...L.....L.....L...LLLL...
+.LLLLL...L.....L.L.L.L.L..
+...L....L.L....L.LLL.LLL..
+...LLL..L.L...L....L.L....
+.LLL...L...L..L.LLLLLLLLL.
+..........................
+]]`,
+};
+
+const TOURIST_LOCATE_VISITORS = [
+    ['wizard', 'Rincewind', 0], ['barbarian', 'Cohen', 0], ['barbarian', 'Hrun', 0],
+    ['wizard', 'Ridcully', 0], ['wizard', 'the Bursar', 0], ['cleric', 'Mightily Oats', 0],
+    ['watch captain', 'Vimes', 0, 1], ['dwarf', 'Cheery', 1],
+    ['clay golem', 'Dorfl', 0], ['clay golem', 'Gladys', 1],
+];
+
+function peacefulTouristMonsters(rows, chancePercent) {
+    return rows.map(([id, name, female, keepDefaultInventory]) => {
+        const inventory = keepDefaultInventory ? '' : ',keep_default_invent=false';
+        const monster = `des.monster({id="${id}",name="${name}",female=${female},peaceful=1${inventory}})`;
+        return chancePercent ? `if percent(${chancePercent}) then ${monster} end` : monster;
+    }).join('\n');
+}
+
 const DAT_EDITS = {
+    // Tourist quest: Ankh-Morpork citizens on the first filler level
+    'Tou-fila.lua': [[/$/,
+        'des.monster({id="dwarf",peaceful=1})\n'
+        + ['dwarf', 'rock troll'].map(id =>
+            `if percent(50) then des.monster({id="${id}",peaceful=1}) des.monster({id="${id}",peaceful=1}) end;`).join('\n') + '\n']],
+    // Tourist quest: ten Discworld characters, each on 10% of locate levels
+    'Tou-loca.lua': [[/$/, peacefulTouristMonsters(TOURIST_LOCATE_VISITORS, 10) + '\n']],
+    // Tourist quest home: a wider Brass Bridge lined with wumpus statues,
+    // named watchmen on it and four more Discworld characters
+    'Tou-strt.lua': [
+        ['.    ..    .', '.   ....   .'],
+        ['}   ..   }', '}  ....  }'],
+        ['"watchman", 35, 08', '{id="watchman",x=35,y=8,name="Sergeant Colon",female=0}'],
+        ['"watchman", 36, 08', '{id="watchman",x=36,y=8,name="Corporal Nobbs",female=0}'],
+        ['des.monster("kraken", 37, 09)', '$&\n' + peacefulTouristMonsters([
+            ['barbarian', 'Bravd', 0], ['rogue', 'the Weasel', 0],
+            ['werewolf', 'Angua', 1, 1], ['rock troll', 'Detritus', 0, 1],
+        ]) + '\n' + [8, 10].flatMap(y => [34, 37].map(x =>
+            `des.object({id="statue",montype="wumpus",x=${x},y=${y},historic=1,contents=0})`)).join('\n')],
+    ],
     // two encyclopedia typos
     'data.base': [['13:37-42', '13:37-40'], ['_atiku_', '_akitu_']],
     history: [['begain', 'began']],
@@ -37,35 +102,7 @@ des.terrain({selection=floor,typ=".",lit=1});
 des.terrain({selection=selection.rect(0,0,78,20),typ=" "});
 des.region(selection.area(0,0,78,20),"lit")
 des.non_diggable(selection.area(0,0,75,20))
-local formations={[[
-......................xxxx
-..L............L...L....xx
-..LLLLLLLLL.....L..L.....x
-.L.L.L.L.L....LLLLLLLLL..x
-...L.L.L.L........L...L...
-.LLLLLLLLLLL.....LLLLLLL..
-...L.L.L.L.......L.....L..
-...L.L.L.L......LLLLLLLLL.
-..LLLLLLLLL....L........L.
-..............L.L.L.L.L.L.
-..L.L..L..L.....L.L.L...L.
-.L...L..L..L...L..L....LL.
-..........................
-]],[[
-..........................
-.LLLLL.L...........LLLLL..
-...L...LLLLL.......L......
-...L...L..L....LLLLLLLLLL.
-..L..L.L..L....L...L....L.
-.LLLL.L.L.L....L.LLLLLL...
-...L....L.L....L...L...L..
-...L.....L.....L...LLLL...
-.LLLLL...L.....L.L.L.L.L..
-...L....L.L....L.LLL.LLL..
-...LLL..L.L...L....L.L....
-.LLL...L...L..L.LLLLLLLLL.
-..........................
-]]};
+local formations={${MONK_LOCATE_FORMATIONS['wu wei']},${MONK_LOCATE_FORMATIONS.alternate}};
 des.map({halign="center",valign="center",map=formations[math.random(#formations)],lit=1,contents=function() end});
 if percent(75) then des.replace_terrain({selection=selection.negate(),fromterrain="L",toterrain="P"}); end
 des.wallify();des.stair("up");des.stair("down")
@@ -86,31 +123,6 @@ if nh.level_difficulty()>8 and percent(75) then des.monster({id="flesh golem",wa
 end},
 $&`],
         UNLOCK_WATER_VAULT_CHEST_FOR_GLASS,
-    ],
-    // Tourist quest: Ankh-Morpork citizens on the first filler level
-    'Tou-fila.lua': [[/$/,
-        'des.monster({id="dwarf",peaceful=1})\n'
-        + ['dwarf', 'rock troll'].map(id =>
-            `if percent(50) then des.monster({id="${id}",peaceful=1}) des.monster({id="${id}",peaceful=1}) end;`).join('\n') + '\n']],
-    // Tourist quest: ten Discworld characters, each on 10% of locate levels
-    'Tou-loca.lua': [[/$/, luaMons([
-        ['wizard', 'Rincewind', 0], ['barbarian', 'Cohen', 0], ['barbarian', 'Hrun', 0],
-        ['wizard', 'Ridcully', 0], ['wizard', 'the Bursar', 0], ['cleric', 'Mightily Oats', 0],
-        ['watch captain', 'Vimes', 0, 1], ['dwarf', 'Cheery', 1],
-        ['clay golem', 'Dorfl', 0], ['clay golem', 'Gladys', 1],
-    ], 10) + '\n']],
-    // Tourist quest home: a wider Brass Bridge lined with wumpus statues,
-    // named watchmen on it and four more Discworld characters
-    'Tou-strt.lua': [
-        ['.    ..    .', '.   ....   .'],
-        ['}   ..   }', '}  ....  }'],
-        ['"watchman", 35, 08', '{id="watchman",x=35,y=8,name="Sergeant Colon",female=0}'],
-        ['"watchman", 36, 08', '{id="watchman",x=36,y=8,name="Corporal Nobbs",female=0}'],
-        ['des.monster("kraken", 37, 09)', '$&\n' + luaMons([
-            ['barbarian', 'Bravd', 0], ['rogue', 'the Weasel', 0],
-            ['werewolf', 'Angua', 1, 1], ['rock troll', 'Detritus', 0, 1],
-        ]) + '\n' + [8, 10].flatMap(y => [34, 37].map(x =>
-            `des.object({id="statue",montype="wumpus",x=${x},y=${y},historic=1,contents=0})`)).join('\n')],
     ],
     // tutorial: one more engraved hint
     'tut-1.lua': [['carrying too much.", degrade = false });',

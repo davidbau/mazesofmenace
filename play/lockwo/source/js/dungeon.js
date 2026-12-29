@@ -893,8 +893,8 @@ export function init_dungeons() {
     for (const native of DUNGEON_FILE) {
         const replacement = native.name === 'Sokoban' && game.extensions?.branch?.definition;
         const dungeon_src = replacement ? {
-            name: 'Sokoban', base: replacement.levels.length, alignment: 'neutral',
-            flags: ['mazelike'], entry: -1,
+            ...native,
+            base: replacement.levels.length,
             levels: replacement.levels.map((level, n) => ({ name: level.id, base: replacement.levels.length - n })),
         } : native;
         if (init_dungeon_dungeons(dungeon_src, pd, i)) {

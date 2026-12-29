@@ -27,13 +27,12 @@ import { Fumbling_hero, Flying_hero, Levitation_hero, Half_physical_damage_hero,
 import { game } from './gstate.js';
 import { exercise } from './attrib.js';
 import { A_STR, Unaware, COST_DEGRD, is_pool, is_lava, is_pool_or_lava } from './const.js';
-import { clear_flags, Is_astralevel } from './const.js';
 import { setgemprobs } from './o_init.js';
 import { rn2, rn1, rnd, rnl, d, rnz } from './rng.js';
 import { print_dungeon, builds_up, In_hell, Is_valley, surface,
+         mark_level_saved, find_level_substr,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
          at_dgn_entrance, Is_bigroom, lev_by_name, earth_sense, u_on_newpos, ledger_no, is_exclusion_zone } from './dungeon.js';
-import { mark_level_saved, find_level_substr } from './dungeon.js';
 import { extensionEvent, extensionLevel, extensionTransferLanding, restoreExtensionReflections } from './extensions.js';
 import { retainStashes } from './extension-branch.js';
 
@@ -49,6 +48,7 @@ const PM_ROGUE_DO = 8;     // roles[].mnum is the role index in this port (Rogue
 import { clear_regions, remove_region } from './region.js';
 import { atoi, depth as depth_of_level, s_suffix, upstart } from './hacklib.js';
 import { COLNO, ROWNO, ROOM, CORR, AIR, LR_DOWNTELE, LR_UPTELE, STRAT_WAITFORU,
+         clear_flags, Is_astralevel,
          STRAT_WAITMASK, STRAT_ARRIVE, IS_STWALL, W_NONPASSWALL,
          ACCESSIBLE, IS_DOOR, D_CLOSED, D_LOCKED, In_quest, In_mines, In_endgame,
          MAGIC_PORTAL, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
@@ -597,8 +597,9 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
 
     if (newlevel.dnum === u.uz.dnum && newlevel.dlevel === u.uz.dlevel)
         return; // on_level(newlevel, &u.uz): nothing to do
-    const extensionFrom = { ...u.uz };
+    let extensionFrom;
     if (g.extensions?.modules.length) {
+        extensionFrom = { ...u.uz };
         await extensionEvent('level_leave');
         g.extensions.reflections = {};
     }
@@ -1362,7 +1363,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         const { pickup_after_move } = await import('./cmd.js');
         await pickup_after_move(u.ux, u.uy);
     }
-    if (!g.program_state?.gameover && g.extensions?.modules.length)
+    if (!g.program_state?.gameover)
         await extensionEvent('level_travel', {
             from:extensionFrom, to:{...u.uz,x:u.ux,y:u.uy}, new_level:firstVisit,
         });

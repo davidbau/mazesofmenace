@@ -1127,8 +1127,11 @@ function engine_restore(sv) {
             const e = gb.blstats[k][f];
             const s = sv.bl[k][f];
             for (const key of Object.keys(e)) if (!(key in s)) delete e[key];
-            // unchanged a/rawval objects stay, so undo snapshots share them
-            Object.assign(e, s, { a: reuse_equal(e.a, s.a), rawval: reuse_equal(e.rawval, s.rawval) });
+            // This preview snapshot is consumed here. Keep unchanged objects
+            // in the live state so undo snapshots can share them.
+            s.a = reuse_equal(e.a, s.a);
+            s.rawval = reuse_equal(e.rawval, s.rawval);
+            Object.assign(e, sv.bl[k][f]);
         }
     gn.now_or_before_idx = sv.idx; gu.update_all = sv.ua;
     Object.assign(tty_hl, sv.hl);
@@ -3459,9 +3462,14 @@ export async function status_hilite_menu() {
             any.a_int = fld + 1;
             any.a_void = fld + 1;
             /* botl.c:4542 (b08c4f92b) */
-            buf = game.iflags?.menu_tab_sep ? `${initblstats[i].fldname}\t`
-                : `${padr(initblstats[i].fldname, 18)} `;
-            if (count) buf += `(${count} defined)`;
+            if (game.iflags?.menu_tab_sep) {
+                buf = `${initblstats[i].fldname}\t`;
+                if (count) buf += `(${count} defined)`;
+            } else {
+                buf = padr(initblstats[i].fldname, 18);
+                if (count) buf += ` (${count} defined)`;
+                else buf += ' ';
+            }
             add_menu(tmpwin, nul_glyphinfo, any, 0, 0, ATR_NONE,
                      clr, buf, MENU_ITEMFLAGS_NONE);
         }

@@ -1,7 +1,6 @@
 import ext from './ext.js';
 import { impossible } from './pline.js';
 import { mon_offmap } from './const.js';
-const mon_door = (mon, action) => ext.door(mon.mx, mon.my, action, 'monster');
 import { S_HUMAN_MLET } from './const.js';
 // @ts-nocheck
 // js/monmove.js — Monster movement support: distfleeck + set_apparxy + m_move.
@@ -121,10 +120,11 @@ import { TRAPPED_DOOR } from './const.js'; // relocate-fns
 import { Deaf as Deaf_real, Unaware as Unaware_real } from './display.js'; // relocate-fns
 import { mondied } from './mon.js'; // relocate-fns
 import { pline_mon } from './pline.js'; // relocate-fns
+// Arm door_message for the door a monster stands in.
+const mon_door = (mon, action) => ext.door(mon.mx, mon.my, action, 'monster');
+
 /* C pline.c:126-149,175-190: these messages carry a map location even
  * when the monster cannot be seen. The display pline does not add this prefix. */
-// Arm door_message for the door a monster stands in.
-
 async function monmove_message(mon, text) {
     const x = mon === game.youmonst ? 0 : mon.mx;
     const y = mon === game.youmonst ? 0 : mon.my;
@@ -2502,7 +2502,13 @@ export async function m_move(mtmp, after) {
          * messages before continuing the move. */
         /* C monmove.c:2051 remove_monster(omx, omy): clears the grid cell, which
          * with two monsters stacked on <omx,omy> is the OTHER one's slot. */
-        { const _gridmon = m_at(omx, omy); if (_gridmon) _gridmon._mapRemoved = true; else await impossible('no monster to remove'); }
+        {
+            const _gridmon = m_at(omx, omy);
+            if (_gridmon)
+                _gridmon._mapRemoved = true;
+            else
+                await impossible('no monster to remove');
+        }
         place_monster(mtmp, nix, niy);
         if (_topline_more_pending()) await flush_pending_messages();
         await msg_mon_movement(mtmp, omx, omy);
@@ -3174,7 +3180,8 @@ export async function dochugw(mtmp, chug) {
     const replaced = owned && await ext.monster_hook('monster_action', mtmp, { phase: 'before' }) === false;
     /* a monster its "before" listener let die or leave has had its turn (dochug() returns 1) */
     const goneBeforeTurn = owned && (mtmp.mhp < 1 || mon_offmap(mtmp));
-    const MONSTER_GONE_TURN_DONE = 1; let rd = 0;
+    const MONSTER_GONE_TURN_DONE = 1;
+    let rd = 0;
     if (chug && !replaced)
         rd = goneBeforeTurn ? MONSTER_GONE_TURN_DONE : await dochug(mtmp);
     if (owned && !replaced && mtmp.mhp > 0 && !mon_offmap(mtmp))

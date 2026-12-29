@@ -2,13 +2,12 @@
 // formations, populated by earth elementals and xorns.
 
 import {
+    LAVAPOOL, POOL, STONE,
     BURN, COLNO, DRY, LA_DOWN, LA_UP, ROOM, ROWNO, STAIRS,
 } from '../const.js';
-import { LAVAPOOL, POOL, STONE } from '../const.js';
 import { des_engraving_at } from '../engrave.js';
 import { game } from '../gstate.js';
 import { mkmap } from '../mkmap.js';
-import { mkstairs } from '../mklev.js';
 import { TIN, bless, mksobj_at, weight } from '../mkobj.js';
 import { rn2 } from '../rng.js';
 import { selection_do_grow, selection_iterate } from '../selvar.js';
@@ -18,7 +17,10 @@ import {
     remove_boundary_syms, set_ok_location_func, shuffle, splev_link_doors_rooms,
     vly_non_diggable,
 } from '../sp_lev.js';
-import { lspo_replace_terrain, percent, reset_xystart_size, selection_match, sel_set_ter, splev_stairway_site, SET_LIT_NOCHANGE, wallify_map } from '../sp_lev.js';
+import {
+    lspo_replace_terrain, percent, reset_xystart_size, selection_match, sel_set_ter,
+    splev_stairway_site, SET_LIT_NOCHANGE, wallify_map, splev_mkstairs_at,
+} from '../sp_lev.js';
 import { quest_monster_named_rnd, quest_object_rnd, quest_trap_random } from './quest_common.js';
 
 function mon_loca_stair_random(up) {
@@ -28,7 +30,7 @@ function mon_loca_stair_random(up) {
     set_ok_location_func(null);
     if (c.x === -1 && c.y === -1) return;
     splev_stairway_site(c.x, c.y);
-    mkstairs(c.x, c.y, up, null);
+    splev_mkstairs_at(c.x, c.y, up);
 }
 
 const FORMATIONS = [`

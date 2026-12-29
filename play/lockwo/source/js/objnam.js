@@ -36,11 +36,11 @@ import { currency, bimanual as inv_bimanual, count_contents } from './invent.js'
 import { body_part } from './polyself.js';
 import { tin_variety, tintxts, vegetarian, SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN } from './eat.js';
 import { artifact_name as arti_artifact_name, find_artifact as arti_find_artifact,
+         artilist,
          bare_artifactname as arti_bare_artifactname,
          glow_color as arti_glow_color, glow_verb as arti_glow_verb,
          permapoisoned as arti_permapoisoned,
          undiscovered_artifact as arti_undiscovered_artifact } from './artifact.js';
-import { artilist } from './artifact.js';
 import { artifact_light as light_artifact_light, arti_light_description as light_arti_light_description,
          find_mid as light_find_mid } from './light.js';
 import { peek_timer as timeout_peek_timer } from './timeout.js';
@@ -63,8 +63,8 @@ import {
     POTION_CLASS, SCROLL_CLASS, SPBOOK_CLASS, WAND_CLASS, COIN_CLASS,
     GEM_CLASS, ROCK_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS,
     GOLD_PIECE,
+    is_lockbox_otyp,
 } from './mkobj.js';
-import { OBJ_ARMCAT } from './objarmor_data.js';
 import { base_armcat } from './objarmor_data.js';
 import { OBJ_COST } from './objcost_data.js';
 import { MFLAGS2, M2_PNAME } from './monflags_data.js';
@@ -549,7 +549,6 @@ const KNIFE = 40, CRYSKNIFE = 43, SHORT_SWORD = 46, BROADSWORD = 52,
       SHIELD_OF_REFLECTION = 158, LEATHER_GLOVES = 159,
       HAWAIIAN_SHIRT = 136, T_SHIRT = 137,
       FAKE_AMULET_OF_YENDOR = 212, AMULET_OF_YENDOR_ = 213,
-      LARGE_BOX_ = 214, CHEST_ = 215,
       LOCK_PICK = 222, TALLOW_CANDLE_ = 224, WAX_CANDLE_ = 225,
       BRASS_LANTERN_ = 226, OIL_LAMP_ = 227, MAGIC_LAMP_ = 228,
       LENSES = 232, TOWEL = 234, LEASH_ = 236, FIGURINE_ = 241,
@@ -664,7 +663,7 @@ function is_damageable(o) {
     return is_rustprone(o) || is_flammable(o) || is_rottable(o)
         || is_corrodeable(o) || is_crackable(o);
 }
-function Is_box(o) { return o.otyp === LARGE_BOX_ || o.otyp === CHEST_ || !!objects[o.otyp]?.mod_box; }
+function Is_box(o) { return is_lockbox_otyp(o.otyp); }
 /* obj.h Is_container(o) = objects[].oc_container == objects.h F_CONTAINER */
 function Is_container(o) { return !!(objects[o.otyp]?.flags & F_CONTAINER); }
 function Has_contents(o) { return !!(o?.cobj && o.cobj.length); }
@@ -1143,14 +1142,18 @@ function corpse_xname(otmp, adjective, cxn_flags) {
     if (the_prefix)
         nambuf += 'the ';
 
-    const gender = !(cxn_flags & CXN_ADDGNDR) ? ''
-        : (otmp.spe & CORPSTAT_MALE) ? 'male ' : (otmp.spe & CORPSTAT_FEMALE) ? 'female ' : '';
+    if (cxn_flags & CXN_ADDGNDR) {
+        const gender = (otmp.spe & CORPSTAT_MALE) ? 'male'
+            : (otmp.spe & CORPSTAT_FEMALE) ? 'female' : '';
+        if (gender)
+            mnam = possessive && adjective?.length ? `${mnam} ${gender}` : `${gender} ${mnam}`;
+    }
     if (!adjective || !adjective.length) {
-        nambuf += gender + mnam;
+        nambuf += mnam; /* normal case:  newt corpse */
     } else {
         /* adjective positioning depends upon format of monster name */
-        nambuf += possessive ? `${mnam} ${gender}${adjective}`
-            : `${adjective} ${gender}${mnam}`;
+        nambuf += possessive ? `${mnam} ${adjective}` /* Medusa's ... corpse */
+            : `${adjective} ${mnam}`;                 /* cursed troll corpse */
         nambuf = mungspaces(nambuf);
         /* doname() might include a count in the adjective argument */
         if (digit(adjective[0]))
@@ -1857,11 +1860,11 @@ export function doname_base(obj, doname_flags, corpseGender = false) {
         if (obj.otyp === CORPSE_) {
             /* (quan == 1) => want corpse_xname() to supply the article,
                (quan != 1) => already have a count or "some" as prefix */
-            const cxarg = ((obj.quan === 1) ? CXN_ARTICLE : 0) | CXN_NOCORPSE
-                | (corpseGender ? CXN_ADDGNDR : 0);
+            const cxarg = (((obj.quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE);
+            const genderFlag = corpseGender ? CXN_ADDGNDR : 0;
             const save_xnamep = gx.xnamep;
 
-            const cxstr = corpse_xname(obj, prefix, cxarg);
+            const cxstr = corpse_xname(obj, prefix, cxarg | genderFlag);
             prefix = `${cxstr} `;
             releaseobuf(cur_obuf()); /* avoid consuming an extra obuf */
             gx.xnamep = save_xnamep;

@@ -1,4 +1,3 @@
-import { mon_offmap, clear_flags } from './const.js';
 // dig.js — Digging / tunnelling terrain modification.
 // C ref: src/dig.c — the monster-digging entry points mdig_tunnel() and the
 // hack.c may_dig() helper (kept here alongside the digging code it guards).
@@ -23,6 +22,7 @@ import { CLR_WHITE } from './terminal.js';
 import { unblock_point, recalc_block_point, cansee, couldsee, Blind } from './vision.js';
 import { perceives_flag } from './monflags_data.js';
 import {
+    mon_offmap, clear_flags,
     IS_WALL, IS_TREE, IS_OBSTRUCTED, IS_STWALL, IS_DOOR,
     STONE, CORR, DOOR, ROOM, SCORR, SDOOR,
     D_NODOOR, D_BROKEN, D_CLOSED, D_LOCKED, D_TRAPPED,
@@ -748,10 +748,9 @@ export async function use_pick_axe(obj) {
 
     const { getdir } = await import('./cmd.js');
     const dir = await getdir(`In what direction do you want to ${verb}? [${dirsyms}]`);
-    if (!dir) {
-        u.dz = 0;
+    if (!dir) u.dz = 0;
+    if (!dir)
         return 1;                        // ECMD_CANCEL
-    }
 
     // C ref: dig.c:1155 `return use_pick_axe2(obj);` — getdir() reports its
     // answer as a return value, not a global side effect (see js/cmd.js

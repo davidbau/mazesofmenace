@@ -33,7 +33,7 @@ import { Unaware, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_MIGRATI
 import { youHaveFast, youHaveVeryFast } from './allmain.js';
 import { t_at, Flying_fu } from './trap.js';
 import { surface } from './dungeon.js';
-import { encumber_msg, inv_weight, body_part, tty_text_window, shk_your, Yname2, youmonst_data, Breathless_hero } from './invent.js';
+import { inv_weight, body_part, shk_your, Yname2, youmonst_data, Breathless_hero } from './invent.js';
 import { makeplural } from './plural.js';
 import { float_vs_flight } from './polyself.js';
 
@@ -2367,7 +2367,7 @@ export async function wiz_timeout_queue() {
         _putstr(win, 0, `Level is no-teleport for ${stasis - (game.moves | 0) + 1} `
                         + `${(stasis - (game.moves | 0) > 0) ? 'turns' : 'more turn'}.`);
     }
-    await tty_text_window(win.lines);
+    await (await import('./invent.js')).tty_text_window(win.lines);
 
     return ECMD_OK;
 }

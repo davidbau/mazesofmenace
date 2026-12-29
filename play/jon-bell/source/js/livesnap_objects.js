@@ -7,10 +7,10 @@ import { ext } from './runtime.js';
 
 const GENERIC_WEAPON = 2, ARROW = 18, BEC_DE_CORBIN = 70;
 const LARGE_BOX = 214, CHEST = 215, UNICORN_HORN = 261, CORPSE = 265, BOULDER = 475;
-const hasBrokenLock = otyp => otyp === LARGE_BOX || otyp === CHEST;
-const hasBrokenState = otyp => hasBrokenLock(otyp) || otyp === UNICORN_HORN;
+const supportsLock = otyp => otyp === LARGE_BOX || otyp === CHEST;
+const canBeBroken = otyp => supportsLock(otyp) || otyp === UNICORN_HORN;
 const isPoisonableWeapon = otyp => otyp === GENERIC_WEAPON || (otyp >= ARROW && otyp <= BEC_DE_CORBIN);
-const hasHazardState = otyp => isPoisonableWeapon(otyp) || hasBrokenLock(otyp) || otyp === BOULDER;
+const canHaveHazard = otyp => isPoisonableWeapon(otyp) || supportsLock(otyp) || otyp === BOULDER;
 
 function conditionWhen(appliesToOtyp, codec) {
     return {
@@ -26,9 +26,9 @@ const condition = C.recordOf(C.int, {
     damageProof: ["oerodeproof", C.flag],
     rechargeCount: "recharged",
     onIce: ["", C.derived(obj => obj.otyp === CORPSE && !!obj.recharged), false],
-    locked: ["olocked", conditionWhen(hasBrokenLock, C.bool), false],
-    broken: ["obroken", conditionWhen(hasBrokenState, C.flag), false],
-    hazardActive: ["otrapped", conditionWhen(hasHazardState, C.flag), false],
+    locked: ["olocked", conditionWhen(supportsLock, C.bool), false],
+    broken: ["obroken", conditionWhen(canBeBroken, C.flag), false],
+    hazardActive: ["otrapped", conditionWhen(canHaveHazard, C.flag), false],
 });
 
 const formerMonster = C.idOrNull('monster');
@@ -73,6 +73,9 @@ function nameSourceOf(obj) {
     if (obj.ghostly) return 'bones';
     return 'player';
 }
+
+const SADDLE = 235;
+const SADDLE_HISTORY = 'org.nethack.saddle-carrier-history';
 
 export const OBJECT = C.fieldsOf(C.flag, {
     id: ["o_id", C.prefixed('object')],
@@ -267,9 +270,7 @@ function decodeTypeFields(wire, ctx, obj) {
     else C.decode(OBJECT_STATE_FIELDS[stateKind], obj, wire, ctx);
     if (traits !== null) obj.corpsenm = traits;
 }
-const SADDLE = 235;
 const onMap = obj => obj.where === OBJ_FLOOR || obj.where === OBJ_BURIED;
-const SADDLE_HISTORY = 'org.nethack.saddle-carrier-history';
 
 /** Where an object is: obj.where plus whichever owner pointer goes with it. */
 function encodeObjectPlacement(obj, ctx) {

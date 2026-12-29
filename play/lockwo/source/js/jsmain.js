@@ -711,7 +711,7 @@ export class NethackGame {
         for (const l of lines) {
             const w = l.morestr ? l.text.length + 1
                 : (l.sel ? 4 + l.text.length : l.text.length) + 2;
-            if (w > maxcol) maxcol = Math.min(w, cols);
+            if (w > maxcol) maxcol = w;
         }
         let offx = Math.min(Math.min(82, Math.floor(cols / 2)), cols - maxcol - 1);
         if (offx < 0) offx = 0;
@@ -734,9 +734,9 @@ export class NethackGame {
         for (let r = 0; r < lines.length; r++) {
             const l = lines[r];
             for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0);
+            const text = l.sel ? `${l.sel} ${l.preselect ? '*' : '-'} ${l.text}` : l.text;
             // C ref: wintty.c:2734 leaves room for the menu's leading/trailing spaces.
-            const text = (l.sel ? `${l.sel} ${l.preselect ? '*' : '-'} ${l.text}` : l.text).slice(0, cols - 2);
-            if (text) paintMenuLine(disp, offx + 1, r, { ...l, text }, !l.morestr);
+            if (text) paintMenuLine(disp, offx + 1, r, { ...l, text: text.slice(0, cols - 2) }, !l.morestr);
         }
         disp.setCursor(offx + 7, lines.length - 1);
         this._prevChargenMenu = { offx, rows: lines.length };
@@ -1172,22 +1172,12 @@ export class NethackGame {
         const k = saved.length;
         let clet = (k <= 'n'.charCodeAt(0) - 97) ? 'n'
             : (k <= 26 + 'N'.charCodeAt(0) - 65) ? 'N' : '';
-        const newSel = clet || autoSel();
-        lines.push({ sel: newSel, act: { k: 'new' },
+        lines.push({ sel: clet || autoSel(), act: { k: 'new' },
                      text: 'Start a new character' });
         clet = (k + 1 <= 'q'.charCodeAt(0) - 97 && clet === 'n') ? 'q'
             : (k + 1 <= 26 + 'Q'.charCodeAt(0) - 65 && clet === 'N') ? 'Q' : '';
-        const quitSel = clet || autoSel();
-        lines.push({ sel: quitSel, act: { k: 'quit' }, preselect: true,
+        lines.push({ sel: clet || autoSel(), act: { k: 'quit' }, preselect: true,
                      text: 'Never mind (quit)' });
-        // C ref: restore.c:1726-1733 gives both entries the group accelerators
-        // 'N' and 'Q'; wintty.c:1355-1381 makes each one that differs from its
-        // selector a PICK_ONE group key, which finishes the menu (wintty.c:1746-
-        // 1753): 'N' picks the new game, 'Q' toggles the preselected "Never
-        // mind" off, an empty selection restore_menu() also takes as quit.
-        const gacc = new Map();
-        if (newSel !== 'N') gacc.set('N', { k: 'new' });
-        if (quitSel !== 'Q') gacc.set('Q', { k: 'quit' });
         lines.push({ text: '(end)', morestr: true });
 
         // clear_nhwindow(bannerwin): the copyright notice is redone in the menu
@@ -1196,14 +1186,18 @@ export class NethackGame {
         this._renderCornerMenu(disp, lines);
         this._prevChargenMenu = null;
 
-        // C ref: wintty.c process_menu_window — only the drawn selectors act;
+        // restore.c:1726-1733 and wintty.c:1746-1753: the group keys win over
+        // a saved game's selector. Q toggles the preselected quit entry off,
+        // and restore_menu() treats an empty selection as quit too.
+        this._curMenuSel.set('N', { k: 'new' });
+        this._curMenuSel.set('Q', { k: 'quit' });
+
+        // C ref: wintty.c process_menu_window — only the drawn selectors and group keys act;
         // <space>/<return> accept the preselected "Never mind", <escape>
         // cancels (also a quit), any other key rings the bell.
         let act;
         for (;;) {
             const ch = await this._readPromptKey();
-            act = gacc.get(ch);
-            if (act) break;
             if (this._menuPreKey(ch)) continue;
             act = this._curMenuSel.get(ch);
             if (act) break;
@@ -1584,16 +1578,15 @@ export class NethackGame {
         const saved = menu_screen_snapshot(), [col, row, visible] = disp.getCursor();
         if (echo) disp.putstr(col, row, echo, NO_COLOR);
         const choices = game.extensions.choices;
-        const state = Object.fromEntries(['_modal_screen', '_menuOffx', '_botl_blanked',
-            '_statusClsBlank', '_statusCuts', '_sweepLastRow', '_statusSweepBotlx', '_utf8Forget',
-            '_toplin', '_toplinSoft', '_yn_need_more', '_pending_message', '_toplRowsShown',
-            '_toplPromptMsg', '_menuTruncCarry', '_dismissMore'].map(k => [k, game[k]]));
         // There is no status window during character selection.
-        game._statusClsBlank = true;
-        game._statusCuts = game._utf8Forget = game._menuTruncCarry = null;
-        game._toplin = 0;
-        game._yn_need_more = false;
-        game._toplRowsShown = 1;
+        const defaults = {
+            _statusClsBlank: true, _menuTruncCarry: null, _utf8Forget: null, _statusCuts: null,
+            _toplin: 0, _yn_need_more: false, _toplRowsShown: 1,
+        };
+        const state = Object.fromEntries([...Object.keys(defaults), '_modal_screen', '_menuOffx',
+            '_botl_blanked', '_sweepLastRow', '_statusSweepBotlx', '_toplinSoft', '_pending_message',
+            '_toplPromptMsg', '_dismissMore'].map(k => [k, game[k]]));
+        Object.assign(game, defaults);
         disp.clearScreen();
         const entries = [
             { text: 'Enable which game extensions?', ...menuHeadStyle() }, { text: '' },
@@ -1602,7 +1595,7 @@ export class NethackGame {
         choices.forEach((c, i) => {
             entries.push({ text: c.name, item: {
                 value: c, sel: i < 26 ? String.fromCharCode(97 + i) : undefined,
-                selected: c.enabled, count: -1,
+                selected: c.enabled,
             } });
             if (c.description) for (const line of wrapExtensionText(c.description,72))
                 entries.push({ text: '    ' + line });

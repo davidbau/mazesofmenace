@@ -5,18 +5,17 @@
 // prayer_done(), angrygods(), gods_upset(), godvoice(), and pleased() up
 // to its trouble fixing and boons.
 
-import { findpriest, temple_occupied, p_coaligned, angry_priest } from './priest.js';
-import { attacktype_fordmg, is_unicorn, your_race } from './mondata.js';
-import { AT_ENGL, AD_BLND, PM_ACID_BLOB, PM_WRAITH } from './monsters.js';
 import { Inhell } from './mklev.js';
 import { game } from './gstate.js';
 import { you_unwere } from './were.js';
-import { livelog_printf, verbalize, pline_The } from './display.js';
-import { LL_CONDUCT, ParanoidPray, ParanoidConfirm, ESCAPED, ASCENDED, A_CURRENT, A_ORIGINAL, A_CG_CONVERT, Align2amask, AM_CHAOTIC, ROOM, NON_PM, MM_NOMSG, STRAT_APPEARMSG, AM_SANCTUM, CXN_ARTICLE, AGGRAVATE_MONSTER, LUCKMAX } from './const.js';
+import { livelog_printf, verbalize } from './display.js';
+import { LL_CONDUCT, ParanoidPray, ParanoidConfirm } from './const.js';
 import { rn2, rn1, rnl, rnz, ROLL_FROM, rn2_on_display_rng } from './rng.js';
 import { roles, randrole } from './role.js';
 import { HALLUC_RES, LEVITATION, FLYING } from './const.js';
 import { A_NONE, A_LAWFUL, A_NEUTRAL, A_CHAOTIC, IS_ALTAR, Amask2align,
+    A_CURRENT, A_ORIGINAL, A_CG_CONVERT, Align2amask, AM_CHAOTIC, ROOM, NON_PM, MM_NOMSG, STRAT_APPEARMSG, AM_SANCTUM,
+    CXN_ARTICLE, AGGRAVATE_MONSTER,
          AM_MASK, AM_SHRINE, PASSES_WALLS, STONED, SLIMED, STRANGLED, SICK,
          BLINDED, DEAF, STUNNED, CONFUSION, HALLUC, WOUNDED_LEGS, UNCHANGING,
          TT_LAVA, TT_BURIEDBALL, WEAK, HUNGRY, EXT_ENCUMBER, HVY_ENCUMBER,
@@ -30,44 +29,46 @@ import {
 } from './youprop.js';
 import { Upolyd, Luck } from './const.js';
 import { M1_NOHANDS, M2_ROCKTHROW, S_HUMAN, PM_CLERIC, PM_KNIGHT, S_LICH, S_GHOST,
+    AT_ENGL, AD_BLND, PM_ACID_BLOB, PM_WRAITH,
          S_VAMPIRE, S_WRAITH, S_MUMMY, S_ZOMBIE } from './monsters.js';
 import { known_spell, spelleffects, can_chant } from './spell.js';
 import { BOULDER, LOADSTONE, HELM_OF_OPPOSITE_ALIGNMENT, LEVITATION_BOOTS,
+    carried, AMULET_OF_YENDOR, FAKE_AMULET_OF_YENDOR,
          RIN_LEVITATION, GAUNTLETS_OF_FUMBLING, FUMBLE_BOOTS, SADDLE,
-         POT_WATER, SPE_TURN_UNDEAD, bimanual, carried, AMULET_OF_YENDOR, FAKE_AMULET_OF_YENDOR } from './objects.js';
+         POT_WATER, SPE_TURN_UNDEAD, bimanual } from './objects.js';
 import { pline } from './display.js';
 import { In_hell } from './dungeon.js';
 import { is_demon, is_undead, is_vampshifter, nohands, throws_rocks,
+    attacktype_fordmg, is_unicorn, your_race,
          eyecount } from './mondata.js';
-import { ABASE, AMAX, adjattrib, adjalign, change_luck, exercise, uchangealign } from './attrib.js';
+import { ABASE, AMAX, adjattrib, adjalign, change_luck, exercise } from './attrib.js';
 import { losexp } from './exper.js';
 import { near_capacity, nomul } from './hack.js';
 import { paranoid_query } from './cmd.js';
 import { welded, freehand } from './wield.js';
-import { sobj_at, is_pool, is_lava, m_at, set_malign, makemon } from './makemon.js';
+import { sobj_at, is_pool, is_lava, m_at, set_malign } from './makemon.js';
 import { confers_luck } from './timeout.js';
 import { region_danger } from './region.js';
 import { xlev_to_rank } from './botl.js';
-import { tty_yn_function, tty_display_nhwindow } from './wintty.js';
+import { tty_yn_function } from './wintty.js';
 import { couldsee } from './vision.js';
-import { killed, ALIGNLIM } from './mon.js';
+import { killed } from './mon.js';
 import { monflee } from './monmove.js';
 import { resist, resist_async } from './zap.js';
 import { aggravate } from './potion.js';
-import { GLIB, PLNMSG_OBJ_GLOWS, TELEDS_NO_FLAGS, STOMACH, SICK_ALL, FIXED_ABIL, EYE } from "./const.js";
 import { AMULET_OF_STRANGULATION } from './objects.js';
 import { M1_NOEYES, PM_CYCLOPS, PM_FLOATING_EYE, mons } from './monsters.js';
-import { Yobjnam2, vtense, makeplural, corpse_xname } from './objnam.js';
-import { hcolor, a_monnam } from './do_name.js';
-import { body_part, align_str } from './insight.js';
-import { uncurse, get_mtraits } from './mkobj.js';
+import { Yobjnam2, vtense, makeplural } from './objnam.js';
+import { hcolor } from './do_name.js';
+import { body_part } from './insight.js';
+import { uncurse } from './mkobj.js';
 import { make_stoned, make_slimed, make_sick, make_blinded, make_deaf, make_stunned,
          make_confused, make_hallucinated, set_itimeout } from './potion.js';
 import { Your, You, You_feel } from './display.js';
-import { useup, useupf, feel_cockatrice } from './invent.js';
+import { useup } from './invent.js';
 import { safe_teleds } from './teleport.js';
 import { reset_utrap, heal_legs } from './trap.js';
-import { init_uhunger, peek_at_iced_corpse_age, eaten_stat, floorfood } from './eat.js';
+import { init_uhunger } from './eat.js';
 import { region_safety } from './region.js';
 import { rnd, d } from './rng.js';
 import { setuhpmax } from './attrib.js';
@@ -75,14 +76,14 @@ import { unpunish, punish } from './read.js';
 import { rndcurse, attrcurse } from './sit.js';
 import { An } from './objnam.js';
 import { ANTIMAGIC } from './const.js';
-import { encumber_msg, rider_corpse_revival } from './pickup.js';
-import { summon_minion, dlord } from './minion.js';
+import { encumber_msg } from './pickup.js';
+import { summon_minion } from './minion.js';
 import { mon_nam as mon_nam_pr, Monnam as Monnam_pr } from './do_name.js';
 import { resists_elec as resists_elec_pr, resists_disint as resists_disint_pr } from './mondata.js';
 import { xkilled as xkilled_pr } from './mon.js';
 import { ureflects as ureflects_pr } from './mcastu.js';
 import { monstseesu as monstseesu_pr, monstunseesu as monstunseesu_pr } from './uhitm.js';
-import { disintegrate_arm as disintegrate_arm_pr, Amulet_off } from './do_wear.js';
+import { disintegrate_arm as disintegrate_arm_pr } from './do_wear.js';
 import { unchanger, stuck_ring } from './do_wear.js';
 import { RIN_SUSTAIN_ABILITY, CORPSE, STATUE } from './objects.js';
 import { OMONST, ANIMATE_SPELL } from './const.js';
@@ -100,7 +101,7 @@ import { DISSOLVED } from './const.js';
 import { gloves_simple_name } from './objnam.js';
 import { rehumanize } from './polyself.js';
 import { make_glib } from './potion.js';
-import { mdistu, sgn } from './hacklib.js';
+import { mdistu } from './hacklib.js';
 import { wake_nearby } from './mon.js';
 import { losehp } from './trap.js';
 import { KILLED_BY_AN } from './const.js';
@@ -116,7 +117,7 @@ import { WEAPON_CLASS, SPBOOK_CLASS, STRANGE_OBJECT, LONG_SWORD, RUNESWORD,
 import { PM_WIZARD, PM_MONK } from './monsters.js';
 import { POTION_CLASS } from './objects.js';
 import { ART_EXCALIBUR, ART_STORMBRINGER, ART_VORPAL_BLADE } from './artilist.js';
-import { artiname, exist_artifact, is_art, discover_artifact, nartifact_exist, mk_artifact, artifact_origin } from './artifact.js';
+import { artiname, exist_artifact, is_art, discover_artifact } from './artifact.js';
 import { otense, yname, an, xname } from './objnam.js';
 import { is_human } from './mondata.js';
 import { You_hear, see_monsters, newsym } from './display.js';
@@ -127,7 +128,7 @@ import { force_learn_spell, spell_skilltype, spe_Unknown, spe_Fresh,
 import { P_RESTRICTED, unrestrict_weapon_skill, weapon_type,
          add_weapon_skill } from './weapon.js';
 import { observe_object, makeknown } from './o_init.js';
-import { ansimpleoname, simpleonames, actualoname, bare_artifactname } from './iactions.js';
+import { ansimpleoname, simpleonames, actualoname } from './iactions.js';
 import { upstart, s_suffix } from './hacklib.js';
 import { obfree, carrying } from './invent.js';
 import { mksobj, mkobj, bless, place_object, rnd_class, SPBOOK_no_NOVEL } from './mkobj.js';
@@ -136,6 +137,21 @@ import { oname } from './do_name.js';
 import { uhis } from './mhitu.js';
 import { which_armor } from './worn.js';
 import { shieldeff } from './display.js';
+import { findpriest, temple_occupied, p_coaligned, angry_priest } from './priest.js';
+import { pline_The } from './display.js';
+import { uchangealign } from './attrib.js';
+import { makemon } from './makemon.js';
+import { ALIGNLIM } from './mon.js';
+import { corpse_xname } from './objnam.js';
+import { a_monnam } from './do_name.js';
+import { align_str } from './insight.js';
+import { get_mtraits } from './mkobj.js';
+import { useupf, feel_cockatrice } from './invent.js';
+import { peek_at_iced_corpse_age, eaten_stat, floorfood } from './eat.js';
+import { rider_corpse_revival } from './pickup.js';
+import { dlord } from './minion.js';
+import { sgn } from './hacklib.js';
+import { GLIB, PLNMSG_OBJ_GLOWS, TELEDS_NO_FLAGS, STOMACH, SICK_ALL, FIXED_ABIL, EYE } from "./const.js";
 /* C ref: defsym.h S_altar (cmap index) */
 const S_altar = 33;
 const NH_BLACK = "black"; /* color.h */
@@ -1782,7 +1798,7 @@ export async function dopray() {
            otherwise subsequent ^A would use this answer for "are you sure?"
            and bypass confirmation (gi.in_doagain: ^A isn't ported) */
         if (ParanoidPray()) {
-            ok = (await tty_yn_function(forcesuccess, "yn", 'n') === 'y'); /* YN() */
+            ok = (await tty_yn_function(forcesuccess, "yn", 'n', false) === 'y'); /* YN() */
         } else {
             ok = (await tty_yn_function(forcesuccess, "yn", 'n') === 'y'); /* y_n() */
         }
@@ -1927,53 +1943,7 @@ async function offer_too_soon(altaralign) {
 /* offering the Amulet on a high altar ends the game; done() can return when
    dying is declined */
 async function offer_real_amulet(otmp, altaralign) {
-    const u = game.u;
-    const cloud_of_smoke = color => pline(`A cloud of ${hcolor(color)} smoke surrounds you...`);
-
-    /* The final Test.  Did you win? */
-    if (game.uamul === otmp)
-        await Amulet_off();
-    await use_up_offering(otmp); /* well, it's gone now */
-
-    await You(`offer the Amulet of Yendor to ${a_gname()}...`);
-
-    if (altaralign === A_NONE) {
-        /* Moloch's high altar at the bottom of Gehennom. */
-        if (u.ualign.record > -99)
-            u.ualign.record = -99;
-        await pline("An invisible choir chants, and you are bathed in darkness...");
-        await pline(`${Moloch} shrugs and retains dominion over ${u_gname()},`);
-        await pline("then mercilessly snuffs out your life.");
-        const killer = killer_pr();
-        killer.name = `${s_suffix(Moloch)} indifference`;
-        killer.format = KILLED_BY_PR;
-        await done_pr(DIED_PR);
-        /* life-saved (or declined to die in wizard/explore mode) */
-        await pline(`${Moloch} snarls and tries again...`);
-        await fry_by_god(A_NONE, true); /* wrath of Moloch */
-        /* declined to die in wizard or explore mode */
-        await cloud_of_smoke(NH_BLACK);
-        await done_pr(ESCAPED);
-    } else if (u.ualign.type !== altaralign) {
-        /* And the opposing team picks you up and carries you off
-           on their shoulders. */
-        adjalign(-99);
-        await pline(`${a_gname()} accepts your gift, and gains dominion over ${u_gname()}...`);
-        await pline(`${u_gname()} is enraged...`);
-        await pline(`Fortunately, ${a_gname()} permits you to live...`);
-        await cloud_of_smoke("orange");
-        await done_pr(ESCAPED);
-    } else {
-        /* You've won the game!  Feedback-wise, it's a bit of a let down. */
-        u.uevent.ascended = 1;
-        adjalign(10);
-        await pline("An invisible choir sings, and you are bathed in radiance...");
-        await godvoice(altaralign, "Mortal, thou hast done well!");
-        await tty_display_nhwindow(game.WIN_MESSAGE, false);
-        await verbalize("In return for thy service, I grant thee the gift of Immortality!");
-        await You(`ascend to the status of Demigod${game.flags.female ? "dess" : ""}...`);
-        await done_pr(ASCENDED);
-    }
+    throw new Error('offer_real_amulet() not ported yet');
 }
 
 // C ref: pray.c offer_negative_valued()
@@ -2129,45 +2099,6 @@ async function sacrifice_your_race(otmp, highaltar, altaralign) {
     } else
         adjalign(5);
     await use_up_offering(otmp);
-}
-
-// C ref: pray.c bestow_artifact()
-async function bestow_artifact(max_giftvalue) {
-    const u = game.u, nartifacts = nartifact_exist();
-    /* you were already in pretty good standing; the chance goes down as the
-       number of artifacts goes up */
-    if (!(u.ulevel > 2 && u.uluck >= 0)
-        || !(game.flags.debug ? await tty_yn_function("Gift an artifact?", "yn", 'n') === 'y'
-                              : !rn2(6 + 2 * u.ugifts * nartifacts)))
-        return false;
-    const otmp = mk_artifact(null, a_align(u.ux, u.uy), max_giftvalue, true);
-    if (!otmp)
-        return false;
-    artifact_origin(otmp, ONAME_GIFT | ONAME_KNOW_ARTI);
-    if (otmp.spe < 0)
-        otmp.spe = 0;
-    if (otmp.cursed)
-        uncurse(otmp);
-    otmp.oerodeproof = 1;
-    let what = Hallucination() ? "a doodad" : Blind() ? "an object" : ansimpleoname(otmp);
-    if (!Blind())
-        what += ` named ${bare_artifactname(otmp)}`;
-    await at_your_feet(upstart(what));
-    await dropy(otmp);
-    await godvoice(u.ualign.type, "Use my gift wisely!");
-    u.ugifts++;
-    u.ublesscnt = rnz(300 + 50 * nartifacts);
-    await exercise(A_WIS, true);
-    livelog_printf(LL_DIVINEGIFT | LL_ARTIFACT,
-                   `was bestowed with ${artiname(otmp.oartifact)} by ${align_gname(u.ualign.type)}`);
-    /* make sure we can use this weapon */
-    unrestrict_weapon_skill(weapon_type(otmp));
-    if (!Hallucination() && !Blind()) {
-        observe_object(otmp);
-        makeknown(otmp.otyp);
-        discover_artifact(otmp.oartifact);
-    }
-    return true;
 }
 
 // C ref: pray.c sacrifice_value()
@@ -2343,25 +2274,7 @@ async function offer_corpse(otmp, highaltar, altaralign) {
             ease_bad_luck(!u.ublesscnt);
         }
     } else {
-        if (await bestow_artifact(value))
-            return;
-
-        const orig_luck = u.uluck;
-        /* sacrificing can't increase non-bonus Luck to above the value of the
-           sacrifice; this prevents players immediately maxing their Luck as
-           soon as they find an altar and a few rations via sacrificing lots
-           of low-valued corpses, which can unbalance the early game */
-        change_luck(orig_luck > value ? 0
-            : Math.min(Math.trunc(value * LUCKMAX / (MAXVALUE * 2)), value - orig_luck));
-        if (u.uluck < 0)
-            u.uluck = 0;
-        if (u.uluck !== orig_luck) {
-            if (Blind())
-                await You(`think something brushed your ${body_part(FOOT)}.`);
-            else
-                await You(`${Hallucination() ? "see crabgrass" : "glimpse a four-leaf clover"} at your ${
-                    makeplural(body_part(FOOT))}.${Hallucination() ? "  A funny thing in a dungeon." : ""}`);
-        }
+        throw new Error('offer_corpse(): bestow_artifact() not ported yet');
     }
 }
 

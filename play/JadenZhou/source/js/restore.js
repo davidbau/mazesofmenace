@@ -14,10 +14,6 @@
 // resolve_saved_ids() points at the restored objects and monsters, the
 // way C re-links them by id.
 
-import { Is_rogue_level, ROGUESET } from './const.js';
-import { set_levelfile_name } from './files.js';
-import { new_nhfile } from './sfbase.js';
-import { objchain_items } from './invent.js';
 import { age_is_relative } from './pickup.js';
 import { edog_of } from './save.js';
 import { game } from './gstate.js';
@@ -28,6 +24,7 @@ import { restore_timers as restore_timers_from, run_timers, relink_timers } from
 import { restore_light_sources as restore_light_sources_from, relink_light_sources } from './light.js';
 import { RANGE_GLOBAL, RANGE_LEVEL, M_AP_TYPE, M_AP_NOTHING, M_AP_MONSTER } from './const.js';
 import { create_levelfile, delete_savefile, get_freeing_nhfile, validate,
+    set_levelfile_name,
          HACK_UID } from './files.js';
 import { savelev, rest_adjust_levelflags, relative_time_to_moves,
          savefruitchn } from './save.js';
@@ -61,9 +58,10 @@ import { welcome } from './allmain.js';
 import { check_special_room } from './hack.js';
 import { l_nhcore_init } from './nhlua.js';
 import { NHF_BONESFILE, REST_GSTATE, REST_LEVELS, REST_CURRENT_LEVEL, WRITING,
+    Is_rogue_level, ROGUESET, TERRAIN_FALLOUT_MASK,
          FREEING, W_WEP, W_BALL, W_CHAIN, NON_PM,
          PROT_FROM_SHAPE_CHANGERS, ismnum, DEFUNCT_MONSTER, MAGIC_PORTAL,
-         TRICKED, TERRAIN_FALLOUT_MASK } from './const.js';
+         TRICKED } from './const.js';
 import { next_ident } from './mkobj.js';
 import { propagate, peace_minded, set_malign } from './makemon.js';
 import { Is_branchlev, on_level } from './dungeon.js';
@@ -79,6 +77,8 @@ import { S_UNICORN, M2_JEWELS, S_HUMAN } from './monsters.js';
 import { xname as xname_rs } from './objnam.js';
 import { useup as useup_rs } from './invent.js';
 import { restore_waterlevel } from './mkmaze.js';
+import { new_nhfile } from './sfbase.js';
+import { objchain_items } from './invent.js';
 import { restore_extensions, rebuild_reflections } from './ext_host.js';
 
 // ---------------------------------------------------------------------
@@ -486,8 +486,9 @@ async function restgamestate(nhfp) {
     g.u = Sfi(nhfp, "gamestate-you");
     const u = g.u;
     g.youmonst.cham = u.mcham;
-    g.youmonst.m_ap_type = u.uspare1 & 0xff;
-    g.youmonst.mappearance = u.uspare1 >> 8;
+    const saved_disguise = u.uspare1;
+    g.youmonst.m_ap_type = saved_disguise & 0xff;
+    g.youmonst.mappearance = saved_disguise >> 8;
     u.uspare1 = 0;
 
     g.ubirthday = Sfi(nhfp, "gamestate-ubirthday");
@@ -826,6 +827,16 @@ export async function dorecover(nhfp) {
 }
 
 
+function reversed_to_saved_order(chain) {
+    let reversed = null;
+    for (let entry = chain, next; entry; entry = next) {
+        next = entry.next;
+        entry.next = reversed;
+        reversed = entry;
+    }
+    return reversed;
+}
+
 // C ref: restore.c rest_stairs()
 function rest_stairs(nhfp) {
     const g = game;
@@ -845,13 +856,7 @@ function rest_stairs(nhfp) {
     }
     /* stairway_add() prepends; reverse once so the rebuilt chain
        keeps the order that was saved */
-    let sprev = null;
-    for (let scur = g.stairs, snxt; scur; scur = snxt) {
-        snxt = scur.next;
-        scur.next = sprev;
-        sprev = scur;
-    }
-    g.stairs = sprev;
+    g.stairs = reversed_to_saved_order(g.stairs);
 }
 
 // C ref: restore.c restcemetery()

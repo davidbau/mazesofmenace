@@ -10,6 +10,7 @@
 // straight from the C.
 
 import {
+    clear_flags,
     AIR, BR_NO_END1, BR_NO_END2, BR_PORTAL, COLNO, CORR, HWALL, IRONBARS,
     IS_DOOR, IS_STWALL, IS_TREE, LADDER, LA_DOWN, LA_UP, LAVAPOOL,
     LEVEL_TELEP, LR_BRANCH, LR_DOWNSTAIR, LR_DOWNTELE, LR_PORTAL, LR_TELE,
@@ -19,7 +20,6 @@ import {
     W_NONDIGGABLE, W_NONPASSWALL,
     is_hole, is_pit, isok, In_endgame, HOLE,
 } from '../const.js';
-import { clear_flags } from '../const.js';
 import { dunlevs_in_dungeon } from '../dungeon.js';
 import { game } from '../gstate.js';
 import { depth } from '../hacklib.js';

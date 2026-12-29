@@ -1,6 +1,5 @@
 import stateRoot from './state.js';
 stateRoot(() => light_base, saved => { light_base = saved; });
-export function light_chain() { return light_base; }
 // light.js — port of nethack-c-v5/upstream/src/light.c.
 // Phase II Livesnap & undo hooks (FIELDS.md 10.3):
 //   - `light_chain()` exposes the live light-source linked list (`light_base`) for
@@ -61,6 +60,7 @@ const LSF_NEEDS_FIXUP = 0x2;    /* need oid fixup */
 // C ref: decl.h:539 light_source *light_base; (gl.light_base) — singly
 // linked list of mobile light sources.
 let light_base = null;
+export function light_chain() { return light_base; }
 
 // C ref: light.c:373 `#define mon_is_local(mon) ((mon)->mx > 0)`
 // (mon->mx == 0 implies migrating).

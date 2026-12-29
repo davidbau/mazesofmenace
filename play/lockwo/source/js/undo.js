@@ -27,10 +27,10 @@
 //   and creating bones happen outside the range of undoable moves.
 //
 // How the commands reach it
-//   ^Z (with a count, UNDO.md "^Z"): phase2.js Phase2Session._countedUndoMoves()
+//   ^Z (with a count, UNDO.md "^Z"): phase2.js _countedUndoMoves()
 //     reads the key before the engine sees it and calls History.go().
 //   #undo / #redo: extcmd-handlers.js calls request_history() with the
-//     optional count. Phase2Session._onCommandBoundary() handles it or a
+//     optional count. phase2.js _onCommandBoundary() handles it or a
 //     cancelled prompt before adding anything to history.
 //   Undo conduct (UNDO.md "Undo conduct"): phase2.js step() counts a use in
 //     u.uconduct.reserved1 when a move is played over undone moves.
@@ -70,8 +70,10 @@ export function request_history(kind, count = undo_enabled() ? 1 : 0) {
 // object -> its current saved contents, the ones the last walk or restore
 // that reached it found there (flagged `cur`).  Saved contents are never
 // mutated apart from those flags, so snapshots can share them.  A Map is
-// faster than a WeakMap here; tidy() drops the objects that left the game.
-let lastSaved = new Map();
+// faster than a WeakMap here; dropDepartedObjects() drops objects that left play.
+// The map is private to capture and restore, so clearing it drops every entry
+// without replacing shared snapshot contents.
+const lastSaved = new Map();
 
 function markCurrent(c) {
     if (c.cur) return;
@@ -167,15 +169,16 @@ function snapshotReachableObjects(start, mark, hint, seen, stop) {
 
 // First the live game, then one segment per saved floor. A segment can
 // change through shared objects in live play or via undo_levels_changed().
-let captures = 0, lastSnapshot = [NONE], segments = new Map();
-export function undo_levels_changed() { segments = new Map(); }
+// Only the live segment from the last snapshot is used as a queue hint.
+let captures = 0, lastSnapshot = NONE, segments = new Map();
+export function undo_levels_changed() { segments.clear(); }
 function segmentIsCurrent(seg) {
     for (const c of seg) if (!c.cur) return false;
     return true;
 }
 function captureSnapshot() {
     const mark = ++captures;
-    const { part, stopped } = snapshotReachableObjects([game, ...roots], mark, lastSnapshot[0], mark, game._level_store);
+    const { part, stopped } = snapshotReachableObjects([game, ...roots], mark, lastSnapshot, mark, game._level_store);
     const snap = [part], segs = new Map();
     for (const entry of stopped) {
         let seg = segments.get(entry);
@@ -185,20 +188,20 @@ function captureSnapshot() {
     }
     segments = segs;
     dropDepartedObjects(snap);
-    return lastSnapshot = snap;
+    lastSnapshot = part;
+    return snap;
 }
 
 // Drop departed objects once they are over a fifth of lastSaved.
 function dropDepartedObjects(snap) {
     if (4 * lastSaved.size <= 5 * snap.reduce((n, part) => n + part.length, 0)) return;
     for (const c of lastSaved.values()) c.cur = false;
-    lastSaved = new Map();
+    lastSaved.clear();
     for (const part of snap) for (const c of part) markCurrent(c);
 }
 
 function restoreContents(o, { keys, vals }) {
-    if (o instanceof Vars) o.set(vals);
-    else if (ArrayBuffer.isView(o)) o.set(vals);
+    if (o instanceof Vars || ArrayBuffer.isView(o)) o.set(vals);
     else if (Array.isArray(o)) {
         o.length = 0;   // forEach skips holes, so a sparse array stays sparse
         vals.forEach((v, i) => { o[i] = v; });
@@ -232,7 +235,7 @@ function restoreSnapshot(snap) {
         }
     }
     for (const fn of rebuilds) fn();
-    lastSnapshot = snap;
+    lastSnapshot = snap[0];
 }
 
 const historyPoint = (obs, bones) => ({ turn: obs.turn, screen: obs.screen, snap: captureSnapshot(), bones });
@@ -248,9 +251,9 @@ export class History {
         this.points = [];
         this.at = -1;
         // a new game shares nothing with the last one
-        lastSaved = new Map();
-        lastSnapshot = [NONE];
-        segments = new Map();
+        lastSaved.clear();
+        lastSnapshot = NONE;
+        segments.clear();
     }
 
     get waitingMoves() { return this.points.length - 1 - this.at; }

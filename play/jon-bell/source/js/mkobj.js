@@ -70,6 +70,7 @@ export function weight(obj) {
     if (obj.globby) return obj.owt | 0;
 
     const isContainer = (otyp >= OTYP_LARGE_BOX && otyp <= OTYP_BAG_OF_TRICKS);
+    if (isContainer && !ext.Is_container(obj)) return stackWeight(obj, wt);
     if (isContainer || otyp === OTYP_STATUE) {
         if (otyp === OTYP_STATUE && _ismnum_cwt(obj.corpsenm)) {
             const msize = monMsizePack.msize[obj.corpsenm];
@@ -107,6 +108,10 @@ export function weight(obj) {
     if (otyp === CANDELABRUM_OF_INVOCATION && (obj.spe | 0)) {
         return wt + (obj.spe | 0) * (OC_WEIGHT[TALLOW_CANDLE] | 0);
     }
+    return stackWeight(obj, wt);
+}
+
+function stackWeight(obj, wt) {
     const quan = obj.quan | 0;
     return wt ? Math.imul(wt, quan) : ((quan + 1) >> 1);
 }
@@ -1813,8 +1818,7 @@ export async function shrink_glob(arg, expire_time) {
                 /* reduce remaining nutrition by same percentage */
                 const percent_reduction = 100 - Math.trunc((obj.owt * 100) / old_owt);
                 const oeaten_reduction = Math.trunc((percent_reduction * obj.oeaten + 50) / 100);
-                if (oeaten_reduction <= obj.oeaten)
-                    obj.oeaten -= oeaten_reduction;
+                if (oeaten_reduction <= obj.oeaten) obj.oeaten -= oeaten_reduction;
             }
             if (contnr) container_weight(contnr);
             start_glob_timeout(obj, moddelta);

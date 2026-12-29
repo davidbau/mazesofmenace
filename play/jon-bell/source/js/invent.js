@@ -1,41 +1,3 @@
-const CORPSTAT_MALE = 2;
-export function menu_symbol(symbol, color) {
-    return color === 7 || color === 8 ? symbol : `\x1b[${Display.ansiColor(color)}m${symbol}\x1b[39m`;
-}
-
-// List builders use the same naming rules after checking the object chain.
-export { doname_for_list, menu_heading_text, show_obj_syms };
-
-/* C invent.c:2701 check_for_puzzling_nonmerge() — mark the puzzling items:
- * inventory letters whose corpses share a species but not a gender. */
-export function mark_corpse_pairs(objchn) {
-    const species = Array(invlet_basic + 1).fill(0), puzzlingSlots = species.slice();
-    const male = [];
-    for (let obj = objchn; obj; obj = obj.nobj) {
-        if (obj.otyp !== _CORPSE_OTYP || !NH.ismnum(obj.corpsenm)) continue;
-        const slot = puzzling_index(obj.invlet);
-        if (slot < invlet_basic) {
-            species[slot] = obj.corpsenm;
-            male[slot] = !!(obj.spe & CORPSTAT_MALE);
-        }
-    }
-    let puzzlingPairs = 0;
-    for (let i = 0; i < male.length; ++i) {
-        for (let k = i + 1; k < invlet_basic; ++k) {
-            if (species[k] === species[i] && male[k] !== male[i]) {
-                ++puzzlingPairs;
-                puzzlingSlots[i] = puzzlingSlots[k] = 1;
-            }
-        }
-    }
-    (game.gp ||= {}).puzzling_ilets = puzzlingPairs ? puzzlingSlots : null;
-    return puzzlingPairs;
-}
-export async function ext_object_used(obj, how) {
-    const answer = await ext.object_hook('object_used', obj, { how });
-    if (answer === 'used_up') await useup(obj);
-    return !!answer;
-}
 import { Display, NH, ext, stateRoot } from './play.js';
 import { doname_for_list, isCoreNovel, puzzling_index } from './objnam.js';
 import { show_obj_syms, menu_heads_tagged } from './tty_menu.js';
@@ -651,6 +613,39 @@ function count_unidentified(chain) {
 
 // Inventory text embeds a colour switch except for gray and NO_COLOR.
 // The caller resolves the glyph first, including any hallucination roll.
+const CORPSTAT_MALE = 2;
+export function menu_symbol(symbol, color) {
+    return color === 7 || color === 8 ? symbol : `\x1b[${Display.ansiColor(color)}m${symbol}\x1b[39m`;
+}
+
+// List builders use the same naming rules after checking the object chain.
+export { doname_for_list, menu_heading_text, show_obj_syms };
+
+/* C invent.c:2701 check_for_puzzling_nonmerge() — mark the puzzling items:
+ * inventory letters whose corpses share a species but not a gender. */
+export function mark_corpse_pairs(objchn) {
+    const species = Array(invlet_basic + 1).fill(0), puzzlingSlots = species.slice();
+    const male = [];
+    for (let obj = objchn; obj; obj = obj.nobj) {
+        if (obj.otyp !== _CORPSE_OTYP || !NH.ismnum(obj.corpsenm)) continue;
+        const slot = puzzling_index(obj.invlet);
+        if (slot < invlet_basic) {
+            species[slot] = obj.corpsenm;
+            male[slot] = !!(obj.spe & CORPSTAT_MALE);
+        }
+    }
+    let puzzlingPairs = 0;
+    for (let i = 0; i < male.length; ++i) {
+        for (let k = i + 1; k < invlet_basic; ++k) {
+            if (species[k] === species[i] && male[k] !== male[i]) {
+                ++puzzlingPairs;
+                puzzlingSlots[i] = puzzlingSlots[k] = 1;
+            }
+        }
+    }
+    (game.gp ||= {}).puzzling_ilets = puzzlingPairs ? puzzlingSlots : null;
+    return puzzlingPairs;
+}
 
 /* C ref: invent.c:2637 fully_identify_obj(otmp) — the single port is
  * js/cmd.js's fully_identify_obj (imported above); no local copy. */
@@ -2151,6 +2146,11 @@ export async function display_minventory(mon, title) {
 
 // object_used for an "apply", "dip", "invoke" or book "read" of `obj`: whether
 // a listener handled it; one that answered "used_up" has NetHack use it up.
+export async function ext_object_used(obj, how) {
+    const answer = await ext.object_hook('object_used', obj, { how });
+    if (answer === 'used_up') await useup(obj);
+    return !!answer;
+}
 
 // C ref: invent.c:4745-4755 useup(obj)
 export async function useup(obj) {

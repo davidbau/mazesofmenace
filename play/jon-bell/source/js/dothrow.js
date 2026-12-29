@@ -1,11 +1,6 @@
-async function tether_comes_off() {
-    const ARM = 0, DISP_END = -7;
-    await pline('The tether comes off your %s.', body_part(ARM));
-    tmp_at(DISP_END, 0);
-}
 import { pline_more, msgtype_is_stop, ext } from './play.js';
 import { simpleonames } from './objnam.js';
-import { check_caitiff as checkKnightSamuraiConduct } from './uhitm.js';
+import { check_caitiff } from './uhitm.js';
 // dothrow.js — C ref: dothrow.c.
 import { nh_qsort } from './nhsort.js';
 import { stop_occupation } from './allmain.js';
@@ -442,6 +437,11 @@ export async function dothrow() {
     return await throw_obj(thrownObj, shotlimit);
 }
 
+async function tether_comes_off() {
+    const ARM = 0, DISP_END = -7;
+    await pline('The tether comes off your %s.', body_part(ARM));
+    tmp_at(DISP_END, 0);
+}
 
 /* C ref: dothrow.c:1510-1843 throwit(obj, wep_mask, twoweap, oldslot) — the
  * flight, landing and aftermath of ONE thrown object.  Factored out of
@@ -1766,7 +1766,7 @@ export async function thitmonst(mon, obj) {
     /* C:2147 — THE to-hit roll. */
     dieroll = rnd(20);
 
-    checkKnightSamuraiConduct(mon);
+    check_caitiff(mon);
 
     if ((obj.oclass | 0) === OCLASS_WEAPON || is_weptool(obj)
         || (obj.oclass | 0) === OCLASS_GEM) {
@@ -3397,8 +3397,9 @@ const passesRocks = ptr => !!ptr && !!((ptr.mflags1 | 0) & 0x00000008)
     && !((ptr.mflags1 | 0) & 0x00100000);
 
 const stoneMissile = obj => {
+    const RING_CLASS = 4;
     const material = ext.material(obj);
-    return (material === THIT_MAT_GEMSTONE || material === _MAT_MINERAL) && (obj.oclass | 0) !== 4;
+    return (material === THIT_MAT_GEMSTONE || material === _MAT_MINERAL) && (obj.oclass | 0) !== RING_CLASS;
 };
 
 /* objects.h otyps (values per js/oc_name_data.js); objclass.h SCROLL_CLASS. */

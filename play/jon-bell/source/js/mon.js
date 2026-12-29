@@ -1,31 +1,3 @@
-const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, TERRAIN_FALLOUT_MASK = 1879048192;
-export function maybe_set_terrain_effects(mtmp) {
-    const FOUNTAIN = 28, M1_FLY_ML = 1, M1_SWIM_ML = 2, M1_AMPHIBIOUS_ML = 512, M1_BREATHLESS_ML = 1024, S_EYE_ML = 5, S_LIGHT_ML = 25;
-    const mdat = mtmp.data;
-    if (!is_pool_or_lava(mtmp.mx, mtmp.my) && !Is_waterlevel(game.u.uz)
-        && game.level.at(mtmp.mx, mtmp.my)?.typ !== FOUNTAIN)
-        return;
-    const staysAloft = ((mdat.mflags1 & M1_FLY_ML) !== 0 || mdat.mlet === S_EYE_ML || mdat.mlet === S_LIGHT_ML)
-        && !(mtmp === game.u.usteed && (Flying() || Levitation()));
-    const cannotDrown = (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0;
-    const atOdds = (staysAloft ? 0 : nonflyer_vs_liquid) | (cannotDrown ? 0 : candrown_vs_liquid);
-    if (atOdds) {
-        game.pending_terrain_effects |= atOdds;
-        mtmp.mstate |= atOdds;
-    }
-}
-
-export async function run_pending_terrain_effects() {
-    if (!game.pending_terrain_effects) return;
-    for (let mtmp = game.fmon, next; mtmp; mtmp = next) {
-        next = mtmp.nmon;
-        if (!(mtmp.mstate & TERRAIN_FALLOUT_MASK)) continue;
-        const atOddsWithLiquid = mtmp.mstate & (nonflyer_vs_liquid | candrown_vs_liquid);
-        if (atOddsWithLiquid && !DEADMONSTER_nc(mtmp)) await minliquid(mtmp);
-        mtmp.mstate &= ~TERRAIN_FALLOUT_MASK;
-    }
-    game.pending_terrain_effects = 0;
-}
 // Phase II extension & Livesnap hooks (API.md Section 2 & 3, FIELDS.md):
 //   - `fixed` module objects: can_carry() returns 0 and meatobj() skips `ext.obj(otmp)?.fixed`.
 //   - `monster_lifesave` / `monster_killed`: lifesaved_monster() invokes `ext.monster_hook('monster_lifesave', mon)`
@@ -3122,10 +3094,38 @@ async function m_calcdistress(mtmp) {
     /* C FIXME retained: mtmp->mlstmv ought to be updated here */
 }
 
-/* port-gen-minliquid-001: minliquid — check mtmp and water/lava for compatibility */
 /* C mon.c:5561 — flag a polymorphed or revived monster that its liquid
  * square may now harm; terrain_effects() acts on it in the monster phase. */
+const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, TERRAIN_FALLOUT_MASK = 1879048192;
+export function maybe_set_terrain_effects(mtmp) {
+    const FOUNTAIN = 28, M1_FLY_ML = 1, M1_SWIM_ML = 2, M1_AMPHIBIOUS_ML = 512, M1_BREATHLESS_ML = 1024, S_EYE_ML = 5, S_LIGHT_ML = 25;
+    const mdat = mtmp.data;
+    if (!is_pool_or_lava(mtmp.mx, mtmp.my) && !Is_waterlevel(game.u.uz)
+        && game.level.at(mtmp.mx, mtmp.my)?.typ !== FOUNTAIN)
+        return;
+    const staysAloft = ((mdat.mflags1 & M1_FLY_ML) !== 0 || mdat.mlet === S_EYE_ML || mdat.mlet === S_LIGHT_ML)
+        && !(mtmp === game.u.usteed && (Flying() || Levitation()));
+    const cannotDrown = (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0;
+    const atOdds = (staysAloft ? 0 : nonflyer_vs_liquid) | (cannotDrown ? 0 : candrown_vs_liquid);
+    if (atOdds) {
+        game.pending_terrain_effects |= atOdds;
+        mtmp.mstate |= atOdds;
+    }
+}
 
+export async function run_pending_terrain_effects() {
+    if (!game.pending_terrain_effects) return;
+    for (let mtmp = game.fmon, next; mtmp; mtmp = next) {
+        next = mtmp.nmon;
+        if (!(mtmp.mstate & TERRAIN_FALLOUT_MASK)) continue;
+        const atOddsWithLiquid = mtmp.mstate & (nonflyer_vs_liquid | candrown_vs_liquid);
+        if (atOddsWithLiquid && !DEADMONSTER_nc(mtmp)) await minliquid(mtmp);
+        mtmp.mstate &= ~TERRAIN_FALLOUT_MASK;
+    }
+    game.pending_terrain_effects = 0;
+}
+
+/* port-gen-minliquid-001: minliquid — check mtmp and water/lava for compatibility */
 export async function minliquid(mtmp) {
     let res;
     game.iflags.sad_feeling = !!mtmp.mtame && !canseemon(mtmp);

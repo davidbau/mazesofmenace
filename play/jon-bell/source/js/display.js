@@ -1,14 +1,4 @@
 const SYM_PCHAR = 2, AT_ENGL = 11;
-const WALL_SETS = ['main', 'Mines', 'Gehennom', 'Fort Ludios', 'Sokoban'];
-const WALL_GLYPHS_PER_SET = 11;
-export function wall_glyph_set() {
-    return WALL_SETS[(_wall_glyph_offset() - GLYPH_CMAP_MAIN_OFF) / WALL_GLYPHS_PER_SET];
-}
-function pet_hilite_attr() {
-    const a = game.iflags?.wc2_petattr ?? 7;
-    return a === 7 ? 1 : a === 1 ? 2 : a === 4 ? 4 : 0;
-}
-const _xl_percentage = (level) => (level ? 100 : 0);
 let _glyphmapResets = 0, _glyphmapVersion = 0;
 stateRoot(() => [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end],
     s => { [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end] = s; });
@@ -943,6 +933,13 @@ function _wall_glyph_offset() {
         : Is_knox_level(uz) ? GLYPH_CMAP_KNOX_OFF
         : In_sokoban(uz) ? GLYPH_CMAP_SOKO_OFF : GLYPH_CMAP_MAIN_OFF;
 }
+
+const WALL_SETS = ['main', 'Mines', 'Gehennom', 'Fort Ludios', 'Sokoban'];
+const WALL_GLYPHS_PER_SET = 11;
+export function wall_glyph_set() {
+    return WALL_SETS[(_wall_glyph_offset() - GLYPH_CMAP_MAIN_OFF) / WALL_GLYPHS_PER_SET];
+}
+
 function _wall_color(cmap = 1) {
     const offset = _wall_glyph_offset();
     const cc = glyphmap[offset + cmap - 1]?.customcolor;
@@ -1043,6 +1040,8 @@ export function ibm_mode() {
 const _WALL_KEY_CMAP = { stone: 0, vwall: 1, hwall: 2, tlcorn: 3, trcorn: 4, blcorn: 5,
     brcorn: 6, crwall: 7, tuwall: 8, tdwall: 9, tlwall: 10, trwall: 11 };
 // The table follows cmap order. Leave stone (index zero) out of wall symbol lookups.
+export const WALL_NAMES = [, ...Object.keys(_WALL_KEY_CMAP).slice(1)];
+
 /* The cmap index C's back_to_glyph() (display.c:2340-2440) picked for a cell
  * this port painted with defsyms[idx].sym at loc; -1 when the cell is not
  * that terrain glyph (another glyph was painted instead). */
@@ -1122,7 +1121,6 @@ function _monster_glyph_id(mndx, female, kind) {
     return offset + (mndx | 0);
 }
 
-export const WALL_NAMES = [, ...Object.keys(_WALL_KEY_CMAP).slice(1)];
 function _altar_glyph_index(glyph, loc) {
     const AM_CHAOTIC = 1, AM_NEUTRAL = 2, AM_LAWFUL = 4, AM_MASK = 7, AM_SANCTUM = 16, CLR_RED = 1, CLR_BRIGHT_MAGENTA = 13;
     const ALTAR_GLYPH_ALIGNMENTS = [null, AM_CHAOTIC, AM_NEUTRAL, AM_LAWFUL];
@@ -3788,6 +3786,11 @@ function show_mon_or_warn(x, y, ch, color, decgfx, attr, cls, warning = false, w
     if (monGlyph >= 0) _pendingMonGlyph = monGlyph;
     show_glyph_cell(x, y, ch, color, decgfx, attr, cls, warning,
                     null, null, null, null, false, warningLevel);
+}
+
+function pet_hilite_attr() {
+    const a = game.iflags?.wc2_petattr ?? 7;
+    return a === 7 ? 1 : a === 1 ? 2 : a === 4 ? 4 : 0;
 }
 
 // C ref: display.c:1049/1080 display_monster — render the monster glyph at
@@ -7593,6 +7596,8 @@ function _exp_percentage(level, uexp) {
     return pc === 0 && value !== 0n ? 1 : pc;
 }
 /* C botl.c:717,1535: BL_XP's percentage is of its own value (idxmax BL_XP). */
+const _xl_percentage = (level) => (level ? 100 : 0);
+
 /* C botl.c:2363-2550 get_hilite(BL_XP). Keep the selected threshold's
  * identity: two rules with the same color are still distinct C pointers. */
 function _status_xp_rule(level, pc, chg = 0) {

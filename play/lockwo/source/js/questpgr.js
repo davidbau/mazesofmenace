@@ -2250,9 +2250,7 @@ const QUEST_TEXT = {
             "",
             "\"But do it now, 'cause I'm running out of patience.\"",
         ] },
-        nexttime: { t: [
-            "Once again, you are back at %H.",
-        ] },
+        nexttime: { t: ["Once again, you are back at %H."] },
         offeredit: { o: 2, t: [
             "%lC takes %o and",
             "flexes it in his hand, then looks up and smiles.",

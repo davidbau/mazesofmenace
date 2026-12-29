@@ -51,9 +51,27 @@ function* structures() {
     }
 }
 
+function validateRectanglePermutation(rectangles, order, options) {
+    const validRectangles = Array.isArray(rectangles) && rectangles.length > 0
+        && rectangles.every(r => exactKeys(r, 'height,width,x,y')
+            && intRange(r.width, 1, COLNO) && intRange(r.height, 1, ROWNO)
+            && intRange(r.x, 1, COLNO - 1) && intRange(r.y, 0, ROWNO - 1)
+            && NH.isok(r.x + r.width - 1, r.y + r.height - 1)
+            && r.width === rectangles[0].width && r.height === rectangles[0].height)
+        && distinct(rectangles.flatMap(squaresOf).map(String));
+    const validOrder = Array.isArray(order) && order.length === rectangles?.length
+        && order.toSorted((a, b) => a - b).every((slot, i) => slot === i + 1);
+    const { animationStep, animationWeights } = options;
+    const validAnimation = exactKeys(options, 'animationStep') ? intRange(animationStep, 1, 79)
+        : exactKeys(options, 'animationWeights') && Array.isArray(animationWeights) && intRange(animationWeights.length, 1, 80)
+            && Array.from(animationWeights).every(weight => intRange(weight, 1, 79));
+    if (!validRectangles || !validOrder || !validAnimation)
+        throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
+}
+
 export async function permute_rectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
-    check_arguments(rectangles, order, options);
+    validateRectanglePermutation(rectangles, order, options);
     const { level, u } = game;
     const moves = rectangles.map(({ x, y }, i) => {
         const target = rectangles[order[i] - 1];
@@ -61,14 +79,26 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     });
     const moveByCell = new Map(rectangles.flatMap((r, i) => squaresOf(r).map(sq => [String(sq), moves[i]])));
     const moveOf = sq => moveByCell.get(String(sq)) ?? [0, 0];
-    const shift = sq => add_xy(sq, moveOf(sq));
     // Different rectangles can carry parts of one structure by the same displacement.
     for (const [reason, squares] of structures()) {
         if (new Set(squares.map(sq => String(moveOf(sq)))).size > 1)
             return { ok: false, reason };
     }
     await animateRectangles(rectangles, moves, animationOffsets(moves, options));
+
     Vision.vision_recalc(2);
+    relocateGridsAndEntities(rectangles, level, u, moveByCell, moveOf);
+    fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
+    Display.set_wall_state();
+    Vision.vision_reset();
+    // The final cls() pages a pending message even without animation
+    // and erases any line left visible by Esc during the slide.
+    await Display.docrt(true);
+    return { ok: true };
+}
+
+function relocateGridsAndEntities(rectangles, level, u, moveByCell, moveOf) {
+    const shift = sq => add_xy(sq, moveOf(sq));
     // Read the entire source grid first. Writing one square at a time
     // would overwrite a later source in the same cycle.
     const moved = rectangles.flatMap(squaresOf);
@@ -126,13 +156,6 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     // Creation and save/load must preserve the supplied rectangles intact.
     game.exclusion_zones = (game.exclusion_zones ?? []).flatMap(zone =>
         oneRowRuns(squaresWithin(zone).map(shift)).map(run => ({ ...zone, ...run })));
-    fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
-    Display.set_wall_state();
-    Vision.vision_reset();
-    // The final cls() pages a pending message even without animation
-    // and erases any line left visible by Esc during the slide.
-    await Display.docrt(true);
-    return { ok: true };
 }
 
 // How far each rectangle has travelled after each frame: [[dx, dy] per
@@ -154,24 +177,6 @@ function animationOffsets(moves, { animationStep, animationWeights }) {
 }
 
 const S_DARKROOM_C = 20, S_LITCORR_C = 23, OPEN_GROUND = [S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C];
-
-function check_arguments(rectangles, order, options) {
-    const validRectangles = Array.isArray(rectangles) && rectangles.length > 0
-        && rectangles.every(r => exactKeys(r, 'height,width,x,y')
-            && intRange(r.width, 1, COLNO) && intRange(r.height, 1, ROWNO)
-            && intRange(r.x, 1, COLNO - 1) && intRange(r.y, 0, ROWNO - 1)
-            && NH.isok(r.x + r.width - 1, r.y + r.height - 1)
-            && r.width === rectangles[0].width && r.height === rectangles[0].height)
-        && distinct(rectangles.flatMap(squaresOf).map(String));
-    const validOrder = Array.isArray(order) && order.length === rectangles?.length
-        && order.toSorted((a, b) => a - b).every((slot, i) => slot === i + 1);
-    const { animationStep, animationWeights } = options;
-    const validAnimation = exactKeys(options, 'animationStep') ? intRange(animationStep, 1, 79)
-        : exactKeys(options, 'animationWeights') && Array.isArray(animationWeights) && intRange(animationWeights.length, 1, 80)
-            && Array.from(animationWeights).every(weight => intRange(weight, 1, 79));
-    if (!validRectangles || !validOrder || !validAnimation)
-        throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
-}
 
 const GLYPHCLS_CMAP = 'cmap', open_ground = cell => cell.disp_cls === GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.disp_cmap);
 const paint = ([x, y], cell) => Display.show_glyph_cell(x, y, cell.disp_ch, cell.disp_color, cell.disp_decgfx,

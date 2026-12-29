@@ -38,13 +38,14 @@ import { objects, NUM_OBJECTS } from './objects.js';
 import { getlev } from './restore.js';
 import { save_timers as save_timers_to } from './timeout.js';
 import { save_light_sources as save_light_sources_to } from './light.js';
-import { RANGE_GLOBAL, RANGE_LEVEL, REST_LEVELS } from './const.js';
+import { RANGE_GLOBAL, RANGE_LEVEL } from './const.js';
 import { GameMap } from './game.js';
 import { setworn } from './worn.js';
 import { forget_temple_entry } from './priest.js';
 import { done_object_cleanup } from './end.js';
 import { save_regions_data, clear_regions } from './region.js';
 import { ECMD_OK, WRITING, FREEING, COUNTING, FULL_MOON, VISITED, LFILE_EXISTS,
+    REST_LEVELS,
          REST_GSTATE, W_BALL, W_CHAIN, Has_contents } from './const.js';
 import { save_waterlevel } from './mkmaze.js';
 import { ledger_no as ledger_no_sv } from './dungeon.js';
@@ -285,8 +286,8 @@ function savegamestate(nhfp) {
     Sfo(nhfp, g.wtreserved || 0, "wtreserved");
     /* youmonst isn't saved; carry the hero's disguise (hiding via #monster
        or mimicking after eating a mimic) in a spare field */
-    g.u.uspare1 = ((g.youmonst.mappearance || 0) << 8)
-                  | (g.youmonst.m_ap_type || 0);
+    const { mappearance: mimicked_thing = 0, m_ap_type: disguise_type = 0 } = g.youmonst;
+    g.u.uspare1 = (mimicked_thing << 8) | disguise_type;
     Sfo(nhfp, g.u, "gamestate-you");
     g.u.uspare1 = 0;
     Sfo(nhfp, g.ubirthday ?? 0, "gamestate-ubirthday");

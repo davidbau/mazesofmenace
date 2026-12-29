@@ -806,9 +806,11 @@ export function vision_recalc(control = 0) {
 
             // Night vision: adjacent cells always IN_SIGHT, from column 1
             // (vision.c:687 start = max(1, u.ux - ranges[dy]))
-            if (col && Math.abs(col - ux) <= 1 && Math.abs(row - uy) <= 1) {
-                next[row][col] |= IN_SIGHT;
-                continue;
+            if (col) {
+                if (Math.abs(col - ux) <= 1 && Math.abs(row - uy) <= 1) {
+                    next[row][col] |= IN_SIGHT;
+                    continue;
+                }
             }
 
             // Lit cells (lev->lit || TEMP_LIT — vision.c:756)

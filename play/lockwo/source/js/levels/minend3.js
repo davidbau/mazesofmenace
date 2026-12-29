@@ -4,11 +4,11 @@
 
 import { level_difficulty } from '../dungeon.js';
 import {
+    clear_flags,
     COLNO, CROSSWALL, FOUNTAIN, HOLE, HWALL, IS_DOOR, IS_ROOM, LADDER, LEVEL_TELEP,
     MAGIC_TRAP, NO_TRAP, ROCKTRAP, ROOM, ROWNO, RUST_TRAP, SQKY_BOARD, STAIRS, STONE,
     TRAPDOOR, VWALL, WEB, is_pit,
 } from '../const.js';
-import { clear_flags } from '../const.js';
 import { game } from '../gstate.js';
 import { makemon, monster_by_pmidx, name_to_pmidx } from '../makemon.js';
 import { walkfrom } from '../mkmaze.js';

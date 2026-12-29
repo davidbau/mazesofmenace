@@ -11,31 +11,32 @@
 // the contest Terminal (game.nhDisplay) cell by cell; termcap
 // (term_start_attr() &c) is reduced to the inverse-video attribute.
 
-import { nh_terminate } from './save.js';
-import { select_extensions } from './ext_host.js';
-import { cmdq_pop, cmdq_remember } from './cmdq.js';
 import { game } from './gstate.js';
 import { nhgetch } from './input.js';
-import { NO_COLOR, CLR_GRAY, ATR_NONE, ATR_INVERSE, ATR_BOLD, ATR_UNDERLINE } from './terminal.js';
-import { get_menu_coloring } from './coloratt.js';
+import { NO_COLOR, CLR_GRAY, ATR_NONE, ATR_INVERSE, ATR_BOLD } from './terminal.js';
 import {
     NHW_MESSAGE, NHW_STATUS, NHW_MAP, NHW_MENU, NHW_TEXT, NHW_BASE, WIN_ERR,
-    PICK_NONE, PICK_ONE, PICK_ANY, MENU_ITEMFLAGS_SELECTED, MENU_ITEMFLAGS_NONE,
-    MENU_BEHAVE_STANDARD,
-    MENU_ITEMFLAGS_SKIPINVERT, MENU_ITEMFLAGS_SKIPMENUCOLORS, MENU_FIRST_PAGE, MENU_LAST_PAGE,
-    MENU_NEXT_PAGE, MENU_PREVIOUS_PAGE, MENU_SELECT_ALL, MENU_UNSELECT_ALL,
-    MENU_INVERT_ALL, MENU_SELECT_PAGE, MENU_UNSELECT_PAGE, MENU_INVERT_PAGE,
-    MENU_SEARCH, COPYRIGHT_BANNER_A, COPYRIGHT_BANNER_B, COPYRIGHT_BANNER_D,
-    COPYRIGHT_BANNER_C, PL_NSIZ, ROWNO, COLNO,
+    PICK_NONE, PICK_ONE, PICK_ANY, MENU_ITEMFLAGS_SELECTED,
+    MENU_ITEMFLAGS_SKIPINVERT, MENU_FIRST_PAGE,             COPYRIGHT_BANNER_A, COPYRIGHT_BANNER_B, COPYRIGHT_BANNER_D,
+    PL_NSIZ, ROWNO, COLNO,
 } from './const.js';
 import { genl_player_setup } from './role.js';
 import { lowc, tabexpand, pmatchi } from './hacklib.js';
 import { help_files } from './help_files.js';
-import { StatusRows, row_refresh, bot, flush_screen, pline, docrt, dec_cell_char,
-         decode_mixed, a11y_msg_prefix, flush_deferred_plines, hidden_by_msgtype } from './display.js';
+import { row_refresh, bot, flush_screen, pline, docrt, dec_cell_char,
+    StatusRows, hidden_by_msgtype,
+         decode_mixed, a11y_msg_prefix, flush_deferred_plines } from './display.js';
 import { vision_recalc } from './vision.js';
 import { extcmds_match, readchar as core_readchar, key2txt } from './cmd.js';
 import { extcmdlist, ECM_NOFLAGS, ECM_IGNOREAC, ECM_EXACTMATCH } from './func_tab.js';
+import { nh_terminate } from './save.js';
+import { select_extensions } from './ext_host.js';
+import { cmdq_pop, cmdq_remember } from './cmdq.js';
+import { ATR_UNDERLINE } from './terminal.js';
+import { get_menu_coloring } from './coloratt.js';
+import { MENU_ITEMFLAGS_NONE, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_SKIPMENUCOLORS, MENU_LAST_PAGE, MENU_NEXT_PAGE,
+    MENU_PREVIOUS_PAGE, MENU_SELECT_ALL, MENU_UNSELECT_ALL, MENU_INVERT_ALL, MENU_SELECT_PAGE, MENU_UNSELECT_PAGE,
+    MENU_INVERT_PAGE, MENU_SEARCH, COPYRIGHT_BANNER_C } from './const.js';
 
 // C ref: wintty.h TOPLINE_* states
 const TOPLINE_EMPTY = 0;          /* empty */
@@ -574,9 +575,6 @@ export function tty_putstr(window, attr, str) {
             remember_topl();
             /* write to top line without remembering what we're writing */
             show_topl(str);
-            /* pline.c vpline(): gp.prevmsg (update_topl() sets it for the
-               other messages) */
-            game.prevmsg = str;
             cw.flags &= ~WIN_NOSTOP; /* NOSTOP is a one-shot operation */
             return Promise.resolve();
         }
@@ -813,7 +811,7 @@ function show_topl(str) {
 // C ref: topl.c remember_topl() -- used by update_topl(); the message
 // history cw.data[] is a ring of cw.rows messages; cw.maxrow is the slot
 // to fill next and cw.maxcol the one ^P shows next
-function remember_topl() {
+export function remember_topl() {
     const cw = wins()[game.WIN_MESSAGE];
 
     if ((cw.flags & WIN_LOCKHISTORY) || !game.toplines)
@@ -822,6 +820,8 @@ function remember_topl() {
     cw.data[cw.maxrow] = game.toplines;
     /* the move each line was started on (null for a prompt's line) */
     (cw.moves ??= [])[cw.maxrow] = game.toplines_move ?? null;
+    if (game.program_state.in_checkpoint)
+        return;
     game.toplines = '';
     game.toplines_move = null;
     cw.maxcol = cw.maxrow = (cw.maxrow + 1) % cw.rows;
@@ -1051,9 +1051,6 @@ export async function more() {
 async function update_topl(bp) {
     const t = tty();
     const cw = wins()[game.WIN_MESSAGE];
-    /* pline.c vpline(): gp.prevmsg is the last line put to the message
-       window (every message line reaches update_topl() via vpline()) */
-    game.prevmsg = bp;
     const CO = t.cols;
     let skip = (cw.flags & (WIN_STOP | WIN_NOSTOP)) === WIN_STOP;
     let notdied = true;
@@ -1644,6 +1641,7 @@ export async function custompline(line, no_curs_on_u = false, override_msgtype =
     if (game.u?.ux)
         await flush_screen(no_curs_on_u ? 0 : 1); /* %% */
     await tty_putstr(game.WIN_MESSAGE, 32 /* ATR_NOHISTORY */, line);
+    game.prevmsg = line;
     /* this gets cleared after every pline message */
     if (game.iflags)
         game.iflags.last_msg = 0; /* PLNMSG_UNKNOWN */

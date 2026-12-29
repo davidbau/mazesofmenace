@@ -772,7 +772,9 @@ async function done(how) {
                 if (wizard && (((game.flags?.paranoia_bits) | 0) & PARANOID_BONES)) {
                     const { paranoid_query } = await import('./eat.js');
                     save_bones = await paranoid_query(true, 'Save bones?');
-                } else if (wizard) save_bones = (await d.y_n('Save bones?', 'yn', 'n', false)) === 'y'; /* paranoid_ynq(): FALSE */
+                } else {
+                    if (wizard) save_bones = (await d.y_n('Save bones?', 'yn', 'n', false)) === 'y';
+                }
                 if (save_bones) {
                     const { savebones } = await import('./bones.js');
                     await savebones(how, corpse || game._death_corpse || null);
@@ -812,11 +814,7 @@ async function topten_window(lines) {
 // topten.c wizard/discover branch: no record file update.
 async function quit_final_message() {
     const disp = game?.nhDisplay;
-    if (!disp?.putstr) {
-        game.program_state = game.program_state || {};
-        game.program_state.gameover = true;
-        return;
-    }
+    if (!disp?.putstr) return; // done() has already marked the game over.
     const NO_COLOR = 8; // terminal.js NO_COLOR
     const wizard = !!game.flags?.debug;
     disp.clearScreen();
@@ -882,7 +880,6 @@ export async function doquit() {
 
 // C ref: flag.h:110-115 — the six values flags.end_disclose[] can hold.
 const DISCLOSE_PROMPT_DEFAULT_YES = 'y';
-const DISCLOSE_PROMPT_DEFAULT_NO = 'n';
 const DISCLOSE_PROMPT_DEFAULT_SPECIAL = '?'; // v/g only: prompt, default 'a'
 const DISCLOSE_YES_WITHOUT_PROMPT = '+';
 const DISCLOSE_NO_WITHOUT_PROMPT = '-';
@@ -895,7 +892,7 @@ const disclosure_options = 'iavgco';
 // end_disclose[] setting to {prompt?, default answer}.  Any value outside the
 // six DISCLOSE_* constants falls through C's final `else` to prompt-with-'n'.
 function should_query_disclose_option(end_disclose, category) {
-    const disclose = end_disclose[category];
+    const disclose = end_disclose?.[disclosure_options.indexOf(category)];
     switch (disclose) {
     case DISCLOSE_YES_WITHOUT_PROMPT:     return { ask: false, defquery: 'y' };
     case DISCLOSE_SPECIAL_WITHOUT_PROMPT: return { ask: false, defquery: 'a' };
@@ -912,11 +909,7 @@ function should_query_disclose_option(end_disclose, category) {
 // DISCLOSE_PROMPT_DEFAULT_NO; options.js keeps that array, so read it rather
 // than re-parsing the last value alone.
 function parse_end_disclose() {
-    const end_disclose = {};
-    const cur = game.flags?.end_disclose;
-    for (let i = 0; i < disclosure_options.length; i++)
-        end_disclose[disclosure_options[i]] = cur?.[i] ?? DISCLOSE_PROMPT_DEFAULT_NO;
-    return end_disclose;
+    return game.flags?.end_disclose?.slice();
 }
 
 // C ref: end.c:620 disclose(how, taken) — the six end-of-game disclosure
@@ -985,7 +978,7 @@ async function disclose(how, taken = false) {
             // FALSE)` — one "Contents of the <box>:" window per carried
             // container, recursing into nested ones.
             await container_contents(inv, true, true, false);
-            for (const box of stashes) await container_contents([box], true, true, false);
+            if (stashes.length) await container_contents(stashes, true, true, false);
         }
         if (c === 'q') stopprint = true;
     }
@@ -1082,10 +1075,12 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         : (female && game.urole?.name?.f)
             ? game.urole.name.f
             : (game.urole?.name?.m || 'Adventurer');
-    const inv = Array.isArray(game.invent) ? game.invent
+    const carried = Array.isArray(game.invent) ? game.invent
         : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
-    const possessions = inv.concat(stashBoxes());
-    const umoney = money_toplevel(inv) + hidden_gold_inv(possessions);
+    // Stashes contribute their contents, while loose gold only counts in the pack.
+    const stashes = stashBoxes();
+    const inv = stashes.length ? carried.concat(stashes) : carried;
+    const umoney = money_toplevel(carried) + hidden_gold_inv(inv);
 
     const uz = u?.uz || { dnum: 0, dlevel: 1 };
     const dungeonName = Is_astralevel(uz) ? 'The Astral Plane'
@@ -1115,12 +1110,12 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         const { base_oc_cost } = await import('./mkobj.js');
         for (const val of gv.valuables)
             for (let i = 0; val.list && i < val.size; i++) val.list[i].count = 0;
-        get_valuables(possessions);
+        get_valuables(inv);
         for (const val of gv.valuables)
             for (let i = 0; val.list && i < val.size; i++)
                 if (val.list[i].count !== 0)
                     valuables_pts += val.list[i].count * base_oc_cost(val.list[i].typ);
-        await artifact_score(possessions, true, null);
+        await artifact_score(inv, true, null);
     }
     let urexp = (u?.urexp || 0) + tmp + valuables_pts;
     for (const pet of pets) if (pet.mtame) urexp += pet.mhp;
@@ -1174,7 +1169,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
             // C ref: end.c:1481-1519 — list artifacts, then the valuables
             // (gems first, then amulets), greatest count first.
             const endwin = { lines };
-            await artifact_score(possessions, false, endwin);
+            await artifact_score(inv, false, endwin);
             const { base_oc_cost, mksobj } = await import('./mkobj.js');
             const { xname, obfree, currency } = await import('./invent.js');
             const { discover_object } = await import('./o_init.js');
@@ -1335,8 +1330,6 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         // raw_print("")s: the screen the exit leaves, which takes no further
         // capture because the key that answered the prompt already took it.
         setFinalCursor(disp, row + 3);
-        game.program_state = game.program_state || {};
-        game.program_state.gameover = true;
         return;
     }
 
@@ -1724,12 +1717,12 @@ import { ismnum as ismnum_, TIMEOUT as TIMEOUT_ } from './const.js';
 import { rn2 as rn2_ } from './rng.js';
 import { the_unique_obj } from './objnam.js';
 import {
+    Is_container as is_container_otyp,
     objects as objects_, AMULET_CLASS as AMULET_CLASS_, GEM_CLASS as GEM_CLASS_,
     FIRST_REAL_GEM as FIRST_REAL_GEM_, LAST_REAL_GEM as LAST_REAL_GEM_,
     STATUE as STATUE_, BAG_OF_TRICKS as BAG_OF_TRICKS_, POT_WATER as POT_WATER_,
     AMULET_OF_YENDOR as AMULET_OF_YENDOR_, LARGE_BOX as LARGE_BOX_,
 } from './mkobj.js';
-import { Is_container as is_container_otyp } from './mkobj.js';
 
 // hack.h:484-495 death codes end.js did not already name.
 const CHOKING = 1, STARVING = 3, BURNING = 5;

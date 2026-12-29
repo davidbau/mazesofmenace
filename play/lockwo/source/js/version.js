@@ -12,7 +12,6 @@ export const TELEPORT_BUILD_DATE = '2026-04-18';
 // text from do_runtime_info() with blank lines and the indented prolog
 // skipped and a separator before each outdented header.  The text window's
 // putstr() breaks lines wider than the screen (pager.js tty_putstr_text).
-const extensionsVersionLine = (modules) => 'Extensions: ' + modules.map(m => `${m.name} ${m.version}`).join(', ');
 export async function doextversion() {
     const lines = [];
     let buf = getversionstring();
@@ -20,24 +19,24 @@ export async function doextversion() {
     const p = buf.length >= COLNO ? buf.lastIndexOf('(') : -1;
     if (p > 0 && buf[p - 1] === ' ' && buf[p + 1] !== 'x') {
         lines.push(buf.slice(0, p - 1));
-        lines.push(buf.slice(p - 1));
-    } else {
-        lines.push(buf);
+        buf = buf.slice(p - 1);
     }
+    lines.push(buf);
     const modules = game.extensions?.modules;
-    if (modules?.length) lines.push(extensionsVersionLine(modules));
+    if (modules?.length)
+        lines.push('Extensions: ' + modules.map(m => `${m.name} ${m.version}`).join(', '));
     const rtcontext = { value: 0 };
     let prolog = true; /* to skip indented program name */
     for (let rtbuf; (rtbuf = do_runtime_info(rtcontext)) != null; ) {
-        const nl = rtbuf.indexOf('\n');
-        buf = nl >= 0 ? rtbuf.slice(0, nl) : rtbuf;
-        if (buf && buf[0] !== ' ') {
+        buf = rtbuf.split('\n', 1)[0];
+        if (!buf) continue;
+        if (buf[0] !== ' ') {
             /* outdented header: insert the separator the skipped blank
                line would have been */
             lines.push('');
             prolog = false;
         }
-        if (prolog || !buf) continue;
+        if (prolog) continue;
         if (buf.includes(':')) buf = insert_rtoption(buf);
         if (buf) lines.push(buf);
     }
@@ -58,10 +57,10 @@ export async function doextversion() {
 // ═════════════════════════════════════════════════════════════════════════
 
 import {
+    do_runtime_info,
     nomakedefs, runtime_info_init, release_runtime_info, mdlib_version_string,
     VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL,
 } from './mdlib.js';
-import { do_runtime_info } from './mdlib.js';
 
 /* include/global.h BUFSZ */
 const BUFSZ = 256;

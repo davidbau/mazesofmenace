@@ -2,7 +2,7 @@ import ext from './ext.js';
 import { prepare_mon_detach } from './mon.js';
 import { o_on } from './invent.js';
 import { is_rottable as _is_rottable } from './mkobj.js';
-import { is_rustprone as _is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable } from './mklev.js';
+import { is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable } from './mklev.js';
 import { M1_ANIMAL, M1_MINDLESS } from './mhitm.js';
 import { nh_delay_output } from './animframes.js';
 import { noit_Monnam } from './do_name.js';
@@ -3641,7 +3641,7 @@ async function _set_wounded_legs(side, timex) {
 }
 function _wearing_iron_shoes(mtmp) {
     const armf = which_armor(mtmp, W_ARMF);
-    return !!armf && _is_rustprone(armf);
+    return !!armf && is_rustprone(armf);
 }
 function _body_part(_part) { return body_part_real(FOOT); }
 function _mbodypart(mon, _part) { return mbodypart_real(mon, FOOT); }
@@ -3852,7 +3852,7 @@ function _tr_passes_rocks(pm) {
  * for the HERO, whose W_ARMF slot is u.uarmf. */
 function _u_wearing_iron_shoes() {
     const armf = game.u?.uarmf;
-    return !!armf && _is_rustprone(armf);
+    return !!armf && is_rustprone(armf);
 }
 function _tr_Role_if(pm) {
     return ((game.urole && game.urole.mnum) | 0) === (pm | 0);
@@ -4559,7 +4559,7 @@ async function trapeffect_poly_trap_mon(mtmp, trap) {
 
     /* C trap.c:1098 wearing_iron_shoes: which_armor(W_ARMF) material == IRON */
     const armf_ps = which_armor(mtmp, W_ARMF);
-    if (armf_ps && _is_rustprone(armf_ps)) {
+    if (armf_ps && is_rustprone(armf_ps)) {
         /* C trap.c:2496-2515: remove and readd the shoes to forcibly unwear
          * them, poly_obj them (IRON_SHOES <-> KICKING_BOOTS), re-equip */
         let shoes = armf_ps;
@@ -5705,7 +5705,10 @@ export async function erode_obj(otmp, ostr, type, ef_flags) {
         if (uvictim && inventory_resistance_check(AD_FIRE)) return ER_NOTHING;
         vulnerable = _is_flammable(otmp); grease = false; cost = COST_BURN; break;
     case ERODE_RUST:
-        vulnerable = _is_rustprone(otmp); cost = COST_RUST; break;
+        {
+            const _is_rustprone = is_rustprone;
+            vulnerable = _is_rustprone(otmp); cost = COST_RUST; break;
+        }
     case ERODE_ROT:
         vulnerable = _is_rottable(otmp); grease = false; primary = false; cost = COST_ROT; break;
     case ERODE_CORRODE:
@@ -6046,7 +6049,7 @@ export async function immune_to_trap(mon, ttype) {
 
         for (let obj = is_you ? game.invent : mon.minvent; obj; obj = obj.nobj) {
             /* rust traps can currently hit only worn armor and weapons */
-            if (_is_rustprone(obj) && (obj.owornmask | 0)) {
+            if (is_rustprone(obj) && (obj.owornmask | 0)) {
                 /* obj == uquiver / obj == uswapwep: setworn() sets W_QUIVER /
                  * W_SWAPWEP on obj->owornmask in lockstep with uquiver/uswapwep
                  * (nethack-c/src/wield.c:273,282), so the owornmask bit is the

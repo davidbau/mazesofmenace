@@ -15,6 +15,7 @@ import { pline, pline_vision_flush, StatusRows, topl_more, update_topl, y_n, flu
 import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { menuHeadStyle } from './menuattr.js';
 import {
+    ia_buy, record_canned_repeat,
     obj_doname, floor_object_name, classOrder, sortloot, SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK, mergable,
     name_inventory_object, call_inventory_object, doorganize, docall, call_ok, GETOBJ_EXCLUDE,
     addinv, let_to_name, report_merge_discovery,
@@ -25,7 +26,6 @@ import {
     dotakeoff, doprring, doprtool, doprwep, doprgold, dopramulet,
     doprarm, near_capacity, worn_extrinsic,
 } from './invent.js';
-import { ia_buy } from './invent.js';
 import { pluslvl, losexp, rank_of } from './exper.js';
 import { MAXULEV, IS_WALL, SDOOR, BOLT_LIM, STRAT_WAITMASK, JUMPING,
          IS_FOUNTAIN, IS_SINK, IS_THRONE, IS_ALTAR, COLNO, ROWNO,
@@ -38,7 +38,6 @@ import { couldsee, Blind } from './vision.js';
 import { align_gname, halu_gname } from './role.js';
 import { map_invisible, doredraw, stairway_at } from './display.js';
 import { STATUE, objects, place_object, weight, COIN_CLASS, CORPSE, STRANGE_OBJECT, CHEST } from './mkobj.js';
-import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
 import { extensionDoorMessage, extensionEvent, extensionMonsterEvent,
          extensionObjectEvent, extensionPickLock } from './extensions.js';
 import { delobj, stackobj, doddrop, yname, ysimple_name,
@@ -66,11 +65,13 @@ import { ONAME_WISH, ONAME_KNOW_ARTI, IRONBARS, ICE, Is_airlevel,
 import { begin_burn } from './timeout.js';
 import { rn1 } from './rng.js';
 import { HORN_OF_PLENTY, TALLOW_CANDLE, WAX_CANDLE, POT_OIL, OIL_LAMP, MAGIC_LAMP,
+         Is_container as is_container_otyp, is_lockbox_otyp,
          CAN_OF_GREASE, FOOD_RATION, CRAM_RATION, LEMBAS_WAFER, VENOM_CLASS,
          POTION_CLASS } from './mkobj.js';
 import { query_objlist, INVORDER_SORT, INCLUDE_VENOM, USE_INVLET, SIGNAL_NOMENU } from './pickup.js';
 import { getobj, GETOBJ_PROMPT, consume_obj_charge, ansimpleoname, askchain, ggetobj, currency } from './invent.js';
 import { container_at, able_to_loot, tipcontainer, tip_ok, menu_style,
+         pickup_state,
          u_handsy, add_valid_menu_class, allow_category,
          explain_container_prompt, out_container, in_container, query_classes,
          ck_bag, is_worn_by_type, menu_class_present,
@@ -84,8 +85,9 @@ import { dosit } from './sit.js';
 import { do_mgivenname, bogusmon, roguename, rndmonnam } from './do_name.js';
 import { rn2_on_display_rng } from './disprng.js';
 import { glyph_at, Hallucination_u, obj_to_glyph, textwin_line, utf8_symhandling } from './display.js';
-import { flash_obj_glyph, menu_glyph_sym, engraving_to_glyph } from './display.js';
+import { flash_obj_glyph, menu_glyph_sym, engraving_to_glyph, pline as print } from './display.js';
 import { lock_action } from './lock.js';
+import { lock_door_refusal } from './lock.js';
 import { object_from_map, pg_glyph_at } from './pager.js';
 import { dodip, dodrink } from './potion.js';
 import { dogenocided, do_gamelog, doconduct, dovanquished, doborn } from './insight.js';
@@ -113,9 +115,9 @@ import { wiz_debug_cmd_bury } from './dig.js';
 import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
-import { doextlist, dosuspend_core, dosh_core, cmd_before, do_repeat } from './cmd.js';
+import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
+import { cmd_before, do_repeat, offer_unlock_tool } from './cmd.js';
 import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked } from './pickup.js';
-import { pickup_state } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
 import { request_history, undo_enabled } from './undo.js';
@@ -2422,11 +2424,11 @@ async function use_container(box, more_containers) {
     // the contents, which is what makes doname() start saying "containing N".
     // C: `if (gc.current_container) cknown = 1` — a magic bag that exploded in in_container() is gone (on the shop
     // bill as a used-up item, or deleted), so it is not marked as having known contents.
-    const intact = box.where !== OBJ_FREE && box.where !== OBJ_ONBILL && box.where !== OBJ_DELETED;
-    if (used && intact) box.cknown = 1;
+    if (used && box.where !== OBJ_FREE && box.where !== OBJ_ONBILL && box.where !== OBJ_DELETED) box.cknown = 1;
     delete game._modal_screen;
     (await import('./shk.js')).sellobj_state(SELL_NORMAL); // in case in_container() set it
-    if (objects[box.otyp]?.mod_box && intact && (used || inspected))
+    if (objects[box.otyp]?.mod_box && (used || inspected)
+        && box.where !== OBJ_FREE && box.where !== OBJ_ONBILL && box.where !== OBJ_DELETED)
         await extensionObjectEvent(box, 'loot');
     return used ? 1 : 0;
 }
@@ -2444,11 +2446,6 @@ function nextMenuCh(ch) {
     if (ch === 'Z') return 'a';
     return String.fromCharCode(ch.charCodeAt(0) + 1);
 }
-
-// A PICK_ANY menu item line: "<accel> <sel> <text>", where the selection
-// indicator is '-' (off), '+' (on), or '#' (counted).
-// C ref: wintty.c tty_add_menu "%c - " + set_item_state.
-
 
 // Shared PICK_ANY selection loop for the loot menus: render selection state,
 // read one key, apply a menu command (invert/select/deselect all) or toggle
@@ -2852,9 +2849,7 @@ async function pick_lock_box(pick, box) {
     } else if (autounlock & 2) { // AUTOUNLOCK_APPLY_KEY
         if (c !== undefined) game._yn_need_more = false; // the answered 'n' is not a pending message
         c = 'q';
-        if (pick)
-            c = await y_n(safe_qbuf('Unlock it with ', '?', pick, yname, ysimple_name, 'that'),
-                          'ynq\x1b', 'q');
+        if (pick) c = await offer_unlock_tool(pick);
         if (c !== 'y')
             return 0; // PICKLOCK_DID_NOTHING (c == 'q'/'n'/ESC)
     } else {
@@ -3157,7 +3152,11 @@ export async function picklock() {
     const u = game.u;
     const xl = game.xlock;
     const doorText = (action, message) => xl?.door
-        ? extensionDoorMessage(u.ux+(u.dx|0),u.uy+(u.dy|0),action,'lock',message) : message;
+        ? extensionDoorMessage(u.ux + (u.dx | 0), u.uy + (u.dy | 0), action, 'lock', message)
+        : message;
+    let action;
+    const doorLine = async (action, message) => print(await doorText(action, message));
+    const pline = (message) => action ? doorLine(action, message) : print(message);
     if (!xl || (!xl.box && !xl.door)) {
         game._picklock_box = null;
         game.xlock = null;
@@ -3181,15 +3180,9 @@ export async function picklock() {
         if (game.level?.at(u.ux + dx, u.uy + dy) !== door) {
             return stop();
         }
-        switch (door.doormask) {
-        case D_NODOOR:
-            await pline(await doorText('is_doorway','This doorway has no door.'));
-            return stop();
-        case D_ISOPEN:
-            await pline(await doorText('is_open','You cannot lock an open door.'));
-            return stop();
-        case D_BROKEN:
-            await pline(await doorText('is_broken','This door is broken.'));
+        const refusal = lock_door_refusal(door.doormask, doorLine);
+        if (refusal) {
+            await refusal;
             return stop();
         }
     }
@@ -3230,16 +3223,19 @@ export async function picklock() {
                 what = (xl.box.otyp === CHEST) ? 'chest' : 'box';
                 alreadyunlocked = !xl.box.olocked;
             }
-            await pline(await doorText('disarmed',`You succeed in disarming the trap.  The ${what} is still ${alreadyunlocked ? 'un' : ''}locked.`));
+            action = 'disarmed';
+            await pline(`You succeed in disarming the trap.  The ${what} is still ${alreadyunlocked ? 'un' : ''}locked.`);
             exercise(A_WIS, true);
         } else {
-            await pline(await doorText('stopped',`You stop ${lock_action(xl)}.`));
+            action = 'stopped';
+            await pline(`You stop ${lock_action(xl)}.`);
             exercise(A_WIS, false);
         }
         return stop();
     }
 
-    await pline(await doorText('picked',`You succeed in ${lock_action(xl)}.`));
+    action = 'picked';
+    await pline(`You succeed in ${lock_action(xl)}.`);
     if (xl.door) {
         const door = xl.door;
         const x = u.ux + (u.dx | 0), y = u.uy + (u.dy | 0);
@@ -3383,7 +3379,8 @@ async function doforce() {
         // ref: lock.c doforce(): chance = objects[uwep->otyp].oc_wldam * 2.
         // The forcelock() occupation then runs each turn from the move loop
         // (do_occupation), which checks rn2(100) >= chance.
-        game.xlock = { box, door: null, chance: oc_wldam(uwep.otyp) * 2, picktyp, usedtime: 0, magic_key: false };
+        game.xlock = { box, chance: oc_wldam(uwep.otyp) * 2, picktyp, usedtime: 0, magic_key: false };
+        game.xlock.door = null;
         chosen = box;
         break;
     }
@@ -4031,10 +4028,16 @@ async function open_extcmd() {
     return await doopen_indir(0, 0);
 }
 
-// C ref: shk.c dopay() — mirrors js/cmd.js's 'p' key translation exactly
-// (invent.js's own ECMD_TIME is 3, not 1).
 async function pay_extcmd() {
     return ecmd_time(await dopay());
+}
+
+// C ref: cmd.c:3810 rhack() runs reset_cmd_vars(TRUE) (clearing CQ_REPEAT) for
+// any ECMD_CANCEL/ECMD_FAIL result, as js/cmd.js's ecmd_note() does for the
+// command keys; doextcmd()'s convention is 1 for time used.
+function ecmd_time(res) {
+    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
+    return (res & ECMD_TIME) ? 1 : 0;
 }
 
 // C ref: do_wear.c doputon() — mirrors js/cmd.js's 'P' key translation
@@ -4044,8 +4047,6 @@ async function puton_extcmd() {
     return ((await doputon()) & ECMD_TIME) ? 1 : 0;
 }
 
-// C ref: wield.c doquiver_core('ready') via dowieldquiver() — mirrors
-// js/cmd.js's 'Q' key translation (invent.js's own ECMD_TIME is 3).
 async function quiver_extcmd() {
     return ecmd_time(await dowieldquiver());
 }
@@ -4130,13 +4131,6 @@ async function doprinuse_extcmd() {
     const { getdir } = await import('./cmd.js');
     return ((await doprinuse(getdir)) & ECMD_TIME) ? 1 : 0;
 }
-// C ref: cmd.c:3810 rhack() runs reset_cmd_vars(TRUE) (clearing CQ_REPEAT) for
-// any ECMD_CANCEL/ECMD_FAIL result, as js/cmd.js's ecmd_note() does for the
-// command keys; doextcmd()'s convention is 1 for time used.
-function ecmd_time(res) {
-    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
-    return (res & ECMD_TIME) ? 1 : 0;
-}
 function itemaction_time(fn) { return async () => (((await fn()) & ECMD_TIME) ? 1 : 0); }
 
 // C ref: pager.c doidtrap().  pager.js has its own static import FROM cmd.js,
@@ -4147,14 +4141,10 @@ async function doidtrap_extcmd() {
     return await doidtrap();
 }
 
-// C ref: wield.c doswapweapon() — mirrors js/cmd.js's 'x' key translation
-// (invent.js's own ECMD_TIME is 3).
 async function doswapweapon_extcmd() {
     return ecmd_time(await doswapweapon());
 }
 
-// C ref: do_wear.c dotakeoff() — mirrors js/cmd.js's 'T' key translation
-// (invent.js's own ECMD_TIME is 3; its ECMD_CANCEL is literally 1).
 async function dotakeoff_extcmd() {
     return ecmd_time(await dotakeoff());
 }
@@ -4185,14 +4175,7 @@ async function run_canned_menu_choice(res) {
     game._ext_tlist = head.ec_entry.ef_txt;
     // C ref: cmd.c:3731-3735. The queued command is its own rhack(), which
     // clears CQ_REPEAT (dropping the menu's direction key) and records itself.
-    const { cmdq_clear } = await import('./invent.js');
-    const { cmdq_add_ec } = await import('./cmd.js');
-    const { CQ_REPEAT } = await import('./const.js');
-    if (!game.in_doagain) {
-        cmdq_clear(CQ_REPEAT);
-        cmdq_add_ec(CQ_REPEAT, head.ec_entry.ef_funct);
-        game._itemaction_repeat = true;
-    }
+    await record_canned_repeat(head.ec_entry.ef_funct);
     return await fn();
 }
 
@@ -4224,8 +4207,6 @@ async function dotravel_extcmd() {
     return ((res & ECMD_TIME) && game.context?.move) ? 1 : 0;
 }
 
-// C ref: do_wear.c dowear() — mirrors js/cmd.js's 'W' key translation
-// exactly (invent.js's own ECMD_TIME is 3).
 async function dowear_extcmd() {
     return ecmd_time(await dowear());
 }
@@ -4238,8 +4219,6 @@ async function dowhatdoes_extcmd() {
     return await dowhatdoes();
 }
 
-// C ref: wield.c dowield() — mirrors js/cmd.js's 'w' key translation exactly
-// (invent.js's own ECMD_TIME is 3).
 async function dowield_extcmd() {
     return ecmd_time(await dowield());
 }
@@ -4410,7 +4389,8 @@ async function doddrop_extcmd() {
     const rD = await doddrop();
     // C ref: cmd.c rhack():3810-3813 reset_cmd_vars(TRUE) zeroes gm.multi.
     // It also clears CQ_REPEAT, even when the count's TIME bit is set.
-    if ((rD & 6) !== 0) { game.multi = 0; game.context._cmdq_reset = true; }
+    if ((rD & 6) !== 0) game.multi = 0;
+    if ((rD & 6) !== 0) game.context._cmdq_reset = true;
     return (rD & ECMD_TIME) !== 0 ? 1 : 0;
 }
 
@@ -4960,7 +4940,8 @@ async function choose_tip_container_menu() {
     for (const otmp of objects_at(game.u.ux, game.u.uy)) {
         if (!is_container_otyp(otmp.otyp)) continue;
         const sym = menu_glyph_sym(flash_obj_glyph(otmp));
-        entries.push({ sel: menu_ch, text: obj_doname(otmp), value: otmp, sym });
+        entries.push({ sel: menu_ch, text: obj_doname(otmp), value: otmp });
+        entries.at(-1).sym = sym;
         menu_ch = nextMenuCh(menu_ch);
     }
     if (inventoryArray().length) {
@@ -4989,8 +4970,8 @@ async function choose_tip_container_menu() {
 // be locked is listed but can't be picked.  With none to pick, the contents go
 // to the floor and no menu is shown.
 async function tipcontainer_gettarget(box, only_count_targets = false) {
-    const targets = [];
-    let n_conts = 0, hands_available = true;
+    const targets = only_count_targets ? null : [];
+    let count = 0, hands_available;
     for (const otmp of inventoryArray()) {
         if (otmp === box) continue;
         if (!is_container_otyp(otmp.otyp)
@@ -4998,12 +4979,12 @@ async function tipcontainer_gettarget(box, only_count_targets = false) {
             || (otmp.otyp === BAG_OF_TRICKS_OTYP && otmp.dknown
                 && objects[otmp.otyp]?.oc_name_known))
             continue;
-        if (!n_conts++) hands_available = await u_handsy();
+        hands_available ??= await u_handsy();
         const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
-        targets.push({ otmp, exclude_it });
+        if (!exclude_it) count++;
+        targets?.push({ otmp, exclude_it });
     }
-    const count = targets.filter((t) => !t.exclude_it).length;
-    if (only_count_targets) return { count };
+    if (only_count_targets) return count;
     if (!count) return { target: null, cancelled: false };
 
     const floor = {};
@@ -5133,7 +5114,7 @@ export async function dotip() {
             } else {
                 for (const cobj of objects_at(u.ux, u.uy)) {
                     if (!is_container_otyp(cobj.otyp)) continue;
-                    const { count } = await tipcontainer_gettarget(cobj, true);
+                    const count = await tipcontainer_gettarget(cobj, true);
                     const prompt = count ? ' here, tip it?'
                         : ` here, tip it onto the ${surface(cobj.ox, cobj.oy)}?`;
                     const c = await yn_function(

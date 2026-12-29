@@ -21,6 +21,7 @@ import { maketrap, Can_fall_thru } from './trap.js';
 import { make_grave, del_engr_at } from './engrave.js';
 import { recalc_block_point } from './vision.js';
 import {
+    clear_flags,
     NO_TRAP, TRAPNUM, ROCKTRAP, MAGIC_PORTAL, HOLE, TRAPDOOR,
     FOUNTAIN, THRONE, SINK, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, ICE, ALTAR,
     GRAVE, TREE, IRONBARS, CLOUD, DOOR, SDOOR, CORR, SCORR, ROOM, VWALL, HWALL,
@@ -40,7 +41,6 @@ import {
     DB_UNDER, DB_FLOOR, DB_MOAT, DB_LAVA, DB_ICE,
     is_pool, is_lava, is_ice
 } from './const.js';
-import { clear_flags } from './const.js';
 import { isok, an, An, upstart } from './hacklib.js';
 import { fix_wall_spines } from './mklev.js';
 

@@ -20,11 +20,11 @@ import { HBlinded_hero, See_invisible_hero, Reflecting_hero, Deaf_hero, Passes_w
 import { Blind_telepat, Levitation_hero, Flying_hero, Half_spell_damage_hero, Wounded_legs_hero, Unchanging_hero } from './youprop.js';
 import { align_gname, align_str, roles, aligns } from './role.js';
 import { A_CG_CONVERT, A_CG_HELM_ON, A_CG_HELM_OFF, SICK_ALL, EXT_ENCUMBER, HVY_ENCUMBER, is_pool_or_lava } from './const.js';
-import { clear_flags, Sokoban, PLNMSG_OBJ_GLOWS } from './const.js';
 import { make_confused, make_sick, make_stoned, make_slimed } from './potion.js';
 import { summon_furies } from './makemon.js';
 import { retouch_equipment, confers_luck } from './artifact.js';
 import { A_WIS, A_STR, A_CON, A_MAX, A_NONE, A_CHAOTIC, A_NEUTRAL, A_LAWFUL, A_CURRENT,
+    clear_flags, Sokoban, PLNMSG_OBJ_GLOWS,
     A_ORIGINAL, AM_SHRINE, AM_SANCTUM, AM_CHAOTIC, AM_MASK, Amask2align,
     Align2amask, ALTAR, ROOM, TT_LAVA, LUCKMAX, MM_NOMSG,
     IS_OBSTRUCTED, SDOOR, SCORR, INTRINSIC, TIMEOUT, ACH_TUNE, HALF_SPDAM } from './const.js';

@@ -17,24 +17,19 @@
 // (glyph_at()): hero, seen monster, seen object, seen trap, or the
 // background (back_to_glyph()).
 
-import { rn2 } from './rng.js';
-import { is_drawbridge_wall } from './dbridge.js';
-import { is_hole, ROCKTRAP, HOLE, PIT, ECMD_CANCEL, IS_DOOR, D_NODOOR } from './const.js';
-import { getdir } from './cmd.js';
-import { cmdq_pop } from './cmdq.js';
 import { SYM_OFF_X } from './symbols.js';
 import { db_under_typ, glyph_is_warning,
          glyph_is_invisible } from './display.js';
 import { def_r_oc_syms } from './display.js';
 import { game } from './gstate.js';
 import { obj_stop_timers } from './timeout.js';
-import {
-    tty_create_nhwindow, tty_start_menu, tty_add_menu, tty_end_menu,
-    tty_select_menu, tty_destroy_nhwindow, add_menu_str, tty_yn_function,
+import { tty_create_nhwindow, tty_start_menu, tty_add_menu, tty_end_menu,
     tty_display_lines,
-} from './wintty.js';
+         tty_select_menu, tty_destroy_nhwindow, add_menu_str,
+         tty_yn_function } from './wintty.js';
 import { tty_putstr, tty_display_nhwindow } from './wintty.js';
 import { NHW_TEXT, MENU_SELECT_ALL, MENU_SELECT_PAGE, MENU_INVERT_ALL,
+    is_hole, ROCKTRAP, HOLE, PIT, ECMD_CANCEL, IS_DOOR, D_NODOOR,
          MENU_INVERT_PAGE, MENU_UNSELECT_ALL, MENU_UNSELECT_PAGE,
          MENU_NEXT_PAGE, MENU_PREVIOUS_PAGE, MENU_FIRST_PAGE, MENU_LAST_PAGE,
          MENU_SEARCH } from './const.js';
@@ -43,7 +38,7 @@ import { NHW_MENU, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, PICK_ONE,
          ECMD_OK } from './const.js';
 import { NO_COLOR, ATR_NONE } from './terminal.js';
 import { extcmdlist } from './func_tab.js';
-import { cmd_from_func, doextlist, key2extcmddesc, key2txt, dokeylist } from './cmd.js';
+import { cmd_from_func, key2extcmddesc, key2txt, dokeylist } from './cmd.js';
 import { visctrl, upstart, tabexpand } from './hacklib.js';
 import {
     canspotmon, vobj_at, pline, back_to_glyph, known_branch_stairs,
@@ -58,7 +53,8 @@ import { pmname } from './do_name.js';
 import { distant_name, doname } from './objnam.js';
 import { u_at, M_AP_OBJECT, MCORPSENM } from './const.js';
 import { objects, OBJ_NAME, CHEST, LARGE_BOX, STRANGE_OBJECT, COIN_CLASS,
-         SLIME_MOLD, LEASH, CORPSE, STATUE, Is_box } from './objects.js';
+    Is_box, ORANGE, PEAR, BANANA,
+         SLIME_MOLD, LEASH, CORPSE, STATUE } from './objects.js';
 import { mksobj, mkobj } from './mkobj.js';
 import { sobj_at } from './makemon.js';
 import { observe_object } from './o_init.js';
@@ -82,8 +78,7 @@ import { worm_known } from './worm.js';
 import { distant_monnam, rndmonnam, mon_nam, coyotename } from './do_name.js';
 import { doname_with_price, doname_vague_quan, an, xname, singular,
          makesingular, fruit_from_name } from './objnam.js';
-import { obj_descr, SLIME_MOLD as SLIME_MOLD_PG, BOULDER, APPLE, ORANGE, PEAR,
-         BANANA, EUCALYPTUS_LEAF, ROCK_CLASS, VENOM_CLASS,
+import { obj_descr, SLIME_MOLD as SLIME_MOLD_PG, BOULDER, APPLE,          EUCALYPTUS_LEAF, ROCK_CLASS, VENOM_CLASS,
          MAXOCLASSES } from './objects.js';
 import { def_oc_syms, def_oc_explain, def_monsyms } from './drawing.js';
 import { mons, PM_COYOTE, PM_WIZARD, PM_GNOME, PM_HUMAN, PM_ELF, MAXMCLASSES,
@@ -131,6 +126,10 @@ import { M1_CONCEAL as M1_CONCEAL_PG, M1_HIDE as M1_HIDE_PG,
          S_EEL as S_EEL_PG } from './monsters.js';
 import { S_poisoncloud as S_poisoncloud_pg } from './region.js';
 import { option_help as option_help_pg } from './options.js';
+import { rn2 } from './rng.js';
+import { is_drawbridge_wall } from './dbridge.js';
+import { getdir, doextlist } from './cmd.js';
+import { cmdq_pop } from './cmdq.js';
 import { ext_description, ext_water_name } from './ext_events.js';
 
 /* C ref: defsym.h PCHAR()/PCHAR2() -- defsyms[] .sym and .explanation as
@@ -2472,7 +2471,7 @@ async function look_engrs(nearby) {
     const win = tty_create_nhwindow(NHW_TEXT);
     for (let y = lo_y; y <= hi_y; y++) {
         for (let x = lo_x; x <= hi_x; x++) {
-            let lookbuf, obscbuf = '';
+            let lookbuf, obscured_by = '';
             if (!game.level.at(x, y).seenv)
                 continue;
             /* this won't find remembered engravings which aren't there
@@ -2505,7 +2504,7 @@ async function look_engrs(nearby) {
                 /* engraving or grave covered by object(s); kept separate
                    from lookbuf so that truncating the engraving text can't
                    cut the encoded glyph in half */
-                obscbuf = `, obscured by ${encglyph(glyph)}`;
+                obscured_by = `, obscured by ${encglyph(glyph)}`;
                 glyph = is_headstone ? cmap_to_glyph(S_grave)
                                      : engraving_to_glyph_pg(e);
                 ++count;
@@ -2526,8 +2525,8 @@ async function look_engrs(nearby) {
                 outbuf = coord_prefix(cmode, coord_desc(x, y, cmode));
                 outbuf += `${encglyph(glyph)} `;
                 /* guard against potential overflow */
-                lookbuf = lookbuf.slice(0, BUFSZ - 1 - outbuf.length - obscbuf.length);
-                outbuf += lookbuf + obscbuf;
+                lookbuf = lookbuf.slice(0, BUFSZ - 1 - outbuf.length - obscured_by.length);
+                outbuf += lookbuf + obscured_by;
                 await putmixed(win, 0, outbuf);
             }
         }

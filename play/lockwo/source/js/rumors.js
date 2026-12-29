@@ -62,8 +62,9 @@ export function oracle_offsets() {
     let { next } = dlb_fgets(ORACLES_DATA, 0, BUFSZ);       /* comment */
     let line;
     ({ line, next } = dlb_fgets(ORACLES_DATA, next, BUFSZ));
+    const cnt = parseInt(line, 10);
     const loc = [];
-    for (let i = 0, cnt = parseInt(line, 10); i < cnt; i++) {
+    for (let i = 0; i < cnt; i++) {
         ({ line, next } = dlb_fgets(ORACLES_DATA, next, BUFSZ));
         loc.push(parseInt(line.trim(), 16));
     }
@@ -75,8 +76,7 @@ export function oracle_offsets() {
 // C saves oracle_cnt and oracle_loc in savegamestate(). Keep the table on
 // game so it survives a real process boundary and resets for a new game.
 function init_oracles() {
-    if (game.oracles)
-        return game.oracles;
+    if (game.oracles) return game.oracles;
     const loc = oracle_offsets();
     return (game.oracles = { cnt: loc.length, loc });
 }

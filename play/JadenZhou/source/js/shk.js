@@ -4,42 +4,41 @@
 //
 // Paths no session reaches yet throw a 'not ported yet' error.
 
-import * as O from './objects.js';
-import { migrate_to_level } from './dog.js';
-import { upstart } from './hacklib.js';
 import { helpless } from './monmove.js';
 import { online2, plur, distu, mdistu, onlineu, strncmpi } from './hacklib.js';
 import { game } from './gstate.js';
 import { obj_stop_timers } from './timeout.js';
-import { arti_cost, sting_done } from './artifact.js';
-import { rn2, rn2_on_display_rng } from './rng.js';
+import { arti_cost } from './artifact.js';
+import { rn2 } from './rng.js';
 import {
     SHOPBASE, NO_ROOM, ROOMOFFSET, IS_ROOM, PL_NSIZ, EYE, HAND, BOLT_LIM,
     REPAIR_DELAY, INVIS, DISPLACED, CONFLICT, DEAF, FAST, PASSES_WALLS,
     BLINDED, TELEPAT, DETECT_MONSTERS, M_AP_NOTHING, M_AP_MONSTER, u_at,
-    GETOBJ_SUGGEST, GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, MIGR_APPROX_XY, A_WIS, ARM } from './const.js';
+} from './const.js';
 import { ANY_SHOP } from './const.js';
 import { IS_DOOR, SVALL, ROWNO, COLNO, RLOC_NOMSG, RLOC_MSG, NECK } from './const.js';
 import { ROLL_FROM } from './rng.js';
 import { mnexto } from './teleport.js';
 import { mnearto } from './mon.js';
 import { yelp, growl } from './sounds.js';
-import { tty_yn_function, tty_putstr, tty_display_nhwindow } from './wintty.js';
+import { tty_yn_function } from './wintty.js';
 import { body_part, record_achievement } from './insight.js';
 import { poly_gender } from './polyself.js';
 import { is_demon, type_is_pname, resist_conflict,
-         nolimbs, haseyes } from './mondata.js';
+    haseyes,
+         nolimbs } from './mondata.js';
 import { search_special } from './sounds.js';
 import { mons, PM_GRID_BUG, PM_ROGUE, MS_ANIMAL, M1_HUMANOID, S_DOG,
          S_FELINE, S_RODENT, S_YETI } from './monsters.js';
-import { PICK_AXE, DWARVISH_MATTOCK, is_pick } from './objects.js';
+import { PICK_AXE, DWARVISH_MATTOCK } from './objects.js';
 import { pline, You, Your, pline_The, canseemon, canspotmon, sensemon,
+    map_invisible, nh_delay_output, menu_glyphinfo, obj_to_glyph,
          verbalize, You_hear } from './display.js';
 import { dist2, s_suffix } from './hacklib.js';
-import { in_rooms, check_special_room, in_town } from './hack.js';
-import { on_level, assign_level, ledger_no } from './dungeon.js';
+import { in_rooms, check_special_room } from './hack.js';
+import { on_level, assign_level } from './dungeon.js';
 import { m_at, sobj_at } from './makemon.js';
-import { carrying, xprname } from './invent.js';
+import { carrying } from './invent.js';
 import { mattacku } from './mhitu.js';
 import { dochug, m_canseeu } from './monmove.js';
 import { move_special } from './priest.js';
@@ -48,7 +47,7 @@ import { Hello, genders } from './role.js';
 import { Shknam, shkname, shtypes } from './shknam.js';
 import { y_monnam, pronoun_gender, PRONOUN_NO_IT,
          PRONOUN_HALLU } from './do_name.js';
-import { adjalign, ACURR, exercise } from './attrib.js';
+import { adjalign, ACURR } from './attrib.js';
 import { ACH_SHOP } from './const.js';
 import { discover_object, makeknown } from './o_init.js';
 import { t_at } from './trap.js';
@@ -67,11 +66,11 @@ import { mongone } from './mon.js';
 import { angry_guards } from './mon.js';
 import { ismnum } from './const.js';
 import { M2_PNAME } from './monsters.js';
-import { the_unique_pm, doname, obj_typename } from './objnam.js';
+import { the_unique_pm } from './objnam.js';
 import { S_KOP, PM_WATCHMAN, PM_WATCH_CAPTAIN, PM_TOURIST, PM_ELF,
          G_UNIQ } from './monsters.js';
 import {
-    objects, AMULET_CLASS, RING_CLASS, COIN_CLASS, GEM_CLASS, FOOD_CLASS, WAND_CLASS, POTION_CLASS,
+    objects, COIN_CLASS, GEM_CLASS, FOOD_CLASS, WAND_CLASS, POTION_CLASS,
     ARMOR_CLASS, WEAPON_CLASS, TOOL_CLASS, GLASS, GEMSTONE, DUNCE_CAP,
     FIRST_GLASS_GEM, FIRST_REAL_GEM, DIAMOND, OPAL, SAPPHIRE, AQUAMARINE,
     RUBY, JASPER, AMBER, TOPAZ, JACINTH, AGATE, CITRINE, CHRYSOBERYL,
@@ -79,14 +78,15 @@ import {
     EGG, CORPSE, POT_WATER, LARGE_BOX,
 } from './objects.js';
 import { splitobj, obj_extract_self, add_to_minv, weight,
-         Is_candle, next_ident, bill_dummy_object } from './mkobj.js';
+    next_ident, bill_dummy_object,
+         Is_candle } from './mkobj.js';
 import { freeinv, addinv, merge_choice, count_unpaid } from './invent.js';
 import { inv_cnt } from './hack.js';
 import { dropy } from './do.js';
 import { hidden_gold, currency, mbodypart } from './insight.js';
 import { getpos } from './getpos.js';
 import { cansee } from './vision.js';
-import { There, You_cant, map_invisible, nh_delay_output } from './display.js';
+import { There, You_cant } from './display.js';
 import { newsym } from './display.js';
 import { Monnam, x_monnam, ARTICLE_THE } from './do_name.js';
 import { money_cnt } from './u_init.js';
@@ -95,20 +95,22 @@ import { The, xname } from './objnam.js';
 import { is_vampire, is_elf, is_human } from './mondata.js';
 import { intrinsic_possible } from './eat.js';
 import { tty_create_nhwindow, tty_start_menu, tty_add_menu, tty_end_menu,
+    tty_putstr, tty_display_nhwindow,
          tty_select_menu, tty_destroy_nhwindow } from './wintty.js';
 import { add_menu_heading } from './invent.js';
 import { PICK_ANY, MENU_FULL, MENU_TRADITIONAL, NHW_MENU,
+    GETOBJ_SUGGEST, GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, MIGR_APPROX_XY, A_WIS, ARM,
          MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE } from './const.js';
 import { ATR_NONE, NO_COLOR } from './terminal.js';
 import { M1_NOLIMBS } from './monsters.js';
 import { observe_object } from './o_init.js';
-import { bot, menu_glyphinfo, obj_to_glyph } from './display.js';
+import { bot } from './display.js';
 import { highc } from './hacklib.js';
 import { SCROLL_CLASS, SPBOOK_CLASS, MIRROR } from './objects.js';
 import { saleable } from './shknam.js';
 import { paydoname } from './objnam.js';
 import { simpleonames, thesimpleoname } from './iactions.js';
-import { safe_qbuf, Doname2 } from './pickup.js';
+import { safe_qbuf } from './pickup.js';
 import { count_contents } from './invent.js';
 import { doname as doname_sk } from './objnam.js';
 import { SELL_NORMAL, SELL_DONTSELL, CANDLESHOP } from './const.js';
@@ -122,18 +124,19 @@ import { noit_mhis, noit_mhe, noit_mhim } from './mhitu.js';
 import { D_BROKEN as D_BROKEN_SK, D_CLOSED as D_CLOSED_SK,
          IS_WALL as IS_WALL_SK, ZAP_POS } from './const.js';
 import { BOULDER as BOULDER_SK, ROCK as ROCK_SK, LAND_MINE as LAND_MINE_SK,
+    is_pick, AMULET_CLASS, RING_CLASS,
          BEARTRAP as BEARTRAP_SK } from './objects.js';
 import { LANDMINE as LANDMINE_SK, BEAR_TRAP as BEAR_TRAP_SK, HOLE as HOLE_SK,
          PIT as PIT_SK, SPIKED_PIT as SPIKED_PIT_SK } from './const.js';
 import { unplacebc, placebc } from './ball.js';
-import { obfree, getobj } from './invent.js';
+import { obfree } from './invent.js';
 import { place_object, mksobj, level_objects_at } from './mkobj.js';
 import { closed_door } from './makemon.js';
 import { picking_at } from './lock.js';
 import { block_point } from './vision.js';
 import { del_engr_at } from './engrave.js';
 import { deltrap, trapname } from './trap.js';
-import { mpickobj, findgold, mdrop_special_objs } from './steal.js';
+import { mpickobj, findgold } from './steal.js';
 import { ansimpleoname } from './iactions.js';
 import { Norep as Norep_sk, You_feel as You_feel_sk } from './display.js';
 import { stop_occupation as stop_occupation_sk } from './allmain.js';
@@ -160,6 +163,18 @@ import { depth } from './dungeon.js';
 import { livelog_printf } from './display.js';
 import { sgn } from './hacklib.js';
 import { choose_stairs } from './wizard.js';
+import * as O from './objects.js';
+import { migrate_to_level } from './dog.js';
+import { upstart } from './hacklib.js';
+import { sting_done } from './artifact.js';
+import { rn2_on_display_rng } from './rng.js';
+import { in_town } from './hack.js';
+import { ledger_no } from './dungeon.js';
+import { xprname, getobj } from './invent.js';
+import { exercise } from './attrib.js';
+import { doname } from './objnam.js';
+import { Doname2 } from './pickup.js';
+import { mdrop_special_objs } from './steal.js';
 
 // ── small helpers (C ref: youprop.h / monst.h / shk.c macros) ──
 
@@ -823,7 +838,7 @@ export function add_damage(x, y, cost) {
         place: { x, y },
         cost,
         typ: lev.at(x, y).typ,
-        flags: lev.at(x, y).flags | lev.at(x, y).wall_info, /* one field in C */
+        flags: lev.at(x, y).flags,
         next: lev.damagelist || null,
     };
     lev.damagelist = tmp_dam;
@@ -1152,7 +1167,7 @@ async function repair_damage(
     if (IS_DOOR(tmp_dam.typ))
         lev.at(x, y).doormask = D_CLOSED_SK; /* arbitrary */
     else /* not a door; set rm.wall_info or whatever old flags are relevant */
-        lev.at(x, y).flags = lev.at(x, y).wall_info = tmp_dam.flags;
+        lev.at(x, y).flags = tmp_dam.flags;
 
     if (litter_getpos(litter, x, y, shkp))
         await litter_scatter(litter, x, y, shkp);
@@ -1988,27 +2003,7 @@ async function special_stock(obj, shkp, quietly) {
     /* for unique situations */
     if (shkp.mextra.eshk.shoptype === CANDLESHOP
         && obj.otyp === CANDELABRUM_OF_INVOCATION) {
-        if (!quietly) {
-            const quiet_shk = Deaf() || muteshk(shkp), spe = obj.spe;
-
-            if (is_izchak(shkp, true) && !game.u.uevent.invoked) {
-                if (quiet_shk) {
-                    await pline(`${Shknam(shkp)} seems ${
-                        spe < 7 ? "horrified" : "concerned"} that you want to sell that.`);
-                } else {
-                    await verbalize("No thanks, I'd hang onto that if I were you.");
-                    if (spe < 7)
-                        await verbalize(`You'll need ${7 - spe}${spe > 0 ? " more" : ""
-                            } candle${plur(7 - spe)} to go along with it.`);
-                }
-            } else if (!quiet_shk) {
-                await verbalize("I won't stock that.  Take it out of here!");
-            } else {
-                await pline(`${Shknam(shkp)} shakes ${noit_mhis(shkp)} ${
-                    mbodypart(shkp, HEAD)} in refusal.`);
-            }
-        }
-        return true;
+        throw new Error('special_stock(): refusing the Candelabrum not ported yet');
     }
     return false;
 }
@@ -4220,7 +4215,8 @@ export function gem_learned(oindx) {
                doesn't search, so they won't be found and aren't repriced */
             const obj = find_oid(bp.bo_id);
 
-            if (!obj)
+            const used_up = !obj;
+            if (used_up)
                 continue;
             if ((oindx !== STRANGE_OBJECT) ? (obj.otyp === oindx)
                                            : (obj.oclass === GEM_CLASS))
@@ -4533,10 +4529,10 @@ export async function stolen_value(obj, x, y, peaceful, silent) {
             value += get_pricing_units(obj) * get_cost(obj, shkp);
 
         if (obj.cobj && obj.cobj.length) { /* Has_contents(obj) */
-            const ininv = obj.where === 'OBJ_INVENT';
+            const carried_by_hero = obj.where === 'OBJ_INVENT';
 
-            value += await stolen_container(obj, shkp, 0, ininv);
-            if (!ininv)
+            value += await stolen_container(obj, shkp, 0, carried_by_hero);
+            if (!carried_by_hero)
                 gvalue += contained_gold(obj, true);
         }
     }
@@ -5099,92 +5095,6 @@ function shk_embellish(itm, cost) {
         return ", one of a kind!";
     }
     return ".";
-}
-
-// C ref: shk.c globby_bill_fixup()
-/* when globs coalesce, the shop's bill and the hero's credit follow */
-export async function globby_bill_fixup(obj_absorber, obj_absorbed) {
-    const floor_absorber = (obj_absorber.where === 'OBJ_FLOOR');
-    const x = floor_absorber ? obj_absorber.ox : 0, y = floor_absorber ? obj_absorber.oy : 0;
-    let shkp = null;
-
-    if (obj_absorber.unpaid) {
-        /* look for a shopkeeper who owns this object */
-        for (shkp = next_shkp(game.fmon, true); shkp; shkp = next_shkp(shkp.nmon, true))
-            if (onbill(obj_absorber, shkp, true))
-                break;
-    } else if (obj_absorbed.unpaid && obj_absorbed.where === 'OBJ_FREE'
-               && floor_absorber && costly_spot(x, y)) {
-        shkp = shop_keeper(in_rooms(x, y, SHOPBASE).charCodeAt(0) || 0);
-    }
-    /* sanity check, in case obj is on bill but not marked 'unpaid' */
-    if (!shkp)
-        shkp = shop_keeper((game.u.ushops || '').charCodeAt(0) || 0);
-    if (!shkp)
-        return;
-    const bp_absorber = onbill(obj_absorber, shkp, false),
-          bp = onbill(obj_absorbed, shkp, false),
-          eshkp = shkp.mextra.eshk,
-          per_unit_cost = set_cost(obj_absorbed, shkp);
-    const what = obj_typename(obj_absorbed.otyp);
-
-    /* Scenario 1. Shop-owned glob absorbing into shop-owned glob */
-    if (bp && (!obj_absorber.no_charge
-               || billable({ v: shkp }, obj_absorber, eshkp.shoproom, false))) {
-        /* the glob being absorbed has a billing record */
-        const amount = bp.price;
-
-        eshkp.billct--;
-        Object.assign(bp, eshkp.bill_p[eshkp.billct]);
-        eshkp.bill_p.length = eshkp.billct;
-        clear_unpaid_obj(shkp, obj_absorbed);
-        if (bp_absorber)
-            bp_absorber.price += amount;
-        return;
-    }
-    /* Scenario 2. Player-owned glob absorbing into shop-owned glob */
-    if (!bp_absorber && !bp && !obj_absorber.no_charge) {
-        const amount = get_pricing_units(obj_absorbed) * per_unit_cost;
-
-        if (saleable(shkp, obj_absorbed)) {
-            if (eshkp.debit >= amount) {
-                if (eshkp.loan) /* you carry shop's gold */
-                    eshkp.loan = Math.max(eshkp.loan - amount, 0);
-                eshkp.debit -= amount;
-                await pline_The(`donated ${what} ${
-                    eshkp.debit ? "partially " : ""}pays off your debt.`);
-            } else {
-                const delta = amount - (eshkp.debit || 0);
-
-                eshkp.credit = (eshkp.credit || 0) + delta;
-                if (eshkp.debit) {
-                    eshkp.debit = 0;
-                    eshkp.loan = 0;
-                    await Your("debt is paid off.");
-                }
-                if (eshkp.credit === delta)
-                    await pline_The(`${what} established ${delta} ${currency(delta)} credit.`);
-                else
-                    await pline_The(`${what} added ${delta} ${
-                        currency(delta)} to your credit; total is now ${
-                        eshkp.credit} ${currency(eshkp.credit)}.`);
-            }
-        }
-        return;
-    } else if (bp_absorber) {
-        /* absorber has a billing record */
-        bp_absorber.price += per_unit_cost * get_pricing_units(obj_absorbed);
-        return;
-    }
-    /* Scenario 3. shop_owned glob merging into player_owned glob */
-    if (bp && (obj_absorber.no_charge || (floor_absorber && !costly_spot(x, y)))) {
-        const amount = bp.price;
-
-        await bill_dummy_object(obj_absorbed);
-        await verbalize(`You owe me ${amount} ${currency(amount)} for my ${what} that you ${
-            ANGRY(shkp) ? "had the audacity to mix" : "just mixed"} with your${
-            ANGRY(shkp) ? " stinking batch!" : "s."}`);
-    }
 }
 
 // C ref: shknam.c is_izchak()

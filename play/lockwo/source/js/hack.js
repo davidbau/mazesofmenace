@@ -31,7 +31,7 @@ import { objects } from './mkobj.js';
 import { Known_wwalking, Known_lwalking } from './zap.js';
 import { pending_glyph_cursor, cls_flush_messages, m_at, vobj_at, covers_objects, object_glyph, trap_glyph, flush_screen, newsym, pline, update_topl, topl_more, display_nhwindow_message, wrap_topl, topl_rows, y_n, docrt, show_glyph_cell, terrain_background_glyph, getpos_is_feature_sym, getpos_find_feature, is_cmap_engraving_at, engraving_glyph, bg_attr, feel_location, canspotself, mimic_object_glyph, furniture_mimic_glyph, obj_is_generic, remember_topl, note_topl, Hallucination_u, remembered_glyph_otyp, terrain_glyph, displayed_doormask, You_feel, note_dec_prefix_msg, nh_delay_output } from './display.js';
 import { putstr_message, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, getpos_cliparound, curs_map, glyph_to_cmap } from './display.js';
-import { S_stone, S_ndoor, S_vcdbridge, S_hcdbridge, S_vodbridge, S_hodbridge, S_pool, S_lava } from './symbols.js';
+import { S_stone, S_ndoor, S_vodbridge, S_hcdbridge, S_pool, S_lava } from './symbols.js';
 import { gloc_is_door } from './getpos.js';
 import { do_screen_description, look_at_object, look_at_monster, decode_mixed, set_pager_deps, lookat, self_seen_suffix, trap_description, glyph_prefix_is_symset_meta } from './pager.js';
 import { mhidden_description } from './pager.js';
@@ -59,6 +59,7 @@ import { DATABASE_ENTRIES } from './data_base_data.js';
 import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE, CLR_WHITE, CLR_BRIGHT_GREEN } from './terminal.js';
 import { scrolltele } from './read.js';
 import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
+         Sokoban, BUFSZ,
          POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
          D_CLOSED, D_LOCKED, D_ISOPEN, D_BROKEN, D_NODOOR, IRONBARS,
          TREE, SDOOR, SCORR, THRONE, SINK, GRAVE, ALTAR,
@@ -68,7 +69,6 @@ import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
          IS_WATERWALL, In_sokoban, Is_rogue_level, CLOUD, AIR, Is_airlevel, Is_astralevel,
          Is_waterlevel, isok, VIBRATING_SQUARE, I_SPECIAL,
          TELEDS_NO_FLAGS, def_warnsyms } from './const.js';
-import { Sokoban, BUFSZ } from './const.js';
 
 // Imports used only by the hack.c completeness block at the bottom of this file.
 import { ROOMOFFSET, MOD_ENCUMBER, SLT_ENCUMBER, FOOT, WT_SQUEEZABLE_INV,
@@ -1849,8 +1849,7 @@ function terrain_description(x, y, full = false) {
     // REMEMBERED wall cmap glyph, not on levl[x][y].typ: a wall the hero dug
     // through while out of sight (typ now CORR/DOOR) still reads "wall".
     if (loc.remembered_glyph?.wall && loc.remembered_glyph.ch === loc.disp_ch
-        && !is_cmap_engraving_at(x, y))
-        return 'wall';
+        && !is_cmap_engraving_at(x, y)) return 'wall';
     // C ref: display.c back_to_glyph() DRAWBRIDGE_UP — the span of a raised
     // drawbridge is DISPLAYED as the S_pool/S_lava/S_ice/S_room beneath it, so
     // lookat() describes that terrain, not "raised drawbridge".
@@ -1861,8 +1860,7 @@ function terrain_description(x, y, full = false) {
     // Bridges can change out of sight. A custom '#' does not make a
     // closed door into a portcullis.
     if (!_td_full && loc.remembered_glyph?.ch === loc.disp_ch) {
-        if (rcm === S_hcdbridge || rcm === S_vcdbridge) return 'raised drawbridge';
-        if (rcm === S_hodbridge || rcm === S_vodbridge) return 'lowered drawbridge';
+        if (rcm >= S_vodbridge && rcm <= S_hcdbridge) return defsyms[rcm].explanation;
         if (rcm === S_ndoor && typ === DBWALL) return 'open drawbridge portcullis';
         if (rcm === S_pool || rcm === S_lava) return waterbody_name(x, y);
     }
@@ -2097,7 +2095,8 @@ function look_at_object_here(x, y, describing = false) {
     // object type than the one lying here now (same display character, e.g.
     // a rock later replaced by a flint stone out of sight), object_from_map()
     // finds no matching sobj_at() and mksobj()s a stand-in of the glyph's type.
-    if (describing && hrem?.objotyp && hrem.ch === loc.disp_ch && hrem.objotyp !== obj.otyp)
+    if (describing && hrem?.objotyp && hrem.ch === loc.disp_ch
+        && hrem.objotyp !== obj.otyp)
         return look_at_object(x, y, { kind: 'object', obj: null,
                                       otyp: remembered_glyph_otyp(hrem),
                                       corpsenm: hrem.corpsenm, x, y });
@@ -3027,24 +3026,16 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
     // the loop's "Move cursor to ...:" pline (also routed through update_topl)
     // is what acknowledges this "(For instructions...)" line.
     getpos_cliparound(cx, cy);    // C getpos.c:851
-    if (verbose && game.flags?.verbose !== false) {
+    const showInstructions = verbose && game.flags?.verbose !== false;
+    if (showInstructions) {
         await update_topl(`(For instructions type a '${cmd_visctrl(Cmd_spkey(NHKF.GETPOS_HELP))}')`);
         msgGiven = true;
-        if (!showGoal) {
-            // No goal message will be drawn; render the verbose line now so the
-            // first readchar's capture shows it (cursor parked on the hero, or one
-            // past the last glyph the opening flush_screen(0) had to redraw).
-            const pend = pending_glyph_cursor();
-            await flush_screen(1);
-            if (pend) game.nhDisplay?.setCursor?.(pend[0], pend[1]);
-            else curs_map(cx, cy);
-        }
-    } else if (!showGoal && !hilitefn) {
-        // C ref: getpos.c:853-854 always positions and flushes the map before
-        // the first readchar, including nonverbose naming after a corner menu.
-        // Hilite callers already publish their forced glyph redraw and cursor.
+    }
+    if (!showGoal && (showInstructions || !hilitefn)) {
+        // C ref: getpos.c:853-854 positions and flushes before the first
+        // readchar. A hilite callback already did so unless we printed a hint.
         const pend = pending_glyph_cursor();
-        await flush_screen(0);
+        await flush_screen(showInstructions ? 1 : 0);
         if (pend) game.nhDisplay?.setCursor?.(pend[0], pend[1]);
         else curs_map(cx, cy);
     }
@@ -3073,8 +3064,10 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             // C getpos.c:865 auto_describe(cx, cy) at top of loop.
             const msg = describe(cx, cy);
             // getpos.c:657 is_valid_travelpt()'s block_door() lines are plined first
-            if (msg != null) { await flush_notice_queue(); await getpos_render(msg, cx, cy, 'suppress'); }
-            else {
+            if (msg != null) {
+                await flush_notice_queue();
+                await getpos_render(msg, cx, cy, 'suppress');
+            } else {
                 // auto_describe() printed nothing, so the tty cursor stays where
                 // nxtc's flush_screen(0) left it: at the end of the last status
                 // row when bot() redrew pending fields (a getpos_menu() whose
@@ -3695,8 +3688,12 @@ export async function reveal_terrain(which_subset) {
             if (rg && rg.objotyp == null && !rg.pile && !rg.darkroom && !rg.bwEngr
                 && !(!keep_traps && remembered_trap)) {
                 // the closing "dirty hack": S_litcorr is shown as S_corr
-                const c = is_litcorr_cell(rg) ? corr_glyph_cell(false) : { ch: rg.ch, color: rg.color, dec: rg.decgfx };
-                show_glyph_cell(x, y, c.ch, c.color, c.dec, bg_attr(rg));
+                if (is_litcorr_cell(rg)) {
+                    const c = corr_glyph_cell(false);
+                    show_glyph_cell(x, y, c.ch, c.color, c.dec, bg_attr(rg));
+                } else {
+                    show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg));
+                }
                 continue;
             }
             let bg = terrain_background_glyph(loc, x, y);
@@ -4646,7 +4643,7 @@ async function do_look_traps(nearby) {
 // glyph ('`') and <text> comes from add_quoted_engraving() + the strsubst
 // cleanup.  When the engraving cell is covered (hero/monster/object on top) the
 // engraving isn't "shown", so ", obscured by <coverglyph>" is appended.
-async function look_engrs(nearby) {
+async function do_look_engrs(nearby) {
     const { engr_at } = await import('./engrave.js');
     const u = game.u;
     const BOLT_LIM = 8;
@@ -4970,7 +4967,7 @@ export async function do_look_full() {
 
     if (i === 'e' || i === 'E') {
         // C do_look case 'e'/'E' -> look_engrs(nearby).
-        await look_engrs(i === 'e');
+        await do_look_engrs(i === 'e');
         game.context.move = 0;
         return;
     }

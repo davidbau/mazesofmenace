@@ -1775,14 +1775,13 @@ export function wizcustom_callback(win, glyphnum, id) {
             const num = String(glyphnum).padStart(4, '0');
             const sym = String(cgm.showsym).padStart(3, '0');
             const clrs = String(cgm.color).padStart(2, '0');
-            const cc = cgm.customcolor.toString(16).padStart(11, '0');
-            const bufa = tab ? `[${num}]\t${id}\t` : `[${num}] ${padRight(id, 45)}`;
-            const bufb = tab ? `'\\${sym}'\t${clrs}\t` : `'\\${sym}' ${clrs} `;
-            const bufc = tab ? `${cc}\t` : `${cc} `;
-            const bufu = '';
+            const bufc = cgm.customcolor.toString(16).padStart(11, '0');
+            const separator = tab ? '\t' : ' ';
+            const bufa = tab ? id + separator : padRight(id, 45);
+            const buf = `[${num}]${separator}${bufa}'\\${sym}'${separator}${clrs}${separator}${bufc}${separator}`;
             const any = { a_int: glyphnum + 1, a_void: glyphnum + 1 }; /* avoid 0 */
             wizcustom_wt.tty_add_menu(win, wiz_nul_glyphinfo, any, 0, 0, ATR_NONE,
-                                      clr, `${bufa}${bufb}${bufc}${bufu}`,
+                                      clr, buf,
                                       MENU_ITEMFLAGS_NONE);
         }
     }

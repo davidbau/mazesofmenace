@@ -7,18 +7,18 @@
 import { game, register_process_static } from './gstate.js';
 import { undo_roots, undo_vars } from './undo.js';
 import { has_mgivenname } from './const.js';
-import { clear_flags } from './const.js';
 import { setONAME } from './const.js';
 import { dist2 } from './hacklib.js';
 import { rn2, rn1, rnd } from './rng.js';
 import {
+    clear_flags,
     COLNO, ROWNO, STONE, ROOM, CORR, HWALL, isok, IS_DOOR, ACCESSIBLE,
     MAGIC_PORTAL, LAVAPOOL, is_pool, WATER, AIR, CLOUD,
     Is_firelevel, Is_waterlevel, Is_airlevel,
 } from './const.js';
 import { maketrap, t_at, Invocation_lev } from './trap.js';
 import { m_at, newsym, pline, terrain_glyph, update_topl, Deaf_hero, stairway_find_dir } from './display.js';
-import { cmap_to_glyph, reuse_equal } from './display.js';
+import { cmap_to_glyph, remember_glyph, reuse_equal } from './display.js';
 import {
     block_point, recalc_block_point, unblock_point, vision_recalc,
 } from './vision.js';
@@ -351,9 +351,8 @@ function set_bubble_bg(loc, glyph, typ, lit) {
     loc.roomno = 0;
     loc.edge = false;
     loc.invisMon = false;
-    const glyphNum = cmap_to_glyph(glyph.cmap);
-    loc.remembered_glyph = reuse_equal(loc.remembered_glyph, { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap });
-    loc.glyph = glyphNum;
+    const cell = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
+    remember_glyph(loc, reuse_equal(loc.remembered_glyph, cell), cmap_to_glyph(glyph.cmap));
 }
 
 // C ref: display.h cmap_to_glyph(S_water/S_air/S_cloud) — the base element's
@@ -393,9 +392,8 @@ export async function setup_waterlevel() {
         for (let y = 0; y <= ROWNO - 1; y++) {
             const loc = g.level?.at(x, y);
             if (!loc) continue;
-            const glyphNum = cmap_to_glyph(glyph.cmap);
             loc.remembered_glyph = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
-            loc.glyph = glyphNum;
+            loc.glyph = cmap_to_glyph(glyph.cmap);
             if (loc.typ === STONE) loc.typ = typ;
         }
 

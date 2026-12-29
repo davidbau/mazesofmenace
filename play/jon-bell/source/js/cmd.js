@@ -1,30 +1,9 @@
-export { can_do_extcmd };
 stateShared(...EXTCMDLIST);
 stateRoot(() => Uint32Array.from(EXTCMDLIST, e => e.flags), saved => {
     for (let i = 0; i < EXTCMDLIST.length; i++) EXTCMDLIST[i].flags = saved[i];
 });
 stateRoot(() => _getpos_menu_shown, saved => { _getpos_menu_shown = saved; });
 stateRoot(() => _win_next_id, saved => { _win_next_id = saved; });
-export function cmdq_answer(g, answer) {
-    const CQ_REPEAT = 1;
-    if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, answer.charCodeAt(0));
-}
-function empty_container(obj, isStatue) {
-    return (Is_container(obj) || isStatue) && !obj.cobj && ext.obj(obj)?.holds !== false;
-}
-function loot_sort(items, mode) {
-    if (items.length < 2) return items;
-    const half = items.length >> 1;
-    const left = loot_sort(items.slice(0, half), mode);
-    const right = loot_sort(items.slice(half), mode);
-    let leftAt = 0, rightAt = 0;
-    for (let i = 0; i < items.length; i++) {
-        const takeLeft = rightAt === right.length
-            || (leftAt < left.length && sortloot_cmp(left[leftAt], right[rightAt], mode) <= 0);
-        items[i] = takeLeft ? left[leftAt++] : right[rightAt++];
-    }
-    return items;
-}
 import {
     Display, ext, material, object_hook,
     Is_box, Is_container, stateRoot, stateShared,
@@ -811,6 +790,7 @@ function extcmd_candidates(wizard) {
 // candidate, even though tty_get_ext_cmd resolves it on Enter) nor
 // ECM_NO1CHARCMD (so the one-character "?" IS a candidate).
 function extcmd_autocomplete(buf) {
+    if (game.gi.in_doagain) return null;
     if (!buf)
         return null;
     const lower = buf.toLowerCase();
@@ -869,6 +849,8 @@ function reset_cmd_vars(reset_cmdq) {
         cmdq_clear(CQ_REPEAT);
     }
 }
+
+export { can_do_extcmd };
 async function can_do_extcmd(extcmd) {
     // History requests run no gameplay and cannot be vetoed or handled by hooks.
     if (extcmd.func === 'doundo' || extcmd.func === 'doredo') return true;
@@ -1820,7 +1802,9 @@ export async function get_count(allowchars, inkey, maxcount, count, gc_flags) {
                 inkey = 0;
             } else {
                 g.program_state.input_state = save_input_state;
+                g._readingCount = save_input_state === 1;
                 key = await readchar();
+                g._readingCount = false;
             }
             if (key >= 48 && key <= 57) {
                 const dgt = BigInt(key - 48);
@@ -2276,6 +2260,9 @@ function inventory_special_choice(lets, want_reply) {
 
 // The "empty" prefix also applies to hollow statues. A module can
 // explicitly disable storage on a type based on a native container.
+function empty_container(obj, isStatue) {
+    return (Is_container(obj) || isStatue) && !obj.cobj && ext.obj(obj)?.holds !== false;
+}
 
 // C ref: invent.c:2986 display_inventory(lets, want_reply) → dispinv_with_action's
 // PICK_ONE menu of everything the hero is carrying, grouped by object class.
@@ -7272,6 +7259,10 @@ export function cmdq_add_key(q, key) {
 
 // Record the accepted prompt answer, including a default chosen with Esc.
 // Replaying the command consumes this key and must not append it again.
+export function cmdq_answer(g, answer) {
+    const CQ_REPEAT = 1;
+    if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, answer.charCodeAt(0));
+}
 
 /* C cmd.c:335 — count prefix for a recorded object selection. */
 export function cmdq_add_int(q, val) {
@@ -12096,6 +12087,20 @@ function sortloot_cmp(sli1, sli2, mode) {
 // glibc's merge sort, as on the Linux host the reference games run on: the
 // order of comparisons decides which objects loot_classify() observes first,
 // and so the order of object discoveries.
+function loot_sort(items, mode) {
+    if (items.length < 2) return items;
+    const half = items.length >> 1;
+    const left = loot_sort(items.slice(0, half), mode);
+    const right = loot_sort(items.slice(half), mode);
+    let leftAt = 0, rightAt = 0;
+    for (let i = 0; i < items.length; i++) {
+        const takeLeft = rightAt === right.length
+            || (leftAt < left.length && sortloot_cmp(left[leftAt], right[rightAt], mode) <= 0);
+        items[i] = takeLeft ? left[leftAt++] : right[rightAt++];
+    }
+    return items;
+}
+
 /* C invent.c:593 sortloot(olist, mode, by_nexthere, filterfunc) over a JS
  * array already in chain order (nobj or nexthere).  Returns the Loot array
  * (without the terminator): [{ obj, indx, orderclass, subclass, disco,
@@ -21124,6 +21129,7 @@ export function reset_commands(initial) {
 
 const restonspace = { key: 32, name: 'wait',
     desc: "rest one move via 'rest_on_space' option", func: 'donull', flags: 0x0081 };
+stateShared(restonspace);
 
 export function update_rest_on_space() {
     const saved = binding_statics(), bind = cmdbind_get(32);

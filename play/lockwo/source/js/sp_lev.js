@@ -15,6 +15,7 @@ import { depth as depth_of_level, dist2, distmin } from './hacklib.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { somexyspace } from './mkroom.js';
 import {
+    clear_flags,
     COLNO, ROWNO, STONE, ROOM, CORR, HWALL, VWALL, SDOOR, DOOR,
     IRONBARS, POOL, MOAT, WATER, LAVAPOOL, TREE, FOUNTAIN, THRONE,
     ALTAR, ICE, MAX_TYPE, INVALID_TYPE, NO_ROOM, SHARED,
@@ -58,7 +59,6 @@ import {
     WANDSHOP, TOOLSHOP, BOOKSHOP, FODDERSHOP, CANDLESHOP,
     ROT_ORGANIC, ROT_CORPSE, ZOMBIFY_MON, OBJ_FLOOR, OBJ_CONTAINED, OBJ_BURIED, ONAME_LEVEL_DEF, ONAME,
     is_pool_or_lava } from './const.js';
-import { clear_flags } from './const.js';
 // readobjnam() is how C's obj.new(<name>) resolves an item name (via the same
 // rnd_otyp_by_namedesc path a wish uses).  readobjnam.js does not import sp_lev,
 // so this is not a cycle.
@@ -66,20 +66,20 @@ import { readobjnam } from './readobjnam.js';
 import { objects as OBJDATA, des_object_defaults } from './mkobj.js';
 import { flood_fill_rm, ffrm } from './mkmap.js';
 import { mkgold, mksobj, mksobj_at, set_corpsenm, obj_resists_rng,
+         MEATBALL, MEAT_STICK, ENORMOUS_MEATBALL, MEAT_RING, GLASS,
          CORPSE, CHEST, LARGE_BOX, STATUE, mk_tt_object, mkobj_at, BOULDER,
          FOOD_CLASS, GOLD_PIECE, add_to_container, weight, mkobj, RANDOM_CLASS,
          OIL_LAMP, ARROW,
          bless, unbless, curse, uncurse, blessorcurse, discard_minvent,
          GEM_CLASS, COIN_CLASS, stop_object_timer,
          start_object_timer, start_level_timer, stamp_fobj } from './mkobj.js';
-import { MEATBALL, MEAT_STICK, ENORMOUS_MEATBALL, MEAT_RING, GLASS } from './mkobj.js';
 import { monster_by_pmidx, name_to_pmidx, makemon,
+         canonicalMonsterName,
          mkclass, mkclass_aligned, mm_mon_at, mongets_pub,
          name_gender_hint, MGEND_NEUTRAL, MM_ASLEEP, MM_NOGRP,
          set_mimic_sym, propagate, mpickobj, set_malign,
          can_saddle, put_saddle_on_mon,
          newcham  } from './makemon.js';
-import { canonicalMonsterName } from './makemon.js';
 import { enexto_gpflags } from './teleport.js';
 import { level_difficulty } from './dungeon.js';
 import { somexy, inside_room, occupied } from './mkroom.js';
@@ -243,16 +243,15 @@ export function mapfrag_fromstr(str) {
     if (data.startsWith('\n')) data = data.slice(1);
     if (data.endsWith('\n')) data = data.slice(0, -1);
     const lines = data.length ? data.split('\n') : [];
-    const wid = lines.reduce((m, line) => Math.max(m, line.length), 0);
-    /* pad short rows with spaces so mapfrag_get() can find every row's
-       cells in its own row */
-    for (let i = 0; i < lines.length; i++)
-        lines[i] = lines[i].padEnd(wid, ' ');
-    return {
+    const fragment = {
         lines,
-        wid,
+        wid: lines.reduce((m, line) => Math.max(m, line.length), 0),
         hei: lines.length,
     };
+    // Short map rows are padded with stone (the space terrain symbol).
+    for (let i = 0; i < lines.length; i++)
+        lines[i] = lines[i].padEnd(fragment.wid, ' ');
+    return fragment;
 }
 
 function splev_chr2typ(ch) {
@@ -1997,8 +1996,8 @@ function themeroom_water_vault() {
         // with `locked = false`, which create_object() (sp_lev.c:2304) applies
         // after mksobj's own random lock state.
         const box = mksobj_at(CHEST, bx, by, true, true);  // init + mkbox_cnts
-        if (i === 0 && itm && OBJDATA[itm.otyp]?.material === GLASS) box.olocked = 0;
         if (i === 0 && itm) {
+            if (OBJDATA[itm.otyp]?.material === GLASS) box.olocked = 0;
             // C ref: nhlobj.c:127-134, box:addcontent(itm). Use the normal
             // insertion path (including merging), then refresh the box weight.
             obj_extract_self(itm);
@@ -3834,7 +3833,7 @@ export function vly_object({ otyp = null, oclass = null, montype = null }) {
     let otmp;
     if (otyp != null) {
         otmp = mksobj_at(otyp, x, y, true, true);
-        if (otmp) splev_table_spe(otmp, { montype });
+        splev_table_spe(otmp, { montype });
     }
     else if (oclass != null) otmp = mkobj_at(oclass, x, y, true);
     else otmp = mkobj_at(0 /* RANDOM_CLASS */, x, y, true);
@@ -3842,8 +3841,7 @@ export function vly_object({ otyp = null, oclass = null, montype = null }) {
         const pmidx = name_to_pmidx(canonicalMonsterName(montype));
         if (pmidx >= 0) set_corpsenm(otmp, pmidx);
     }
-    if (otmp) { des_object_defaults(otmp); stackobj(otmp); }
-    return otmp;
+    return splev_finish_object(otmp);
 }
 
 function montype_gender(obj, name) {
@@ -3864,7 +3862,8 @@ export function splev_table_spe(otmp, { historic = 0, male = 0, female = 0, mont
             | (male ? CORPSTAT_MALE : 0) | (female ? CORPSTAT_FEMALE : 0);
         if (montype?.length > 1) lflags |= montype_gender(otmp, canonicalMonsterName(montype));
         if (lflags) otmp.spe = lflags;
-    } else if (t === otyp_by_name('egg')) otmp.spe = laid_by_you ? 1 : 0;
+    }
+    else if (t === otyp_by_name('egg')) otmp.spe = laid_by_you ? 1 : 0;
     else if (t === otyp_by_name('tin'))
         otmp.spe = montype === 'spinach' ? 1 : 0;
     return otmp;
@@ -4357,7 +4356,7 @@ const IS_DOORJOIN = (typ) => (IS_OBSTRUCTED(typ) || typ === IRONBARS);
 // C ref: sp_lev.c:192-198 -- the file-static coder state that
 // sp_level_coder_init() re-initialises before every level.  `coder` is
 // gc.coder (sp_lev.h struct sp_coder).
-const initialSpl = () => ({
+const spl = {
     coder: null,
     splev_init_present: false,
     icedpools: false,
@@ -4366,11 +4365,11 @@ const initialSpl = () => ({
     invent_carrying_monster: null,
     is_ok_location_func: null,           // sp_lev.c:1271
     floodfillchk_match_under_typ: 0,     // sp_lev.c:4584
-});
-const spl = initialSpl();
+};
+const initialSpl = { ...spl };
 // A new process starts them unset: a special level's des.level_init must
 // not mark the next game's themed-room ice (sel_set_ter, sp_lev.c:4654).
-register_process_static(() => Object.assign(spl, initialSpl()));
+register_process_static(() => Object.assign(spl, initialSpl, { container_obj: [] }));
 export function sp_lev_state() { return spl; }
 
 const levl_at = (x, y) => game.level?.at(x, y);
@@ -6794,12 +6793,13 @@ export async function lspo_trap(...args) {
     else tmptrap.coord = SP_COORD_PACK(xy.x, xy.y);
 
     const trap = await create_trap(tmptrap, spl.coder?.croom);
-    if (trap?.ttyp === TELEP_TRAP) {
+    if (!trap) return 0;
+    if (trap.ttyp === TELEP_TRAP) {
         const p = tmptrap.endpoint;
-        if (p && isok(p.x, p.y)) trap.teledest = { x: gx.xstart + p.x, y: gy.ystart + p.y };
+        if (p && isok(p.x, p.y)) trap.teledest = vly_abs(p.x, p.y);
         else delete trap.teledest;
     }
-    if (trap && game.extensions?.runtimeDes) newsym(trap.tx, trap.ty);
+    if (game.extensions?.runtimeDes) newsym(trap.tx, trap.ty);
 
     return 0;
 }
@@ -7409,9 +7409,7 @@ export function get_coord(v, out) {
 // teleport/stair/portal/branch region.  Coordinates that are not already
 // level-absolute go through get_location(ANY_LOC), which is what adds the
 // des.map() origin.
-// NOTE for whoever wires this up: mklev.js's place_lregions() consumer reads a
-// FLATTENED record ({rtype, lx..hy, nlx..nhy}); this is C's nested lev_region.
-// The two shapes have to be reconciled at that point.
+// Store the flattened record mklev.js's place_lregions() consumes.
 export function levregion_add(lregion) {
     if (!lregion.in_islev) {
         const a = { x: lregion.inarea.x1, y: lregion.inarea.y1 };
@@ -7431,12 +7429,13 @@ export function levregion_add(lregion) {
         lregion.delarea.x2 = b.x; lregion.delarea.y2 = b.y;
     }
     if (!game.lregions) game.lregions = [];
+    const { inarea, delarea, rtype, padding, rname } = lregion;
     game.lregions.push({
-        lx: lregion.inarea.x1, ly: lregion.inarea.y1,
-        hx: lregion.inarea.x2, hy: lregion.inarea.y2,
-        nlx: lregion.delarea.x1, nly: lregion.delarea.y1,
-        nhx: lregion.delarea.x2, nhy: lregion.delarea.y2,
-        rtype: lregion.rtype, padding: lregion.padding, rname: lregion.rname?.str ?? null,
+        lx: inarea.x1, ly: inarea.y1,
+        hx: inarea.x2, hy: inarea.y2,
+        nlx: delarea.x1, nly: delarea.y1,
+        nhx: delarea.x2, nhy: delarea.y2,
+        rtype, padding, rname: rname?.str ?? null,
     });
     game.num_lregions = game.lregions.length;
 }
@@ -7934,14 +7933,6 @@ export function create_des_coder() {
     if (!spl.coder) spl.coder = sp_level_coder_init();
 }
 
-// A module's level builder runs with game.extensions.building set (API.md §4).
-async function runExtensionLevelBuilder(extension) {
-    shuffle(['law', 'neutral', 'chaos']);
-    game.extensions.building = true;
-    try { await extension.build(extension.module.api); }
-    finally { game.extensions.building = false; }
-}
-
 // C ref: sp_lev.c:6453 load_special(name) -- the general special-level loader.
 // The tail (link_doors_rooms .. premap_detect) is the same sequence
 // lspo_finalize_level() runs, minus level_finalize_topology/fill_special_room.
@@ -7950,7 +7941,17 @@ export async function load_special(name) {
 
     sp_level_coder_init();
     const extension = game.extensions?.builders.get(name.replace(/\.lua$/, ''));
-    if (extension) await runExtensionLevelBuilder(extension);
+    if (extension) {
+        // Match nhlib.lua's alignment shuffle. The alignment order is unused here.
+        rn2(3);
+        rn2(2);
+        game.extensions.building = true;
+        try {
+            await extension.build(extension.module.api);
+        } finally {
+            game.extensions.building = false;
+        }
+    }
 
     if (extension || EXT.load_lua(name, { mode: 0, memlimit: 1024 * 1024, steps: 0,
                              stackdepth: 1024 * 1024 })) {

@@ -5,7 +5,6 @@
 // placebc_core(), unplacebc_core(), check_restriction(), bc_order(),
 // set_bc(), move_bc(), drag_ball(), drop_ball(), litter(), drag_down().
 
-import { sting_done } from './artifact.js';
 import { MON_AT } from './makemon.js';
 import { game } from './gstate.js';
 import { rn2, rnd, rn1 } from './rng.js';
@@ -40,6 +39,7 @@ import { Blind, Levitation } from './youprop.js';
 import { Luck } from './const.js';
 import { carried } from './objects.js';
 import { hard_helmet } from './do_wear.js';
+import { sting_done } from './artifact.js';
 import { in_out_region } from './region.js';
 
 /* C ref: you.h bc_order values, bc_felt bits */
@@ -905,16 +905,4 @@ export async function drag_down() {
             await litter();
         }
     }
-}
-
-// C ref: ball.c unplacebc_and_covet_placebc()
-/* remove ball and chain and refuse placebc() until given the pin returned */
-export function unplacebc_and_covet_placebc() {
-    if (bcrestriction()) {
-        console.error('impossible: unplacebc_and_covet_placebc denied, already restricted');
-        return 0;
-    }
-    game.bcrestriction = rnd(400);
-    unplacebc_core();
-    return game.bcrestriction;
 }

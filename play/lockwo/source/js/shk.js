@@ -33,8 +33,8 @@ import { enexto_gpflags } from './teleport.js';
 import { rn2, rnd } from './rng.js';
 import { update_topl, Norep, newsym, m_at, map_invisible, You_hear, You_feel, verbalize, Hallucination_u, queue_impossible, nh_delay_output } from './display.js';
 import { MFLAGS1, MFLAGS2, M1_TPORT, M1_TPORT_CNTRL, M1_HUMANOID, M2_DEMON,
+         MS_ANIMAL,
          M2_NEUTER, msound_of, passes_walls_flag, is_vampire, is_elf_flag, is_human_flag } from './monflags_data.js';
-import { MS_ANIMAL } from './monflags_data.js';
 import { in_rooms, shop_keeper, shkname } from './shkroom.js';
 import { cansee, Blind } from './vision.js';
 import { shtypes, VEGETARIAN_CLASS } from './shtypes.js';
@@ -48,6 +48,7 @@ import { currency, objects_at, count_contents, obj_extract_self, obfree,
          update_inventory, xprname, body_part, tty_text_window, youmonst_data, poly_gender } from './invent.js';
 import { search_special } from './mkroom.js';
 import { A_CHA, A_WIS, HUNGRY, SHOPBASE, ROOMOFFSET, NO_ROOM,
+         clear_flags,
          isok, IS_DOOR, IS_ROOM, IS_WALL, ZAP_POS, REPAIR_DELAY, BOLT_LIM,
          SVALL, D_CLOSED, D_BROKEN, PL_NSIZ, ANY_TYPE, ANY_SHOP, OROOM,
          CANDLESHOP, LANDMINE, BEAR_TRAP, HOLE, PIT, SPIKED_PIT,
@@ -55,7 +56,6 @@ import { A_CHA, A_WIS, HUNGRY, SHOPBASE, ROOMOFFSET, NO_ROOM,
          ARM, HAND, HEAD, NECK, COLNO, ROWNO, D_LOCKED, TT_PIT,
          W_SWAPWEP, W_QUIVER, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, OBJ_ONBILL, OBJ_DELETED,
          CONTAINED_TOO, COST_UNBLSS, COST_UNCURS, G_GONE, MIGR_APPROX_XY } from './const.js';
-import { clear_flags } from './const.js';
 // The members of C's one rm.flags word, as keys (const.js clear_flags()).
 const FLAG_MEMBERS = {};
 clear_flags(FLAG_MEMBERS);
@@ -4035,7 +4035,7 @@ export async function costly_gold(x, y, amount, silent) {
 export function shk_blocking_door(x, y) {
     const roomno = in_rooms(x, y, SHOPBASE)[0] ?? 0;
 
-    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET)) return null;
+    if (!IS_SHOP(roomno - ROOMOFFSET)) return null;
     if (!IS_DOOR(game.level?.at(x, y)?.typ ?? 0)) return null;
     if (roomno !== (game.u?.ushops || [])[0]) return null;
 
@@ -4073,7 +4073,7 @@ export function shk_blocking_entry(x, y) {
         return null;
 
     const roomno = in_rooms(x, y, SHOPBASE)[0] ?? 0;
-    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET)) return null;
+    if (!IS_SHOP(roomno - ROOMOFFSET)) return null;
     const shkp = shop_keeper(roomno);
     if (!shkp || !inhishop(shkp)) return null;
 

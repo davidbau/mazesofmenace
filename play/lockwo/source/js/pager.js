@@ -36,8 +36,8 @@ import { HELP, SHELP, HISTORY, OPTIONFILE, OPTMENUHELP, USAGEHELP, LICENSE, KEYH
 import { EXTCMD_TABLE } from './cmd_data.js';
 // cmd.js imports dohelp. The key enum is read only inside functions.
 import { Cmd_num_pad, Cmd_pcHack_compat, Cmd_spkey, NHKF, spkey_name,
+         getpos_movecmd_effects,
          cmdbind_get as live_cmdbind_get, direction_key_rows } from './cmd.js';
-import { getpos_movecmd_effects } from './cmd.js';
 
 const COLS = 80;
 const ROWS = 24;
@@ -553,11 +553,10 @@ async function domenucontrols() {
 
 // Build the visible menu item list for this run (skip the wizard-mode-only
 // entry outside debug mode), assigning a..z accelerators in order.
-function buildHelpItems() {
+function buildHelpItems(notices) {
     const wizard = !!game.flags?.debug;
     const items = [];
     let ch = 'a';
-    const notices = (game.extensions?.modules || []).flatMap(module => module.notices || []);
     const topics = HELP_MENU_ITEMS.flatMap(topic => topic.fn !== dispfile_license ? [topic] : [
         topic, ...notices.map(({ title, text }) => ({
             text: title, fn: () => display_file(text.replace(/\n$/, '').split('\n')),
@@ -584,19 +583,20 @@ function buildHelpItems() {
 // below the footer keep the underlying map.
 export async function dohelp() {
     await page_topline_before_window();
-    const items = buildHelpItems();
+    const notices = game.extensions?.modules.flatMap(module => module.notices || []) ?? [];
+    const items = buildHelpItems(notices);
     // The license list may grow past a page. Use the tty's ordinary menu
     // geometry and dismissal before opening the chosen file or topic.
-    if (game.extensions?.modules.some(mod => mod.notices?.length)) {
+    if (notices.length) {
         const { create_nhwindow, start_menu, add_menu, end_menu, select_menu, destroy_nhwindow } = await import('./windows.js');
         const { NHW_MENU, PICK_ONE } = await import('./const.js');
         const win = create_nhwindow(NHW_MENU), picks = [];
         start_menu(win, 0);
-        for (const topic of items) add_menu(win, null, { topic }, topic.accel, 0, 0, NO_COLOR, topic.text, 0);
+        for (const topic of items) add_menu(win, null, topic, topic.accel, 0, 0, NO_COLOR, topic.text, 0);
         end_menu(win, 'Select one item:');
         await select_menu(win, PICK_ONE, picks);
         destroy_nhwindow(win);
-        if (picks.length) await picks[0].item.topic.fn();
+        if (picks.length) await picks[0].item.fn();
         return 0;
     }
 
@@ -612,8 +612,7 @@ export async function dohelp() {
     let maxcol = 0;
     for (const ln of lines) maxcol = Math.max(maxcol, ln.text.length + 2);
     maxcol = Math.max(maxcol, '(end) '.length);
-    let offx = Math.min(COLS / 2, COLS - maxcol - 1);
-    if (offx < 0) offx = 0;
+    let offx = Math.max(0, Math.min(COLS / 2, COLS - maxcol - 1));
     // tty_display_nhwindow(): `|| !iflags.menu_overlay` forces full screen.
     if ((game.flags?.menu_overlay ?? game.iflags?.menu_overlay) === false) offx = 0;
 
@@ -1201,7 +1200,8 @@ export function pg_glyph_at(x, y) {
         // and mksobj()s a stand-in of the glyph's type.
         const orem = loc.remembered_glyph;
         // The remembered type can itself be a hallucination restored from a save.
-        if (og && og.ch === sym && orem?.objotyp && orem.ch === sym && orem.objotyp !== otmp.otyp)
+        if (og && og.ch === sym && orem?.objotyp
+            && orem.ch === sym && orem.objotyp !== otmp.otyp)
             return { kind: 'object', obj: null, otyp: remembered_glyph_otyp(orem),
                      corpsenm: orem.corpsenm, sym, x, y };
         if (og && og.ch === sym)
@@ -1402,7 +1402,7 @@ function pg_self_lookat() {
 function create_nhwindow_text() { return { lines: [] }; }
 function putstr(win, _attr, str) { if (win) win.lines.push(str); }
 const putmixed = putstr;    /* the encglyph escape decodes to the bare char */
-function encglyph(glyph) { return glyph?.dec ? decgfxMapChar(glyph.sym, true) : (glyph?.sym ?? ' '); }
+function encglyph(glyph) { return decgfxMapChar(glyph?.sym ?? ' ', glyph?.dec); }
 
 // C ref: windows.c decode_mixed() — the text half of putmixed().  A backslash
 // escapes the character after it, so a lone `\` is DROPPED and the next
@@ -1971,8 +1971,8 @@ export function lookat(x, y) {
             buf = defsyms[symidx]?.explanation || '';
             break;
         }
-        if (game.level?.mapDescriptions?.[`${x},${y}`])
-            buf = game.level.mapDescriptions[`${x},${y}`].text;
+        const landmark = game.level?.mapDescriptions?.[`${x},${y}`];
+        if (landmark) buf = landmark.text;
     } else {                                        /* not mon, obj, trap, cmap */
         buf = 'unexplored area';
     }
@@ -2089,25 +2089,13 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
             }
         }
         sym = glyph.sym;
-        /* C ref: symbols.c:638 — a Handling UTF8 symset's U+ entries become
-           custom glyph representations only; gs.showsyms[] (the ttychar compared
-           below) keeps the default symbol. */
+        /* UTF8 U+ glyph customizations don't change gs.showsyms[]. */
         if (glyph.kind === 'cmap' && is_utf8_marker(sym)) sym = defsyms[glyph.cmap]?.sym ?? sym;
-        /* C ref: display.c:2694 — ttychar is gs.showsyms[], the DEC meta byte
-           (curses S_corr \xe1), not the stripped letter this port draws, so it
-           never matches a monster or object class letter ('a' ants). */
+        /* Compare C's ttychar, not the stripped or decoded screen glyph,
+           so a drawing symbol can't match a monster or object class. */
         if (glyph.kind === 'cmap' && glyph.dec) sym = showsym(SYM_OFF_P + glyph.cmap, sym);
-        /* C: ttychar is showsyms[cmap], i.e. the DEC meta code for a cmap the DECgraphics
-           symset remaps.  This port draws water/lava, trees, bars and ladders as the
-           bare letter (dec=false: the recorded decoder has no entry for them), so the
-           displayed char alone no longer says which cmap it is. */
         if (glyph.kind === 'cmap' && useDECgraphics('S_pool') && DEC_BARE_CELLS.get(glyph.cmap) === sym)
             sym = showsym(SYM_OFF_P + glyph.cmap, sym);
-        /* C: ttychar is the symset's real byte; the screen char is that byte with
-           the meta bit stripped (IBMGraphics S_vodoor 0xFE is shown as '~'; under
-           MACgraphics the terminal's DEC line drawing renders it: S_vcdoor 0xEF is
-           shown as '⎺'), which would wrongly also match monster/object classes
-           using that letter, or nothing at all. */
         if (glyph.kind === 'cmap') {
             const hb = symsetHighByte(LOADSYMS_PCHAR_NAMES[glyph.cmap]);
             if (hb != null && (sym === String.fromCharCode(hb & 0x7f)
@@ -2348,21 +2336,20 @@ function didlook(cc, looked, found, need_to_look, out_str, firstmatch,
 
         if (look_buf) firstmatch.s = look_buf;
         /* C's out_str holds prefix's 10-byte "\GXXXXNNNN" encglyph(); here 1 */
-        const enc = 9;
+        const maxLength = BUFSZ - 10;
         if (firstmatch.s) {
             const temp_buf = { s: ` (${firstmatch.s}` };
             add_quoted_engraving(cc.x, cc.y, temp_buf, false);
             /* a long engraving can fill temp_buf; leave room for ')'
                within what out_str can still take */
-            const room = BUFSZ - 2 - enc - out_str.s.length;
-            if (temp_buf.s.length > room)
-                temp_buf.s = temp_buf.s.slice(0, Math.max(room, 0));
+            const room = Math.max(0, maxLength - out_str.s.length - 1);
+            temp_buf.s = temp_buf.s.slice(0, room);
             temp_buf.s += ')';
-            out_str.s = (out_str.s + temp_buf.s).slice(0, BUFSZ - 1 - enc);
+            out_str.s = (out_str.s + temp_buf.s).slice(0, maxLength);
             found = 1;                              /* we have something to look up */
         }
         if (r.monbuf)
-            out_str.s = (out_str.s + ` [seen: ${r.monbuf}]`).slice(0, BUFSZ - 1 - enc);
+            out_str.s = (out_str.s + ` [seen: ${r.monbuf}]`).slice(0, maxLength);
     }
     return found;
 }

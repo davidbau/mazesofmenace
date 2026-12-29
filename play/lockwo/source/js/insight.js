@@ -591,9 +591,10 @@ export function record_achievement(achidx) {
         const ach = game.context?.achieveo || {};
         const otyp = (achidx === 11) ? ach.soko_prize_otyp : ach.mines_prize_otyp;
 
-        const item = OBJECTS[otyp]?.name;
-        livelog_printf(entry[0], achidx === 11 && game.extensions?.branch
-            ? `acquired the ${item} of ${sokoName()}` : `${entry[1]} ${item}`);
+        if (achidx === 11 && game.extensions?.branch)
+            livelog_printf(entry[0], `acquired the ${OBJECTS[otyp]?.name} of ${sokoName()}`);
+        else
+            livelog_printf(entry[0], `${entry[1]} ${OBJECTS[otyp]?.name}`);
         return;
     }
     livelog_printf(entry[0], achidx === 21 ? `entered ${sokoName()}` : entry[1]);
@@ -3073,9 +3074,11 @@ export function show_conduct(final) {
         if (!uc.sokocheat) {
             presentverb = 'have not violated';
             pastverb = 'did not violate';
-            buf = def?.rulesName ? ` any ${def.rulesName} rules` : ' any of the special Sokoban rules';
+            buf = ' any of the special Sokoban rules';
+            if (def?.rulesName) buf = ` any ${def.rulesName} rules`;
         } else {
-            buf = def?.rulesName ? ` the ${def.rulesName} rules ` : ' the special Sokoban rules ';
+            buf = ' the special Sokoban rules ';
+            if (def?.rulesName) buf = ` the ${def.rulesName} rules `;
             buf += N_times(uc.sokocheat);
         }
         enl_msg(You_, presentverb, pastverb, buf, '', final);

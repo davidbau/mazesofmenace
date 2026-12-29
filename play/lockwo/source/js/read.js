@@ -538,8 +538,7 @@ async function seffect_scare_monster(sobj) {
     for (const mtmp of fmonOrder()) {
         if (DEADMONSTER(mtmp)) continue;
         if (cansee(mtmp.mx, mtmp.my)) {
-            if (otyp === SPE_CAUSE_FEAR && mtmp.data.mod_id
-                && !await extensionAttack(mtmp, 'magic:fear', false)) continue;
+            if (otyp === SPE_CAUSE_FEAR && !await extensionAttack(mtmp, 'magic:fear', false)) continue;
             if (confused || scursed) {
                 mtmp.mflee = 0; mtmp.mfrozen = 0; mtmp.msleeping = 0;
                 mtmp.mcanmove = 1;
@@ -1867,7 +1866,8 @@ export async function doread() {
     // study a spellbook (multi-turn occupation + its own RNG) that C rejects.
     if (Blind() && otyp !== SPE_BOOK_OF_THE_DEAD) {
         let what = null;
-        if (otyp === SPE_NOVEL || objects[otyp]?.mod_like === SPE_NOVEL) what = 'words';
+        if (otyp === SPE_NOVEL) what = 'words';
+        else if (objects[otyp]?.mod_like === SPE_NOVEL) what = 'words';
         else if (scroll.oclass === SPBOOK_CLASS) what = 'mystic runes';
         else if (!scroll.dknown) what = 'formula on the scroll';
         if (what) {
@@ -2110,7 +2110,7 @@ export function erode_obj_text(otmp, buf) {
 }
 
 // C ref: read.c:100 tshirt_text() — shirt_msgs[], indexed by o_id.  No RNG.
-const shirt_msgs = [
+const SHIRT_MSGS = [
     "I explored the Dungeons of Doom and all I got was this lousy T-shirt!",
     'Is that Mjollnir in your pocket or are you just happy to see me?',
     "It's not the size of your sword, it's how #enhance'd you are with it.",
@@ -2185,7 +2185,7 @@ const shirt_msgs = [
 ];
 export function tshirt_text(tshirt) {
     return erode_obj_text(tshirt,
-                          shirt_msgs[(tshirt?.o_id | 0) % shirt_msgs.length]);
+                          SHIRT_MSGS[(tshirt?.o_id | 0) % SHIRT_MSGS.length]);
 }
 
 // C ref: read.c:254 apron_text() — apron_msgs[], indexed by o_id.  No RNG.
@@ -2246,8 +2246,7 @@ export async function p_glow3(otmp, color) {
 // non-cursed arm draws resist()'s rn2(100 + alev - dlev) for every candidate,
 // and tamedog() draws its own.
 export async function maybe_tame(mtmp, sobj) {
-    if (sobj.otyp === SPE_CHARM_MONSTER && mtmp.data.mod_id
-        && !await extensionAttack(mtmp, 'magic:charm', false)) return 0;
+    if (sobj.otyp === SPE_CHARM_MONSTER && !await extensionAttack(mtmp, 'magic:charm', false)) return 0;
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
 

@@ -32,7 +32,7 @@ import { Wwalking, Amphibious, Breathless, Swimming, Flying, Levitation,
 import { drown, lava_effects, t_at, deltrap } from './trap.js';
 import { done } from './end.js';
 import { killer } from './topten.js';
-import { enexto, teleds, rloc_to } from './teleport.js';
+import { enexto, teleds } from './teleport.js';
 import { monkilled, xkilled, DEADMONSTER, wake_nearto,
          minliquid } from './mon.js';
 import { mhe } from './mhitu.js';
@@ -51,6 +51,7 @@ import { flooreffects } from './do.js';
 import { IRON_CHAIN, BOULDER } from './objects.js';
 import { scatter } from './explode.js';
 import { rn2, rnd } from './rng.js';
+import { rloc_to } from './teleport.js';
 
 // C ref: dbridge.c create_drawbridge()
 /*
@@ -544,7 +545,8 @@ async function do_entity(etmp) {
     }
     if (relocates && !e_at(newx, newy)) { /* if e_at() entity = worm tail */
         if (!is_u(etmp)) {
-            if (etmp.edata === mons[PM_LONG_WORM_TAIL]) {
+            const is_tail_segment = etmp.edata === mons[PM_LONG_WORM_TAIL];
+            if (is_tail_segment) {
                 /* a tail segment can't be moved on its own (emon is the
                    worm's head, elsewhere); it stays put and the survival
                    check below decides what happens to the worm */
@@ -796,9 +798,7 @@ export async function destroy_drawbridge(x, y) {
             await You_hear("a loud *CRASH*!"); /* Deaf-aware */
         const db_ice = (lev1.drawbridgemask & DB_ICE);
         lev1.typ = (db_ice ? ICE : ROOM);
-        /* icedpool is the same field (flags) as drawbridgemask */
         lev1.icedpool = (db_ice ? ICED_MOAT : 0);
-        lev1.flags = lev1.icedpool;
     }
     await wake_nearto(x, y, 500);
     lev2.typ = DOOR;

@@ -1,4 +1,3 @@
-import { mon_offmap } from './const.js';
 // bones.js — bones-file handling (death legacy levels) for the C->JS port.
 //
 // C ref: nethack-c/upstream/src/bones.c (NetHack 5.0).
@@ -31,6 +30,7 @@ import { depth as depth_of_level } from './hacklib.js';
 import { Is_special, ledger_no } from './dungeon.js';
 import { roles } from './role.js';
 import { MAGIC_PORTAL, VIBRATING_SQUARE, DELPHI, ROOMOFFSET, SHOPBASE, MAXNROFROOMS,
+         mon_offmap,
          Is_oracle_level, In_quest, OBJ_FLOOR, OBJ_CONTAINED, ONAME, has_oname, OMONST,
          DEFUNCT_MONSTER, NON_PM, MGIVENNAME, setMGIVENNAME, has_mgivenname,
          STAIRS, BR_STAIR, BR_NO_END1, BR_NO_END2, BR_PORTAL, NHF_BONESFILE } from './const.js';
@@ -40,6 +40,7 @@ import { msound_of, MS_LEADER, MS_NEMESIS, mflags2_of, is_undead_flag,
          M2_GREEDY, M2_JEWELS, M2_COLLECT, M2_MAGIC } from './monflags_data.js';
 import { can_carry, DEADMONSTER } from './mon.js';
 import { is_armed } from './monattk_data.js';
+import { delete_contents } from './shk.js';
 
 // ── small accessors that mirror the C globals/macros bones.c relies on ──
 
@@ -523,7 +524,7 @@ async function bones_getlev(blob) {
         const deps = {
             O: { objects, FOOD_CLASS },
             obj_extract_self, dealloc_obj, free_oname, free_omonst, set_corpsenm,
-            delete_contents: (await import('./shk.js')).delete_contents,
+            delete_contents,
             exist_artifact, artifact_exists, cant_revive, is_quest_artifact, ONAME_BONES,
             /* bones.c sanitize_name(ONAME(otmp)): in place */
             sanitize_name: (o) => setONAME(o, sanitize_name(ONAME(o))),
@@ -953,7 +954,7 @@ export async function savebones(how = 0, corpse = null) {
             O,
             obj_extract_self: inv.obj_extract_self,
             dealloc_obj: mk.dealloc_obj,
-            delete_contents: (await import('./shk.js')).delete_contents,
+            delete_contents,
             free_oname: (await import('./do_name.js')).free_oname,
             free_omonst: mk.free_omonst,
             set_corpsenm: mk.set_corpsenm,
@@ -1006,7 +1007,8 @@ export async function savebones(how = 0, corpse = null) {
                     loc.seenv = 0;
                     loc.waslit = 0;
                     loc.glyph_symidx = -1;
-                    loc.remembered_glyph = loc.glyph = undefined;
+                    loc.remembered_glyph = undefined;
+                    loc.glyph = undefined;
                     loc.disp_ch = ' ';
                     loc.disp_warning = false;
                     loc.disp_monster = false;

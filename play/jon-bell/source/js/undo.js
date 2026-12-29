@@ -28,6 +28,8 @@ export function stripSeekCountOrLeaveUnknown(line) {
 export function requestSeek(func) {
     const moves = seekCommandsEnabled() ? seekCount : 0;
     seekRequest = func === 'doundo' ? -moves : moves;
+    if (game._cmdRepeatNoKey && seekRequest >= 0)
+        seekRequest = CANCEL_EXTCMD_REPEAT;
     seekCount = 1;
 }
 
@@ -77,7 +79,8 @@ export class UndoHistory {
         if (continuesCountPrefix) { this.countBuf = nextPrefix; return PASS_THROUGH_TO_GAME; }
         const nonCountKeyCancelsPrefixAndLeavesBoundary = MID_COMMAND_KEYS_GO_TO_GAME;
         this.countBuf = nonCountKeyCancelsPrefixAndLeavesBoundary;
-        if (code !== undoKey) return PASS_THROUGH_TO_GAME;
+        if (code !== undoKey || (countPrefix && !game._readingCount))
+            return PASS_THROUGH_TO_GAME;
         const typedDigits = countPrefix.replace('n', '');
         if (!typedDigits) return BARE_UNDO_IS_ONE_MOVE;
         const positiveCount = Number(typedDigits);

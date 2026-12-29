@@ -31,6 +31,7 @@ export const EDITLEVEL = 0;
 export const NH_STATUS_RELEASED = 0, NH_STATUS_WIP = 1, NH_STATUS_BETA = 2,
              NH_STATUS_POSTRELEASE = 3;
 export const NH_DEVEL_STATUS = NH_STATUS_WIP;
+const development_labels = [null, ' Work-in-progress', ' Beta', ' post-release'];
 /* include/patchlevel.h:72 */
 const VERSION_COMPATIBILITY = 0x05000000;
 
@@ -250,9 +251,7 @@ export function bannerc_string(outbuf, bufsz, build_date) {
     let subbuf = '', versbuf = '';
 
     if (PORT_SUB_ID) subbuf = ` ${PORT_SUB_ID}`;
-    if (NH_DEVEL_STATUS === NH_STATUS_BETA) subbuf = ' Beta';
-    else if (NH_DEVEL_STATUS === NH_STATUS_WIP) subbuf = ' Work-in-progress';
-    else if (NH_DEVEL_STATUS === NH_STATUS_POSTRELEASE) subbuf = ' post-release';
+    subbuf = development_labels[NH_DEVEL_STATUS] ?? subbuf;
 
     return `         Version ${mdlib_version_string(versbuf, '.')} `
         + `${PORT_ID}${subbuf}, ${date_via_env ? 'revised' : 'built'} `

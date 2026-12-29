@@ -3,6 +3,7 @@
 // shared special-level machinery still lives there and is imported below.
 
 import {
+    clear_flags,
     ARROW_TRAP, CLOUD, COLNO, CROSSWALL, FIRE_TRAP, FOUNTAIN, HOLE, HWALL, ICE,
     IRONBARS, IS_DOOR, IS_FURNITURE, IS_LAVA, IS_ROOM, IS_STWALL, IS_TREE, LAVAPOOL, LAVAWALL,
     LADDER, LEVEL_TELEP, MAGIC_PORTAL, MATCH_WALL, MOAT, NO_TRAP, PIT, POLY_TRAP,
@@ -10,7 +11,6 @@ import {
     STAIRS, STATUE_TRAP, STONE, TELEP_TRAP, TRAPNUM, TRAPPED_CHEST, TRAPPED_DOOR, TREE,
     VIBRATING_SQUARE, VWALL, WATER, WEB, W_NONDIGGABLE, isok,
 } from '../const.js';
-import { clear_flags } from '../const.js';
 import { game } from '../gstate.js';
 import { makemon, mm_mon_at, monster_by_pmidx, name_to_pmidx  } from '../makemon.js';
 import { enexto_gpflags } from '../teleport.js';

@@ -14,6 +14,7 @@ import { The } from './objnam.js';
 import { rn2, rn1, rnd, d, rnl } from './rng.js';
 import { ROLE_TOURIST } from './role.js';
 import { NORMAL_SPEED, A_NEUTRAL, ROOM, is_pit, MAX_CARR_CAP, WT_HUMAN,
+    mon_offmap, MON_OFF_MAP_BITS,
     W_ARM, W_ARMC, W_ARMH, W_ARMS, W_ARMG, W_ARMF, W_ARMU, I_SPECIAL,
     IS_DOOR, IS_POOL, IS_LAVA, WATER, Is_waterlevel,
     D_CLOSED, D_LOCKED, MM_APPARXY_BYYOU, Is_rogue_level,
@@ -55,14 +56,13 @@ import { mhim, mhis, hcolor as hcolor_mon } from './do_name.js';
 // already import is reached with `await import()` inside the function body.
 import { isok } from './hacklib.js';
 import { NON_PM, LOW_PM, G_GENOD, MON_FLOOR, MON_OFFMAP, MON_DETACH, MON_LIMBO,
+    NONFLYER_VS_LIQUID, CANDROWN_VS_LIQUID,
     MON_ENDGAME_FREE, MON_ENDGAME_MIGR, MON_OBLITERATE, STRAT_WAITMASK,
     W_SADDLE, DISMOUNT_FELL, MIGR_APPROX_XY, MIGR_RANDOM, POOL, MOAT, LAVAPOOL, LAVAWALL, FOUNTAIN,
     ACCESSIBLE, thats_enough_tries, ismnum, engulfing_u, Has_contents,
     M_AP_TYPE, M_AP_NOTHING, M_AP_FURNITURE, M_AP_OBJECT, M_AP_MONSTER, OBJ_AT, EDOG, MGIVENNAME, has_eshk, has_epri, has_emin,
     has_egd, has_edog, In_endgame, Is_astralevel, NC_SHOW_MSG, OBJ_FREE, OBJ_FLOOR, PLNMSG_GROWL,
     LARGEST_INT } from './const.js';
-import { mon_offmap, MON_OFF_MAP_BITS } from './const.js';
-import { NONFLYER_VS_LIQUID, CANDROWN_VS_LIQUID } from './const.js';
 import { M1_NOHEAD, M2_UNDEAD, M2_ELF, M2_DWARF, M2_GNOME, M2_ORC,
     M2_SHAPESHIFTER } from './monflags_data.js';
 import { AT_GAZE, AT_EXPL, AT_BOOM, mattk_of } from './monattk_data.js';
@@ -259,7 +259,9 @@ export function base_mmove(mon) {
 // C ref: monsters.h LVL() mmove — the SPECIES base speed, which is what
 // exper.c experience() reads (not the monster's adjusted movement).
 export function mmove_of(data) {
-    return data?.mmove ?? MMOVE_BY_PMIDX[data?.pmidx] ?? PET_MMOVE_BY_PMIDX[data?.pmidx] ?? NORMAL_SPEED;
+    const speed = data?.mmove;
+    if (speed != null) return speed;
+    return MMOVE_BY_PMIDX[data?.pmidx] ?? PET_MMOVE_BY_PMIDX[data?.pmidx] ?? NORMAL_SPEED;
 }
 
 // C ref: mon.c:3135 — mondead() tallies svm.mvitals[monsndx(data)].died
@@ -750,14 +752,14 @@ export function maybe_set_terrain_effects(mon, oldmdat) {
         || game.level?.at(mx, my)?.typ === FOUNTAIN)) return false;
     const steed_aloft = mon === game.u?.usteed && (Flying_fu() || Levitation_fu());
     const above_water = (is_flyer_m(data) || is_floater(data)) && !steed_aloft;
-    const was_above_water = oldmdat && (is_flyer_m(oldmdat) || is_floater(oldmdat)) && !steed_aloft;
     const can_drown = !cant_drown(mflags1_of(data));
-    if (!above_water || can_drown) { // mon.c:5581-5591, hack.h:732-733 bits
-        mon.terrain_fallout |= (above_water ? 0 : NONFLYER_VS_LIQUID) | (can_drown ? CANDROWN_VS_LIQUID : 0);
-        game.level.pending_terrain_effects |= mon.terrain_fallout;
-    }
-    return (!above_water && (!oldmdat || !!was_above_water))
-        || (can_drown && (!oldmdat || !!cant_drown(mflags1_of(oldmdat))));
+    const fallout = (above_water ? 0 : NONFLYER_VS_LIQUID) | (can_drown ? CANDROWN_VS_LIQUID : 0);
+    if (!fallout) return false;
+    mon.terrain_fallout |= fallout; // mon.c:5581-5591, hack.h:732-733 bits
+    game.level.pending_terrain_effects |= mon.terrain_fallout;
+    return !oldmdat
+        || (!above_water && !steed_aloft && (is_flyer_m(oldmdat) || is_floater(oldmdat)))
+        || (can_drown && cant_drown(mflags1_of(oldmdat)));
 }
 hooks.maybe_set_terrain_effects = maybe_set_terrain_effects;
 

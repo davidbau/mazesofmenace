@@ -1,12 +1,4 @@
 stateRoot(() => empty_shops, saved => { empty_shops = saved; });
-export function says() {
-    return _shk_Deaf() ? 'signs' : 'says';
-}
-async function pline_with_status_flush(fmt, ...args) {
-    if (!Display.msgtype_suppressed(Display.nh_sprintf(fmt, ...args)))
-        await _shk_vpline_flush();
-    await pline(fmt, ...args);
-}
 import { NH, ext, material, Is_container, stateRoot } from './runtime.js';
 import * as Display from './display.js';
 import { getobj, show_obj_syms } from './invent.js';
@@ -1156,7 +1148,8 @@ async function buy_container(shkp, indx, ibillct, ibill) {
 /* C shk.c:1772 ia_buy() — the item action's "buy this item" (internal command
  * "altbuy"); consumes the action's selection before any billing prompts. */
 export async function ia_buy() {
-    const GETOBJ_SUGGEST = 2, GETOBJ_EXCLUDE = 0, GETOBJ_NOFLAGS = 0, obj = await getobj('buy', otmp => otmp?.unpaid ? GETOBJ_SUGGEST : GETOBJ_EXCLUDE, GETOBJ_NOFLAGS);
+    const GETOBJ_SUGGEST = 2, GETOBJ_EXCLUDE = 0, GETOBJ_NOFLAGS = 0;
+    const obj = await getobj('buy', otmp => otmp?.unpaid ? GETOBJ_SUGGEST : GETOBJ_EXCLUDE, GETOBJ_NOFLAGS);
     return obj?.unpaid ? await dopay(obj) : ECMD_CANCEL;
 }
 
@@ -1423,6 +1416,9 @@ export async function dopay(purchase = null) {
     return paid ? ECMD_TIME : ECMD_OK;
 }
 
+export function says() {
+    return _shk_Deaf() ? 'signs' : 'says';
+}
 
 /* C win/tty/wintty.c tty_curs() — cursor placement for the menu window.
  * Local, matching the per-file convention this tree already uses
@@ -3718,6 +3714,13 @@ async function _inherits_clear(shkp, taken) {
         set_repo_loc(shkp);
     return taken;
 }
+
+async function pline_with_status_flush(fmt, ...args) {
+    if (!Display.msgtype_suppressed(Display.nh_sprintf(fmt, ...args)))
+        await _shk_vpline_flush();
+    await pline(fmt, ...args);
+}
+
 async function _shk_vpline_flush() {
     const d = game.disp;
     if (d && ((d.botl | 0) || (d.botlx | 0)))
@@ -5017,7 +5020,10 @@ function append_honorific(buf) {
 }
 
 /* C obj.h:340 SchroedingersBox(o) = ((o)->otyp == LARGE_BOX && (o)->spe == 1) */
-function SchroedingersBox_shk(o) { return !o.mod_id && (o.otyp | 0) === 214 && (o.spe | 0) === 1; }
+function SchroedingersBox_shk(o) {
+    const LARGE_BOX = 214;
+    return !o.mod_id && (o.otyp | 0) === LARGE_BOX && (o.spe | 0) === 1;
+}
 
 /* C shk.c:3389 bill_box_content(obj, ininv, dummy, shkp) — recursive billing of
  * a container's contents, reached when a container is lifted inside a shop.

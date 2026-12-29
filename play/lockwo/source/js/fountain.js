@@ -1,4 +1,5 @@
-import { mon_offmap, clear_flags } from './const.js';
+import { livelog_printf, LL_ARTIFACT } from './livelog.js';
+import { S_cloud } from './symbols.js';
 // fountain.js - fountain interactions (dip / dry up).
 // C ref: fountain.c dipfountain()/dryup().  Faithful port of the branches a
 // non-polymorphed contest hero reaches (potion/food/other dip, curse/uncurse,
@@ -43,6 +44,7 @@ import { observe_object } from './o_init.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { del_engr_at } from './engrave.js';
 import {
+    mon_offmap, clear_flags,
     ER_NOTHING, ER_GREASED, ER_DESTROYED, F_LOOTED, F_WARNED, FROMOUTSIDE,
     FOUNTAIN, ROOM, POOL, A_WIS, A_CON, A_DEX, FACE, IS_FOUNTAIN, S_LRING, G_GONE, MM_NOMSG, MM_APPARXY_BYYOU,
     POLY_NOFLAGS, OBJ_FLOOR } from './const.js';
@@ -167,7 +169,6 @@ export async function dipfountain(obj) {
             obj.oerodeproof = false;
             exercise(A_WIS, false);
             // fountain.c:422
-            const { livelog_printf, LL_ARTIFACT } = await import('./livelog.js');
             livelog_printf(LL_ARTIFACT, `was denied Excalibur!  The Lady of the Lake has deemed ${game.flags?.female ? 'her' : 'him'} unworthy`);
         } else {
             await update_topl(
@@ -185,7 +186,6 @@ export async function dipfountain(obj) {
             obj.oeroded = 0; obj.oeroded2 = 0; obj.oerodeproof = true;
             exercise(A_WIS, true);
             // fountain.c:438
-            const { livelog_printf, LL_ARTIFACT } = await import('./livelog.js');
             livelog_printf(LL_ARTIFACT, 'was given Excalibur by the Lady of the Lake');
         }
         const loc0 = game.level?.at(u.ux, u.uy);
@@ -735,8 +735,10 @@ export async function dryup(x, y, isyou) {
     // square not being hidden under a cloud glyph).
     if (cansee(x, y)) {
         /* C ref: fountain.c:224-227 — glyph_at(x, y) is the displayed glyph */
-        const g = (await import('./pager.js')).pg_glyph_at(x, y);
-        if (g.kind !== 'cmap' || g.cmap !== (await import('./symbols.js')).S_cloud) await update_topl('The fountain dries up!');
+        const { pg_glyph_at } = await import('./pager.js');
+        const { kind, cmap } = pg_glyph_at(x, y);
+        const cloud_shown = kind === 'cmap' && cmap === S_cloud;
+        if (!cloud_shown) await update_topl('The fountain dries up!');
     }
     // replace the fountain with ordinary floor
     loc.typ = ROOM;

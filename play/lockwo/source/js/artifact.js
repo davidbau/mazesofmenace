@@ -36,9 +36,9 @@ import { mon_nam, canspotmon } from './uhitm.js';
 import { resist, cancel_monst, destroy_items, ignite_items, Antimagic as Antimagic_zap,
          probe_monster, flashburn, lightdamage } from './zap.js';
 import { worn_extrinsic, worn_blocked, xname, yname, otense, killer_xname, Hate_silver, getobj, throwit,
+         fully_identify_obj,
          hold_another_object, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GETOBJ_PROMPT,
          GETOBJ_ALLOWCNT, dropx, carried, Tobjnam, obj_extract_self, obfree } from './invent.js';
-import { fully_identify_obj } from './invent.js';
 import { healmon, is_vampshifter, fmonOrder, migrate_mon, set_ustuck, DEADMONSTER } from './mon.js';
 import { menuHeadStyle } from './menuattr.js';
 import { mon_aligntyp } from './minion.js';
@@ -470,8 +470,7 @@ export function add_module_artifact(spec, otyp) {
     artifact.mod_id = spec.id;
     artifact.identified = !!spec.identified;
     artilist.splice(artilist.length - 1, 0, artifact);
-    NROFARTIFACTS++;
-    return NROFARTIFACTS;
+    return ++NROFARTIFACTS;
 }
 
 
@@ -606,7 +605,8 @@ function artiinfo() {
     return game.artiinfo;
 }
 function artidisco() {
-    if (!Array.isArray(game.artidisco)) game.artidisco = [];
+    if (!Array.isArray(game.artidisco))
+        game.artidisco = new Array(NROFARTIFACTS).fill(0);
     while (game.artidisco.length < NROFARTIFACTS) game.artidisco.push(0);
     game.artidisco.length = NROFARTIFACTS;
     return game.artidisco;

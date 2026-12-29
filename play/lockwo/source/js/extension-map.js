@@ -56,12 +56,13 @@ function planSlides(rectangles, order) {
     const at = new Array(C.COLNO * C.ROWNO), slides = [];
     for (const [i, r] of rectangles.entries()) {
         const target = rectangles[order[i] - 1];
-        const slide = { dx: target.x - r.x, dy: target.y - r.y, cells: [], moving: false, hero: false };
+        const slide = target === r ? zero
+            : { dx: target.x - r.x, dy: target.y - r.y, cells: [], moving: false, hero: false };
         for (let y = r.y; y < r.y + height; y++) for (let x = r.x; x < r.x + width; x++) {
             const k = index(x, y);
             if (at[k]) invalid('Overlapping rectangles');
             at[k] = slide;
-            if (target === r) continue;
+            if (slide === zero) continue;
             const loc = game.level.at(x, y), hero = C.u_at(x, y);
             slide.moving ||= loc.typ !== C.STONE;
             slide.hero ||= hero;
@@ -69,14 +70,17 @@ function planSlides(rectangles, order) {
                 ch: loc.disp_ch ?? ' ', color: loc.disp_color, dec: loc.disp_decgfx,
                 attr: loc.disp_attr, dark: loc.disp_dark, pile: loc.disp_pile });
         }
-        if (target !== r) slides.push(slide);
+        if (slide !== zero) slides.push(slide);
     }
     const delta = (x, y) => (C.isok(x, y) && at[index(x, y)]) || zero;
     return { slides, delta };
 }
 
 function animationTiming(options) {
-    const valid = n => Number.isInteger(n) && n >= 1 && n <= 79;
+    function checkedWeight(n) {
+        if (!Number.isInteger(n) || n < 1 || n > 79) invalid('Invalid animation timing');
+        return n;
+    }
     checkClosedRecord(options, ['animationWeights', 'animationStep'], 'animation', invalid);
     if (Object.hasOwn(options, 'animationWeights')) {
         const weights = options.animationWeights;
@@ -84,15 +88,11 @@ function animationTiming(options) {
             || !weights.length || weights.length > 80)
             invalid('Invalid animation timing');
         let total = 0;
-        for (const weight of weights) {
-            if (!valid(weight)) invalid('Invalid animation timing');
-            total += weight;
-        }
+        for (const weight of weights) total += checkedWeight(weight);
         return { weights, total };
     }
     const step = Object.hasOwn(options, 'animationStep') ? options.animationStep : 1;
-    if (!valid(step)) invalid('Invalid animation timing');
-    return { step };
+    return { step: checkedWeight(step) };
 }
 
 function* roomsIn(list, count = list?.length) {
@@ -217,6 +217,9 @@ function moveContents(delta, rooms, arrivals) {
         p[kx] += dx;
         p[ky] += dy;
     }
+    function points(list, kx, ky) {
+        if (list) for (const p of list) point(p, kx, ky);
+    }
     if (map.mapDescriptions) {
         const moved = {};
         for (const key in map.mapDescriptions) {
@@ -225,24 +228,24 @@ function moveContents(delta, rooms, arrivals) {
         }
         map.mapDescriptions = moved;
     }
-    for (const chain of [map.objects, map.buriedobjlist])
-        for (const obj of chain || []) point(obj, 'ox', 'oy');
+    points(map.objects, 'ox', 'oy');
+    points(map.buriedobjlist, 'ox', 'oy');
     for (const mon of map.monsters || []) {
         point(mon, 'mx', 'my');
         for (const p of [mon.mgoal, mon.epri?.shrpos, mon.eshk?.shk, mon.eshk?.shd]) point(p);
     }
-    for (const segment of map.wormsegs || []) point(segment);
+    points(map.wormsegs);
     for (const tail of map.wtails || [])
         for (let s = tail; s; s = s.nseg) point(s, 'wx', 'wy');
     for (const trap of map.traps || []) {
         point(trap, 'tx', 'ty');
         for (const p of launchPoints(trap)) point(p);
     }
-    for (const e of map.engravings || []) point(e, 'engr_x', 'engr_y');
+    points(map.engravings, 'engr_x', 'engr_y');
     for (let s = game.stairs; s; s = s.next) point(s, 'sx', 'sy');
     point(map.upstair);
     point(map.dnstair);
-    for (const door of map.doors || []) point(door);
+    points(map.doors);
     for (const r of rooms.concat(arrivals)) {
         point(r, 'lx', 'ly'); point(r, 'hx', 'hy');
         point(r, 'nlx', 'nly'); point(r, 'nhx', 'nhy');

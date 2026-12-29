@@ -98,10 +98,10 @@ export function recorder_ubirthday(datetime) {
     const dt = String(datetime || '');
     if (!/^\d{14}$/.test(dt)) return 0;
     const n = (a, b) => +dt.slice(a, b);
-    const local = Math.trunc(Date.UTC(n(0, 4), n(4, 6) - 1, n(6, 8),
-                                      n(8, 10), n(10, 12), n(12, 14)) / 1000);
     const west = tz_offset_minutes();
-    return west !== null ? local + west * 60 : local - RECORDER_UTC_OFFSET;
+    return Math.trunc(Date.UTC(n(0, 4), n(4, 6) - 1, n(6, 8),
+                               n(8, 10), n(10, 12), n(12, 14)) / 1000)
+           + (west !== null ? west * 60 : -RECORDER_UTC_OFFSET);
 }
 
 // C ref: calendar.c:40 getlt() / libc localtime(&date) — a full struct tm for

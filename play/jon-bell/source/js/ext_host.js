@@ -72,6 +72,7 @@ export function listen(mod, event, listener) {
     delete listenersByEvent[event];
 }
 
+// Gameplay qualifies these names with the ext namespace.
 export function ext_hook(event, payload) {
     if (!loaded.length) return;
     const listeners = listenersByEvent[event] ??= loaded.flatMap((mod) => mod.listeners[event] ?? []);
@@ -84,6 +85,7 @@ export function ext_hook(event, payload) {
         }
     })();
 }
+export { ext_hook as hook };
 
 export async function load() {
     resetModules();
@@ -93,6 +95,7 @@ export async function load() {
     const { ext_api, refuseUnknownApisInSourceBeforeInstall, views: apiViews } = enabledMods.length
         ? await import('./ext_api.js') : {};
     if (apiViews) views = apiViews;
+
     for (const listed of enabledMods) {
         try {
             refuseUnknownApisInSourceBeforeInstall(listed);
@@ -102,11 +105,13 @@ export async function load() {
             else if (mod.replaces) invalid('replaces requires definition');
             for (const [name, build] of entries(mod.levels ?? {}))
                 if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
+
             game.ext.state[mod.id] = { __host_enabled: true };
             loaded.push(mod);
             if (!branchMod && mod.definition) branchMod = mod;
             mod.api = ext_api(mod);
             mod.install(mod.api);
+
             if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
             for (const { title, text } of mod.notices ?? [])
                 if (!MODULE_JSON.name(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
@@ -115,10 +120,16 @@ export async function load() {
             throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
         }
     }
-    if (loaded.length || typesBuilt) {
+
+    const rebuildObjectMonsterAndArtifactTypes = loaded.length > 0 || typesBuilt;
+    if (rebuildObjectMonsterAndArtifactTypes) {
         const { ext_build_types } = await import('./ext_types.js');
         typesBuilt = true;
-        try { ext_build_types(loaded); } catch (error) { throw new ExtensionError(`extension: ${error.message}`); }
+        try {
+            ext_build_types(loaded);
+        } catch (error) {
+            throw new ExtensionError(`extension: ${error.message}`);
+        }
         typesBuilt = loaded.length > 0;
     }
 }
@@ -156,6 +167,7 @@ export const types = emptyTypes();
 // NetHack's own.
 export const ext_obj = (obj) => obj?.mod_id ? types.objects[obj.mod_id] : undefined;
 export const ext_mon = (mndx) => types.monsters[mndx];
+export { ext_obj as obj, ext_mon as mon };
 // The module-registered artifact an object is, if it is one: undefined for
 // an ordinary object and for one of NetHack's own (native) artifacts, whose
 // `oartifact` index no module registered in types.artifactsByIndex.
@@ -341,6 +353,7 @@ function check_definition({ definition: branch, replaces }) {
 
 // The modules this game plays with, as loaded: listing fields and exports.
 export const ext_loaded = () => loaded;
+export { ext_loaded as loaded };
 
 // The loaded module that replaces Sokoban, or undefined.
 export const branch = () => branchMod;
@@ -526,6 +539,3 @@ export function restore(moduleState) {
         .filter(isReflectionTuple)
         .map(([sx, sy, tx, ty]) => [`${tx},${ty}`, [sx, sy]]));
 }
-
-// Gameplay qualifies these names with the ext namespace.
-export { ext_obj as obj, ext_mon as mon, ext_hook as hook, ext_loaded as loaded };

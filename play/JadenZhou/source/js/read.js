@@ -15,37 +15,38 @@
 // and wield.c chwepon().  do_class_genocide()/do_genocide() and
 // wand_explode() are not ported yet.
 
-import { encumber_msg } from './pickup.js';
-import { snuff_lit } from './apply.js';
-import { obj_resists } from './dogmove.js';
-import { end_burn } from './timeout.js';
-import { alter_cost } from './shk.js';
 import { sokoban_guilt } from './trap.js';
 import { shk_your } from './shk.js';
 import { DEADMONSTER } from './mon.js';
-import { is_art, artifact_light } from './artifact.js';
+import { is_art } from './artifact.js';
 import { rn2, rnd, rn1, d } from './rng.js';
-import { livelog_printf, You_hear, vobj_at, flash_mon } from './display.js';
-import { LL_CONDUCT, Luck, POLY_REVERT, W_ARM, STOMACH, NO_KILLER_PREFIX, PLNMSG_TOWER_OF_FLAME } from './const.js';
+import { livelog_printf, You_hear } from './display.js';
+import { LL_CONDUCT, Luck, POLY_REVERT } from './const.js';
 import { CANDY_BAR, Is_dragon_scales, is_shield, greatest_erosion,
-         is_weptool, NODIR } from './objects.js';
+    NODIR,
+         is_weptool } from './objects.js';
 import { game } from './gstate.js';
 import {
     NEUTRAL, MALE, FEMALE, MM_FEMALE, MM_MALE, MM_MINVIS, MM_NOEXCLAM,
     NO_MM_FLAGS, NON_PM, ROWNO, COLNO, ismnum,
 } from './const.js';
 import { mons, G_UNIQ, PM_GUARD, PM_SHOPKEEPER, PM_HIGH_CLERIC,
+    S_MIMIC, S_EEL, PM_PYROLISK, PM_HELL_HOUND, PM_IMP, PM_LARGE_MIMIC, PM_LEOCROTTA, PM_SCORPION, PM_XAN,
+    PM_GIANT_BAT, PM_WATER_MOCCASIN, PM_FLESH_GOLEM, PM_BARBED_DEVIL, PM_MARILITH, PM_PIRANHA,
          PM_ALIGNED_CLERIC, PM_ANGEL, PM_LONG_WORM_TAIL, PM_LONG_WORM,
-         PM_HUMAN_ZOMBIE, PM_DOPPELGANGER, S_MIMIC, S_EEL } from './monsters.js';
+         PM_HUMAN_ZOMBIE, PM_DOPPELGANGER } from './monsters.js';
 import { pline } from './display.js';
 import { tty_getlin, tty_yn_function } from './wintty.js';
 import { mungspaces, strstri, strncmpi, sgn, upstart,
-         distu, s_suffix } from './hacklib.js';
+    s_suffix,
+         distu } from './hacklib.js';
 import { name_to_mon, amorphous, noncorporeal, unsolid, unique_corpstat,
-         passes_walls, is_male, is_female, is_whirly, digests, is_hider, hides_under } from './mondata.js';
-import { makemon, makemon_flush_msg, is_pool } from './makemon.js';
+    digests, is_hider, hides_under,
+         passes_walls, is_male, is_female, is_whirly } from './mondata.js';
+import { makemon, makemon_flush_msg } from './makemon.js';
 import { SCROLL_CLASS, SPBOOK_CLASS } from './objects.js';
 import { GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GETOBJ_DOWNPLAY, GETOBJ_PROMPT,
+    W_ARM, STOMACH, NO_KILLER_PREFIX, PLNMSG_TOWER_OF_FLAME,
          ECMD_OK, ECMD_CANCEL } from './const.js';
 import { check_capacity } from './hack.js';
 import { getobj } from './invent.js';
@@ -69,28 +70,30 @@ import {
 import { useup, useupall, prinv, identify_pack, stackobj, obfree,
          silly_thing } from './invent.js';
 import { strange_feeling, trycall, make_confused, make_stunned,
-         burn_away_slime, hliquid, H2Opotion_dip } from './potion.js';
+    H2Opotion_dip,
+         burn_away_slime, hliquid } from './potion.js';
 import { exercise, ACURR } from './attrib.js';
 import { more_experienced } from './exper.js';
 import { discover_object, makeknown } from './o_init.js';
 import { study_book, can_chant, losespells } from './spell.js';
 import { outrumor } from './rumors.js';
 import { bcsign, curse, bless, uncurse, blessorcurse, costly_alteration,
-         weight, mksobj, mkobj, erosion_matters, maybe_adjust_light } from './mkobj.js';
+    maybe_adjust_light,
+         weight, mksobj, mkobj, erosion_matters } from './mkobj.js';
 import { some_armor, adj_abon, destroy_arm, disintegrate_arm, count_worn_armor,
          any_worn_armor_ok, hard_helmet } from './do_wear.js';
 import { remove_worn_item } from './steal.js';
 import { Yobjnam2, Yname2, otense, an, xname, doname, makeplural,
-         suit_simple_name, vtense, singular, Tobjnam } from './objnam.js';
+         suit_simple_name, vtense, singular } from './objnam.js';
 import { hcolor, Monnam, mon_nam, pmname } from './do_name.js';
-import { simpleonames, ansimpleoname, bare_artifactname } from './iactions.js';
+import { simpleonames } from './iactions.js';
 import { level_tele, scrolltele, enexto } from './teleport.js';
 import { resist } from './zap.js';
 import { monflee } from './monmove.js';
 import { setmangry, killed, mondied, wakeup, wake_nearto } from './mon.js';
 import { m_at, closed_door } from './makemon.js';
 import { initedog, tamedog } from './dog.js';
-import { body_part, has_ceiling, mbodypart } from './insight.js';
+import { body_part, has_ceiling } from './insight.js';
 import { which_armor, setworn, is_elven_armor } from './worn.js';
 import { create_gas_cloud } from './region.js';
 import { getpos, getpos_sethilite } from './getpos.js';
@@ -103,24 +106,20 @@ import { wipeout_text } from './engrave.js';
 import { ART_ORB_OF_FATE, ART_SUNSWORD, ART_MAGICBANE } from './artilist.js';
 import { PM_TOURIST, PM_WIZARD, PM_ACID_BLOB, PM_BLACK_LIGHT,
          PM_YELLOW_LIGHT, PM_GIANT_EEL, PM_GREMLIN, PM_FIRE_ANT,
-         PM_PYROLISK, PM_HELL_HOUND, PM_IMP, PM_LARGE_MIMIC, PM_LEOCROTTA,
-         PM_SCORPION, PM_XAN, PM_GIANT_BAT, PM_WATER_MOCCASIN,
-         PM_FLESH_GOLEM, PM_BARBED_DEVIL, PM_MARILITH, PM_PIRANHA,
-         S_HUMAN, M1_AMORPHOUS, M1_WALLWALK, M1_UNSOLID, S_GHOST, S_VORTEX, PM_AIR_ELEMENTAL } from './monsters.js';
+                                    S_HUMAN, M1_AMORPHOUS, M1_WALLWALK, M1_UNSOLID, S_GHOST, S_VORTEX, PM_AIR_ELEMENTAL } from './monsters.js';
 import { placebc, set_bc } from './ball.js';
 import {
     Fire_resistance, Punished, HStun, HConfusion, Confusion, Blind, Hallucination, Deaf,
     Invisible, Underwater, Passes_walls
 } from './youprop.js';
 import { Role_if, u_at } from './const.js';
-import { snuff_light_source, arti_light_radius } from './light.js';
+import { snuff_light_source } from './light.js';
 import { drain_weapon_skill } from './weapon.js';
 import { explode as explode_rd } from './explode.js';
 import { EXPL_FIERY as EXPL_FIERY_RD } from './const.js';
 import { gold_detect, food_detect, trap_detect, do_mapping,
          cvt_sdoor_to_door } from './detect.js';
 import { unblock_point } from './vision.js';
-import { is_pool as is_pool_rd, is_lava as is_lava_rd } from "./makemon.js";
 import { place_object as place_object_rd } from './mkobj.js';
 import { delobj as delobj_rd } from './invent.js';
 import { monstseesu as monstseesu_rd, monstunseesu as monstunseesu_rd } from './uhitm.js';
@@ -132,7 +131,7 @@ import { Ring_gone, Ring_off, Ring_on } from './do_wear.js';
 import { LEFT_RING, RIGHT_RING } from './const.js';
 import { restrict_name } from './artifact.js';
 import { has_oname, ONAME } from './const.js';
-import { mhim, uhim } from './mhitu.js';
+import { mhim } from './mhitu.js';
 import { move_bc } from './ball.js';
 import { monster_census } from './minion.js';
 import { mkclass, rndmonst, set_malign, put_saddle_on_mon, can_saddle } from './makemon.js';
@@ -171,7 +170,20 @@ import { QBUFSZ as QBUFSZ_RD, G_EXTINCT as G_EXTINCT_RD, G_GENOD as G_GENOD_RD, 
 import { G_GENO as G_GENO_RD, G_NOCORPSE as G_NOCORPSE_RD } from './monsters.js';
 import { is_demon as is_demon_rd, is_human as is_human_rd, monsndx as monsndx_rd } from './mondata.js';
 import { killer } from './topten.js';
+import { encumber_msg } from './pickup.js';
+import { snuff_lit } from './apply.js';
+import { obj_resists } from './dogmove.js';
+import { alter_cost } from './shk.js';
+import { artifact_light } from './artifact.js';
+import { vobj_at, flash_mon } from './display.js';
+import { is_pool } from './makemon.js';
+import { ansimpleoname, bare_artifactname } from './iactions.js';
+import { mbodypart } from './insight.js';
+import { arti_light_radius } from './light.js';
+import { uhim } from './mhitu.js';
 import { ext_attack, ext_object_used, type_like } from './ext_events.js';
+import { is_pool as is_pool_rd, is_lava as is_lava_rd } from "./makemon.js";
+// C ref: read.c do_genocide() -- local aliases used by the do_genocide() port
 
 /* C ref: color.h NH_* color names */
 const NH_BLACK = "black", NH_AMBER = "amber", NH_GOLDEN = "golden",
@@ -727,8 +739,7 @@ export async function recharge(obj, curse_bless) {
                 await p_glow1(obj);
         }
     } else if (obj.oclass === TOOL_CLASS) {
-        if (!await recharge_tool(obj, is_cursed, is_blessed))
-            await You("have a feeling of loss.");
+        throw new Error('recharge(): recharging wands and tools not ported yet');
     } else {
         await You("have a feeling of loss.");
     }
@@ -738,183 +749,10 @@ export async function recharge(obj, curse_bless) {
         cap_spe(obj);
 }
 
-// C ref: read.c recharge() -- its tools; false if this one isn't chargeable
-async function recharge_tool(obj, is_cursed, is_blessed) {
-    const rechrg = obj.recharged || 0;
-
-    if (objects[obj.otyp].oc_charged) {
-        /* tools don't have a limit, but the counter used does */
-        if (rechrg < 7) /* recharge_limit */
-            obj.recharged = rechrg + 1;
-    }
-    switch (obj.otyp) {
-    case O.BELL_OF_OPENING:
-        if (is_cursed)
-            await stripspe(obj);
-        else if (is_blessed)
-            obj.spe += rnd(3);
-        else
-            obj.spe += 1;
-        if (obj.spe > 5)
-            obj.spe = 5;
-        break;
-    case O.MAGIC_MARKER:
-    case O.TINNING_KIT:
-    case O.EXPENSIVE_CAMERA:
-        if (is_cursed) {
-            await stripspe(obj);
-        } else if (rechrg && obj.otyp === O.MAGIC_MARKER) {
-            /* previously recharged */
-            obj.recharged = 1; /* override increment done above */
-            if (obj.spe < 3)
-                await Your("marker seems permanently dried out.");
-            else
-                await pline(nothing_happens);
-        } else if (is_blessed) {
-            const n = rn1(16, 15); /* 15..30 */
-            if (obj.spe + n <= 50)
-                obj.spe = 50;
-            else if (obj.spe + n <= 75)
-                obj.spe = 75;
-            else
-                obj.spe = Math.min(obj.spe + n, 127);
-            await p_glow2(obj, "blue");
-        } else {
-            const n = rn1(11, 10); /* 10..20 */
-            if (obj.spe + n <= 50)
-                obj.spe = 50;
-            else
-                obj.spe = Math.min(obj.spe + n, 99 /* SPE_LIM */);
-            await p_glow2(obj, "white");
-        }
-        break;
-    case O.OIL_LAMP:
-    case O.BRASS_LANTERN:
-        if (is_cursed) {
-            await stripspe(obj);
-            if (obj.lamplit) {
-                if (!Blind())
-                    await pline(`${Tobjnam(obj, "go")} out!`);
-                end_burn(obj, true);
-            }
-        } else if (is_blessed) {
-            obj.spe = 1;
-            obj.age = 1500;
-            await p_glow2(obj, "blue");
-        } else {
-            obj.spe = 1;
-            obj.age = Math.min(obj.age + 750, 1500);
-            await p_glow1(obj);
-        }
-        break;
-    case O.CRYSTAL_BALL:
-        if (obj.spe === -1) /* like wands, first uncancel */
-            obj.spe = 0;
-
-        if (is_cursed) {
-            /* cursed scroll removes charges and curses ball */
-            if (!obj.cursed) {
-                await p_glow2(obj, "black");
-                curse(obj);
-            } else {
-                await pline(`${Yobjnam2(obj, "vibrate")} briefly.`);
-            }
-            if (obj.spe > 0)
-                await costly_alteration(obj, COST_UNCHRG);
-            obj.spe = 0;
-        } else if (is_blessed) {
-            /* blessed scroll sets charges to max and blesses ball */
-            obj.spe = 7;
-            await p_glow2(obj, !obj.blessed ? "light blue" : "blue");
-            if (!obj.blessed)
-                bless(obj);
-        } else if (obj.spe < 7 || obj.cursed) {
-            /* uncursed scroll increments charges and uncurses ball */
-            obj.spe = Math.min(obj.spe + rnd(2), 7);
-            if (!obj.cursed) {
-                await p_glow1(obj);
-            } else {
-                await p_glow2(obj, "amber");
-                uncurse(obj);
-            }
-        } else {
-            /* charges at max and ball not being uncursed */
-            await pline(nothing_happens);
-        }
-        break;
-    case O.HORN_OF_PLENTY:
-    case O.BAG_OF_TRICKS:
-    case O.CAN_OF_GREASE:
-        if (is_cursed) {
-            await stripspe(obj);
-        } else if (is_blessed) {
-            obj.spe = Math.min(obj.spe + (obj.spe <= 10 ? rn1(10, 6) : rn1(5, 6)), 50);
-            await p_glow2(obj, "blue");
-        } else {
-            obj.spe = Math.min(obj.spe + rn1(5, 2), 50);
-            await p_glow1(obj);
-        }
-        break;
-    case O.MAGIC_FLUTE:
-    case O.MAGIC_HARP:
-    case O.FROST_HORN:
-    case O.FIRE_HORN:
-    case O.DRUM_OF_EARTHQUAKE:
-        if (is_cursed) {
-            await stripspe(obj);
-        } else if (is_blessed) {
-            obj.spe = Math.min(obj.spe + d(2, 4), 20);
-            await p_glow2(obj, "blue");
-        } else {
-            obj.spe = Math.min(obj.spe + rnd(4), 20);
-            await p_glow1(obj);
-        }
-        break;
-    default:
-        return false;
-    }
-    return true;
-}
-
 // C ref: read.c wand_explode()
 /* chg: recharging; 0 for zapping or engraving */
 export async function wand_explode(obj, chg) {
-    const expl = !chg ? "suddenly" : "vibrates violently and";
-    /* number of damage dice; 2 is zap/engrave adjustment */
-    const n = Math.max(obj.spe + (chg || 2), 2);
-    let k; /* size of damage dice */
-
-    switch (obj.otyp) {
-    case O.WAN_WISHING:
-        k = 12;
-        break;
-    case O.WAN_CANCELLATION:
-    case O.WAN_DEATH:
-    case O.WAN_POLYMORPH:
-    case O.WAN_UNDEAD_TURNING:
-        k = 10;
-        break;
-    case O.WAN_COLD:
-    case O.WAN_FIRE:
-    case O.WAN_LIGHTNING:
-    case O.WAN_MAGIC_MISSILE:
-        k = 8;
-        break;
-    case O.WAN_NOTHING:
-        k = 4;
-        break;
-    default:
-        k = 6;
-        break;
-    }
-    /* inflict damage and destroy the wand */
-    const dmg = d(n, k);
-    obj.in_use = true; /* in case losehp() is fatal (or --More--^C) */
-    await pline(`${Yname2(obj)} ${expl} explodes!`);
-    await losehp(Maybe_Half_Phys(dmg), "exploding wand", KILLED_BY_AN);
-    useup(obj);
-    /* obscure side-effect */
-    await exercise(A_STR, false);
+    throw new Error('wand_explode() not ported yet');
 }
 
 // C ref: read.c forget()

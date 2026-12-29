@@ -7177,12 +7177,13 @@ export function check_caitiff(mtmp) {
         && !is_undead(mtmp.data)
         && isHelplessOrFleeing(mtmp)) {
         You("caitiff!");
-        adjalign(-1);
     } else if (malenum === PM_SAMURAI_CC() && mtmp.mpeaceful) {
         /* attacking peaceful creatures is bad for the samurai's giri */
         You("dishonorably attack the innocent!");
-        adjalign(-1);
+    } else {
+        return;
     }
+    adjalign(-1);
 }
 
 /* objects.h VENOM() BLINDING_VENOM — js/cmd.js:32321. */

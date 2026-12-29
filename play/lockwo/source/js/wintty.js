@@ -483,10 +483,10 @@ export function tty_exit_nhwindows(str) {
     // (FREE_ALL_MEMORY) the recorder's final cursor is where raw output last
     // left it (006-nomux-capture.patch termcap.c nomux_get_cursor()), e.g.
     // under configuration-file errors on a quit at chargen.
-    if (game._nomux_raw) game._nomux_raw_last = { ...game._nomux_raw };
+    if (game._nomux_raw) game._nomux_raw_last = game._nomux_raw;
     game._nomux_raw = null;
-    const last = game._nomux_raw_last ?? { row: 0, col: 0 };
-    display()?.setCursor(last.col, last.row);
+    const last = game._nomux_raw_last;
+    display()?.setCursor(last?.col ?? 0, last?.row ?? 0);
     free_pickinv_cache();
     for (let i = 0; i < MAXWIN; i++) {
         if (i === BASE_WINDOW) continue;

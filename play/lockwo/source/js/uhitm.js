@@ -1196,8 +1196,7 @@ export async function missum(mon, mattk, wouldhavehit = false) {
 // lightning, only in the priest's own temple), and attacking a peaceful
 // priest/shopkeeper/watchman angers the watch.
 export async function hmon(mon, obj, thrown, dieroll) {
-    if ((thrown === HMON_THROWN || thrown === HMON_KICKED) && game.extensions?.modules.length
-        && !await extensionAttack(mon, 'projectile')) return true;
+    if ((thrown === HMON_THROWN || thrown === HMON_KICKED) && !await extensionAttack(mon, 'projectile')) return true;
     const nm = mon.data?.name;
     const anger_guards = !!mon.mpeaceful
         && (!!mon.ispriest || !!mon.isshk || nm === 'watchman' || nm === 'watch captain');
@@ -1253,7 +1252,6 @@ async function hmon_hitmon(mon, obj, thrown, dieroll) {
         dryit: false,
         doreturn: false,
         retval: false,
-        obj_gone: false, /* obj was used up; the helpers get it by value */
         saved_oname: '',
     };
     let maybe_knockback = false;
@@ -2119,8 +2117,7 @@ export async function killed(mon, opts) {
         }
         adjalign(mon.malign | 0);
     }
-    if (game.extensions?.listeners.has('monster_killed'))
-        await extensionMonsterEvent('monster_killed', mon, { how: 'hero' });
+    await extensionMonsterEvent('monster_killed', mon, { how: 'hero' });
 }
 
 // C ref: monsters.h LVL() mmove, keyed by pmidx.  mon.js owns the audited copy

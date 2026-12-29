@@ -26,15 +26,10 @@ import { MATERIAL_NAMES } from './ext_types.js';
 
 const { assign, entries, hasOwn } = Object;
 const LOCK_STATES = ['locked', 'unlocked', 'broken'];
-const CLEARED_ARTIFACT_ORIGINS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
-const wasConsumedArtifact = record => !!record?.exists && Object.keys(CLEARED_ARTIFACT_ORIGINS).every(bit => !record[bit]);
 const BUC = {
     blessed: Obj.bless, cursed: Obj.curse,
     async uncursed(obj) { await Obj.unbless(obj); await Obj.uncurse(obj); },
 };
-const MAX_GLOBAL_STATE_DEPTH = 256, MODULE_STATE_WRAPPER_DEPTH = 4;
-const MAX_SAVED_VALUE_DEPTH = MAX_GLOBAL_STATE_DEPTH - MODULE_STATE_WRAPPER_DEPTH;
-const MAX_STRING_POINTS = 1048576;
 const PASSAGE_WRAP_WIDTH = 76, DOOR = 23, OBJ_FREE = 0, OBJ_FLOOR = 1, OBJ_INVENT = 3, isAccessibleDoorOrOpen = typ => typ >= DOOR;
 
 export function objectView(obj) {
@@ -69,11 +64,28 @@ export function levelNamed(mod, id, branchOnly) {
     return level;
 }
 
+// JSON state validation uses the value's depth in the Livesnap global part.
+// A Livesnap global state value sits at depth 5:
+// global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
+const MAX_GLOBAL_STATE_DEPTH = 256, MODULE_STATE_WRAPPER_DEPTH = 4;
+const MAX_SAVED_VALUE_DEPTH = MAX_GLOBAL_STATE_DEPTH - MODULE_STATE_WRAPPER_DEPTH;
+const MAX_STRING_POINTS = 1048576;
+function assertSavable(name, value, depth) {
+    assertTypeError(name !== '__proto__' && depth <= MAX_SAVED_VALUE_DEPTH
+        && !(typeof value === 'string' && value.length > MAX_STRING_POINTS && [...value].length > MAX_STRING_POINTS)
+        && !(name === 'constructor' && value && hasOwn(value, 'prototype')),
+        `api.state.set: a save cannot hold ${name}`);
+    if (value && typeof value === 'object')
+        for (const [memberName, member] of entries(value)) assertSavable(memberName, member, depth + 1);
+}
+
 export function ext_api(mod) {
     const { map, des, selection } = buildMapApi(), monster = buildMonsterApi(mod);
     const state = {};
     state.get = key => hasOwn(game.ext.state[mod.id], key) ? ext.cloneData(game.ext.state[mod.id][key]) : undefined;
     state.set = function set(key, value) {
+        key = String(key);
+        if (key === '__host_enabled') return;
         const jsonClone = JSON.parse(JSON.stringify(value === undefined ? null : value));
         assertSavable(key, jsonClone, 1);
         game.ext.state[mod.id][key] = jsonClone;
@@ -169,6 +181,9 @@ export function ext_api(mod) {
         restore_command_topline();
         return Cmd.dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(line => ext.wrap_line(line, PASSAGE_WRAP_WIDTH, 0)));
     };
+
+    const CLEARED_ARTIFACT_ORIGINS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
+    const wasConsumedArtifact = record => !!record?.exists && Object.keys(CLEARED_ARTIFACT_ORIGINS).every(bit => !record[bit]);
     api.createObject = async function createObject(spec, x, y) {
         if (x !== undefined) requireMapSquareOrThrowTypeError(x, y);
         const artifact = ext.types.artifacts[spec.artifact];
@@ -209,6 +224,7 @@ export function ext_api(mod) {
         if (artifact) assign(_artiexist()[artifact.index], CLEARED_ARTIFACT_ORIGINS);
         return true;
     };
+
     api.setLock = async function setLock(oid, lock, known) {
         assertTypeError(LOCK_STATES.includes(lock) && (known == null || typeof known === 'boolean'), `bad lock "${lock}"`);
         const obj = levelObject(oid)?.obj, type = ext.obj(obj);
@@ -277,18 +293,6 @@ export async function makeObject(spec) {
     if (buc) await BUC[buc](obj);
     obj.owt = Obj.weight(obj);
     return obj;
-}
-
-// JSON state validation uses the value's depth in the Livesnap global part.
-// A Livesnap global state value sits at depth 5:
-// global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
-function assertSavable(name, value, depth) {
-    assertTypeError(name !== '__proto__' && depth <= MAX_SAVED_VALUE_DEPTH
-        && !(typeof value === 'string' && value.length > MAX_STRING_POINTS && [...value].length > MAX_STRING_POINTS)
-        && !(name === 'constructor' && value && hasOwn(value, 'prototype')),
-        `api.state.set: a save cannot hold ${name}`);
-    if (value && typeof value === 'object')
-        for (const [memberName, member] of entries(value)) assertSavable(memberName, member, depth + 1);
 }
 
 // Search containers outermost first; extraction reweighs them innermost first.

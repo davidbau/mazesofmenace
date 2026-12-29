@@ -121,7 +121,7 @@ export function a_ac(otyp) { return A_AC.get(objects[otyp]?.mod_like ?? otyp) ??
 export function oc_armcat(otyp) { return ARMCAT.get(objects[otyp]?.mod_like ?? otyp) ?? -1; }
 // C ref: objects[otyp].oc_delay for ARMOR_CLASS — the donning/doffing turns
 // m_dowear_type charges a monster outside creation.
-function armor_delay(otyp) { return ARM_DELAY.get(objects[otyp]?.mod_like ?? otyp) ?? 0; }
+export function armor_delay(otyp) { return ARM_DELAY.get(objects[otyp]?.mod_like ?? otyp) ?? 0; }
 
 function is_armor(obj) {
     return !!obj && (obj.oclass ?? objects[obj.otyp]?.oclass) === ARMOR_CLASS;
@@ -253,10 +253,12 @@ const BIMANUAL = new Set([
     70 /*bec de corbin*/, 71 /*dwarvish mattock*/, 79 /*quarterstaff*/,
     261 /*unicorn horn*/,
 ]);
+export function bimanual_otyp(otyp) {
+    return BIMANUAL.has(objects[otyp]?.mod_like ?? otyp);
+}
 function bimanual(o) {
     const cls = o?.oclass ?? objects[o?.otyp]?.oclass;
-    return (cls === WEAPON_CLASS || cls === TOOL_CLASS)
-        && BIMANUAL.has(objects[o?.otyp]?.mod_like ?? o?.otyp);
+    return (cls === WEAPON_CLASS || cls === TOOL_CLASS) && bimanual_otyp(o?.otyp);
 }
 
 const MUMMY_WRAPPING = 138, SPEED_BOOTS = 166, HELM_OF_OPPOSITE_ALIGNMENT = 99,

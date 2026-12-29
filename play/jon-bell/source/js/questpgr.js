@@ -19,6 +19,7 @@
 // creates the cached Lua interpreter (nhlib.lua's align shuffle; see
 // com_pager_core below).
 import { nhlib_com_pager_rng } from './nhlib.js';
+import { nhlib_load_toplevel_rng } from './nhlib.js';
 import { pline } from './pline.js'; /* was an undeclared global: every pline() call in this file threw ReferenceError when reached */
 import { game } from './gstate.js';
 import { s_suffix as _s_suffix, upstart } from './hacklib.js';
@@ -32,7 +33,6 @@ import { makesingular, makeplural as _makeplural, an as _an, An as _An } from '.
 import { rank_of } from './botl.js';
 import { putmsghistory } from './display.js';
 import { roles as ROLES } from './roles.js';
-import { nhlib_load_toplevel_rng } from './nhlib.js';
 import { rn2 } from './rnd.js';
 import { QUEST_CUSS_TEXT } from './mcastu.js';
 import { MS_GUARDIAN, impossible_objnam } from './objnam.js'; // relocate-fns

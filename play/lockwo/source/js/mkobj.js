@@ -1446,8 +1446,9 @@ export function set_obj_timer_list(obj, list) {
 // every timer, and a timer keeps its tid through save and restore.  seq stands
 // for the timer's place in C's queue: insert_timer() puts a timer ahead of
 // those with the same deadline, so a larger seq fires first among ties.
-const timer_ids = () => ({ tid: game._object_timer_id = (game._object_timer_id ?? 0) + 1,
-    seq: game._timer_seq = (game._timer_seq ?? 0) + 1 });
+function next_timer_seq() {
+    return game._timer_seq = (game._timer_seq ?? 0) + 1;
+}
 
 function start_timer(when, kind, action, obj) {
     if (obj && kind === TIMER_OBJECT) {
@@ -1456,7 +1457,8 @@ function start_timer(when, kind, action, obj) {
         // absolute turn).  A timer of the same action is replaced.
         const t = {
             when: (game.moves ?? 0) + when, kind, action,
-            ...timer_ids(),
+            tid: game._object_timer_id = (game._object_timer_id ?? 0) + 1,
+            seq: next_timer_seq(),
         };
         set_obj_timer_list(obj,
             [...obj_timer_list(obj).filter((o) => o.action !== action), t]);
@@ -1478,7 +1480,9 @@ export function start_level_timer(when, where) {
     if (!lev) return false;
     (lev.level_timers = lev.level_timers || []).push({
         when: (game.moves ?? 0) + when, where,
-            ...timer_ids() });
+        tid: game._object_timer_id = (game._object_timer_id ?? 0) + 1,
+        seq: next_timer_seq(),
+    });
     return true;
 }
 
@@ -1529,9 +1533,7 @@ export function requeue_level_timers(level = game.level) {
     for (const mon of (Array.isArray(level?.monsters) ? level.monsters : []))
         scan(mon.minvent);
     for (const lt of (level?.level_timers || [])) timers.push(lt);
-    timers.sort((a, b) => a.when - b.when || (b.seq ?? 0) - (a.seq ?? 0));
-    for (const t of timers)
-        t.seq = game._timer_seq = (game._timer_seq ?? 0) + 1;
+    requeue_timers(timers);
 }
 
 // C ref: timeout.c restgamestate() -> restore_timers(RANGE_GLOBAL): the timers
@@ -1554,9 +1556,12 @@ export function requeue_global_timers() {
         scan(mon.minvent);
     for (const mon of (Array.isArray(game.mydogs) ? game.mydogs : []))
         scan(mon.minvent);
+    requeue_timers(timers);
+}
+
+function requeue_timers(timers) {
     timers.sort((a, b) => a.when - b.when || (b.seq ?? 0) - (a.seq ?? 0));
-    for (const t of timers)
-        t.seq = game._timer_seq = (game._timer_seq ?? 0) + 1;
+    for (const t of timers) t.seq = next_timer_seq();
 }
 
 // C ref: timeout.c run_timers() — expire object timers in timeout order,
@@ -1910,7 +1915,8 @@ export function Is_mbag(obj) {
 }
 
 function Is_container(otyp) {
-    return (otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS) || !!objects[otyp]?.mod_box;
+    if (objects[otyp]?.mod_box) return true;
+    return otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS;
 }
 
 // C ref: obj.h Is_box(o), limited to containers with a lock.
@@ -2133,8 +2139,9 @@ export function place_object(otmp, x, y) {
     otmp.ocarry = null; otmp.ocontainer = null; /* obj_no_longer_held */
     stamp_fobj(otmp);
     // Restored levels already have their shop residents.
-    if (otmp.no_charge && game.level?.shkready !== false
-        && hooks.no_charge_off_shop?.(otmp, x, y)) otmp.no_charge = 0;
+    if (game.level?.shkready !== false) {
+        if (otmp.no_charge && hooks.no_charge_off_shop?.(otmp, x, y)) otmp.no_charge = 0;
+    }
     if (otmp.timed) obj_timer_checks(otmp, x, y, 0);
     return otmp;
 }
@@ -3391,7 +3398,7 @@ export async function shrink_glob(obj, expire_time) {
             await shrinking_glob_gone(obj);
         } else {
             const old_owt = obj.owt | 0;
-            obj.owt = old_owt - delta;
+            obj.owt = (obj.owt | 0) - delta;
             /* mkobj.c:1550 (f6a592b7f): nutrition left shrinks by the same share */
             if (old_owt && obj.oeaten) {
                 const red = Math.trunc(((100 - Math.trunc(obj.owt * 100 / old_owt)) * obj.oeaten + 50) / 100);

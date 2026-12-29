@@ -43,7 +43,8 @@ export const SAVE_SKIP_KEYS = new Set([
     'nhDisplay', '_preNhgetchHook', '_animationFrameHook', '_pendingDisplay', 'storage', 'datetime',
     'tzOffset', 'extensions',
     // termcap.c's raw capture cursor belongs to this process, never its save.
-    '_nomux_raw', '_nomux_raw_last', 'early_raw_messages',
+    '_nomux_raw', 'early_raw_messages',
+    '_nomux_raw_last',
     // gc.cmd_bind points into the current process's command table.
     'cmd_bind',
     // PRNG state — savegamestate() writes no RNG state at all, and the
@@ -118,9 +119,10 @@ export function serializeGameState(root) {
     }
 
     const r = enc(root);
-    return JSON.stringify({ root: r, nodes, ...(root?.extensionModules?.length ? {
-        extensionModules: root.extensionModules, moduleState: root.moduleState,
-    } : {}) });
+    if (!root?.extensionModules?.length)
+        return JSON.stringify({ root: r, nodes });
+    const { extensionModules, moduleState } = root;
+    return JSON.stringify({ root: r, nodes, extensionModules, moduleState });
 }
 
 // The storage key under which this character's save lives: files.c
@@ -375,12 +377,12 @@ async function exit_be_seeing_you() {
 // graph is what keeps this whole block inert.
 
 import {
+    FULL_MOON,
     COUNTING, WRITING, FREEING, RANGE_GLOBAL, RANGE_LEVEL, REST_GSTATE,
     TRICKED, VISITED, OBJ_FREE, W_BALL, W_CHAIN, COLNO, ROWNO, PL_NSIZ_PLUS,
     Has_contents, ONAME, OMONST, MGIVENNAME,
     EGD, EPRI, ESHK, EMIN, EDOG, EBONES, MCORPSENM,
 } from './const.js';
-import { FULL_MOON } from './const.js';
 import { OMID, OMAILCMD } from './mkobj.js';
 import { genders, aligns, roles } from './role.js';
 

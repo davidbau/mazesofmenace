@@ -9,12 +9,12 @@
 // dat/nhlib.lua (hell_tweaks / percent / shuffle).
 
 import {
+    clear_flags,
     AIR, COLNO, CORR, HOLE, IRONBARS, IS_DOOR, In_endgame, LAVAPOOL, LEVEL_TELEP,
     MAGIC_PORTAL, NO_TRAP, ROCKTRAP, ROLLING_BOULDER_TRAP, ROOM, ROWNO,
     STONE, TELEP_TRAP, TRAPDOOR, TRAPNUM, VIBRATING_SQUARE, isok,
     G_UNIQ, G_EXTINCT, G_GONE,
 } from '../const.js';
-import { clear_flags } from '../const.js';
 import { game } from '../gstate.js';
 import { depth as depth_of_level } from '../hacklib.js';
 import { makemon, mkclass, monster_by_pmidx, name_to_pmidx, set_malign } from '../makemon.js';

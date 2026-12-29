@@ -16,11 +16,11 @@
 import { ledger_no } from './dungeon.js';
 import { rn2 } from './rng.js';
 import {
+    NATIVE_OBJECT_COUNT,
     objects, GemStone, MAXOCLASSES, WEAPON_CLASS, ARMOR_CLASS, COIN_CLASS, GEM_CLASS,
     AMULET_CLASS, POTION_CLASS, RING_CLASS, SCROLL_CLASS,
     SPBOOK_CLASS, WAND_CLASS, VENOM_CLASS,
 } from './mkobj.js';
-import { NATIVE_OBJECT_COUNT } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { game, hooks } from './gstate.js';
 import { undo_roots } from './undo.js';

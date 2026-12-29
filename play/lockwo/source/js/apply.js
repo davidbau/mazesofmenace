@@ -31,8 +31,8 @@ import { Blind as Blind_vision } from './vision.js';
 import { Hallucination_u } from './display.js';
 import { s_suffix, plur, an } from './hacklib.js';
 import { CQ_CANNED, CMDQ_KEY, CMDQ_EXTCMD, NO_KILLER_PREFIX, KILLED_BY, PARANOID_BREAKWAND, COST_SPLAT,
+         clear_flags, SUPPRESS_MAPPEARANCE, PLNMSG_enum,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, Trap_Killed_Mon } from './const.js';
-import { clear_flags, SUPPRESS_IT, SUPPRESS_INVISIBLE, SUPPRESS_MAPPEARANCE, PLNMSG_enum } from './const.js';
 import { rn2, rnd, rn1, rnl, d } from './rng.js';
 import { shuffle_int_array } from './rnd.js';
 import { begin_burn, end_burn } from './timeout.js';
@@ -112,10 +112,9 @@ async function loadDeps() {
     if (!_pager) _pager = await import('./pager.js');
 }
 
-// C ref: do_name.c x_monnam — the article+name string for a monster.  Routed
-// through uhitm.js's port (lazily, to avoid a static import cycle).
+// The stethoscope asks about the monster, not its mimic disguise.
 function x_monnam(mtmp, article, adjective, suppress, called) {
-    return _uhitm.x_monnam(mtmp, article, adjective, suppress, called);
+    return _uhitm.x_monnam(mtmp, article, adjective, suppress | SUPPRESS_MAPPEARANCE, called);
 }
 
 // C ref: apply.c apply_ok() — getobj() callback: which carried items are
@@ -328,7 +327,7 @@ async function use_stethoscope(obj) {
     if (mtmp) {
         game.bhitpos = { x: rx, y: ry }; /* apply.c:399 */
         game.notonhead = (mtmp.mx !== rx || mtmp.my !== ry);
-        const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, SUPPRESS_IT | SUPPRESS_INVISIBLE | SUPPRESS_MAPPEARANCE, false);
+        const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, 0x03 /* SUPPRESS_IT | SUPPRESS_INVISIBLE */, false);
         const spotted = _uhitm.canspotmon(mtmp);
         if (mtmp.mundetected) {
             // C ref: apply.c:418 — the "hidden there" line is gated on
@@ -583,8 +582,7 @@ export async function doapply() {
     const { retouch_object, arti_speak } = await import('./artifact.js');
     if (!(await retouch_object(ref, false)))
         return ECMD_TIME; /* evading your grasp costs a turn */
-    if (game.extensions?.listeners.has('object_used')
-        && await (await import('./extensions.js')).extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
+    if (await (await import('./extensions.js')).extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
     let res = await doapply_obj(ref.obj);
     /* This assumes that anything that potentially destroyed obj has kept
      * track of it and cleared oartifact before this point. */
@@ -596,7 +594,8 @@ export async function doapply() {
 
 // C ref: apply.c doapply()'s otyp switch for the chosen tool.
 async function doapply_obj(obj) {
-    if (objects[obj.otyp]?.mod_id && !objects[obj.otyp].mod_box) {
+    const objtype = objects[obj.otyp];
+    if (objtype?.mod_id && !objtype.mod_box) {
         await _display.pline("Sorry, I don't know how to use that.");
         return ECMD_OK;
     }
@@ -680,7 +679,7 @@ async function doapply_obj(obj) {
     if (obj.otyp === SACK_OTYP || obj.otyp === OILSKIN_SACK_OTYP
         || obj.otyp === BAG_OF_HOLDING_OTYP
         || obj.otyp === LARGE_BOX_OTYP || obj.otyp === CHEST_OTYP
-        || obj.otyp === ICE_BOX_OTYP || objects[obj.otyp]?.mod_box) {
+        || obj.otyp === ICE_BOX_OTYP || objtype?.mod_box) {
         // C ref: pickup.c use_container() head — a held container that is
         // locked never reaches the "Do what with" menu, and a trapped one
         // springs its trap instead.  (js/extcmd-handlers.js owns the menu
@@ -1650,7 +1649,7 @@ function find_poleable_mon(pos, min_range, max_range) {
 // thing is ONE input boundary for the player.  invent.js dofire() models the
 // same cmdq_add_ec pair this way.
 async function reapply_after_wield(obj, command = doapply) {
-    const { end_turn_callbacks, moveloop_turn, moveloop_input_redraw } = await import('./allmain.js');
+    const { moveloop_turn, moveloop_input_redraw } = await import('./allmain.js');
     const extended = !!game.extensions?.modules.length;
     game.context = game.context || {};
     game.context.move = extended ? 1 : 0;
@@ -1667,7 +1666,7 @@ async function reapply_after_wield(obj, command = doapply) {
     const moves_before = game.moves;
     // The command that wielded the tool spent time. Finish its pass before
     // monsters move, while the retry and its item letter are still queued.
-    if (extended) await end_turn_callbacks();
+    if (extended) await (await import('./allmain.js')).end_turn_callbacks();
     await moveloop_turn();
     // C ref: allmain.c moveloop_core():473-479 — in the next iteration, AFTER the
     // once-per-input redraw (a hallucinating hero's see_monsters()/see_objects()
@@ -1715,17 +1714,15 @@ async function reapply_after_wield(obj, command = doapply) {
         return ECMD_OK;
     }
     _invent.cmdq_pop(CQ_CANNED); /* rhack() pops the queued command */
-    if (game.extensions?.listeners.has('cmd_before')) {
-        const answer = await (await import('./extensions.js')).extensionEvent('cmd_before', head.ec_entry.ef_txt);
-        if (answer === false) {
-            CM.reset_cmd_vars(true);
-            // The enclosing rhack must not put the vetoed retry back on CQ_REPEAT.
-            game.context._getobj_cancelled = true;
-            return ECMD_OK;
-        }
-        // The function wasn't called, so its invlet remains the next canned key.
-        if (answer === 'handled') return ECMD_TIME;
+    const answer = await (await import('./extensions.js')).extensionEvent('cmd_before', head.ec_entry.ef_txt);
+    if (answer === false) {
+        CM.reset_cmd_vars(true);
+        // The enclosing rhack must not put the vetoed retry back on CQ_REPEAT.
+        game.context._getobj_cancelled = true;
+        return ECMD_OK;
     }
+    // The function wasn't called, so its invlet remains the next canned key.
+    if (answer === 'handled') return ECMD_TIME;
     // C ref: cmd.c:3731-3735 rhack() records the queued command alone on
     // CQ_REPEAT; getobj()'s cmdq fast path pops this invlet without recording
     // it (invent.c:2050), so only its later prompts' keys follow.
@@ -2220,14 +2217,12 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
             mon = null;
         if (mon) {
             game.notonhead = (x !== mon.mx || y !== mon.my);
-            if (flashed) {
-                if (!mon.minvis) {
-                    hit = mon; break;
-                }
+            if (flashed && mon.minvis) {
                 obj.ox = game.u.ux; obj.oy = game.u.uy;
                 await A.uhitm.flash_hits_mon(mon, obj);
             } else if (!mon.minvis || ap_perceives(mon.data)) {
-                hit = mon; break;
+                hit = mon;
+                break;
             }
         }
         if (!ZAP_POS(loc.typ)

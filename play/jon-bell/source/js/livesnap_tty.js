@@ -73,7 +73,6 @@ const UNPAINTED_CELL = [' ', NO_COLOR, false, 0];
 function applyPaint(loc, paint) {
     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint;
 }
-export const TTY_EXTENSION = 'org.mazesofmenace.tty.v1';
 const bufferedGlyph = ctx => drawnDescriptor(Display.displayed_glyph_descriptor(ctx.loc), ctx);
 
 export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tty, restoreKnowledge) {
@@ -114,6 +113,7 @@ export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tt
     }
 }
 
+export const TTY_EXTENSION = 'org.mazesofmenace.tty.v1';
 export function presentationDocument(level, topline, history, ctx) {
     const vision = Vision.vision_debug_snapshot();
     const [alignmentMove, alignmentLevel] = align_shift_cache();
@@ -177,7 +177,9 @@ export function presentationDocument(level, topline, history, ctx) {
             requiresAcknowledgement: !!topline && (topline === standing || topline === game._recalledTopline),
             stagedMessages: history.pendingMessage ? [String(history.pendingMessage.text)] : [],
         },
-        mapWindow: encode(MAP_WINDOW, game, ctx), displayOptions: encode(DISPLAY_OPTIONS, game, ctx), drawnGlyphs,
+        mapWindow: encode(MAP_WINDOW, game, ctx),
+        displayOptions: encode(DISPLAY_OPTIONS, game, ctx),
+        drawnGlyphs,
         statusTimeShown: game.flags.time && paintedMoves != null && paintedMoves !== game.moves ? int64.enc(paintedMoves) : null,
         // A glyph can still occupy nul_gbuf's literal blank, or have paint from an earlier
         // symset/colour option. Glyph identity alone cannot describe these tty cells.

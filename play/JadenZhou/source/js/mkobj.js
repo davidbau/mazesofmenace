@@ -12,9 +12,7 @@
 // containers (mkbox_cnts, add_to_container), egg/tin/figurine monster
 // types, mk_artifact, candy wrappers, timers, novels, weight().
 
-import { ART_GRIMTOOTH } from './artilist.js';
-import { simpleonames } from './iactions.js';
-import { impossible, in_rooms } from './hack.js';
+import { impossible } from './hack.js';
 import { game } from './gstate.js';
 import { rn2, rnd, rn1, rne, rnz } from './rng.js';
 import { ROLL_FROM } from './rng.js';
@@ -23,7 +21,8 @@ import * as O from './objects.js';
 import { objects, is_weptool, Is_mbag, Is_container, bimanual, is_rustprone,
          is_crackable, is_corrodeable } from './objects.js';
 import { P_NONE, P_SHURIKEN, P_BOW, FIRE_RES, G_GONE, G_GENOD,
-         Is_rogue_level, SHOPBASE, COST_UNCURS, COST_UNBLSS, has_oname, ONAME } from './const.js';
+    SHOPBASE, COST_UNCURS, COST_UNBLSS, has_oname, ONAME,
+         Is_rogue_level } from './const.js';
 import { rndmonst_adj } from './makemon.js';
 import { monsndx, little_to_big, big_to_little, is_human, verysmall, is_male,
          is_female, is_neuter, is_rider } from './mondata.js';
@@ -45,7 +44,7 @@ import { merged, freeinv, mergable } from './invent.js';
 import { isok } from './hacklib.js';
 import { obj_no_longer_held } from './do.js';
 import { block_point, recalc_block_point } from './vision.js';
-import { vobj_at, You, Your, You_hear, verbalize } from './display.js';
+import { vobj_at } from './display.js';
 import { g_at } from './vault.js';
 import { attach_egg_hatch_timeout, attach_fig_transform_timeout, start_timer, stop_timer, obj_stop_timers, obj_split_timers, obj_to_any } from './timeout.js';
 import { ROT_CORPSE, REVIVE_MON, ZOMBIFY_MON, HATCH_EGG, SHRINK_GLOB, FIG_TRANSFORM, TIMER_OBJECT, LS_OBJECT } from './const.js';
@@ -66,15 +65,16 @@ import { obj_sheds_light, obj_split_light_source, del_light_source } from './lig
 import { nartifact_exist, mk_artifact } from './artifact.js';
 import { A_NONE } from './const.js';
 import { splitbill, get_obj_location, unpaid_cost, subfrombill, shop_keeper,
+    costly_adjacent, find_objowner, billable, stolen_value,
          addtobill, alter_cost, oid_price_adjustment,
-         costly_spot, costly_adjacent, find_objowner, globby_bill_fixup, billable, stolen_value } from './shk.js';
+         costly_spot } from './shk.js';
 import { COST_SINGLEOBJ } from './const.js';
 import { CONTAINED_TOO, MAX_OIL_IN_FLASK } from './const.js';
 import { arti_light_radius, obj_adjust_light_radius } from './light.js';
-import { Blind, Hallucination } from './youprop.js';
+import { Blind } from './youprop.js';
 import { PLNMSG_OBJ_GLOWS } from './const.js';
 import { cansee } from './vision.js';
-import { Yname2, otense, makeplural, obj_typename } from './objnam.js';
+import { Yname2, otense } from './objnam.js';
 import { pline } from './display.js';
 import { newsym } from './display.js';
 import { BURIED_TOO } from './const.js';
@@ -86,6 +86,10 @@ import { stop_occupation } from './allmain.js';
 import { useupall, obfree } from './invent.js';
 import { setmnotwielded } from './weapon.js';
 import { maybe_unhide_at } from './mon.js';
+import { ART_GRIMTOOTH } from './artilist.js';
+import { simpleonames } from './iactions.js';
+import { in_rooms } from './hack.js';
+import { You, verbalize } from './display.js';
 
 const NON_PM = -1;
 
@@ -652,6 +656,12 @@ function copy_oextra(obj2, obj1) {
  * has its wornmask cleared and is positioned just following the original
  * in the nobj chain (and nexthere chain when on the floor).
  */
+// C ref: mkobj.c clear_splitobjs()
+/* reset splitobj()/unsplitobj() context */
+export function clear_splitobjs() {
+    game.context.objsplit = { parent_oid: 0, child_oid: 0 };
+}
+
 // C ref: mkobj.c unsplitobj()
 /* try to find the stack obj was split from, then merge them back together;
    returns the combined object if unsplit is successful, null otherwise */
@@ -1657,16 +1667,19 @@ function mkbox_cnts(box) {
             if (otmp.oclass === O.COIN_CLASS) {
                 /* 2.5 x level's usual amount; weight adjusted below */
                 otmp.quan = rnd(level_difficulty() + 2) * rnd(75);
+                otmp.owt = weight(otmp);
             } else
                 while (otmp.otyp === O.ROCK) {
                     otmp.otyp = rnd_class(O.DILITHIUM_CRYSTAL, O.LOADSTONE);
                     if (otmp.quan > 2)
                         otmp.quan = 1;
+                    otmp.owt = weight(otmp);
                 }
             if (box.otyp === O.BAG_OF_HOLDING) {
                 if (Is_mbag(otmp)) {
                     otmp.otyp = O.SACK;
                     otmp.spe = 0;
+                    otmp.owt = weight(otmp);
                 } else
                     while (otmp.otyp === O.WAN_CANCELLATION)
                         otmp.otyp = rnd_class(O.WAN_LIGHT, O.WAN_LIGHTNING);
@@ -2093,10 +2106,9 @@ export function mksobj(otyp, init, artif) {
         otmp.leashmon = 0; /* overloads corpsenm, which was set to NON_PM */
         break;
     case O.SPE_NOVEL: {
-        otmp.novelidx = -1; /* "none of the above"; will be changed */
-        const novidx = { v: otmp.novelidx };
+        const novidx = { v: -1 }; /* "none of the above"; will be changed */
         const title = noveltitle(novidx);
-        otmp.novelidx = novidx.v;
+        otmp.corpsenm = novidx.v; /* C calls it novelidx */
         /* oname(otmp, title, ONAME_NO_FLAGS): a novel is never an artifact,
            so that is only new_oname() + Strcpy(ONAME(otmp), title) */
         otmp.oextra = { ...otmp.oextra, oname: title };
@@ -2531,105 +2543,24 @@ export function obj_nexto_xy(obj, x, y, recurs) {
     return null;
 }
 
-// C ref: mkobj.c obj_absorb()
-/* absorb obj2 into obj1; returns obj1 */
-export async function obj_absorb(otmp1, otmp2) {
-    await globby_bill_fixup(otmp1, otmp2);
-    if (!!otmp1.bknown !== !!otmp2.bknown)
-        otmp1.bknown = otmp2.bknown = 0;
-    if (!!otmp1.rknown !== !!otmp2.rknown)
-        otmp1.rknown = otmp2.rknown = 0;
-    if (!!otmp1.greased !== !!otmp2.greased)
-        otmp1.greased = otmp2.greased = 0;
-    if (otmp1.orotten || otmp2.orotten)
-        otmp1.orotten = otmp2.orotten = 1;
-    const o1wt = otmp1.oeaten || otmp1.owt, o2wt = otmp2.oeaten || otmp2.owt;
-    /* averaging the relative ages is less likely to overflow
-       than averaging the absolute ages directly */
-    const agetmp = Math.trunc(((game.moves - otmp1.age) * o1wt
-                               + (game.moves - otmp2.age) * o2wt) / (o1wt + o2wt));
-    otmp1.age = game.moves - agetmp;
-    otmp1.owt += o2wt;
-    if (otmp1.oeaten || otmp2.oeaten)
-        otmp1.oeaten = o1wt + o2wt;
-    otmp1.quan = 1;
-    if (otmp1.globby && otmp2.globby) {
-        /* average (not weighted, no pun intended) the two globs'
-           shrink timers and use that to give otmp1 a new timer */
-        const tm1 = stop_timer(SHRINK_GLOB, obj_to_any(otmp1)),
-              tm2 = stop_timer(SHRINK_GLOB, obj_to_any(otmp2));
-
-        start_glob_timeout(otmp1, Math.trunc(((tm1 || 25) + (tm2 || 25) + 1) / 2));
-    }
-    /* get rid of second glob, return augmented first one */
-    obj_extract_self(otmp2);
-    dealloc_obj(otmp2);
-    return otmp1;
-}
-
 // C ref: mkobj.c obj_meld()
 /* causes the heavier object to absorb the lighter object; returns the
    surviving one */
 export async function obj_meld(otmp1, otmp2) {
-    let gone, result;
-
-    if (!(otmp2.where === 'OBJ_FLOOR' && otmp1.where === 'OBJ_FREE')
-        && (otmp1.owt > otmp2.owt || (otmp1.owt === otmp2.owt && rn2(2))))
-        [result, gone] = [otmp1, otmp2];
-    else
-        [result, gone] = [otmp2, otmp1];
-    const floor = (gone.where === 'OBJ_FLOOR'), { ox, oy } = gone;
-
-    await obj_absorb(result, gone);
-    /* callers really ought to take care of this; glob melding is
-       a bookkeeping issue rather than a display one */
-    if (floor) {
-        if (cansee(ox, oy))
-            newsym(ox, oy);
-        /* a hides-under monster might be hiding under the glob that went
-           away; if there's nothing else there to hide under, force it out
-           of hiding */
-        maybe_unhide_at(ox, oy);
-    }
-    return result;
+    throw new Error('obj_meld(): globs merging not ported yet');
 }
 
 // C ref: mkobj.c pudding_merge_message()
 /* give a message if hero notices two globs merging */
 export async function pudding_merge_message(otmp, otmp2) {
-    const visible = cansee(otmp.ox, otmp.oy) || cansee(otmp2.ox, otmp2.oy),
-          onfloor = (otmp.where === 'OBJ_FLOOR' || otmp2.where === 'OBJ_FLOOR'),
-          inpack = (otmp.where === 'OBJ_INVENT' || otmp2.where === 'OBJ_INVENT');
-
-    /* the player will know something happened inside his own inventory */
-    if ((!Blind() && visible) || inpack) {
-        if (Hallucination()) {
-            if (onfloor)
-                await You("see parts of the floor melting!");
-            else if (inpack)
-                await Your("pack reaches out and grabs something!");
-            /* even though we can see where they should be,
-             * they'll be out of our view (minvent or container)
-             * so don't actually show anything */
-        } else if (onfloor || inpack) {
-            const { ux, uy } = game.u;
-            const adj = ((otmp.ox !== ux || otmp.oy !== uy)
-                         && (otmp2.ox !== ux || otmp2.oy !== uy));
-
-            await pline(`The ${(onfloor && adj) ? "adjacent " : ""}${
-                makeplural(obj_typename(otmp.otyp))} coalesce${
-                inpack ? " inside your pack" : ""}.`);
-        }
-    } else {
-        await You_hear("a faint sloshing sound.");
-    }
+    throw new Error('pudding_merge_message() not ported yet');
 }
 
 // C ref: mkobj.c blank_novel()
 /* convert a novel, whose type has already been changed to blank paper,
    into a blank spellbook */
 export function blank_novel(obj) {
-    obj.novelidx = 0;
+    obj.corpsenm = 0; /* novelidx */
     if (obj.oextra)
         obj.oextra.oname = null; /* get rid of [former] novel's title */
     /* a blank spellbook weighs more than a novel; update obj's weight and

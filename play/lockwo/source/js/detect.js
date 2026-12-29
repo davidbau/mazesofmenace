@@ -8,6 +8,8 @@ import { body_part } from './polyself.js';
 import { makeplural } from './plural.js';
 import { game } from './gstate.js';
 import { pline, newsym, terrain_background_glyph, show_glyph_cell,
+         disp_cell_color, cmap_to_glyph, trap_to_glyph, engraving_to_glyph, seen_obj_to_glyph, is_litcorr_cell,
+         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_remembered_cell,
          object_glyph, corr_glyph_cell, vobj_at, trap_glyph, engraving_glyph, bg_attr, obj_is_piletop, obj_is_generic, Deaf_hero, map_object as display_map_object, You_see, You_feel } from './display.js';
 import { engr_at } from './engrave.js';
 import { visible_region_at } from './region.js';
@@ -18,10 +20,7 @@ import { COLNO, ROWNO, BOLT_LIM, SDOOR, SCORR, DOOR, CORR, A_WIS, IS_FURNITURE,
          Is_rogue_level, Is_waterlevel, Is_airlevel } from './const.js';
 import { room_discovered } from './dungeon.js';
 import { update_lastseentyp, under_water, under_ground } from './display.js';
-import { disp_cell_color, cmap_to_glyph, trap_to_glyph, engraving_to_glyph, seen_obj_to_glyph, is_litcorr_cell,
-         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_remembered_cell } from './display.js';
 import { BOULDER, COIN_CLASS, GOLD_PIECE, objects } from './mkobj.js';
-import { NATIVE_OBJECT_COUNT, is_lockbox_otyp } from './mkobj.js';
 import { NO_COLOR, CLR_WHITE, ATR_INVERSE } from './terminal.js';
 import { rnd } from './rng.js';
 
@@ -38,6 +37,7 @@ import { TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, TER_FULL, SVALL,
          FOUNTAIN, THRONE, SINK, ALTAR, GRAVE,
          IS_WALL as IS_WALL_D } from './const.js';
 import { MAXOCLASSES, POTION_CLASS, FOOD_CLASS, ROCK_CLASS, CHEST, LARGE_BOX,
+         NATIVE_OBJECT_COUNT, is_lockbox_otyp,
          STRANGE_OBJECT } from './mkobj.js';
 import { rn2 } from './rng.js';
 import { NUMMONS } from './disprng.js';
@@ -772,11 +772,12 @@ function magic_map_background(x, y, show) {
     if (!loc) return;
     let glyph = terrain_glyph_num(x, y);
     if (!cansee(x, y) && !loc.waslit) {
-        if (loc.typ === ROOM && glyph === cmap_to_glyph(S_room))
+        if (loc.typ === ROOM) {
             glyph = game.flags?.dark_room && game.iflags?.use_color
                 ? cmap_to_glyph(Is_rogue_level(game.u?.uz) ? S_stone : S_darkroom) : GLYPH_NOTHING;
-        else if (loc.typ === CORR && glyph === cmap_to_glyph(S_litcorr))
+        } else if (loc.typ === CORR) {
             glyph = cmap_to_glyph(S_corr);
+        }
     }
     // C ref: display.c:251-253 magic_map_background() — only overwrite the
     // remembered glyph when it was unexplored or already a bare cmap/terrain

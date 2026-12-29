@@ -1,4 +1,3 @@
-import { MON_OFF_MAP_BITS, MON_PARKED, clear_flags } from './const.js';
 // vault.js — the vault guard subsystem.
 // C ref: src/vault.c (all 25 functions).  Guard creation (invault), the
 // "Please follow me" escort (gd_move), the temporary corridor the guard digs
@@ -23,6 +22,7 @@ import { Deaf_hero, See_invisible_hero } from './youprop.js';
 import { game } from './gstate.js';
 import { rn2, rn1 } from './rng.js';
 import {
+    MON_OFF_MAP_BITS, MON_PARKED, clear_flags,
     COLNO, ROWNO, STONE, VWALL, HWALL, TLCORNER, TRCORNER, BLCORNER, BRCORNER,
     CROSSWALL, TUWALL, TDWALL, TLWALL, TRWALL, SDOOR, SCORR, DOOR, CORR, ROOM,
     POOL, DRAWBRIDGE_UP, D_NODOOR, FAINTED,
@@ -31,8 +31,8 @@ import {
     SV0, SV1, SV7, SVALL, COULD_SEE, IN_SIGHT, A_LAWFUL, NEED_HTH_WEAPON,
     EGD, u_at, Upolyd, OBJ_FLOOR, OBJ_INVENT, MELT_ICE_AWAY } from './const.js';
 import {
+    impossible,
     newsym, update_topl, pline, m_at, map_location, map_invisible, You_hear, verbalize } from './display.js';
-import { impossible } from './display.js';
 import { cansee, couldsee, block_point, unblock_point, recalc_block_point, Blind } from './vision.js';
 import { Monnam, mon_nam, canspotmon, setmangry } from './uhitm.js';
 import { noit_Monnam, noit_mon_nam, Some_Monnam } from './do_name.js';
@@ -1171,7 +1171,8 @@ export async function gd_move(grd) {
                 return -1;
             } else {
                 /* vault.c:1003 (c94fd5225): not heard from too far away */
-                if (!Deaf() && distu(grd.mx, grd.my) <= 10 * 10) await verbalize('Well, begone.');
+                if (distu(grd.mx, grd.my) <= 10 * 10)
+                    if (!Deaf()) await verbalize('Well, begone.');
                 egrd.gddone = 1;
                 return await gd_move_cleanup(grd, semi_dead, false);
             }

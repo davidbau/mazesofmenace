@@ -13,10 +13,6 @@
 // other des.* functions are registered by name but raise a Lua error until
 // they are ported (their C counterparts are listed in sp_lev_des_names).
 
-import { unplacebc, placebc } from './ball.js';
-import { set_wall_state, map_background } from './display.js';
-import { ext_level_builder } from './ext_events.js';
-import { nhl_init, nhl_done } from './nhlua.js';
 import { impossible } from './hack.js';
 import { panic } from './dungeon.js';
 import { game } from './gstate.js';
@@ -142,6 +138,10 @@ import { Protection_from_shape_changers } from './youprop.js';
 import { A_NONE as A_NONE_SP, A_LAWFUL as A_LAWFUL_SP } from './const.js';
 import { makeroguerooms } from './extralev.js';
 import { begin_burn } from './timeout.js';
+import { placebc } from './ball.js';
+import { set_wall_state, map_background } from './display.js';
+import { ext_level_builder } from './ext_events.js';
+import { nhl_init, nhl_done } from './nhlua.js';
 
 // C's impossible() and panic() (pline.c) are not ported yet.
 
@@ -640,7 +640,6 @@ function create_door(dd, broom) {
     if (!set_levltyp(x, y, (dd.secret ? SDOOR : DOOR)))
         return;
     levl(x, y).doormask = dd.mask;
-    levl(x, y).wall_info = 0; /* the same field in C */
 }
 
 // C ref: sp_lev.c sel_set_door()
@@ -657,7 +656,6 @@ function sel_set_door(dx, dy, typ) {
     }
     set_door_orientation(x, y); /* set/clear levl[x][y].horizontal */
     loc.doormask = typ;
-    loc.wall_info = 0; /* the same field in C */
     if (!game.SpLev_Map) game.SpLev_Map = [];
     if (!game.SpLev_Map[x]) game.SpLev_Map[x] = [];
     game.SpLev_Map[x][y] = 1;
@@ -3647,33 +3645,7 @@ export function flip_level(flp, extras) {
     };
     let ball_unplaced = false;
     if (extras) {
-        const { uball, uchain, u } = game;
-        if (uball && uchain && uball.where !== 'OBJ_FREE') { /* Punished */
-            /* if hero and ball and chain are all inside flip area,
-               flip b&c coordinates along with other objects; if they
-               are all outside, leave them to be rejected when flipping
-               so that they stay as is; if some are inside and some are
-               outside, un-place here and subsequently re-place them on
-               hero's [possibly new] spot below */
-            if (uball.where === 'OBJ_INVENT')
-                uball.ox = u.ux, uball.oy = u.uy;
-            const ball_in = inFlipArea(uball.ox, uball.oy);
-            if (ball_in !== inFlipArea(uchain.ox, uchain.oy)
-                || ball_in !== inFlipArea(u.ux, u.uy)) {
-                ball_unplaced = true;
-                unplacebc();
-            }
-        }
-        for (let mtmp = game.migrating_mons; mtmp; mtmp = mtmp.nmon) {
-            if (mtmp.isgd && on_level(u.uz, mtmp.egd.gdlevel)) {
-                flip_vault_guard(mtmp.egd);
-            } else if (mtmp.ispriest && on_level(u.uz, mtmp.epri.shrlevel)) {
-                Flip_coord(mtmp.epri.shrpos); /* priest's altar */
-            } else if (mtmp.isshk && on_level(u.uz, mtmp.mextra.eshk.shoplevel)) {
-                Flip_coord(mtmp.mextra.eshk.shk); /* shk's preferred spot */
-                Flip_coord(mtmp.mextra.eshk.shd); /* shop door */
-            }
-        }
+        throw new Error('flip_level(): #wizfliplevel extras not ported yet');
     }
 
     /* stairs and ladders */
