@@ -46,20 +46,45 @@ const MONK_LOCATE_FORMATIONS = {
 ]]`,
 };
 
+const MONK_LOCATE_LAVA_CAVERN = `des.level_init({style="mines",fg=".",smoothed=true,joined=true,lit=1,walled=true});
+des.level_flags("mazelevel","noflip");
+local floor=selection.match("."):grow();
+des.terrain({selection=floor,typ=".",lit=1});
+des.terrain({selection=selection.rect(0,0,78,20),typ=" "});
+des.region(selection.area(0,0,78,20),"lit")
+des.non_diggable(selection.area(0,0,75,20))
+local formations={${MONK_LOCATE_FORMATIONS['wu wei']},${MONK_LOCATE_FORMATIONS.alternate}};
+des.map({halign="center",valign="center",map=formations[math.random(#formations)],lit=1,contents=function() end});
+if percent(75) then des.replace_terrain({selection=selection.negate(),fromterrain="L",toterrain="P"}); end
+des.wallify();des.stair("up");des.stair("down")
+-- Objects`;
+
 const TOURIST_LOCATE_VISITORS = [
     ['wizard', 'Rincewind', 0], ['barbarian', 'Cohen', 0], ['barbarian', 'Hrun', 0],
     ['wizard', 'Ridcully', 0], ['wizard', 'the Bursar', 0], ['cleric', 'Mightily Oats', 0],
-    ['watch captain', 'Vimes', 0, 1], ['dwarf', 'Cheery', 1],
+    ['watch captain', 'Vimes', 0, {keep_default_invent: true}], ['dwarf', 'Cheery', 1],
     ['clay golem', 'Dorfl', 0], ['clay golem', 'Gladys', 1],
 ];
 
+const TOURIST_HOME_VISITORS = [
+    ['barbarian', 'Bravd', 0], ['rogue', 'the Weasel', 0],
+    ['werewolf', 'Angua', 1, {keep_default_invent: true}],
+    ['rock troll', 'Detritus', 0, {keep_default_invent: true}],
+];
+
 function peacefulTouristMonsters(rows, chancePercent) {
-    return rows.map(([id, name, female, keepDefaultInventory]) => {
-        const inventory = keepDefaultInventory ? '' : ',keep_default_invent=false';
+    return rows.map(([id, name, female, {keep_default_invent = false} = {}]) => {
+        const inventory = keep_default_invent ? '' : ',keep_default_invent=false';
         const monster = `des.monster({id="${id}",name="${name}",female=${female},peaceful=1${inventory}})`;
         return chancePercent ? `if percent(${chancePercent}) then ${monster} end` : monster;
     }).join('\n');
 }
+
+const FORT_LUDIOS_TREASURY_EXCLUSIONS = [
+    [21, 8, 35, 11],
+    [19, 6, 21, 6], [19, 13, 21, 13],
+    [46, 6, 48, 6], [46, 13, 48, 13],
+];
 
 const DAT_EDITS = {
     // Tourist quest: Ankh-Morpork citizens on the first filler level
@@ -76,10 +101,8 @@ const DAT_EDITS = {
         ['}   ..   }', '}  ....  }'],
         ['"watchman", 35, 08', '{id="watchman",x=35,y=8,name="Sergeant Colon",female=0}'],
         ['"watchman", 36, 08', '{id="watchman",x=36,y=8,name="Corporal Nobbs",female=0}'],
-        ['des.monster("kraken", 37, 09)', '$&\n' + peacefulTouristMonsters([
-            ['barbarian', 'Bravd', 0], ['rogue', 'the Weasel', 0],
-            ['werewolf', 'Angua', 1, 1], ['rock troll', 'Detritus', 0, 1],
-        ]) + '\n' + [8, 10].flatMap(y => [34, 37].map(x =>
+        ['des.monster("kraken", 37, 09)', '$&\n' + peacefulTouristMonsters(TOURIST_HOME_VISITORS)
+            + '\n' + [8, 10].flatMap(y => [34, 37].map(x =>
             `des.object({id="statue",montype="wumpus",x=${x},y=${y},historic=1,contents=0})`)).join('\n')],
     ],
     // two encyclopedia typos
@@ -88,25 +111,13 @@ const DAT_EDITS = {
     // no monsters are generated in the vault and the treasuries of Fort Ludios
     'knox.lua': [[
         'des.region(selection.area(46,13,48,13),"lit")',
-        '$&\n' + [[21, 8, 35, 11], [19, 6, 21, 6], [19, 13, 21, 13], [46, 6, 48, 6], [46, 13, 48, 13]]
+        '$&\n' + FORT_LUDIOS_TREASURY_EXCLUSIONS
             .map(r => `des.exclusion({type="monster-generation",region={${r}}})`).join('\n'),
     ]],
     'medusa-1.lua': [['"jellyfish",02,02', '"jellyfish",03,02']],
     // the Monk locate level is now a mines-style cave around one of two
     // lava (or water) formations; everything above its objects is new
-    'Mon-loca.lua': [[/des\.level_init.*-- Objects/s,
-`des.level_init({style="mines",fg=".",smoothed=true,joined=true,lit=1,walled=true});
-des.level_flags("mazelevel","noflip");
-local floor=selection.match("."):grow();
-des.terrain({selection=floor,typ=".",lit=1});
-des.terrain({selection=selection.rect(0,0,78,20),typ=" "});
-des.region(selection.area(0,0,78,20),"lit")
-des.non_diggable(selection.area(0,0,75,20))
-local formations={${MONK_LOCATE_FORMATIONS['wu wei']},${MONK_LOCATE_FORMATIONS.alternate}};
-des.map({halign="center",valign="center",map=formations[math.random(#formations)],lit=1,contents=function() end});
-if percent(75) then des.replace_terrain({selection=selection.negate(),fromterrain="L",toterrain="P"}); end
-des.wallify();des.stair("up");des.stair("down")
--- Objects`]],
+    'Mon-loca.lua': [[/des\.level_init.*-- Objects/s, MONK_LOCATE_LAVA_CAVERN]],
     // Run each event's callbacks in name order.
     'nhcore.lua': [LUA_EVENT_CALLBACKS_IN_NAME_ORDER],
     // table_stringify() visits keys in sorted order

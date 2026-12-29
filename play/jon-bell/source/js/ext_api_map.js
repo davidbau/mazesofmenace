@@ -16,11 +16,11 @@ import { levltyp } from './wizcmds.js';
 import * as SPLEV from './sp_lev.js';
 import { LuaTable } from './lua/interp.js';
 import { monster_named } from './ext_types.js';
-import { permute_rectangles } from './ext_permute.js';
-import { objectView, stampType } from './ext_api.js';
-import { monsterView } from './ext_api_monster.js';
+import { permuteRectangles } from './ext_permute.js';
+import { monsterView, objectView, stampType } from './ext_api.js';
+import './ext_api_monster.js';
 
-const { assign, entries, hasOwn, fromEntries } = Object;
+const { assign, entries, hasOwn } = Object;
 export function assertTypeError(ok, msg) { if (!ok) throw new TypeError(msg); }
 export const nativeText = text => Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join('');
 const MIN_MAP_X = 1, MAX_MAP_X = 79, MIN_MAP_Y = 0, MAX_MAP_Y = 20;
@@ -48,11 +48,19 @@ const TERRAIN = { floor: ROOM, pool: POOL, moat: MOAT };
 const STRUCTURES = { 'vertical wall': [VWALL, 0], 'horizontal wall': [HWALL, 0], 'iron bars': [IRONBARS, 0],
     'secret door': [SDOOR, 0], 'closed door': [DOOR, D_CLOSED],
     'locked door': [DOOR, D_LOCKED], 'open door': [DOOR, D_ISOPEN] };
-const PLAIN_DES_FUNCTIONS = 'door engraving exclusion feature ladder level_flags level_init levregion map non_diggable non_passwall region stair teleport_region terrain'.split(' ');
 
-export function buildMapApi() {
-    const map = {};
-    map.getmap = function getmap(x, y) {
+const mapdescKey = (x, y) => `${x},${y}`;
+const MAX_MAP_DESCRIPTION_LEN = 160, SYM_PCHAR = 2;
+function checkDescription(text, color, glyph) {
+    assertTypeError(typeof text === 'string' && text.length >= 1 && text.length <= MAX_MAP_DESCRIPTION_LEN && /^[^\0\r\n]+$/.test(text), 'bad text');
+    assertTypeError(glyph == null || (typeof glyph === 'string' && (/^[!-~]$/.test(glyph) || LOADSYMS.some(s => s.range === SYM_PCHAR && s.name === glyph))), 'bad glyph');
+    assertTypeError(color == null || (typeof color === 'string' && colornames.some(c => c.name === color)), 'bad color');
+    return { text, ...(glyph != null && { glyph }), ...(color != null && { color }) };
+}
+
+export function buildMapApi(api) {
+    api.map = {};
+    api.map.getmap = function getmap(x, y) {
         const loc = requireMapSquareOrThrowTypeError(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
         for (const [k, bit] of entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
         if (typ === DOOR) flags.nodoor = bits === D_NODOOR;
@@ -66,8 +74,8 @@ export function buildMapApi() {
         };
     };
     const TEMP_LIT = 4;
-    map.isLit = (x, y) => !!requireMapSquareOrThrowTypeError(x, y).lit || !!(game.viz_array[y][x] & TEMP_LIT);
-    map.setDescription = async function setDescription(x, y, text, color, glyph) {
+    api.map.isLit = (x, y) => !!requireMapSquareOrThrowTypeError(x, y).lit || !!(game.viz_array[y][x] & TEMP_LIT);
+    api.map.setDescription = async function setDescription(x, y, text, color, glyph) {
         requireMapSquareOrThrowTypeError(x, y);
         assertTypeError(text !== null || (color == null && glyph == null), 'bad clear');
         const all = (game.level.mapdesc ??= {}), key = mapdescKey(x, y);
@@ -78,7 +86,7 @@ export function buildMapApi() {
         newsym(x, y);
         return true;
     };
-    map.setStructure = async function setStructure(x, y, kind) {
+    api.map.setStructure = async function setStructure(x, y, kind) {
         const loc = requireMapSquareOrThrowTypeError(x, y);
         const [typ, doormask] = checkKind(STRUCTURES, kind);
         const editableSquare = [...EDITABLE_TERRAIN, SDOOR, DOOR, IRONBARS].includes(loc.typ);
@@ -93,7 +101,7 @@ export function buildMapApi() {
         newsym(x, y);
         return true;
     };
-    map.reveal = async function reveal(x1, y1, x2, y2) {
+    api.map.reveal = async function reveal(x1, y1, x2, y2) {
         requireMapSquareOrThrowTypeError(x1, y1);
         requireMapSquareOrThrowTypeError(x2, y2);
         assertTypeError(x1 <= x2 && y1 <= y2, 'bad rect');
@@ -101,7 +109,7 @@ export function buildMapApi() {
         for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++)
             if (cansee(x, y) || NH.u_at(x, y)) newsym(x, y);
     };
-    map.setTerrain = async function setTerrain(x, y, kind) {
+    api.map.setTerrain = async function setTerrain(x, y, kind) {
         const loc = requireMapSquareOrThrowTypeError(x, y), typ = checkKind(TERRAIN, kind);
         if (!EDITABLE_TERRAIN.includes(loc.typ) || loc.typ === typ) return false;
         setSquare(x, y, typ, 0, 0);
@@ -113,13 +121,13 @@ export function buildMapApi() {
         newsym(x, y);
         return true;
     };
-    map.canSee = async function canSee(x, y) {
+    api.map.canSee = async function canSee(x, y) {
         const VISION_RECALC_FULL = 0;
         requireMapSquareOrThrowTypeError(x, y);
         if (game.vision_full_recalc) await vision_recalc(VISION_RECALC_FULL);
         return !!cansee(x, y);
     };
-    map.reflect = async function reflect(sourceX, sourceY, targetX, targetY) {
+    api.map.reflect = async function reflect(sourceX, sourceY, targetX, targetY) {
         requireMapSquareOrThrowTypeError(sourceX, sourceY);
         requireMapSquareOrThrowTypeError(targetX, targetY);
         game.ext.reflect[`${targetX},${targetY}`] = [sourceX, sourceY];
@@ -127,16 +135,32 @@ export function buildMapApi() {
         if (!occupied) native_newsym(targetX, targetY);
         return occupied;
     };
-    map.permuteRectangles = permute_rectangles;
-    map.unreflect = async function unreflect(targetX, targetY) {
+    api.map.permuteRectangles = permuteRectangles;
+    api.map.unreflect = async function unreflect(targetX, targetY) {
         requireMapSquareOrThrowTypeError(targetX, targetY);
         delete game.ext.reflect[`${targetX},${targetY}`];
         native_newsym(targetX, targetY);
         return true;
     };
 
-    const des = fromEntries(PLAIN_DES_FUNCTIONS.map(name => [name, (...args) => designCall(name, ...args)]));
-    des.object = async function object(...args) {
+    const design = name => (...args) => designCall(name, ...args);
+    api.des = {};
+    api.des.door = design('door');
+    api.des.engraving = design('engraving');
+    api.des.exclusion = design('exclusion');
+    api.des.feature = design('feature');
+    api.des.ladder = design('ladder');
+    api.des.level_flags = design('level_flags');
+    api.des.level_init = design('level_init');
+    api.des.levregion = design('levregion');
+    api.des.map = design('map');
+    api.des.non_diggable = design('non_diggable');
+    api.des.non_passwall = design('non_passwall');
+    api.des.region = design('region');
+    api.des.stair = design('stair');
+    api.des.teleport_region = design('teleport_region');
+    api.des.terrain = design('terrain');
+    api.des.object = async function object(...args) {
         const [spec] = args, customType = ext.types.objects[spec?.id ?? spec];
         const made = await stampType(customType, () => designCall('object', ...withNativeId(args, customType?.likeName)));
         const view = made.obj && objectView(made.obj);
@@ -144,7 +168,7 @@ export function buildMapApi() {
         finally { if (made.isContainer) SPLEV.spo_pop_container(); }
         return view;
     };
-    des.monster = async function monster(...args) {
+    api.des.monster = async function monster(...args) {
         const [spec] = args, made = await designCall('monster', ...withNativeId(args, monster_named(spec?.id ?? spec)?.name));
         const view = made.mtmp && monsterView(made.mtmp);
         if (made.hasCustomInvent && typeof spec?.inventory === 'function') {
@@ -152,7 +176,7 @@ export function buildMapApi() {
         }
         return view;
     };
-    des.trap = async function trap(spec, ...xy) {
+    api.des.trap = async function trap(spec, ...xy) {
         const building = inBuilder(), at = typeof spec === 'string' ? xy.flat() : spec?.coord ?? [spec?.x, spec?.y];
         const before = !building && !isMapPair(at) && new Map(listNodes(game.ftrap, 'ntrap').map(t => [t, t.vl]));
         await designCall('trap', ...(spec === undefined ? [] : [spec, ...xy]));
@@ -161,7 +185,7 @@ export function buildMapApi() {
         else for (const t of listNodes(game.ftrap, 'ntrap'))
             if (!before.has(t) || before.get(t) !== t.vl) newsym(t.tx, t.ty);
     };
-    des.map_description = function map_description({ x, y, text, glyph, color }) {
+    api.des.map_description = function map_description({ x, y, text, glyph, color }) {
         x += inBuilder() ? game.gx.xstart : 0;
         y += inBuilder() ? game.gy.ystart : 0;
         requireMapSquareOrThrowTypeError(x, y);
@@ -170,8 +194,8 @@ export function buildMapApi() {
         game.level.mapdesc[key] = checkDescription(text, color, glyph);
     };
 
-    const selection = {};
-    selection.area = function area(x1, y1, x2, y2) {
+    api.selection = {};
+    api.selection.area = function area(x1, y1, x2, y2) {
         const restore = beginRuntimeDesign(false);
         try {
             const area = SPLEV.l_selection_fillrect(x1, y1, x2, y2);
@@ -179,7 +203,6 @@ export function buildMapApi() {
             return area;
         } finally { restore?.(); }
     };
-    return { map, des, selection };
 }
 
 // Builder coordinates use the current origin; runtime calls use an isolated coder.
@@ -190,19 +213,10 @@ const setSquare = (x, y, typ, flags, horizontal) => {
     recalc_block_point(x, y);
 };
 
-const mapdescKey = (x, y) => `${x},${y}`;
 function checkKind(table, kind) {
     assertTypeError(typeof kind === 'string' && hasOwn(table, kind), `bad kind "${kind}"`);
     return table[kind];
 }
-const MAX_MAP_DESCRIPTION_LEN = 160, SYM_PCHAR = 2;
-function checkDescription(text, color, glyph) {
-    assertTypeError(typeof text === 'string' && text.length >= 1 && text.length <= MAX_MAP_DESCRIPTION_LEN && /^[^\0\r\n]+$/.test(text), 'bad text');
-    assertTypeError(glyph == null || (typeof glyph === 'string' && (/^[!-~]$/.test(glyph) || LOADSYMS.some(s => s.range === SYM_PCHAR && s.name === glyph))), 'bad glyph');
-    assertTypeError(color == null || (typeof color === 'string' && colornames.some(c => c.name === color)), 'bad color');
-    return { text, ...(glyph != null && { glyph }), ...(color != null && { color }) };
-}
-
 // Arrays and records become Lua tables; native selections pass through unchanged.
 const selections = new WeakSet();
 

@@ -1,6 +1,5 @@
 // Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
 //   - `wish_history_list()` exposes wish history for js/livesnap_fields.js `HISTORY.wishHistory` (`held()`).
-//   - `ext.attack_refused()` checks `attack_monster`/`hero_attack_monster`; `ext.door()` wraps door lines.
 import { pline_started, NH, ext, stateRoot } from './play.js';
 import { OC_NAME } from './oc_name_data.js';
 import { copy_mextra } from './mon.js';
@@ -2544,7 +2543,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
             if (type >= 0)
                 mon.mstrategy = (mon.mstrategy | 0) & ~STRAT_WAITMASK;
             g.notonhead = (mon.mx !== g.bhitpos.x || mon.my !== g.bhitpos.y);
-            if (await ext.attack_refused(mon, rayKind, type >= 0)) {
+            if (await ext.attack_monster_refused(mon, rayKind, type >= 0)) {
             } else if (!forcemiss && zap_hit(find_mac(mon), spell_type)) {
                 /* C zap.c:4873-4884 — a hit can bounce off the target instead
                  * of damaging it.  This branch was MISSING entirely: every
@@ -2601,7 +2600,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
                  * exactly as the jump does. */
                 const steed = u.usteed;
                 g.notonhead = (steed.mx !== g.bhitpos.x || steed.my !== g.bhitpos.y);
-                if (await ext.attack_refused(steed, rayKind, false)) {
+                if (await ext.attack_monster_refused(steed, rayKind, false)) {
                 } else if (!forcemiss && zap_hit(find_mac(steed), spell_type)) {
                     if (await _buzz_hit_monster(steed, type, nd, fltyp, sayhit))
                         break;
@@ -5629,7 +5628,7 @@ function _bhitm_disguised_box_or_door(mtmp) {
 async function _bhitm_wand(mtmp, obj) {
     const otyp = obj ? (obj.otyp | 0) : 0;
     const magicKind = BHITM_MAGIC_ATTACK_KINDS[OC_NAME[otyp]];
-    if (magicKind && await ext.attack_refused(mtmp, magicKind)) return 0; /* zap.c:160 */
+    if (magicKind && await ext.attack_monster_refused(mtmp, magicKind)) return 0; /* zap.c:160 */
     const bhitpos = game.bhitpos || { x: 0, y: 0 };
     game.notonhead = (game.gn ||= {}).notonhead = mtmp.mx !== bhitpos.x || mtmp.my !== bhitpos.y;
     if (otyp === WAN_STRIKING || otyp === SPE_FORCE_BOLT) {

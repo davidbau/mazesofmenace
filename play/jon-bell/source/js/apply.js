@@ -4160,7 +4160,7 @@ async function _doapply_break_wand(obj) {
                     /* C zap.c:473-478 bhitm() case WAN_LIGHT (broken wand):
                      * bhitm() runs attack_monster/hero_attack_monster first
                      * (API.md §3), then flash_hits_mon() and the wake/reveal tail. */
-                    if (!await ext.attack_refused(mon, 'magic:light')) {
+                    if (!await ext.attack_monster_refused(mon, 'magic:light')) {
                         let learn_it = false, reveal_invis = false;
                         if (await flash_hits_mon(mon, obj)) {
                             learn_it = true;

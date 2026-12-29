@@ -17845,18 +17845,18 @@ export function tmp_at(x, y) {
             } else if (_tglyph.style === DISP_TETHER) {
                 if (_tglyph.sidx >= TMP_AT_MAX_GLYPHS)
                     break; /* too many locations */
-                if (_tglyph.sidx) {
-                    let px, py;
-
-                    px = _tglyph.saved[_tglyph.sidx - 1].x;
-                    py = _tglyph.saved[_tglyph.sidx - 1].y;
-                    if ((_tglyph.saved[_tglyph.sidx - 1].shown = cansee(px, py)))
+                if (_tglyph.sidx > 0) {
+                    const previous = _tglyph.saved[_tglyph.sidx - 1];
+                    const { x: px, y: py } = previous;
+                    previous.shown = cansee(px, py);
+                    if (previous.shown)
                         _tmp_show(px, py, tether_glyph(px, py)); /* C display.c:1294 */
                     else suppress_show = true;
                 }
                 /* save pos for later use or erasure */
-                _tglyph.saved[_tglyph.sidx] = { x: x, y: y, shown: cansee(x, y) };
-                if (!_tglyph.saved[_tglyph.sidx].shown) suppress_show = true;
+                const current = { x, y, shown: cansee(x, y) };
+                _tglyph.saved[_tglyph.sidx] = current;
+                if (!current.shown) suppress_show = true;
                 _tglyph.sidx += 1;
             } else { /* DISP_FLASH/ALWAYS */
                 if (_tglyph.sidx) { /* not first call, so reset previous pos */

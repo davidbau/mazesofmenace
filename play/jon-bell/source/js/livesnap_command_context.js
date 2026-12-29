@@ -14,6 +14,7 @@ function alignShiftCacheForThisMove(state) {
     const [cachedOnMove, cachedSpecialLevel] = Makemon.align_shift_cache();
     return cachedOnMove === state.moves ? [cachedOnMove, cachedSpecialLevel] : STALE_ALIGN_SHIFT_CACHE;
 }
+const historicalObjectId = C.idOrNull("object");
 // Prize fields share a prefix for the identity, native type and optional module id.
 // Castle uses the historical _old spelling for its identity.
 function prizeType(prefix, oid = prefix + '_oid') {
@@ -86,7 +87,7 @@ export const COMMAND_CONTEXT = [
         mysteriousForceCounter: ["mysteryforce", C.int],
         randomizedEscapeIntroducer: ["rndencode", C.int],
         warningLevel: ["warnlevel", C.int],
-        nextAttributeCheckMove: ["next_attrib_check", C.ifUnset(C.int64, 600)],
+        nextAttributeCheckMove: ["next_attrib_check", C.nativeDefault(C.int64, 600)],
         nextClairvoyanceMove: ["seer_turn", C.int64],
         lastStethoscopeMove: ["stethoscope_seq", C.int64],
         tipsShown: ["tips", tipsShown],
@@ -157,7 +158,7 @@ export const COMMAND_CONTEXT = [
                 },
             }, null],
         })],
-        splitObjects: ["objsplit", C.recordOf(C.idOrNull("object"), {
+        splitObjects: ["objsplit", C.recordOf(historicalObjectId, {
             parent: "parent_oid",
             child: "child_oid",
         }, '', null)],
@@ -167,11 +168,11 @@ export const COMMAND_CONTEXT = [
             deathNoticed: "Deathnotice",
         }),
         novel: C.record({
-            object: ["id", C.idOrNull("object"), null],
+            object: ["id", historicalObjectId, null],
             passageCount: ["count", C.int],
             passageIndices: ["", C.sliceToCountOnExport('pasg', 'count', C.same), []],
         }),
-        achievementTracking: ["achieveo", C.recordOf(C.idOrNull("object"), {
+        achievementTracking: ["achieveo", C.recordOf(historicalObjectId, {
             minesPrize: "mines_prize_oid",
             sokobanPrize: "soko_prize_oid",
             castlePrize: "castle_prize_old",
@@ -201,7 +202,7 @@ export const COMMAND_CONTEXT = [
         polearm: ["svc.context.polearm", C.record({ lastTarget: ["hitmon", C.monsterRef, null] })],
         repeatCommand: ["gc.command_queue.1", C.linked(repeatEntry), []],
         extensions: ["", C.derived(() => ({})), {}],
-        lastPushedBoulder: ["_bldrpush_oid", C.idOrNull("object"), null],
+        lastPushedBoulder: ["_bldrpush_oid", historicalObjectId, null],
         lastBoulderPushMessageMove: ["_bldrpushtime", C.int64],
         lastMonsterCombatNoiseMove: ["noisetime", C.int64],
         lastMonsterCombatNoiseWasFar: "far_noise",

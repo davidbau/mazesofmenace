@@ -4324,10 +4324,11 @@ export function adj_erinys(abuse) {
     if (ab > 40)
         pm[6] = (pm[6] >>> 0) | M1_TPORT;              /* mon.c:5952-5954 */
     if (ab > 50) {                      /* third (spellcasting) attack — :5955-5961 */
-        mattk[2].aatyp = AT_MAGC_ERI;
-        mattk[2].adtyp = AD_SPEL_ERI;
-        mattk[2].damn = 3;
-        mattk[2].damd = 4;
+        const spellAttack = mattk[2];
+        spellAttack.aatyp = AT_MAGC_ERI;
+        spellAttack.adtyp = AD_SPEL_ERI;
+        spellAttack.damn = 3;
+        spellAttack.damd = 4;
     }
     /* also adjust level and difficulty — mon.c:5963-5964, UNCONDITIONAL.
      * MONS row layout (js/makemon.js:1319 permonstTemplate): [1]=mlevel,

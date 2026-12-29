@@ -1,4 +1,4 @@
-import { NH, material, attack_refused, Is_container } from './runtime.js';
+import { NH, material, attack_monster_refused, Is_container } from './runtime.js';
 // @ts-nocheck
 // muse.js — monsters using objects: the OFFENSIVE half of muse.c.
 // C ref: nethack-c-v5/upstream/src/muse.c
@@ -268,7 +268,7 @@ export async function mplayhorn(mtmp, otmp, self) {
  * target on the beam.  mtmp is &gy.youmonst when the beam is hitting the hero.
  * Only the WAN_STRIKING case is ported. */
 async function mbhitm(mtmp, otmp) {
-    if (!is_youmonst(mtmp) && await attack_refused(mtmp, 'magic:wand', false)) return 0; /* muse.c:1597 */
+    if (!is_youmonst(mtmp) && await attack_monster_refused(mtmp, 'magic:wand', false)) return 0; /* muse.c:1597 */
     let tmp, tgt_x = 0, tgt_y = 0;
     let reveal_invis = false, learnit = false;
     const hits_you = is_youmonst(mtmp);

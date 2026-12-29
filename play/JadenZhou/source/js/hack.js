@@ -14,15 +14,15 @@ import { mintrap, Trap_Effect_Finished, Trap_Caught_Mon, Trap_Killed_Mon,
          Trap_Moved_Mon } from './trap.js';
 import { NO_TRAP_FLAGS, LL_CONDUCT, ParanoidTrap, ParanoidSwim,
     MIGR_RANDOM, MOD_ENCUMBER, P_RIDING, P_BASIC, FOOT, W_ARMF, M_AP_NOTHING, RUN_CRAWL,
-         ParanoidConfirm, is_pit } from './const.js';
+         ParanoidConfirm, is_pit, M_AP_TYPE, has_mgivenname } from './const.js';
 import { abuse_dog } from './dog.js';
 import { adjalign } from './attrib.js';
-import { livelog_printf, You_feel, verbalize, You_hear } from './display.js';
+import { livelog_printf, You_feel, verbalize, You_hear, pline_deferred, a11y_msg_prefix, canseemon } from './display.js';
 import { experience, more_experienced, newexplevel } from './exper.js';
 import { monsndx, throws_rocks, amorphous, verysmall, bigmonst, hides_under,
     attacktype_fordmg, likes_lava,
          is_whirly, slithy, noncorporeal, is_clinger, strongmonst, tunnels,
-         needspick, is_hider, noattacks } from './mondata.js';
+         needspick, is_hider, noattacks, type_is_pname } from './mondata.js';
 import { breaktest } from './dothrow.js';
 import { splitobj } from './mkobj.js';
 import { setuwep } from './wield.js';
@@ -64,7 +64,7 @@ import {
 } from './const.js';
 import { waterbody_name } from './pager.js';
 import { has_ceiling, record_achievement } from './insight.js';
-import { ing_suffix, visctrl, upstart, NODIAG, s_suffix } from './hacklib.js';
+import { ing_suffix, visctrl, upstart, NODIAG, s_suffix, distu } from './hacklib.js';
 import { cmd_from_func } from './cmd.js';
 import { S_NYMPH, M2_STRONG, M2_ROCKTHROW, MZ_HUMAN, AT_BOOM, M1_HIDE,
     AD_ANY,
@@ -119,8 +119,8 @@ import { do_attack } from './uhitm.js';
 import { x_monnam, YMonnam, m_monnam, mon_nam, ARTICLE_NONE, ARTICLE_THE,
          ARTICLE_YOUR, SUPPRESS_SADDLE } from './do_name.js';
 import { curr_mon_load } from './dogmove.js';
-import { bad_rock, passes_bars, minliquid } from './mon.js';
-import { engr_at, wipe_engr_at, can_reach_floor } from './engrave.js';
+import { bad_rock, passes_bars, minliquid, DEADMONSTER } from './mon.js';
+import { engr_at, sticks, wipe_engr_at, can_reach_floor } from './engrave.js';
 import { an, xname, The } from './objnam.js';
 import { the } from './iactions.js';
 import { obj_extract_self, place_object, level_objects_at } from './mkobj.js';
@@ -128,7 +128,7 @@ import { a_monnam, y_monnam } from './do_name.js';
 import { set_ustuck, stumble_onto_mimic } from './uhitm.js';
 import { CONFLICT, HVY_ENCUMBER } from './const.js';
 import { gethungry } from './eat.js';
-import { AT_ENGL, AT_HUGS, AD_STCK, AD_RUST, AD_CORR, M1_METALLIVORE } from './monsters.js';
+import { AD_RUST, AD_CORR, M1_METALLIVORE } from './monsters.js';
 import { WT_SQUEEZABLE_INV, A_STR, LANDMINE, SPIKED_PIT, PIT, HOLE, TRAPDOOR,
          LEVEL_TELEP, TELEP_TRAP, ROLLING_BOULDER_TRAP } from './const.js';
 import { CORPSE } from './objects.js';
@@ -3185,12 +3185,6 @@ async function moverock_core(sx, sy) {
     return 0;
 }
 
-/* C ref: mondata.c sticks() */
-function hero_sticks(ptr) {
-    return (ptr.mattk || []).some(a => a.aatyp === AT_ENGL || a.aatyp === AT_HUGS
-                                       || a.adtyp === AD_STCK);
-}
-
 // C ref: hack.c escape_from_sticky_mon() -- try to pull free from
 // sticking monster, or you release a monster you're sticking to.
 // returns TRUE if you lose your movement.
@@ -3202,7 +3196,7 @@ async function escape_from_sticky_mon(x, y) {
         if (!(Math.abs(u.ustuck.mx - u.ux) <= 1 && Math.abs(u.ustuck.my - u.uy) <= 1)) {
             /* perhaps it fled (or was teleported or ... ) */
             set_ustuck(null);
-        } else if (hero_sticks(game.youmonst.data)) {
+        } else if (sticks(game.youmonst.data)) {
             /* When polymorphed into a sticking monster,
              * u.ustuck means it's stuck to you, not you to it.
              */
@@ -3619,8 +3613,7 @@ async function domove_fight_empty(x, y) {
     const unknown_obstacle = "an unknown obstacle";
     const u = game.u;
     const off_edge = !isok(x, y);
-    const glyph_invis = !off_edge
-                        && glyph_is_invisible(game.level.at(x, y).remembered_glyph);
+    const glyph_invis = !off_edge && glyph_is_invisible(glyph_at(x, y));
 
     if (off_edge)
         x = 0, y = 1; /* for forcefight against the edge of the map; make
@@ -4326,4 +4319,50 @@ export async function invocation_message() {
             await pline(`${The(xname(otmp))} ${Blind() ? "throbs palpably"
                 : "glows with a strange light"}!`);
     }
+}
+
+// --- Announcing monsters (the spot_monsters option) ---
+
+// C ref: flag.h notice_mon_off(), notice_mon_on()
+export function notice_mon_off() {
+    game.a11y.mon_notices_blocked = (game.a11y.mon_notices_blocked || 0) + 1;
+}
+export function notice_mon_on() {
+    game.a11y.mon_notices_blocked--;
+}
+
+// C ref: hack.c notice_mon() -- say so when a monster comes into view
+export function notice_mon(mtmp) {
+    const { a11y } = game;
+
+    if (!a11y.mon_notices || a11y.mon_notices_blocked)
+        return;
+    const disguised = M_AP_TYPE(mtmp) === M_AP_FURNITURE || M_AP_TYPE(mtmp) === M_AP_OBJECT;
+    const spot = canspotmon(mtmp) && !(is_hider(mtmp.data) && (mtmp.mundetected || disguised));
+    if (spot && !mtmp.mspotted && !DEADMONSTER(mtmp)) {
+        const named = has_mgivenname(mtmp);
+        const article = (mtmp.mtame && !Hallucination()) ? ARTICLE_YOUR
+            : (!named && !type_is_pname(mtmp.data)) ? ARTICLE_A : ARTICLE_NONE;
+
+        mtmp.mspotted = true;
+        set_msg_xy(mtmp.mx, mtmp.my);
+        pline_deferred(a11y_msg_prefix(`You ${canseemon(mtmp) ? "see" : "notice"} ${
+            x_monnam(mtmp, article, (mtmp.mpeaceful && !mtmp.mtame) ? "peaceful" : null,
+                     named ? SUPPRESS_SADDLE : 0, false)}.`));
+    } else if (!spot) {
+        mtmp.mspotted = false;
+    }
+}
+
+// C ref: hack.c notice_all_mons() -- the nearest first
+export function notice_all_mons() {
+    const { a11y } = game;
+
+    if (!a11y.mon_notices || a11y.mon_notices_blocked)
+        return;
+    const monsters = game.level.monsters.filter(m => !DEADMONSTER(m));
+    for (const mtmp of monsters)
+        if (!canspotmon(mtmp))
+            mtmp.mspotted = false;
+    monsters.filter(canspotmon).sort((a, b) => distu(a.mx, a.my) - distu(b.mx, b.my)).forEach(notice_mon);
 }

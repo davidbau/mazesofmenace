@@ -1715,7 +1715,13 @@ export const SPINACH_TIN = (-1);
 export const RANDOM_TIN = (-2);
 export const HEALTHY_TIN = (-3);
 export const TROLL_REVIVE_CHANCE = 37;
+
+// Corpse taint/revival age window (src/mkobj.c)
+// Runtime fields: rot/revive scheduling bound for corpse timers.
+export const INEDIBLE_AGE = 50;
+export const TAINT_AGE = 100;
 export const ROT_AGE = (250);
+
 export const WAND_BACKFIRE_CHANCE = 100;
 export const WAND_WREST_CHANCE = 121;
 export const MENU_TRADITIONAL = 0;
@@ -2038,11 +2044,6 @@ export const TIMER_FUNC = Object.freeze({
 });
 /* MELT_ICE_AWAY is the numeric enum member, declared with the rest of
  * `enum timeout_types` above.  TIMER_FUNC is a name map, not the enum. */
-
-// Corpse taint/revival age window (src/mkobj.c)
-// Runtime fields: rot/revive scheduling bound for corpse timers.
-export const INEDIBLE_AGE = 50;
-export const TAINT_AGE = 100;
 
 // Artifact naming/origin flags (src/artifact.c)
 // Runtime fields: oname()/artifact_origin() provenance bits.

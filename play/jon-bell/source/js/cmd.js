@@ -5,7 +5,7 @@ stateRoot(() => Uint32Array.from(EXTCMDLIST, e => e.flags), saved => {
 stateRoot(() => _getpos_menu_shown, saved => { _getpos_menu_shown = saved; });
 stateRoot(() => _win_next_id, saved => { _win_next_id = saved; });
 import {
-    Display, ext, material, object_hook,
+    Display, ext, material, floorPickup,
     Is_box, Is_container, stateRoot, stateShared,
 } from './play.js';
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
@@ -2261,7 +2261,7 @@ function inventory_special_choice(lets, want_reply) {
 // The "empty" prefix also applies to hollow statues. A module can
 // explicitly disable storage on a type based on a native container.
 function empty_container(obj, isStatue) {
-    return (Is_container(obj) || isStatue) && !obj.cobj && ext.obj(obj)?.holds !== false;
+    return (Is_container(obj) || isStatue) && !obj.cobj && !ext.holdsNothing(obj);
 }
 
 // C ref: invent.c:2986 display_inventory(lets, want_reply) → dispinv_with_action's
@@ -12645,7 +12645,7 @@ async function _pickup_lift_list(pickOrder, _oldcap) {
                     }
                 }
             }
-            await object_hook('pickup', _mergeStack || _addedInvNode, { quantity: _liftCount.v || (_mergeStack || _addedInvNode).quan });
+            await floorPickup(_mergeStack || _addedInvNode, _liftCount.v);
             if (game._pending_message) _topl_stash_result();
             // C pickup.c:1884-1885: fix the surviving object's handedness after prinv.
             if ((_mergeStack || _addedInvNode).ghostly) {

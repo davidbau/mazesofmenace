@@ -16,6 +16,7 @@
 // The tables are rebuilt from scratch at the start of every game (early_init),
 // so nothing a module adds outlives its game.
 
+import { config_error_add } from './cfgfiles.js';
 import * as M from './monsters.js';
 import * as O from './objects.js';
 import { game } from './gstate.js';
@@ -117,25 +118,39 @@ function set_enabled(ids) {
     game.ext.enabled = game.extension_host.listed.map(m => m.id).filter(id => ids.includes(id));
 }
 
-// Start a game's extension state.  `mods` is the option's value, if set.
-export function init_extensions(listed, mods) {
+// Start a game's extension state, with the modules that are on by default.
+export function init_extensions(listed) {
     Object.defineProperty(game, 'extension_host', {  /* see ext_events.js */
         value: { listed, listeners: {}, builders: new Map(), apis: {},
                  artifacts: [], branch: null, notices: [] },
     });
     game.ext = { enabled: [], modules: [], state: {}, descriptions: {},
                  reflections: [], transfer: null };
-    if (!listed.length)
-        return;
-    const names = (mods ?? '').toLowerCase().split(/[ +]+/).filter(Boolean);
-    if (!names.length) {
-        set_enabled(keep_first_of_each_branch(listed.filter(m => m.defaultEnabled).map(m => m.id)));
-        return;
-    }
-    /* unknown names and rivals are skipped; the startup messages about
-       option errors aren't shown (config_error_add() isn't ported there) */
-    const known = names.filter(n => listed.some(m => m.id === n));
-    set_enabled(keep_first_of_each_branch([...new Set(known)]));
+    enable_defaults();
+}
+
+function enable_defaults() {
+    const { listed } = game.extension_host;
+    set_enabled(keep_first_of_each_branch(listed.filter(m => m.defaultEnabled).map(m => m.id)));
+}
+
+// OPTIONS=mods:name+name -- which modules to use instead: none of them for
+// "none", the usual ones for no name at all
+export function choose_extensions(mods) {
+    const { listed } = game.extension_host;
+    const names = mods.toLowerCase().split(/[ +]+/).filter(Boolean);
+    if (!names.length)
+        return enable_defaults();
+    if (names.every(n => n === "none"))
+        return set_enabled([]);
+    const known = names.filter(n => {
+        const found = listed.some(m => m.id === n);
+        if (!found)
+            config_error_add(`mods: no extension named '${n}'`);
+        return found;
+    });
+    set_enabled(keep_first_of_each_branch([...new Set(known)], (rival, first) =>
+        config_error_add(`mods: '${rival}' replaces the same branch as '${first}'`)));
 }
 
 
@@ -199,29 +214,45 @@ function remember_screen() {
 
 // --- Loading ---
 
-// Load a module tree from memory: each file becomes a data: URL, with its
-// relative imports replaced by the URLs of the files they name.
-function import_from_strings(id, files, entry) {
-    const urls = new Map(), pending = new Set();
-    const url_of = path => {
-        if (urls.has(path))
-            return urls.get(path);
-        if (!Object.hasOwn(files, path) || pending.has(path))
+// The modules made from strings so far.  They are code, not game state:
+// importing one URL again gives the same module.
+const loaded_modules = globalThis.nethackExtensionModules = [];
+
+const js_url = source => `data:text/javascript,${encodeURIComponent(source)}`;
+
+// A one-line module that exports again what a loaded module exports.
+function stub_url(module) {
+    let n = loaded_modules.indexOf(module);
+    if (n < 0)
+        n = loaded_modules.push(module) - 1;
+    return js_url(`const m = nethackExtensionModules[${n}];`
+        + Object.keys(module).map(name => name === 'default' ? 'export default m.default;'
+            : `export const ${name} = m.${name};`).join(''));
+}
+
+// Load a module tree from memory, each file after the files it imports.  A
+// file becomes a data: URL, where paths mean nothing, so its relative imports
+// are pointed at stubs of the files they name.  (Putting those files' own
+// URLs there would copy a file into every URL that needs it, 100 MB in all.)
+async function import_from_strings(id, files, entry) {
+    const stubs = new Map();            // path -> URL of the stub, null while loading
+    const load = async path => {
+        if (!Object.hasOwn(files, path) || stubs.has(path))
             refuse(id, `cannot import '${path}'`);
-        pending.add(path);
-        const source = files[path].replace(
-            /(^|[\s;}])((?:import|export)\b[^'";]*?|import\s*\(\s*)(['"])(\.\.?\/[^'"\n]+)\3/g,
-            (all, before, head, quote, target) => {
-                const url = new URL(target, `file:///${path}`);
-                return `${before}${head}${quote}${url_of(url.pathname.slice(1))}${quote}`;
-            });
-        let bytes = '';
-        for (const byte of new TextEncoder().encode(source))
-            bytes += String.fromCharCode(byte);
-        urls.set(path, `data:text/javascript;base64,${btoa(bytes)}`);
-        return urls.get(path);
+        stubs.set(path, null);
+        const parts = files[path].split(
+            /((?:^|[\s;}])(?:import|export)\b[^'";]*?['"]|\bimport\s*\(\s*['"])(\.\.?\/[^'"\n]+)(?=['"])/);
+        for (let i = 2; i < parts.length; i += 3) {
+            const target = new URL(parts[i], `file:///${path}`).pathname.slice(1);
+            if (!stubs.get(target))
+                await load(target);
+            parts[i] = stubs.get(target);
+        }
+        const module = await import(js_url(parts.join('')));
+        stubs.set(path, stub_url(module));
+        return module;
     };
-    return import(url_of(entry));
+    return load(entry);
 }
 
 const STATE_KEY = v => typeof v === 'string' && /^[a-z][a-z0-9_]{1,31}$/.test(v);

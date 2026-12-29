@@ -109,8 +109,7 @@ export class UndoHistory {
         const seekMoves = this.requestedSeek;
         clearHistoryRequest();
         if (seekMoves !== null) return this.seek(seekMoves);
-        const commitsNewPointAndDiscardsRedoTail = !cancelledExtcmdAtTip;
-        if (commitsNewPointAndDiscardsRedoTail) this.commitCommandPointEvenIfUndoDisabled(storage);
+        if (!cancelledExtcmdAtTip) this.commitCommandMove(storage);
         const { screen, turn } = observation;
         this.points[this.cursor] = {
             screen, turn, frame: this.frame,
@@ -121,7 +120,7 @@ export class UndoHistory {
         return observation;
     }
 
-    commitCommandPointEvenIfUndoDisabled(storage) {
+    commitCommandMove(storage) {
         this.points.length = this.cursor + 1;
         storage?.discardRedo();
         this.cursor++;

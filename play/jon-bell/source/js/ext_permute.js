@@ -69,7 +69,7 @@ function validateRectanglePermutation(rectangles, order, options) {
         throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
 }
 
-export async function permute_rectangles(rectangles, order, options = {}) {
+export async function permuteRectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
     validateRectanglePermutation(rectangles, order, options);
     const { level, u } = game;
@@ -84,7 +84,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         if (new Set(squares.map(sq => String(moveOf(sq)))).size > 1)
             return { ok: false, reason };
     }
-    await animateRectangles(rectangles, moves, animationOffsets(moves, options));
+    await animatePermutation(rectangles, moves, animationOffsets(moves, options));
 
     Vision.vision_recalc(2);
     relocateGridsAndEntities(rectangles, level, u, moveByCell, moveOf);
@@ -185,7 +185,7 @@ const BLANK = { disp_ch: ' ', disp_cls: GLYPHCLS_CMAP, disp_cmap: S_STONE_C };
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.
-async function animateRectangles(rectangles, moves, offsets) {
+async function animatePermutation(rectangles, moves, offsets) {
     const STONE = 0, images = rectangles.map((r, index) => ({
         index, squares: squaresOf(r), move: moves[index], drawnAt: [0, 0],
     })).filter(({ squares, move }) => (move[0] || move[1]) && squares.some(([x, y]) => game.level.at(x, y).typ !== STONE));
@@ -204,8 +204,8 @@ async function animateRectangles(rectangles, moves, offsets) {
         image.showsHero = image.squares.some(([x, y]) => NH.u_at(x, y));
         image.isOpenGround = !image.showsHero && image.cells.every(open_ground);
     }
-    const sources = new Set(images.flatMap(({ squares }) => squares.map(String)));
-    const finalCells = new Map(images.flatMap(({ squares, move, cells }) =>
+    const imageFootprints = new Set(images.flatMap(({ squares }) => squares.map(String)));
+    const incoming = new Map(images.flatMap(({ squares, move, cells }) =>
         squares.map((sq, i) => [String(add_xy(sq, move)), cells[i]])));
     const showRemembered = sq => {
         // Uncover remembered terrain with its own landmark.
@@ -217,6 +217,14 @@ async function animateRectangles(rectangles, moves, offsets) {
     };
     const openGround = images.filter(image => image.isOpenGround);
     const moving = images.filter(image => !image.isOpenGround).sort((a, b) => a.showsHero - b.showsHero);
+    function clearPreviousImages() {
+        for (const { squares, drawnAt } of moving)
+            for (const sq of squares.map(source => add_xy(source, drawnAt))) {
+                const key = String(sq), finalCell = incoming.get(key);
+                if (!imageFootprints.has(key)) showRemembered(sq);
+                else paint(sq, finalCell && open_ground(finalCell) ? finalCell : BLANK);
+            }
+    }
     // Freeze landmarks and reflections into the source image. Applying the
     // destination's overlays as well would paint them onto a passing image.
     const descriptions = game.level.mapdesc;
@@ -226,12 +234,7 @@ async function animateRectangles(rectangles, moves, offsets) {
     try {
         for (const offset of offsets) {
             // 1. clear the moving images where they were drawn last
-            for (const { squares, drawnAt } of moving)
-                for (const sq of squares.map(source => add_xy(source, drawnAt))) {
-                    const key = String(sq), finalCell = finalCells.get(key);
-                    if (!sources.has(key)) showRemembered(sq);
-                    else paint(sq, finalCell && open_ground(finalCell) ? finalCell : BLANK);
-                }
+            clearPreviousImages();
             // 2. images of open ground stay visible at both ends of their move
             for (const { squares, move, cells } of openGround)
                 for (const end of [[0, 0], move])

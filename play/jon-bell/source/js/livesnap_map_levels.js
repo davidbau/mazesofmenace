@@ -57,32 +57,9 @@ const terrainFlags = {
         return flags | (value === true ? bits : value & bits);
     }, wire.terrainTransitionResidue ?? 0),
 };
-/** TerrainFlagState (9.8): a terrain and its five flag bits set aside in two fields of the owner, to be put back later. */
-export const TERRAIN_DEFAULTS = {
-    wallMode: null,
-    wallNonDiggable: false,
-    wallNonPassable: false,
-    doorState: null,
-    doorTrapped: false,
-    terrainTransitionResidue: 0,
-    drawbridgeDirection: null,
-    drawbridgeSubstrate: null,
-    sinkLootedPudding: false,
-    sinkLootedDishwasher: false,
-    sinkLootedRing: false,
-    treeLooted: false,
-    treeSwarmReleased: false,
-    throneLooted: false,
-    fountainLooted: false,
-    fountainWarned: false,
-    ladderDirection: null,
-    iceOrigin: null,
-    graveEmpty: false,
-    altarAlignment: null,
-    altarShrine: false,
-    altarSanctum: false,
-};
+export const TERRAIN_DEFAULTS = {};
 
+/** TerrainFlagState (9.8): a terrain and its five flag bits set aside in two fields of the owner, to be put back later. */
 export function savedVaultCorridorTerrain(typ) {
     return {
         wireDefaults: TERRAIN_DEFAULTS,
@@ -306,7 +283,7 @@ export const levelRoom = record({
 });
 // This chain can survive terrain replacement. Store only the local position
 // and the destination level, independent of the map's terrain and flags.
-export const stairs = linked(record(fieldsOf(flag, {
+export const stairwayChain = linked(record(fieldsOf(flag, {
     id: ["", coordId('stair', 'sx', 'sy')],
     position: ["", coord('sx', 'sy')],
     up: true,

@@ -377,7 +377,8 @@ export async function ff_movemon_one_pass() {
          * (not migrating) gets gd_move once per turn and is never dochug'd. */
         const parkedVaultGuard = m.isgd && !m.mx && !((m.mstate | 0) & MON_MIGRATING);
         if (parkedVaultGuard) {
-            if ((game.moves | 0) > (m.mlstmv | 0)) {
+            const guardCleanupDue = (game.moves | 0) > (m.mlstmv | 0);
+            if (guardCleanupDue) {
                 await gd_move(m);
                 m.mlstmv = game.moves | 0;
             }

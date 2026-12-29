@@ -7,9 +7,6 @@ import { pline_started, pline_more, checkpoint_topline, NH, ext, immutableCopy }
 //     which discard_migrations preserves across endgame planes.
 //   - `level_leave` / `level_travel` hooks & reflections: goto_level() dispatches `level_leave`,
 //     clears `game.ext.reflect` right after `level_leave` finishes, and dispatches `level_travel` on arrival.
-//   - `api.transfer` landing: deferred_goto() calls transfer_landing(x, y) after `level_travel`,
-//     landing via u_on_newpos when monster-free and ACCESSIBLE or ext.float_at(x, y), else falling
-//     back to enexto_out() (logging impossible() if none), then printing dfr_post_msg.
 //   - `hero_climb` hook: doup() ('<') calls ext.hook('hero_climb', ...) before "You can't go up here.".
 import { add_to_migration, extract_nobj } from './mkobj.js';
 import { maybe_set_terrain_effects } from './mon.js';
@@ -3331,7 +3328,7 @@ export async function deferred_goto() {
         const newuz = g.u?.uz;
         const moved = !on_level(newuz, oldlev);
         if (moved && !g.program_state?.gameover && !g._pendingDeath && g.ext?.transfer?.at)
-            await transfer_landing(...g.ext.transfer.at);
+            await landAfterLevelTravel(...g.ext.transfer.at);
         // C do.c:2096 — if (dfr_post_msg && !on_level(uz, oldlev)) pline it
         if (g._dfr_post_msg) {
             if (moved) await pline('%s', g._dfr_post_msg);
@@ -3348,7 +3345,7 @@ export async function deferred_goto() {
 
 /* The landing an extension's api.transfer named: the hero is put there if he
  * can stand on it, and else on the nearest square where he can (enexto). */
-async function transfer_landing(x, y) {
+async function landAfterLevelTravel(x, y) {
     const u = game.u, from = [u.ux, u.uy], typ = game.level.at(x, y).typ;
     if (m_at(x, y) || !(NH.ACCESSIBLE(typ) || (IS_POOL(typ) && ext.float_at(x, y)))) {
         const near = enexto_out(x, y, null);

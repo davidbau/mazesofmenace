@@ -1,6 +1,6 @@
 // Display options, symbol sets, menu colors, status and map windows.
 import * as Symbols from './symbols.js';
-import { bool, choice, choicePairs, fieldsOf, int, nativeText, orderedSet, ifUnset, nativeTrue,
+import { bool, choice, choicePairs, fieldsOf, int, nativeText, orderedSet, nativeDefault, nativeTrue,
 } from './livesnap_codecs.js';
 import * as Colors from './coloratt.js';
 import { regcomp } from './posixregex.js';
@@ -73,8 +73,8 @@ const MENU_COLORS = [
     ["orange", 9], ["light green", 10], ["yellow", 11], ["light blue", 12],
     ["light magenta", 13], ["light cyan", 14], ["white", 15], ["no color", 8],
 ];
-export const menuColor = ifUnset(choicePairs(MENU_COLORS), 8);
-export const menuAttribute = ifUnset(choicePairs([
+export const menuColor = nativeDefault(choicePairs(MENU_COLORS), 8);
+export const menuAttribute = nativeDefault(choicePairs([
     ["none", 0], ["bold", 1], ["dim", 2], ["italic", 3],
     ["underline", 4], ["blink", 5], ["inverse", 7],
 ]), 7);
@@ -154,7 +154,7 @@ export const DISPLAY_OPTIONS = [
         persistentInventoryMode: ["perminv_mode", choicePairs(PERSISTENT_INVENTORY_MODES), "none"],
         menuHeadingColor: ["menu_headings.color", menuColor, "no color"],
         menuHeadingAttribute: ["menu_headings.attr", menuAttribute, "inverse"],
-        menuObjectSymbols: ["menuobjsyms", ifUnset(choice(MENU_OBJECT_SYMBOL_MODES), 4), "entries without headers"],
+        menuObjectSymbols: ["menuobjsyms", nativeDefault(choice(MENU_OBJECT_SYMBOL_MODES), 4), "entries without headers"],
         menuOverlay: ["menu_overlay", nativeTrue, true],
         useMenuColor: "use_menu_color",
         menuColorRules: ["", {

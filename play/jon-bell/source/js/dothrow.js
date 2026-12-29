@@ -438,7 +438,6 @@ export async function dothrow() {
 }
 
 async function tether_comes_off() {
-    const ARM = 0, DISP_END = -7;
     await pline('The tether comes off your %s.', body_part(ARM));
     tmp_at(DISP_END, 0);
 }
@@ -703,7 +702,6 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
         /* C zap.c:3862-3867 — a tethered aklys animates as DISP_TETHER, not
          * DISP_FLASH; the glyph it leaves on the last square is the one the
          * player sees while the kill's --More-- is up (dothrow.c:1523). */
-        const DISP_TETHER = -3, DISP_FLASH = -4;
         tmp_at(_tetheredAklys ? DISP_TETHER : DISP_FLASH, obj_to_glyph(thrownObj));
     }
     /* C dothrow.c:1674 — even a zero-vector throw runs bhit (for example,
@@ -969,9 +967,8 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
     let _returnResolved = false;
     if (g.iflags.returning_missile && _landedObj && !_objGone && game.thrownobj
         && (!_boomerangHandled || u.uswallow)) {
-        const returnsToHero = rn2(100) !== 0;
-        if (returnsToHero) {
-            const BACKTRACK = -1;
+        const returnRoll = rn2(100);
+        if (returnRoll !== 0) {
             if (_tetheredAklys) tmp_at(DISP_END, BACKTRACK);
             else if ((_throwDx || _throwDy) && (_lx !== u.ux || _ly !== u.uy)) {
                 tmp_at(DISP_FLASH, obj_to_glyph(_landedObj));
@@ -996,10 +993,9 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                 const returnHitsArm = rn2(2) !== 0;
                 const _blindNow = _Blind_cmd();
                 if (_tetheredAklys) {
-                    const _held = await addinv_before(_landedObj, _throwOldslot);
+                    const returnedAklys = await addinv_before(_landedObj, _throwOldslot);
                     await encumber_msg();
-                    const W_QUIVER_C = 512;
-                    if (_held.owornmask & W_QUIVER_C) await setuqwep(null);
+                    if (returnedAklys.owornmask & W_QUIVER_C) await setuqwep(null);
                     if (cansee(_lx, _ly)) newsym(_lx, _ly);
                 }
                 if (!returnHitsArm) {
@@ -1014,7 +1010,6 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                             makeplural_objnam(body_part(FOOT)));
                     }
                 } else {
-                    const KILLED_BY = 1;
                     let returnDamage = 1 + rnd(3);
                     if (_tetheredAklys)
                         await pline('Your tethered %s returns and hits your %s!',
@@ -1810,7 +1805,7 @@ export async function thitmonst(mon, obj) {
                 && (MKOBJ_OC_SKILL[obj.otyp | 0] | 0) === 3;
 
             if (hmode === HMON_APPLIED) {
-                if (await ext.attack_refused(mon, 'projectile', false)) return 1; /* dothrow.c:2257 */
+                if (await ext.attack_monster_refused(mon, 'projectile', false)) return 1; /* dothrow.c:2257 */
                 u.uconduct = u.uconduct || {};
                 u.uconduct.weaphit = (u.uconduct.weaphit | 0) + 1;
             }
@@ -1878,7 +1873,7 @@ export async function thitmonst(mon, obj) {
     } else if ((obj.oclass | 0) === THIT_POTION_CLASS
                && (guaranteed_hit || acurr(u, A_DEX) > rnd(25))) {
         /* C:2262-2265; a module monster that evades the potion lets it fly on */
-        if (await ext.attack_refused(mon, 'projectile', false)) return 0;
+        if (await ext.attack_monster_refused(mon, 'projectile', false)) return 0;
         await potionhit(mon, obj, THIT_POTHIT_HERO_THROW);
         return 1;
 

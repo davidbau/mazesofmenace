@@ -25,9 +25,6 @@ const transit = C.bitFlags([
 ]);
 // mon.m_ap_type: an index into APPEARANCE_KINDS, plus the DKNOWN bit.
 const M_AP_TYPMASK = 7, M_AP_F_DKNOWN = 8, M_AP_OBJECT = 2;
-const APPEARANCE_KINDS = ['self', 'map feature', 'object', 'monster'];
-const APPEARANCE_VALUES = [C.constant(null), C.mapSymbol, C.objectKey, C.monsterKey];
-const SPECIES_OBJECTS = ['corpse', 'statue', 'figurine', 'egg', 'tin'];
 // Module objects share a native otyp. Keep their disguise identity separately,
 // but invalidate it on native appearance writes, including same-otyp writes.
 // DKNOWN changes alone preserve it. The ordinary numeric fields still drive
@@ -54,6 +51,9 @@ stateRoot(() => {
     return entries;
 }, (entries = []) => entries.forEach(bindModuleAppearance));
 
+const APPEARANCE_KINDS = ['self', 'map feature', 'object', 'monster'];
+const APPEARANCE_VALUES = [C.constant(null), C.mapSymbol, C.objectKey, C.monsterKey];
+const SPECIES_OBJECTS = ['corpse', 'statue', 'figurine', 'egg', 'tin'];
 /** m_ap_type, mappearance and the associated species/fruit/altar detail. */
 export const appearance = {
     wireDefaults: wire => ({
@@ -320,8 +320,8 @@ export const MONSTER = C.fieldsOf(C.int, {
     /* A statue trap's model dies with its pack emptied by hand (trap.c:404-413): only carried bits are an aggregate. */
     wornMask: ["misc_worn_check", {
         enc: (mask, ctx, mon) => {
-            const monsterAggregateFlags = mask & ~I_SPECIAL;
-            return C.int64.enc(mon.mhp > 0 ? monsterAggregateFlags : (monsterAggregateFlags & carriedWorn(mon)));
+            const worn = mask & ~I_SPECIAL;
+            return C.int64.enc(mon.mhp > 0 ? worn : (worn & carriedWorn(mon)));
         },
         dec: Number,
     }],

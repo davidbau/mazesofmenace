@@ -79,8 +79,8 @@ export function itemactions_pushkeys(otmp, act) {
         cmdq_add_key(CQ_CANNED, otmp.invlet);
         break;
     case IA_SACRIFICE: {
-        const offerFromInventoryOnly = 'do_reqmenu';
-        cmdq_add_ec(CQ_CANNED, offerFromInventoryOnly);
+        const sacrificeFromInventoryOnly = 'do_reqmenu';
+        cmdq_add_ec(CQ_CANNED, sacrificeFromInventoryOnly);
         cmdq_add_ec(CQ_CANNED, 'dosacrifice');
         cmdq_add_key(CQ_CANNED, otmp.invlet);
         break;

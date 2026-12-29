@@ -4,7 +4,6 @@ import { Unaware } from './display.js';
 // Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
 //   - `mtoss_annoy_move()` exposes the returning-weapon message cooldown for
 //     js/livesnap_history.js `HISTORY.returningWeaponMessageCooldownMove` (`moduleStatic()`).
-//   - `ext.attack_refused()` checks `attack_monster` / `hero_attack_monster`.
 import { nh_delay_output } from './animframes.js';
 import { exercise } from './attrib.js';
 import { ACID_RES, A_CON, A_STR, IS_OBSTRUCTED, KILLED_BY_AN, LAVAWALL, OBJ_DELETED, W_WEP, isok } from './const.js';
@@ -1116,7 +1115,7 @@ export async function ohitmon(mtmp, otmp, range, verbose) {
 
     /* attack_monster "projectile": a refused missile drops here at the end of
      * its flight, or flies on */
-    if (await ext.attack_refused(mtmp, 'projectile', false)) {
+    if (await ext.attack_monster_refused(mtmp, 'projectile', false)) {
         if (range) return 0;
         await drop_throw(otmp, 0, mtmp.mx, mtmp.my);
         return 1;

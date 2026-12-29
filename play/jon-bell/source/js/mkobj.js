@@ -1812,13 +1812,13 @@ export async function shrink_glob(arg, expire_time) {
             obj.owt = 0;
             await shrinking_glob_gone(obj);
         } else {
-            const old_owt = obj.owt;
+            const oldWeight = obj.owt;
             obj.owt -= delta;
-            if (old_owt && obj.oeaten) {
+            if (oldWeight && obj.oeaten) {
                 /* reduce remaining nutrition by same percentage */
-                const percent_reduction = 100 - Math.trunc((obj.owt * 100) / old_owt);
-                const oeaten_reduction = Math.trunc((percent_reduction * obj.oeaten + 50) / 100);
-                if (oeaten_reduction <= obj.oeaten) obj.oeaten -= oeaten_reduction;
+                const percentLost = 100 - Math.trunc((obj.owt * 100) / oldWeight);
+                const globNutritionLost = Math.trunc((percentLost * obj.oeaten + 50) / 100);
+                if (globNutritionLost <= obj.oeaten) obj.oeaten -= globNutritionLost;
             }
             if (contnr) container_weight(contnr);
             start_glob_timeout(obj, moddelta);

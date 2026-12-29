@@ -651,12 +651,13 @@ export async function do_symset(rogueflag, preserveStatus = false) {
     let chosen = -2, defindx = 0;
     if (res && gs.symset_list) {
         const available = [];
-        let biggest = 'Default Symbols'.length;
+        const defaultLabel = 'Default Symbols';
+        let nameWidth = defaultLabel.length;
         for (let sl = gs.symset_list; sl; sl = sl.next) {
             if (rogueflag ? sl.primary : sl.rogue) continue;
             if (sl.handling === 4) continue; // no MAC_GRAPHICS_ENV in tty build
             available.push(sl);
-            biggest = Math.max(biggest, sl.name?.length || 0);
+            nameWidth = Math.max(nameWidth, sl.name?.length || 0);
         }
         if (!available.length) {
             await pline('There are no appropriate %s symbol sets available.',
@@ -666,14 +667,14 @@ export async function do_symset(rogueflag, preserveStatus = false) {
         const menu = new TtyMenu({ overlay: true,
             statusClipCol: preserveStatus ? undefined : 0 });
         if (name == null) defindx = 1;
-        menu.add_menu(1, 0, ATR_NONE, 'Default Symbols', false, defindx === 1);
+        menu.add_menu(1, 0, ATR_NONE, defaultLabel, false, defindx === 1);
         for (const sl of available) {
             if (sl.name !== null) {
                 const id = sl.idx + 2;
                 if (name != null && strcmpi(sl.name, name)) defindx = id;
                 menu.add_menu(id, 0, ATR_NONE,
                     (game.iflags?.menu_tab_sep ? sl.name + '\t'
-                        : sl.name.padEnd(biggest + 2) + ' ') + (sl.desc || ''),
+                        : sl.name.padEnd(nameWidth + 2) + ' ') + (sl.desc || ''),
                     false, id === defindx);
             }
         }

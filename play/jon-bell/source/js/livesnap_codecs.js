@@ -151,8 +151,8 @@ export const orNull = (codec, none) => ({
 });
 export const optionalText = orNull(nativeText);
 /** `codec`, reading a field the port has not set yet as `initial`. */
-export const ifUnset = (codec, initial) => ({ ...codec, enc: (value, ...rest) => codec.enc(value ?? initial, ...rest) });
-export const nativeTrue = ifUnset(bool, true);
+export const nativeDefault = (codec, initial) => ({ ...codec, enc: (value, ...rest) => codec.enc(value ?? initial, ...rest) });
+export const nativeTrue = nativeDefault(bool, true);
 /** Keep the regular decoder, but substitute a wire value for unknown native codes. */
 export const withFallback = (codec, fallback) => ({ enc: value => codec.enc(value) ?? fallback, dec: codec.dec });
 // Autopickup keeps a null head for an empty list. Other fields keep an array.
@@ -352,16 +352,6 @@ function buildVocabulary() {
             'room', 'stairs', 'ladder', 'fountain', 'throne',
             'sink', 'grave', 'altar', 'ice', 'drawbridge down',
             'air', 'cloud',
-        ]),
-        skill: choice([
-            'no skill', 'dagger', 'knife', 'axe', 'pick-axe',
-            'short sword', 'broadsword', 'long sword', 'two-handed sword', 'saber',
-            'club', 'mace', 'morning star', 'flail', 'hammer',
-            'quarterstaff', 'polearms', 'spear', 'trident', 'lance',
-            'bow', 'sling', 'crossbow', 'dart', 'shuriken',
-            'boomerang', 'whip', 'unicorn horn', 'attack spells', 'healing spells',
-            'divination spells', 'enchantment spells', 'clerical spells', 'escape spells', 'matter spells',
-            'bare handed combat', 'two weapon combat', 'riding',
         ]),
         trap: choice([
             'none', 'arrow trap', 'dart trap', 'falling rock trap', 'squeaky board',

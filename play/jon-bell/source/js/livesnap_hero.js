@@ -10,14 +10,14 @@ const STATUS_ATTR_INDEX = { strength: 0, dexterity: 1, constitution: 2, intellig
 const C_ATTR_INDEX = { strength: 0, intelligence: 1, wisdom: 2, dexterity: 3, constitution: 4, charisma: 5 };
 const STATUS_ORDER = Object.keys(STATUS_ATTR_INDEX);
 const C_ORDER = Object.keys(C_ATTR_INDEX);
-const ATTRIBUTE_ARRAYS = [
+const STORED_ATTRIBUTES = [
     ['current', 'acurr', STATUS_ATTR_INDEX], ['maximum', 'amax', STATUS_ATTR_INDEX], ['bonus', 'abon', STATUS_ATTR_INDEX],
     ['exercise', 'aexe', C_ATTR_INDEX], ['temporary', 'atemp', STATUS_ATTR_INDEX], ['temporaryTimeout', 'atime', STATUS_ATTR_INDEX],
 ];
 const attributes = {
     enc: u => C.mapEntries(C_ORDER, name => [name,
-        C.mapEntries(ATTRIBUTE_ARRAYS, ([part, field, indexByName]) => [part, u[field]?.a[indexByName[name]] ?? 0])]),
-    dec: (wire, ctx, state, u) => ATTRIBUTE_ARRAYS.forEach(([part, field, indexByName]) => {
+        C.mapEntries(STORED_ATTRIBUTES, ([part, field, indexByName]) => [part, u[field]?.a[indexByName[name]] ?? 0])]),
+    dec: (wire, ctx, state, u) => STORED_ATTRIBUTES.forEach(([part, field, indexByName]) => {
         u[field] = { a: Object.keys(indexByName).map(name => wire[name][part]) };
     }),
 };
@@ -34,7 +34,6 @@ const readSlot = (table, row, ctx) => row ? C.decode(table, {}, row, ctx)
 
 // ── 3.4 Properties: u.uprops[] keyed by every ruleset property ─────────────
 const PROPERTY_SLOTS = [...C.vocabulary.property.toValue];
-const SKILL_SLOTS = [...C.vocabulary.skill.toValue];
 const PROPERTY = C.fieldsOf(C.int64, { intrinsic: C.int64, extrinsic: C.int64, blocked: C.int64 });
 const DEAF = 16, TIMEOUT = 0xffffff;
 /** C's one HDeaf is two words in the port: u.uprops[DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
@@ -71,10 +70,20 @@ const heroTrap = {
     dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = HERO_TRAP_KINDS.toValue.get(wire.kind) ?? 0; },
 };
 export const HUNGER = C.choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"]);
+const skill = C.choice([
+    'no skill', 'dagger', 'knife', 'axe', 'pick-axe',
+    'short sword', 'broadsword', 'long sword', 'two-handed sword', 'saber',
+    'club', 'mace', 'morning star', 'flail', 'hammer',
+    'quarterstaff', 'polearms', 'spear', 'trident', 'lance',
+    'bow', 'sling', 'crossbow', 'dart', 'shuriken',
+    'boomerang', 'whip', 'unicorn horn', 'attack spells', 'healing spells',
+    'divination spells', 'enchantment spells', 'clerical spells', 'escape spells', 'matter spells',
+    'bare handed combat', 'two weapon combat', 'riding',
+]);
 const SKILL = C.fieldsOf(C.int, { current: "skill", maximum: "max_skill", advance: C.int });
 const skillMap = {
-    enc: (skills, ctx) => C.mapEntries(SKILL_SLOTS, ([key, index]) => [key, C.encode(SKILL, skills?.[index] ?? {}, ctx)]),
-    dec: (wire, ctx) => SKILL_SLOTS.map(([key]) => readSlot(SKILL, wire?.[key], ctx)),
+    enc: (skills, ctx) => C.mapEntries(skill.keys, (key, index) => [key, C.encode(SKILL, skills?.[index] ?? {}, ctx)]),
+    dec: (wire, ctx) => skill.keys.map(key => readSlot(SKILL, wire?.[key], ctx)),
 };
 // Save occupied slots in order. Knowledge is remaining retention time
 // in turns. Only the menu converts it to a percentage. Rebuild the full
@@ -131,7 +140,8 @@ const CONDUCT_STATE = C.recordOf(C.int, {
 // The experience system keeps both C longs as BigInts, including after resume.
 const experience = { enc: value => String(value ?? 0), dec: BigInt };
 const MAXULEV = 30;
-const fixed30LevelGains = { enc: list => Array.from({ length: MAXULEV }, (_, i) => list[i] ?? 0), dec: list => Array.from({ length: MAXULEV }, (_, i) => list[i] ?? 0) };
+const padGains = list => Array.from({ length: MAXULEV }, (_, i) => list[i] ?? 0);
+const levelGains = { enc: padGains, dec: padGains };
 
 // Every path is explicit and starts at the game or its hero record.
 // Conduct includes reserved1, the number of branches after Undo. The
@@ -157,8 +167,8 @@ export const HERO = [
             highestLevelEver: "ulevelpeak",
             experiencePoints: ["uexp", experience],
             scoreExperience: ["urexp", experience],
-            levelHpGains: ["uhpinc", fixed30LevelGains],
-            levelEnergyGains: ["ueninc", fixed30LevelGains],
+            levelHpGains: ["uhpinc", levelGains],
+            levelEnergyGains: ["ueninc", levelGains],
         })],
         health: ["u", C.recordOf(C.int, { current: "uhp", maximum: "uhpmax", peakMaximum: "uhppeak" })],
         energy: ["u", C.recordOf(C.int, { current: "uen", maximum: "uenmax", peakMaximum: "uenpeak" })],
@@ -261,7 +271,7 @@ export const HERO = [
         skills: ["u", C.recordOf(C.int, {
             slots: "weapon_slots",
             advances: "skills_advanced",
-            advancementHistory: ["", C.sliceToCountOnExport('skill_record', 'skills_advanced', C.vocabulary.skill), []],
+            advancementHistory: ["", C.sliceToCountOnExport('skill_record', 'skills_advanced', skill), []],
             skills: ["weapon_skills", skillMap],
             twoWeaponing: ["twoweap", C.flag],
         })],

@@ -2187,7 +2187,7 @@ async function seffect_scare_monster(sobjp) {
         if ((mtmp.mhp | 0) < 1)                  /* C DEADMONSTER(mtmp) */
             continue;
         if (cansee(mtmp.mx | 0, mtmp.my | 0)) {
-            if (otyp === SPE_CAUSE_FEAR && await ext.attack_refused(mtmp, 'magic:fear', false)) continue;
+            if (otyp === SPE_CAUSE_FEAR && await ext.attack_monster_refused(mtmp, 'magic:fear', false)) continue;
             if (confused || scursed) {
                 mtmp.mflee = 0;
                 mtmp.mfrozen = 0;
@@ -2698,7 +2698,7 @@ const ALL_SPELLS = 0x2; /* bitmask for all spells; value doesn't matter since fo
 
 /* C read.c:1044 maybe_tame — monster is hit by scroll of taming's effect */
 async function maybe_tame(mtmp, sobj) {
-    if (sobj.oclass === SPBOOK_CLASS && await ext.attack_refused(mtmp, 'magic:charm', false)) return 0;
+    if (sobj.oclass === SPBOOK_CLASS && await ext.attack_monster_refused(mtmp, 'magic:charm', false)) return 0;
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
 

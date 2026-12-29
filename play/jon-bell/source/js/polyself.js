@@ -582,11 +582,11 @@ export async function polymon(mntmp) {
 
     // C polyself.c:813 — u.mtimedone = rn1(500, 500).
     u.mtimedone = rn1(500, 500);
-    const old_light = emits_light(g.youmonst.data);
+    const lightBeforePolymon = emits_light(g.youmonst.data);
     u.umonnum = mntmp;
     set_uasmon();
-    uasmon_light(old_light);
-    const nestedFormChange = trackHeroForm();
+    uasmon_light(lightBeforePolymon);
+    const polymonInterrupted = trackHeroForm();
 
     // C polyself.c:818-833 — newMaxStr; strongmonst sets ABASE=AMAX, else cap.
     const newMaxStr = uasmon_maxStr(mntmp, ptr);
@@ -662,7 +662,7 @@ export async function polymon(mntmp) {
     /* C polyself.c:916-927: the calls from here on can re-enter a form change
      * (rehumanize() through losehp(), polymon() through petrification); stop
      * at each such boundary rather than configure a form the hero has lost. */
-    if (nestedFormChange()) return 1;
+    if (polymonInterrupted()) return 1;
     find_ac();
     // C polyself.c:892-894 — recheck hiding under objects with the new body;
     // don't auto-hide a hero who wasn't already hiding under something.
@@ -710,7 +710,7 @@ export async function polymon(mntmp) {
                 await pline(`${canspotmon(swallower) ? Monnam(swallower) : ustuckNam} can no longer contain you.`);
             await expels_gu(swallower, swallower.data?.pmidx, !newUnsolid);
             was_expelled = true;
-            if (nestedFormChange()) return 1;
+            if (polymonInterrupted()) return 1;
         }
     } else if (u.ustuck && !sticking
                && (sticks(ptr) || ((ptr.mflags1 & 0x00100000) !== 0))) {
@@ -736,7 +736,7 @@ export async function polymon(mntmp) {
     }
     if (u.usteed && !_can_ride_poly(ptr, u.usteed))
         await dismount_steed_real(DISMOUNT_POLY);
-    if (nestedFormChange()) return 1;
+    if (polymonInterrupted()) return 1;
 
     // C polyself.c:967 find_ac() (repeated).
     find_ac();
@@ -749,7 +749,7 @@ export async function polymon(mntmp) {
     if (((!levitating && !u.ustuck && !flying && is_pool_or_lava(u.ux, u.uy))
          || (u.uinwater && !swimming)) && !was_expelled)
         await spoteffects(true);
-    if (nestedFormChange()) return 1;
+    if (polymonInterrupted()) return 1;
     const ydat = g.youmonst.data;
     const newUnsolid = (ydat.mflags1 & 0x00100000) !== 0; /* M1_UNSOLID */
     const newWhirly = _is_whirly(ydat);
@@ -807,7 +807,7 @@ export async function polymon(mntmp) {
     // losing stone resistance while wielding a cockatrice corpse can petrify
     // the hero (or life-saving can unwield it).
     await retouch_equipment(2);
-    if (nestedFormChange()) return 1;
+    if (polymonInterrupted()) return 1;
     if (!u.uarmg)
         await selftouch(NO_LONGER_PETRIFY_RESISTANT);
 

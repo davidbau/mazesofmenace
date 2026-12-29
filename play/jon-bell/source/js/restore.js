@@ -141,23 +141,17 @@ function restdamage_reverse(level, shift = 0) {
     if (level) level.damagelist = prev;
 }
 
-/* C save.c:864-869 / restore.c:354-356 — a level file stores each pet's
- * edog droptime and hungrytime RELATIVE to the turn it was written
- * (moves_to_relative_time) and restmon() makes them absolute again against the
- * turn it is read (relative_time_to_moves).  The level store here keeps the
- * monsters in memory, so the round trip is the shift by (read - write) turns:
- * a pet left behind does not grow hungry while the hero is away. */
 function rest_edog_times(fmon, shift) {
     for (let mtmp = fmon; mtmp; mtmp = mtmp.nmon)
         rest_edog(mtmp, shift);
 }
 
 // C restore.c:354-359 applies to every restmon(), not just restmonchn().
-function rest_edog(mon, shift) {
+function rest_edog(mon, elapsed) {
     const edog = mon?.mextra?.edog;
     if (!edog) return;
-    edog.droptime = (edog.droptime | 0) + shift;
-    edog.hungrytime = (edog.hungrytime | 0) + shift;
+    edog.droptime = (edog.droptime | 0) + elapsed;
+    edog.hungrytime = (edog.hungrytime | 0) + elapsed;
     if (edog.apport <= 0) edog.apport = 1;
 }
 
@@ -330,7 +324,7 @@ export async function getlev(lev, restoreFloor = null) {
     /* find_lev_obj() needs set_residency() for shop_keeper() */
     for (let mtmp = g.fmon; mtmp; mtmp = mtmp.nmon)
         if (mtmp.isshk) set_residency(mtmp, false);
-    await find_lev_obj(g.fobj);
+    await restoreFloorAfterShopResidency(g.fobj);
     const TERRAIN_FALLOUT_MASK = 1879048192;
     for (let mtmp = g.fmon; mtmp; mtmp = mtmp.nmon) {
         g.pending_terrain_effects |= mtmp.mstate & TERRAIN_FALLOUT_MASK;
@@ -718,7 +712,7 @@ export { first_getlev_place_monsters as restmonchn_place_diagnostics };
 
 /* C restore.c find_lev_obj(): put the floor objects back, last of the chain
  * first, through place_object()'s shop and ball-and-chain fixups. */
-async function find_lev_obj(fobj) {
+async function restoreFloorAfterShopResidency(fobj) {
     const chain = [];
     game.level_status.shkready = 1;
     for (let o = fobj; o; o = o.nobj) chain.push(o);
@@ -870,7 +864,7 @@ export async function dorecover(save) {
             set_residency(mon, false);
         }
     }
-    await find_lev_obj(g.fobj);
+    await restoreFloorAfterShopResidency(g.fobj);
     for (let mon = g.fmon; mon; mon = mon.nmon) {
         if (mon !== g.u?.usteed) {
             const key = (mon.mx | 0) * 256 + (mon.my | 0);

@@ -55,15 +55,15 @@ const objectExtra = {
 
 const OBJ_FLOOR = 1, OBJ_MIGRATING = 5, OBJ_BURIED = 6;
 const LOST_NONE = 0, LOST_THROWN = 1, LOST_DROPPED = 2, LOST_STOLEN = 3;
-const LOST_EXPLODING = 4, LOST_USED = 5, LOST_SOLD = 6, LOST_MIGRATED = 7;
+const LOST_EXPLODING = 4, WIRE_LOST_USED = 5, WIRE_LOST_SOLD = 6, WIRE_LOST_MIGRATED = 7;
 const OBJECT_LOSS_REASONS = [
     ['none', LOST_NONE],
-    ['used', LOST_USED],
+    ['used', WIRE_LOST_USED],
     ['destroyed', LOST_EXPLODING],
     ['stolen', LOST_STOLEN],
-    ['sold', LOST_SOLD],
+    ['sold', WIRE_LOST_SOLD],
     ['dropped', LOST_DROPPED],
-    ['migrated', LOST_MIGRATED],
+    ['migrated', WIRE_LOST_MIGRATED],
     ['other', LOST_THROWN],
 ];
 
@@ -190,11 +190,6 @@ const corpseGender = ['gender', 'spe', {
     dec: (wire, ctx, obj, spe) => spe | gender.dec(wire),
 }, 'unspecified'];
 const SPECIES_GENDER = [['species', 'corpsenm', C.monsterKey], corpseGender];
-const speIs = value => ({
-    wireDefault: false,
-    enc: spe => spe === value,
-    dec: (wire, ctx, obj) => wire ? value : obj.spe | 0,
-});
 const tinPreparation = C.vocabulary.tinPreparation;
 const SPINACH = 1;
 const tin = {
@@ -216,8 +211,13 @@ const tin = {
         else obj.spe = 0;
     },
 };
+const speEquals = value => ({
+    wireDefault: false,
+    enc: spe => spe === value,
+    dec: (wire, ctx, obj) => wire ? value : obj.spe | 0,
+});
 const speEnum = (wire, keys) => [[wire, 'spe', C.withFallback(C.choice(keys), keys[0]), keys[0]]];
-const zeroOutside0To7RawSpeSavedInUnmodeledState = {
+const threeBitSpe = {
     enc: spe => spe >= 0 && spe <= 7 ? spe : 0,
     dec: C.int.dec,
 };
@@ -229,14 +229,14 @@ const OBJECT_SPECIAL_FIELDS = {
     'corpse': SPECIES_GENDER,
     'figurine': SPECIES_GENDER,
     'statue': [...SPECIES_GENDER, ['historic', 'spe', C.maskBit(CORPSTAT_HISTORIC), false]],
-    'egg': [['species', 'corpsenm', C.species, null], ['laidByHero', 'spe', speIs(1)], ['royalJellyUpgraded', 'spe', speIs(2)]],
+    'egg': [['species', 'corpsenm', C.species, null], ['laidByHero', 'spe', speEquals(1)], ['royalJellyUpgraded', 'spe', speEquals(2)]],
     'fruit': [['fruit', 'spe', C.idOrNull('fruit')]],
     'candy wrapper': [['wrapper', 'spe', C.withFallback(C.vocabulary.candyWrapper, 'Apollo')]],
-    'towel': [['wetness', 'spe', zeroOutside0To7RawSpeSavedInUnmodeledState, 0]],
-    'candelabrum': [['attachedCandles', 'spe', zeroOutside0To7RawSpeSavedInUnmodeledState, 0]],
-    'stack variant': [['stackVariant', 'spe', zeroOutside0To7RawSpeSavedInUnmodeledState, 0]],
-    'magic lamp': [['djinniPresent', 'spe', speIs(1)]],
-    'venom': [['createdByHero', 'spe', speIs(1)]],
+    'towel': [['wetness', 'spe', threeBitSpe, 0]],
+    'candelabrum': [['attachedCandles', 'spe', threeBitSpe, 0]],
+    'stack variant': [['stackVariant', 'spe', threeBitSpe, 0]],
+    'magic lamp': [['djinniPresent', 'spe', speEquals(1)]],
+    'venom': [['createdByHero', 'spe', speEquals(1)]],
     'special container': speEnum('specialContents', ["ordinary", "Schrodinger's cat", "royal coffers"]),
     'scare monster scroll': speEnum('pickupState', ["untouched", "picked up"]),
     'mail scroll': speEnum('provenance', ["normal", "bones or wish", "written"]),

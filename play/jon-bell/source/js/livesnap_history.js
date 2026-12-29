@@ -112,7 +112,7 @@ export const HISTORY = C.fields({
     }, "0"],
     nextCleaverSweepDirection: ["", C.moduleVariable(
         cleave_clockwise,
-        C.ifUnset(C.choicePairs([["clockwise", true], ["counterclockwise", false]]), false),
+        C.nativeDefault(C.choicePairs([["clockwise", true], ["counterclockwise", false]]), false),
     ), "counterclockwise"],
     pendingDelayedShapeChange: ["mvl_change", C.choice(["none","polymorph","lycanthropy"]), "none"],
     lastCannibalismCheckMove: ["", C.moduleVariable(cannibal_check_move, C.int64), "0"],

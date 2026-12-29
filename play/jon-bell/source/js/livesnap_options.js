@@ -12,7 +12,7 @@ import { def_oc_syms_chars } from './drawing.js';
 // (`game._livesnapGameId ?? 'game:'+seed+':'+datetime`) and restored from `manifest.gameId`.
 export const IDENTITY = C.fieldsOf(C.int64, {
     nextEntity: "context.ident",
-    nextTimer: ["svt.timer_id", C.ifUnset(C.int64, 1)],
+    nextTimer: ["svt.timer_id", C.nativeDefault(C.int64, 1)],
     nextLightSource: ["_livesnapNextLightSource", {
         enc: (next, ctx, state) => C.int64.enc(Math.max(next ?? 0, state.context.ident)),
         dec: C.int64.dec,
@@ -181,7 +181,7 @@ export const GAMEPLAY_FLAGS = [
         mentionDecor: "mention_decor",
         mentionWalls: "mention_walls",
         timedDelay: "nap",
-        pickupDropped: ["nopick_dropped", C.ifUnset({
+        pickupDropped: ["nopick_dropped", C.nativeDefault({
             enc: value => !value,
             dec: wire => !wire,
         }, true), false],
@@ -228,13 +228,13 @@ export const GAMEPLAY_FLAGS = [
         travelCommandEnabled: "travelcmd",
     }, 'flags'),
     ...C.fields({
-        paranoidConfirmations: ["paranoia_bits", C.ifUnset(C.int64, PARANOID_DEFAULT), "0"],
-        versionComponents: ["versinfo", C.ifUnset(C.int64, 1)],
-        autoUnlockActions: ["autounlock", C.ifUnset(C.int64, AUTOUNLOCK_APPLY_KEY)],
-        pileLimit: ["pile_limit", C.ifUnset(C.int, 5)],
-        scoreListTop: ["end_top", C.ifUnset(C.int, 3)],
-        scoreListAround: ["end_around", C.ifUnset(C.int, 2)],
-        pickupBurden: ["pickup_burden", C.ifUnset(C.vocabulary.burden, 2)],
+        paranoidConfirmations: ["paranoia_bits", C.nativeDefault(C.int64, PARANOID_DEFAULT), "0"],
+        versionComponents: ["versinfo", C.nativeDefault(C.int64, 1)],
+        autoUnlockActions: ["autounlock", C.nativeDefault(C.int64, AUTOUNLOCK_APPLY_KEY)],
+        pileLimit: ["pile_limit", C.nativeDefault(C.int, 5)],
+        scoreListTop: ["end_top", C.nativeDefault(C.int, 3)],
+        scoreListAround: ["end_around", C.nativeDefault(C.int, 2)],
+        pickupBurden: ["pickup_burden", C.nativeDefault(C.vocabulary.burden, 2)],
         vanquishedSort: ["vanq_sortmode", C.vocabulary.vanquishedSort],
         selectedPantheon: ["pantheon", C.vocabulary.pantheon],
         suppressAlertsBefore: ["suppress_alert", {
@@ -245,7 +245,7 @@ export const GAMEPLAY_FLAGS = [
                 return (major << 24) | (minor << 16) | (patch << 8);
             },
         }],
-        discoverySort: ["discosort", C.ifUnset(C.choicePairs([
+        discoverySort: ["discosort", C.nativeDefault(C.choicePairs([
             ["discovery order", "o"], ["loot order", "s"], ["alphabetical within class", "c"], ["alphabetical across classes", "a"],
         ], 0), "o")],
         lootSort: ["sortloot", C.choicePairs([["none", "n"], ["loot", "l"], ["full", "f"]], 0)],
@@ -255,7 +255,7 @@ export const GAMEPLAY_FLAGS = [
             dec: wire => wire.map(key => def_oc_syms_chars[objectClass.dec(key)]).join(''),
         }, []],
         menuStyle: ["menu_style", C.vocabulary.menuStyle],
-        lootLetterStyle: ["lootabc", C.ifUnset({
+        lootLetterStyle: ["lootabc", C.nativeDefault({
             enc: value => value ? 'a/b/c' : 'object/inventory/both',
             dec: wire => wire === 'a/b/c',
         }, false)],
@@ -272,9 +272,9 @@ export const GAMEPLAY_FLAGS = [
         popupDialogs: "wc_popup_dialog",
         showDamageMessages: "showdamage",
         showPriceQuotes: "pricequotes",
-        messageHistoryLimit: ["msg_history", C.ifUnset(C.int, 20)],
-        menuInvertBehavior: ["menuinvertmode", C.ifUnset(C.choice(MENU_INVERT_BEHAVIORS), 1), "skip protected rows when selecting"],
-        previousMessageDisplay: ["prevmsg_window", C.ifUnset(C.choicePairs([
+        messageHistoryLimit: ["msg_history", C.nativeDefault(C.int, 20)],
+        menuInvertBehavior: ["menuinvertmode", C.nativeDefault(C.choice(MENU_INVERT_BEHAVIORS), 1), "skip protected rows when selecting"],
+        previousMessageDisplay: ["prevmsg_window", C.nativeDefault(C.choicePairs([
             ["single message", "s"], ["combination", "c"], ["full history", "f"], ["reversed history", "r"],
         ]), "s"), "single message"],
     }, 'iflags'),

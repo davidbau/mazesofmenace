@@ -2829,7 +2829,7 @@ export async function cast_chain_lightning() {
                 const bhitpos = game.gb?.bhitpos || game.bhitpos || { x: 0, y: 0 };
                 (game.gn ||= {}).notonhead = (mon.mx !== bhitpos.x || mon.my !== bhitpos.y);
                 /* C spell.c:1041 BZ_U_SPELL(AD_ELEC - 1) */
-                if (!await ext.attack_refused(mon, 'magic:lightning', false)) {
+                if (!await ext.attack_monster_refused(mon, 'magic:lightning', false)) {
                     const dmg = await _zhitm(mon, BZ_U_SPELL(AD_ELEC - 1), 2);
                     if (dmg) {
                         /* C spell.c:1049 xkilled(mon, XKILL_GIVEMSG) */

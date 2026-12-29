@@ -11,7 +11,30 @@ const schemaDefs = schema.$defs;
 const COLUMN_DEFAULTS = {
     mapColumns: {
         terrain: "stone",
-        ...TERRAIN_DEFAULTS,
+        ...Object.assign(TERRAIN_DEFAULTS, {
+            wallMode: null,
+            wallNonDiggable: false,
+            wallNonPassable: false,
+            doorState: null,
+            doorTrapped: false,
+            terrainTransitionResidue: 0,
+            drawbridgeDirection: null,
+            drawbridgeSubstrate: null,
+            sinkLootedPudding: false,
+            sinkLootedDishwasher: false,
+            sinkLootedRing: false,
+            treeLooted: false,
+            treeSwarmReleased: false,
+            throneLooted: false,
+            fountainLooted: false,
+            fountainWarned: false,
+            ladderDirection: null,
+            iceOrigin: null,
+            graveEmpty: false,
+            altarAlignment: null,
+            altarShrine: false,
+            altarSanctum: false,
+        }),
         orientation: null,
         fountainBlessed: false,
         graveDisturbed: false,
@@ -53,7 +76,7 @@ function schemaProperties(props) {
 /** A module type has the record shape of the ruleset type it is `like` (4.1.1): its key -> that type's. */
 const moduleTemplates = new Map();
 /** @param {"omit" | "restore"} mode */
-export function bundleDefaults(bundle, mode) {
+export function applySchemaDefaults(bundle, mode) {
     const { objectTypes = [], monsterTypes = [] } = bundle.parts.global.extensions?.[MODULES] ?? {};
     moduleTemplates.clear();
     for (const { key, like } of [...objectTypes, ...monsterTypes]) moduleTemplates.set(key, like);

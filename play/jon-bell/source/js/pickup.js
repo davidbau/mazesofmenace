@@ -1872,7 +1872,7 @@ export async function pickup_object(obj, count, telekinesis) {
     if (g.u?.uwep && g.u.uwep === picked)
         (g.gm || (g.gm = {})).mrg_to_wielded = true; // C pickup.c:1882
     await pickup_prinv(picked, cnt.v, 'lifting');
-    await ext.object_hook('pickup', picked, { quantity: cnt.v || picked.quan });
+    await ext.floorPickup(picked, cnt.v);
     if (picked.ghostly)
         await fix_ghostly_obj(picked); // C pickup.c:1884-1885
     if (g.gm) g.gm.mrg_to_wielded = false; // C pickup.c:1886
@@ -2800,11 +2800,10 @@ export async function in_container(obj) {
     /* C:2617-2622 — boxes, boulders and big statues do not fit. */
     const type = obj.otyp | 0;
     /* an extension's box that holds nothing takes nothing, and fits as any small object */
-    const boxHoldsNothing = ext.obj(box)?.holds === false;
-    const objIsBox = ext.obj(obj) ? ext.Is_box(obj) && ext.obj(obj).holds !== false
+    const objIsBox = ext.obj(obj) ? ext.Is_box(obj) && !ext.holdsNothing(obj)
         : type === ICE_BOX_OTYP || type === LARGE_BOX_OTYP || type === CHEST_OTYP;
     const STATUE_OTYP = 476, MZ_LARGE = 3;
-    if (boxHoldsNothing || objIsBox
+    if (ext.holdsNothing(box) || objIsBox
         || type === _BOULDER_OTYP
         || (type === STATUE_OTYP
             && (permonstTemplate(obj.corpsenm)?.msize ?? 0) >= MZ_LARGE)) {
@@ -3061,7 +3060,7 @@ function tip_target_candidate(box, otmp) {
     const typ = otmp.otyp | 0;
     /* bag of tricks passes the Is_container() test, only include it if it
        isn't known to be a bag of tricks */
-    return otmp !== box && Is_container(otmp) && ext.obj(otmp)?.holds !== false
+    return otmp !== box && Is_container(otmp) && !ext.holdsNothing(otmp)
         && !(typ === BAG_OF_TRICKS && otmp.dknown && game._oc_name_known?.[typ]);
 }
 

@@ -6,12 +6,12 @@ import {
     ARTIFACT, BRANCH, DUNGEON, DUNGEON_NUMBERS, ENGRAVING, HERO_TRACK, KILLER, LEVEL_ANCHORS, LEVEL_FLAGS, LEVEL_MEMORY,
     LEVEL_MEMORY_FLAGS, MONSTER_VITALITY, QUEST, SPECIAL_LEVEL, TIMER, TRAP, TRAP_SHELL,
     arrivalAreas, cemetery, delayedKillers, exclusions, fruits, glyph, lightSource, mapCell, objectDirection,
-    objectTypeKnowledge, region, levelRoom, shopDamage, stairs as stairChain, waterLevel,
+    objectTypeKnowledge, region, levelRoom, shopDamage, stairwayChain, waterLevel,
 } from './livesnap_map_levels.js';
 import { GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME } from './livesnap_options.js';
 import { COMMAND_CONTEXT, resumableCommandWork } from './livesnap_command_context.js';
 import { DISPLAY_OPTIONS, MAP_WINDOW, menuColor, menuAttribute, symbolNames } from './livesnap_presentation.js';
-import { MODULES, preservedAllDefaultColumnsFromImport, bundleDefaults, columnDefault } from './livesnap_defaults.js';
+import { MODULES, preservedAllDefaultColumnsFromImport, applySchemaDefaults, columnDefault } from './livesnap_defaults.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
 import * as Tty from './livesnap_tty.js';
 import { spkeys_binds } from './cmd.js';
@@ -94,7 +94,7 @@ export function exportPortableSave(config, topline) {
         game: { ...header('bundle'), manifest, parts },
     };
     Tty.preserveNativeText(record.game);
-    record.game = bundleDefaults(record.game, 'omit');
+    record.game = applySchemaDefaults(record.game, 'omit');
     return record;
 }
 
@@ -252,8 +252,9 @@ function entityAt(parts, ref, part = 'global') {
 const W_ARM = 1, W_ARMOR = 127, W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024, W_ART = 4096, W_ARTI = 8192;
 const W_AMUL = 65536, W_RINGL = 131072, W_RINGR = 262144, W_TOOL = 524288;
 const W_SADDLE = 1048576, W_BALL = 2097152, W_CHAIN = 4194304, I_SPECIAL = 536870912;
-const ALLOWED_WORN_MASK = BigInt(W_ARMOR | W_WEP | W_QUIVER | W_SWAPWEP | W_ART | W_ARTI
+const OBJECT_WORN_MASK = BigInt(W_ARMOR | W_WEP | W_QUIVER | W_SWAPWEP | W_ART | W_ARTI
     | W_AMUL | W_RINGL | W_RINGR | W_TOOL | W_SADDLE | W_BALL | W_CHAIN | I_SPECIAL);
+const monsterAggregateFlags = BigInt(W_ARMOR | W_AMUL | W_SADDLE);
 function validatePortableWornMasks(parts) {
     const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
     const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
@@ -274,14 +275,13 @@ function validatePortableWornMasks(parts) {
         checkSlots(hero.equipment, rules.heroEquipmentSlots, inventory, 'global');
         checkSlots(hero.punishment, rules.punishmentSlots, inventory, 'global');
     }
-    const monsterNonWeaponWornMask = BigInt(W_ARMOR | W_AMUL | W_SADDLE);
     for (const [part, body] of entries(parts)) {
         for (const object of values(body.entities?.objects ?? {}))
-            if (mask(object) & ~ALLOWED_WORN_MASK) refuse('unknown worn bit');
+            if (mask(object) & ~OBJECT_WORN_MASK) refuse('unknown worn bit');
         for (const monster of values(body.entities?.monsters ?? {})) {
             const inventory = (monster.inventory ?? []).map(id => body.entities.objects[id]);
             checkSlots({ primaryWeapon: monster.wielded }, { primaryWeapon: ['primary weapon'] }, inventory, part);
-            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & monsterNonWeaponWornMask), 0n))
+            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & monsterAggregateFlags), 0n))
                 refuse('monster worn aggregate differs');
         }
     }
@@ -289,7 +289,7 @@ function validatePortableWornMasks(parts) {
 
 // Decode over the bootstrap game; finish RNG, recall and tty state at its first prompt.
 export async function importPortableSave(record) {
-    const { manifest, parts } = bundleDefaults(record.game, 'restore');
+    const { manifest, parts } = applySchemaDefaults(record.game, 'restore');
     const { currentLevel, levels, gameId } = manifest;
     const { global, presentation } = parts;
     const { commandContext: commands, extensions, history, ordering } = global;
@@ -417,7 +417,8 @@ export async function importPortableSave(record) {
     }
 
     async function restorePresentationAndTty() {
-        const { mapWindow, displayOptions, drawnGlyphs, statusTimeShown, messageWindow } = presentation ?? {};
+        const { mapWindow, displayOptions, statusTimeShown, messageWindow } = presentation ?? {};
+        const drawnGlyphs = presentation?.drawnGlyphs || null;
         const colors = iflags.customcolors !== false, symbols = iflags.customsymbols !== false;
         const statusLines = iflags.wc2_statuslines ?? 2;
         if (mapWindow) decode(MAP_WINDOW, game, mapWindow, ctx);
@@ -439,7 +440,7 @@ export async function importPortableSave(record) {
         // Supplied drawn glyphs already resolve reflections, including
         // hallucinations. Suspend live overlays through the first input paint
         // to avoid resolving the same reflection twice.
-        reflections = !savedTty && drawnGlyphs && structuredClone(game.ext.reflect);
+        reflections = !savedTty && drawnGlyphs !== null && structuredClone(game.ext.reflect);
         if (reflections) game.ext.reflect = {};
         // Keep terrain announcements suppressed for both the saved glyphs
         // and the later restoration of the private buffer.
@@ -641,7 +642,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     const rooms = [...level.rooms.slice(0, level.nroom), ...(level._subrooms ?? []).slice(0, level._nsubroom | 0)];
     ctx.roomIds = new Map(rooms.map((record, i) => [record, `room:${i < level.nroom ? i : SUBROOM_BASE + i - level.nroom}`]));
     const roomRecords = rooms.map(record => ({ id: ctx.roomIds.get(record), ...levelRoom.enc(record, ctx) }));
-    const stairs = stairChain.enc(view.stairs, ctx);
+    const stairs = stairwayChain.enc(view.stairs, ctx);
     const traps = listNodes(view.ftrap, 'ntrap').map(t => encode(TRAP, t, ctx));
     // the port's engraving table is in creation order; C's chain has the newest first
     const engravings = [...view.engravings ?? []].reverse().map(([positionKey, engr]) => {
@@ -1175,7 +1176,7 @@ function restoreLevelView(part, base) {
     const traps = ordered('traps', row => decode(TRAP, TRAP_SHELL(), row, ctx));
     const ftrap = C.linkList(traps, 'ntrap');
     level.traps = traps.toReversed();   // the port's array is in creation order, the chain newest first
-    const stairs = stairChain.dec(ordered('stairs'), ctx);
+    const stairs = stairwayChain.dec(ordered('stairs'), ctx);
     const fmon = C.monChain.dec(ordering.monsters, ctx);
     restoreMonsterOccupancy(fmon);
     const omoves = Number(part.lastActiveMove);
@@ -1205,7 +1206,8 @@ function restoreLevelView(part, base) {
 // its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
 // list keeps the redraw.  Also called by `restoreLevelView()` with `x0 = 0, drawnGlyphs = null`.
 function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = Tty.TTY_FIRST_X) {
-    const colEntries = entries(columns), drawn = drawnGlyphs && new Map(drawnGlyphs.map(e => [e.y * COLNO + e.x, e.glyph]));
+    const colEntries = entries(columns);
+    const overrides = drawnGlyphs === null ? null : new Map(drawnGlyphs.map(e => [e.y * COLNO + e.x, e.glyph]));
     // mapCell.dec consumes these scalars immediately; reuse the row across cells.
     const cell = { terrain: 'stone' };
     C.forEachCell(level.locations, startX, (loc, cellIndex, x, y) => {
@@ -1214,7 +1216,7 @@ function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs,
         const rem = memory.rememberedGlyph?.[cellIndex] ?? { kind: 'unexplored' };
         loc.remembered_glyph = glyph.dec(rem, ctx);
         loc.lastseentyp = C.terrain.dec(memory.lastSeenTerrain?.[cellIndex] ?? 'stone');
-        if (drawn) Tty.drawGlyph(x, y, loc, drawn.get(cellIndex) ?? rem, ctx);
+        if (overrides !== null) Tty.drawGlyph(x, y, loc, overrides.get(cellIndex) ?? rem, ctx);
     });
 }
 
