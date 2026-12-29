@@ -1346,6 +1346,9 @@ export const MON_OFF_MAP_BITS = MON_OFFMAP | MON_DETACH | MON_LIMBO | MON_MIGRAT
 export function mon_offmap(mon) { return (mon.mstate & MON_OFF_MAP_BITS) !== 0; }
 export const MON_OBLITERATE = 0x80;
 export const MON_STILL_ARRIVING = 0x100;
+export const NONFLYER_VS_LIQUID = 0x10000000;
+export const CANDROWN_VS_LIQUID = 0x20000000;
+export const TERRAIN_FALLOUT_MASK = NONFLYER_VS_LIQUID | CANDROWN_VS_LIQUID;
 export const M_AP_TYPMASK = 0x7;
 export const M_AP_F_DKNOWN = 0x8;
 export const MAX_NUM_WORMS = 32;

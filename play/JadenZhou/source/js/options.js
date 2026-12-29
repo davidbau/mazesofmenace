@@ -26,7 +26,7 @@ import { rnd } from './rng.js';
 import { authorize_wizard_mode, authorize_explore_mode } from './sys.js';
 import { bind_key } from './cmd.js';
 import { def_char_to_objclass, def_oc_syms, def_oc_explain } from './drawing.js';
-import { pline, flush_screen, docrt, bot, cliparound, StatusRows } from './display.js';
+import { pline, flush_screen, docrt, bot, cliparound, StatusRows, reglyph_darkroom } from './display.js';
 import { vision_recalc } from './vision.js';
 import { condtests, cond_enabled, cond_menu, classify_terrain } from './botl.js';
 import { inv_order, add_menu_heading, reassign } from './invent.js';
@@ -1361,7 +1361,7 @@ const VERSION_NUMBER = "5.0.1-0";
 const PILE_LIMIT_DFLT = 5;
 
 // C ref: version.c status_version() -- this build has no git branch name
-function status_version() {
+export function status_version() {
     const vflags = game.flags.versinfo;
     const showname = (vflags & VI_NAME) !== 0;
 
@@ -2543,10 +2543,9 @@ async function reset_needed_visuals() {
         }
         /* reset_customcolors(), reset_customsymbols(): no custom colors
            or symbols are set */
-        if (game.opt_need_redraw) {
-            /* check_gold_symbol(); reglyph_darkroom(): nothing to redo
-               with the symsets ported so far */
-        }
+        /* check_gold_symbol(): nothing to redo with the symsets ported so far */
+        if (game.opt_need_redraw)
+            reglyph_darkroom();
         await docrt();
     }
     /* go.opt_need_promptstyle: adjust_menu_promptstyle() is a no-op for
@@ -3752,9 +3751,9 @@ async function optfn_boolean(o, req, negated, opts, op) {
     case "showvers":
     case "showexp":
     case "time":
-        /* status_initialize(REASSESS_ONLY): the tty status lines are
-           composed afresh by bot() */
-        game.disp_botl = true;
+        /* status_initialize(REASSESS_ONLY): the next bot() composes the
+           status lines afresh and redraws every field */
+        game.disp_botl = game.disp_botlx = true;
         break;
     case "fixinv":
     case "price_quotes":
@@ -3790,7 +3789,7 @@ async function optfn_boolean(o, req, negated, opts, op) {
         game.opt_need_glyph_reset = true;
         break;
     case "hitpointbar":
-        /* VIA_WINDOWPORT(): status_initialize(REASSESS_ONLY) */
+        game.disp_botlx = true; /* status_initialize(REASSESS_ONLY) */
         game.opt_need_redraw = true;
         break;
     case "color":

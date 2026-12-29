@@ -302,7 +302,7 @@ export function restore_level_chains(level) {
             m.terrain_fallout = false;
             m.mstate |= MON_PARKED;
         }
-        if (m.terrain_fallout) level.pending_terrain_effects = true;
+        level.pending_terrain_effects |= m.terrain_fallout;
         if (m.mundetected) hooks.restore_monster_cover(m, level);
     }
 }

@@ -122,7 +122,7 @@ class Entities {
     // it has no belongings and no place of its own.
     monsterRecord(m, placement, remnant = false) {
         const id = mid(m), worn = m.misc_worn_check || 0, mstate = m.mstate || 0;
-        const between = placement === 'migrating' || placement === 'limbo';
+        const betweenLevels = placement === 'migrating' || placement === 'limbo';
         const w = { id, species: F.species.put(m.data?.pmidx ?? m.mnum), placement, ...toWire(F.MONSTER, m),
             position: placement === 'floor' || m.mx || m.my ? [m.mx || 0, m.my || 0] : null,
             statuses: toWire(F.MONSTER_STATUS, m), transitState: F.TRANSIT.put(mstate),
@@ -131,7 +131,7 @@ class Entities {
             appearance: appearance_to_wire(m, mextra(m, 'mcorpsenm')), extensions: {} };
         // The engine reuses the fields of a monster that is between levels: mux
         // and muy for where it goes, mtrack for how, wormno for its length.
-        if (between) {
+        if (betweenLevels) {
             const [arrival, wanted, from] = m.mtrack;
             Object.assign(w, { destinationLevel: F.level.put({ dnum: m.mux, dlevel: m.muy }),
                 arrivalMode: F.arrival.put(arrival.x), preferredPosition: F.point.put(wanted),
@@ -139,7 +139,7 @@ class Entities {
                 track: [], believedHeroPosition: [0, 0] });
         }
         w.wormState = !m.wormno ? { kind: 'none' }
-            : between ? { kind: 'detached segments', segmentCount: m.wormno }
+            : betweenLevels ? { kind: 'detached segments', segmentCount: m.wormno }
                 : { kind: 'level worm', wormId: `worm:${m.wormno}` };
         w.extra = { givenName: mextra(m, 'mgivenname') || null };
         for (const [field, [key, table]] of Object.entries(F.MONSTER_EXTRAS)) {
@@ -739,14 +739,10 @@ function descriptions(uz) {
 }
 // ---- the whole record ----
 
-export async function export_livesnap(config, historyEnabled) {
-    // only modules that are enabled in this game are recorded
-    config = { ...config, jsModules: config.jsModules?.filter(m => game.ext.enabled.includes(m.id)) };
-    const here = F.ledgerOf(game.u.uz), entities = new Entities();
-    const levels = [levelPart(entities, game.u.uz, game.moves, true)];
-    const wire = globalPart(entities, config);
-
-    const checkpoint = takeCheckpoint();
+// Every level but the current one, `here`.  Each is loaded into the running
+// game in turn, which is then put back as it was.
+async function saved_level_parts(entities, here) {
+    const levels = [], checkpoint = takeCheckpoint();
     try {
         for (let n = 1; n <= maxledgerno(); n++) {
             const at = n !== here && await load_level(n);
@@ -756,6 +752,16 @@ export async function export_livesnap(config, historyEnabled) {
     } finally {
         restoreCheckpoint(checkpoint);
     }
+    return levels;
+}
+
+export async function export_livesnap(config, historyEnabled) {
+    // only modules that are enabled in this game are recorded
+    config = { ...config, jsModules: config.jsModules?.filter(m => game.ext.enabled.includes(m.id)) };
+    const here = F.ledgerOf(game.u.uz), entities = new Entities();
+    const levels = [levelPart(entities, game.u.uz, game.moves, true)];
+    const wire = globalPart(entities, config);
+    levels.push(...await saved_level_parts(entities, here));
 
     // The timer and light queues list the current level's first, then those of
     // each other level.

@@ -979,7 +979,7 @@ export async function wiz_map_levltyp() {
     if (f.nfountains)
         dsc += ` {:${f.nfountains}`;
     if (f.nsinks)
-        dsc += ` #:${f.nsinks}`;
+        dsc += ` {:${f.nsinks}`;
     for (const [on, name] of [
         [f.has_vault, 'vault'], [f.has_shop, 'shop'], [f.has_temple, 'temple'],
         [f.has_court, 'throne'], [f.has_zoo, 'zoo'], [f.has_morgue, 'morgue'],
@@ -1077,7 +1077,7 @@ export async function wiz_timeout_queue() {
     if (u.uinvault)
         rows.push("", `Vault counter is ${u.uinvault}.`);
     /* C ref: region.c visible_region_summary() */
-    const regions = (game.regions || []).filter(reg => reg.visible && reg.ttl !== -2);
+    const regions = (game.level.regions || []).filter(reg => reg.visible && reg.ttl !== -2);
     if (regions.length)
         rows.push("", "Visible regions");
     const sep = game.iflags.menu_tab_sep ? '\t' : '  ';
@@ -1145,11 +1145,11 @@ export async function wiz_objprobs() {
     const probsum = [], rows = [];
     let oclass = null;
 
-    for (let otyp = 1; otyp < O.NUM_OBJECTS; otyp++) {
+    for (let otyp = O.FIRST_OBJECT; otyp < O.NUM_OBJECTS; otyp++) {
         const o = O.objects[otyp];
         probsum[o.oc_class] = (probsum[o.oc_class] || 0) + (o.oc_prob || 0);
     }
-    for (let otyp = 1; otyp < O.NUM_OBJECTS; otyp++) {
+    for (let otyp = O.FIRST_OBJECT; otyp < O.NUM_OBJECTS; otyp++) {
         const o = O.objects[otyp], prob = o.oc_prob || 0;
         /* placeholders for extra descriptions aren't generatable objects */
         if (!O.OBJ_NAME(o))

@@ -10,6 +10,7 @@ import { Is_container, add_to_migration } from './mkobj.js';
 import { MIGR_RANDOM } from './const.js';
 import { within_bounded_area } from './rect.js';
 import { undo_levels_changed } from './undo.js';
+import { maybe_reset_pick } from './lock.js';
 
 // These queries only read the installed declaration and saved module state.
 // Rendering a saved floor's overview must never enter a builder or callback.
@@ -91,7 +92,7 @@ export async function retainStashes() {
     for (const { box, chain, dnum, dlevel } of stashRecords()) {
         if (chain === game.migrating_objs) continue;
         for (const obj of contentsTree([box])) { await obj_stop_timers(obj); obj.timed = 0; }
-        if (game.xlock?.box === box) game.xlock.box = null;
+        maybe_reset_pick(box);
         chain.splice(chain.indexOf(box), 1);
         box.no_charge = 0;
         add_to_migration(box);

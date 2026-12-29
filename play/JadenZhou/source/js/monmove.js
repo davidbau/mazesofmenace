@@ -46,7 +46,7 @@ import { y_monnam } from './do_name.js';
 import { stairway_at } from './display.js';
 import { stairway_find_dir, u_on_newpos } from './mklev.js';
 import { hideunder_async } from './makemon.js';
-import { Is_candle } from './mkobj.js';
+import { Is_candle, level_objects_at } from './mkobj.js';
 import { STAIRS, LADDER, WEB, IS_WATERWALL, LAVAWALL } from './const.js';
 import { IS_TREE, IS_STWALL, NEED_PICK_AXE, NEED_AXE, NEED_PICK_OR_AXE,
          P_AXE } from './const.js';
@@ -101,7 +101,7 @@ import { monsndx, is_flyer, is_floater, passes_walls, haseyes,
          perceives, can_teleport, is_undead, is_human, is_vampshifter,
          dmgtype, Resists_Elem } from './mondata.js';
 import { mfndpos, monnear, mon_allowflags, check_gear_next_turn,
-         maybe_unhide_at } from './mon.js';
+         maybe_unhide_at, mongone_async } from './mon.js';
 import { gettrack } from './track.js';
 import { dog_move, can_carry, can_touch_safely, curr_mon_load,
          max_mon_load } from './dogmove.js';
@@ -264,7 +264,7 @@ function OBJ_AT(x, y) {
     return false;
 }
 function objects_at(x, y) {
-    return (game.level.objects || []).filter(o => o.ox === x && o.oy === y);
+    return level_objects_at(x, y); /* a boulder is on top of its pile */
 }
 /* C ref: hack.c in_rooms(x, y, SHOPBASE) used as a boolean */
 function in_shop(x, y) {
@@ -1359,10 +1359,8 @@ async function meatmetal(mtmp) {
     if (mtmp.mtame)
         return 0;
 
-    /* Eats topmost metal object if it is there; the pile at <mx,my> is
-       read from fobj (newest first), like svl.level.objects[x][y] */
-    const pile = (game.level.objects || []).filter(
-        o => o.where === 'OBJ_FLOOR' && o.ox === mtmp.mx && o.oy === mtmp.my);
+    /* Eats topmost metal object if it is there */
+    const pile = level_objects_at(mtmp.mx, mtmp.my);
     for (const otmp of pile) {
         /* Don't eat indigestible/choking/inappropriate objects */
         if ((mtmp.data === mons[M.PM_RUST_MONSTER] && !is_rustprone(otmp))
@@ -1430,11 +1428,8 @@ async function meatobj(mtmp) /* for gelatinous cubes */ {
 
     /* eat organic objects, including cloth and wood, if present;
        engulf others, except huge rocks and metal attached to player
-       [despite comment at top, doesn't assume that eater is a g-cube];
-       the pile at <mx,my> is read from fobj (newest first), like
-       svl.level.objects[x][y], with otmp2 = otmp->nexthere taken first */
-    const pile = (game.level.objects || []).filter(
-        o => o.where === 'OBJ_FLOOR' && o.ox === mtmp.mx && o.oy === mtmp.my);
+       [despite comment at top, doesn't assume that eater is a g-cube] */
+    const pile = level_objects_at(mtmp.mx, mtmp.my);
     let stop = false;
     for (const otmp of pile) {
         if (stop)
@@ -2299,6 +2294,15 @@ export async function m_move(mtmp, after) {
                                  (xm !== 1) ? MMOVE_NOTHING : MMOVE_MOVED,
                                  seenflgs, can_tunnel, can_unlock, can_open);
         }
+    }
+
+    if (ptr === mons[M.PM_MAIL_DAEMON]) {
+        if (!Deaf() && canseemon(mtmp)) {
+            /* SetVoice(mtmp, 0, 80, 0) */
+            await verbalize("I'm late!");
+        }
+        await mongone_async(mtmp);
+        return MMOVE_DIED;
     }
 
     /* teleport if that lies in our nature */

@@ -413,8 +413,8 @@ import { set_uinwater } from './trap.js';
 import { docrt } from './display.js';
 import { ustatusline } from './insight.js';
 import { unearth_objs } from './dig.js';
-import { mksobj, set_corpsenm } from './mkobj.js';
-import { STATUE, FIGURINE } from './objects.js';
+import { mksobj, set_corpsenm, rider_revival_time } from './mkobj.js';
+import { STATUE, FIGURINE, SCR_MAIL } from './objects.js';
 import { W_ARTI, BURIED_TOO, CONTAINED_TOO } from './const.js';
 import { force_decor, encumber_msg } from './pickup.js';
 import { is_db_wall, open_drawbridge, close_drawbridge, destroy_drawbridge, is_drawbridge_wall } from './dbridge.js';
@@ -1609,7 +1609,8 @@ export function obj_shudders(obj) {
 export async function do_osshock(obj) {
     const g = game;
 
-    /* MAIL_STRUCTURES: SCR_MAIL isn't in this build */
+    if (obj.otyp === SCR_MAIL)
+        return;
     g.obj_zapped = true;
 
     if (g.poly_zapped < 0) {
@@ -1831,7 +1832,13 @@ export async function poly_obj(obj, id) {
     /* preserve inventory letter if in inventory */
     if (obj_location === 'OBJ_INVENT')
         otmp.invlet = obj.invlet;
-    /* MAIL_STRUCTURES: SCR_MAIL isn't in this build */
+    /* You can't send yourself 100 mail messages and then
+     * polymorph them into useful scrolls
+     */
+    if (obj.otyp === SCR_MAIL) {
+        otmp.otyp = SCR_MAIL;
+        otmp.spe = 1;
+    }
 
     /* avoid abusing eggs laid by you */
     if (obj.otyp === EGG && obj.spe)
@@ -2066,6 +2073,8 @@ async function polyuse(objhdr, mat, minwt) {
             continue;
         if (obj_resists(otmp, 0, 0))
             continue; /* preserve unique objects */
+        if (otmp.otyp === SCR_MAIL)
+            continue;
 
         if ((objects[otmp.otyp].oc_material === mat)
             === (rn2(minwt + 1) !== 0)) {
@@ -5862,8 +5871,8 @@ export async function revive_mon(arg, timeout) {
         let action;
 
         if (is_rider(mptr) && rn2(99)) { /* Rider usually tries again */
-            /* action = REVIVE_MON; when = rider_revival_time(body, TRUE); */
-            throw new Error('revive_mon(): rider_revival_time() not ported yet');
+            action = REVIVE_MON_RV;
+            when = rider_revival_time(body, true);
         } else { /* rot this corpse away */
             if (!obj_has_timer_rv(body, ROT_CORPSE_RV))
                 await You_feel(`${is_rider(mptr) ? "much " : ""}less hassled.`);

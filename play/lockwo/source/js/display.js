@@ -5918,6 +5918,7 @@ export async function display_nhwindow_message() {
         // stays on screen and the next parse() clear_nhwindow(WIN_MESSAGE) finds
         // toplin already empty and leaves it until a new message replaces it.
         game._toplinStale = cur || null;
+        game._toplin = 0;
         return;
     }
     await topl_more();

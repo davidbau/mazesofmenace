@@ -1,6 +1,8 @@
 // display.js — Map rendering and terminal output.
 // C ref: display.c — newsym, show_glyph, docrt, cls, flush_screen.
 
+import { critically_low_hp } from './pray.js';
+import { status_version } from './options.js';
 import { is_ice } from './dig.js';
 import { Sting_effects } from './artifact.js';
 import { game } from './gstate.js';
@@ -169,6 +171,9 @@ export function cmap_to_glyph(sym) {
     case 15: /* S_vcdoor */
     case 16: /* S_hcdoor */
         tg = { ch: '+', color: CLR_BROWN, dec: false };
+        break;
+    case 19: /* S_room */
+        tg = { ch: '~', color: NO_COLOR, dec: true };
         break;
     case 25: /* S_upstair */
         tg = { ch: '<', color: CLR_GRAY, dec: false };
@@ -1194,6 +1199,8 @@ export function trap_to_glyph(trap) {
 
 // C ref: display.c glyph_at() -- the glyph shown at a map spot (gbuf)
 export function glyph_at(x, y) {
+    if (x < 0 || y < 0 || x >= COLNO || y >= ROWNO)
+        return { ...cmap_to_glyph(19 /* S_room */), kind: 'cmap' }; /* off the map */
     const loc = game.level.at(x, y);
     return { ch: loc.disp_ch ?? ' ', color: loc.disp_color ?? NO_COLOR,
              decgfx: !!loc.disp_decgfx, kind: loc.disp_kind ?? 'cmap',
@@ -2892,15 +2899,11 @@ export async function cliparound(y) {
     }
 }
 
-// A DEC special-graphics character as the terminal grid holds it. The tty
-// recordings decode only the VT100 line-drawing set (box corners and
-// rules, checkerboard, centered dot) to Unicode; the other alternate
-// charset letters ('g' plus-minus for S_tree, '`' diamond, 'f' degree,
-// '|' not-equal, ...) stay as their ASCII letters (frozen/screen-decode.mjs
-// DEC_MAP), so only that subset is converted.
-const DEC_LINE_DRAWING = 'lqkxmjtuwvna~';
+// A character of the DEC special-graphics set as the terminal grid holds it:
+// its Unicode equivalent ('g' for S_tree is plus-minus, '`' for S_pool a
+// diamond, ...).
 export function dec_cell_char(ch) {
-    return DEC_LINE_DRAWING.includes(ch) ? (DEC_TO_UNICODE[ch] || ch) : ch;
+    return DEC_TO_UNICODE[ch] ?? ch;
 }
 
 // C ref: map_glyphinfo() glyphinfo.ttychar -- the screen symbol a glyph is
@@ -3026,7 +3029,7 @@ function _statusLine1() {
     if (!u) return '';
     /* C ref: botl.c do_statusline1(): plname with its first letter capitalized */
     const pn = game.plname || 'Hero';
-    const name = ('a' <= pn[0] && pn[0] <= 'z') ? pn[0].toUpperCase() + pn.slice(1) : pn;
+    let name = ('a' <= pn[0] && pn[0] <= 'z') ? pn[0].toUpperCase() + pn.slice(1) : pn;
     const Upolyd = (u.umonnum !== u.umonster);
     /* C ref: botl.c do_statusline1(): titl = !Upolyd ? rank()
        : pmname(&mons[u.umonnum], Ugender); when poly'd, capitalize
@@ -3040,7 +3043,15 @@ function _statusLine1() {
     } else {
         role = game.urole?.rank ? rank() : 'Adventurer'; // C ref: botl.c rank()
     }
-    const title = `${name} the ${role}`;
+    /* if "Name the Rank/monster" is too long, we truncate the name but
+       always keep at least BOTL_NSIZ (16) characters of it */
+    if (`${name} the ${role}`.length > 30)
+        name = name.slice(0, Math.max(30 - ` the ${role}`.length, 16));
+    let title = `${name} the ${role}`;
+    if (game.iflags.wc2_hitpointbar)
+        title = hitpointbar_title(title);
+    else
+        game.hpbar_length = 0;
     /* C ref: botl.c do_statusline1(): ACURR() of each attribute, in
        A_STR, A_DEX, A_CON, A_INT, A_WIS, A_CHA display order */
     const stats = `St:${get_strength_str()} Dx:${ACURR(A_DEX)} Co:${ACURR(A_CON)} In:${ACURR(A_INT)} Wi:${ACURR(A_WIS)} Ch:${ACURR(A_CHA)}`;
@@ -3052,6 +3063,27 @@ function _statusLine1() {
     if (gap > 4) return `${title}\x1b[${gap}C${stats}${align}`;
     return `${title}${' '.repeat(gap)}${stats}${align}`;
 }
+
+// C ref: wintty.c render_status(), "Title with Hitpoint Bar" -- the title is
+// forced to 30 characters between brackets, and as much of it as the
+// percentage of hit points left (game.hpbar_length) is shown in inverse.
+function hitpointbar_title(title) {
+    const u = game.u, Upolyd = (u.umonnum !== u.umonster);
+    const hp = Math.max(Upolyd ? u.mh : u.uhp, 0), hpmax = Upolyd ? u.mhmax : u.uhpmax;
+    let bar = title.padEnd(30).slice(0, 30);
+
+    if (critically_low_hp(true)) /* repad_with_dashes(); blinking isn't recorded */
+        for (let p = 30; p >= 2 && bar.slice(p - 2, p) === '  '; p -= 2)
+            bar = `${bar.slice(0, p - 1)}-${bar.slice(p)}`;
+    /* percentage() doesn't let a hit point or more round down to 0 */
+    const percent = hp && hpmax ? Math.max(Math.trunc(100 * hp / hpmax), 1) : 0;
+    game.hpbar_length = (percent >= 100) ? 30
+        : percent && Math.min(Math.max(Math.trunc(30 * percent / 100), 1), 29);
+    return `[${bar}]`;
+}
+
+// The attribute of column c of the first status line
+const title_attr = c => (c >= 1 && c <= game.hpbar_length ? ATR_INVERSE : 0);
 
 // timeonly: botl.c stat_update_time() -- only BL_TIME is re-evaluated; the
 // tty status window renders every other field from the values it was given
@@ -3066,7 +3098,7 @@ function _statusLine2(timeonly = false) {
         const tmmv = game.flags?.time ? ` T:${game.moves}` : '';
         if (StatusRows() === 3)
             return threeline_rows(f, tmmv);
-        return make_things_fit(f.leveldesc, `${f.midpre}${tmmv}${f.hunger}`, f.conds, f.extra);
+        return make_things_fit(f.leveldesc, `${f.midpre}${tmmv}${f.hunger}`, f);
     }
     /* C ref: botl.c do_statusline2(): experience is "Xp:N/pts" only with
        the showexp option, and the turn counter is shown only with time */
@@ -3106,10 +3138,11 @@ function _statusLine2(timeonly = false) {
     }
     const conds = status_conditions();
     const extra = extra_status(); /* BL_WEAPON, BL_ARMOR, BL_TERRAIN */
-    game.tty_st2_fields = { align: align_str(), leveldesc, midpre, hunger, conds, extra };
+    const vers = game.flags.showvers ? ` ${status_version()}` : ''; /* BL_VERS */
+    game.tty_st2_fields = { align: align_str(), leveldesc, midpre, hunger, conds, extra, vers };
     if (StatusRows() === 3)
         return threeline_rows(game.tty_st2_fields, tmmv);
-    return make_things_fit(leveldesc, mid, conds, extra);
+    return make_things_fit(leveldesc, mid, game.tty_st2_fields);
 }
 
 /* C ref: wintty.c encvals[][] -- BL_CAP text for enc_shrinklvl 0..2 */
@@ -3125,7 +3158,7 @@ const ENCVALS = [
 // status window is the 80-column tty, so a row fits in cols - 1 columns.
 // Returns the rendered row (render_status(): tty_putstatusfield() stores
 // nothing at or past column cols - 1, so a truncated row is cut there).
-function make_things_fit(leveldescval, mid, conds, extra) {
+function make_things_fit(leveldescval, mid, { conds, extra, vers }) {
     const cols = 80; /* wins[WIN_STATUS]->cols */
     let leveldesc = leveldescval; /* status_vals[BL_LEVELDESC] */
     let cond_shrinklvl = 0;
@@ -3161,7 +3194,7 @@ function make_things_fit(leveldescval, mid, conds, extra) {
     for (let trycnt = 0; trycnt < 6; ++trycnt) {
         /* check_fields(): sz[condrow] = 1 + the row's field lengths */
         const requirement = leveldesc.length + mid.length
-                            + game.tty_capval.length + condlth + extra.length;
+                            + game.tty_capval.length + condlth + extra.length + vers.length;
         if (requirement <= cols - 1)
             break; /* we're good */
         if (trycnt < 2) {
@@ -3193,7 +3226,8 @@ function make_things_fit(leveldescval, mid, conds, extra) {
     let condtext = '';
     for (const ci of conds)
         condtext += ` ${STAT_CONDITIONS[ci][1][cond_shrinklvl]}`;
-    return [`${leveldesc}${mid}${game.tty_capval}${condtext}${extra}`.slice(0, cols - 1)];
+    return [`${`${leveldesc}${mid}${game.tty_capval}${condtext}${extra}`
+        .padEnd(cols - 1 - vers.length)}${vers}`.slice(0, cols - 1).trimEnd()];
 }
 
 // C ref: wintty.c threelineorder[1..2], make_things_fit() and
@@ -3208,17 +3242,20 @@ function threeline_rows(f, tmmv) {
     const condtext = (lvl) => f.conds.map(
         ci => ` ${STAT_CONDITIONS[ci][1][lvl]}`).join('');
     const lvl = [0, 1, 2].find(
-        i => left.length + condtext(i).length <= cols - 1) ?? 3;
+        i => left.length + condtext(i).length + f.vers.length <= cols - 1) ?? 3;
     const conds = condtext(Math.min(lvl, 2));
 
     if (lvl > 2)
         left = left.replace("Dlvl:", "Dl:"); /* shrink_dlvl(1) */
     if (conds) {
         const x = left.length + 1, hx = before_hunger.length + 1; /* 1-based */
-        const cstart = (x < hx && hx + conds.length < cols - 1) ? hx
-                       : (x + conds.length < cols - 1) ? cols - conds.length : x;
+        const last_col = cols - f.vers.length;
+        const cstart = (x < hx && hx + conds.length < last_col - 1) ? hx
+                       : (x + conds.length < cols - 1) ? last_col - conds.length : x;
         left = left.padEnd(cstart - 1) + conds;
     }
+    if (f.vers) /* right justified */
+        left = left.padEnd(cols - 1 - f.vers.length) + f.vers;
     return [`${before_hunger}${f.hunger}${game.tty_capval}`, left]
         .map(row => row.slice(0, cols - 1));
 }
@@ -3438,6 +3475,7 @@ export async function flush_screen(cursor_on_u) {
         return;
     paint_reflections();
     /* get this done now, before we place the cursor on the hero */
+    const all_fields = game.disp_botlx && !game.bot_disabled;
     if (game.disp_botl || game.disp_botlx)
         bot();
     else if (game.disp_time_botl)
@@ -3455,8 +3493,22 @@ export async function flush_screen(cursor_on_u) {
             game.ttyDisplay.curx = last.x;
             game.ttyDisplay.cury = row;
         }
+    } else if (all_fields && !cursor_on_u && game._status_lines) {
+        /* only the status was drawn: the cursor stays after its last field */
+        cursor_after_status();
     }
     _buildScreenOutput(cursor_on_u, printed);
+}
+
+function cursor_after_status() {
+    const display = game.nhDisplay, last = game._status_lines.at(-1);
+    const col = last.replace(/\x1b\[(\d+)C/g, (m, n) => ' '.repeat(+n)).length;
+
+    display?.setCursor?.(col, display.rows - 1);
+    if (game.ttyDisplay) {
+        game.ttyDisplay.curx = col;
+        game.ttyDisplay.cury = display.rows - 1;
+    }
 }
 
 // C ref: display.c flush_screen() -- the gbuf loop: each spot inside a
@@ -3730,7 +3782,7 @@ export function bot() {
 function render_status(timeonly) {
     const display = game?.nhDisplay;
     if (game.u && game.u.uhp !== -1) {
-        const before = game._status_lines?.[0];
+        const before = game._status_lines?.[0], bar = game.hpbar_length;
         const redraw_all = game.status_shown === false || !!game.disp_botlx;
         const st1 = (timeonly && game._status_lines) ? game._status_lines[0]
                                                      : _statusLine1();
@@ -3740,7 +3792,7 @@ function render_status(timeonly) {
             const shared = status_shares_row();
             put_status_lines(display, shared ? 1 : 0);
             if (shared)
-                put_changed_fields(display, before, game._status_lines[0], redraw_all);
+                put_changed_fields(display, before, game._status_lines[0], redraw_all, bar !== game.hpbar_length);
         }
     }
 }
@@ -3748,7 +3800,7 @@ function render_status(timeonly) {
 // C ref: wintty.c check_fields(), render_status() -- on the row it shares
 // with the map, the status prints only the fields that are new or have moved
 // (all of them after a clear) and leaves the map's characters elsewhere.
-function put_changed_fields(display, before, line, redraw_all) {
+function put_changed_fields(display, before, line, redraw_all, redraw_title) {
     const plain = l => l.replace(/\x1b\[(\d+)C/g, (m, n) => ' '.repeat(+n));
     const fields = l => plain(l).split(/(?= (?:St|Dx|Co|In|Wi|Ch):)/);
     const row = display.rows - StatusRows();
@@ -3757,8 +3809,8 @@ function put_changed_fields(display, before, line, redraw_all) {
 
     fields(line).forEach((text, i) => {
         const moved = x !== oldx || text.length !== old[i]?.length;
-        if (redraw_all || moved || text !== old[i])
-            [...text].forEach((ch, c) => display.setCell(x + c, row, ch, NO_COLOR, 0));
+        if (redraw_all || moved || text !== old[i] || (redraw_title && i === 0))
+            [...text].forEach((ch, c) => display.setCell(x + c, row, ch, NO_COLOR, title_attr(x + c)));
         x += text.length;
         oldx += old[i]?.length ?? 0;
     });
@@ -3774,7 +3826,7 @@ function put_status_lines(display, first = 0) {
             return;
         const text = line.replace(/\x1b\[(\d+)C/g, (m, n) => ' '.repeat(+n));
         for (let c = 0; c < display.cols; c++)
-            display.setCell(c, display.rows - lines.length + r, text[c] ?? ' ', NO_COLOR, 0);
+            display.setCell(c, display.rows - lines.length + r, text[c] ?? ' ', NO_COLOR, r ? 0 : title_attr(c));
     });
 }
 

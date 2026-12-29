@@ -62,6 +62,7 @@ import { NON_PM, LOW_PM, G_GENOD, MON_FLOOR, MON_OFFMAP, MON_DETACH, MON_LIMBO,
     has_egd, has_edog, In_endgame, Is_astralevel, NC_SHOW_MSG, OBJ_FREE, OBJ_FLOOR, PLNMSG_GROWL,
     LARGEST_INT } from './const.js';
 import { mon_offmap, MON_OFF_MAP_BITS } from './const.js';
+import { NONFLYER_VS_LIQUID, CANDROWN_VS_LIQUID } from './const.js';
 import { M1_NOHEAD, M2_UNDEAD, M2_ELF, M2_DWARF, M2_GNOME, M2_ORC,
     M2_SHAPESHIFTER } from './monflags_data.js';
 import { AT_GAZE, AT_EXPL, AT_BOOM, mattk_of } from './monattk_data.js';
@@ -752,8 +753,8 @@ export function maybe_set_terrain_effects(mon, oldmdat) {
     const was_above_water = oldmdat && (is_flyer_m(oldmdat) || is_floater(oldmdat)) && !steed_aloft;
     const can_drown = !cant_drown(mflags1_of(data));
     if (!above_water || can_drown) { // mon.c:5581-5591, hack.h:732-733 bits
-        mon.terrain_fallout |= (above_water ? 0 : 0x10000000) | (can_drown ? 0x20000000 : 0);
-        game.level.pending_terrain_effects = true;
+        mon.terrain_fallout |= (above_water ? 0 : NONFLYER_VS_LIQUID) | (can_drown ? CANDROWN_VS_LIQUID : 0);
+        game.level.pending_terrain_effects |= mon.terrain_fallout;
     }
     return (!above_water && (!oldmdat || !!was_above_water))
         || (can_drown && (!oldmdat || !!cant_drown(mflags1_of(oldmdat))));
@@ -766,7 +767,7 @@ export async function terrain_effects() {
         if (!DEADMONSTER(mon)) await minliquid(mon);
         mon.terrain_fallout = false;
     }
-    game.level.pending_terrain_effects = false;
+    game.level.pending_terrain_effects = 0;
 }
 
 /* guts of minliquid() */

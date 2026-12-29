@@ -929,7 +929,8 @@ function ecmd_note(res) {
 // API.md §3: both direct keys and extended commands pass through this gate.
 // null leaves the command to NetHack; otherwise this is its ECMD result.
 export async function cmd_before(name) {
-    const answer = await extensionEvent('cmd_before', name);
+    const answer = game._tutorial_active && name === 'save'
+        ? false : await extensionEvent('cmd_before', name);
     if (answer === false) {
         reset_cmd_vars(true);
         game._ext_tlist = null;

@@ -110,7 +110,8 @@ import { GameMap } from './game.js';
 import { ledger_no } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
 import { cmdbind_get, commandByName, ecname_from_fn, get_changed_key_binds } from './cmd.js';
-import { parse_config_line } from './options.js';
+import { msgtype_type, parse_config_line } from './options.js';
+import { ere_compile } from './posixregex.js';
 import { TIMED_PROPS } from './timeout.js';
 import { HERO as YOU, LS_OBJECT, LS_MONSTER } from './light.js';
 import { build_skill_state } from './enhance.js';
@@ -1647,10 +1648,11 @@ function importMonster(rec) {
     if (rec.gearRecheckPending) m.misc_worn_check |= C.I_SPECIAL;
     if (rec.placement === 'deleted') m.mstate |= C.MON_DETACH;
     if (rec.destinationLevel) importMigration(m, rec);
-    // FIELDS.md 6.1: the native mstate word, after the typed fields; its hack.h terrain-fallout
-    // bits (0x30000000) are this engine's terrain_fallout
     const ms = rec.unmodeledState?.mstate;
-    if (ms != null) Object.assign(m, { mstate: ms & ~0x30000000, terrain_fallout: ms & 0x30000000 });
+    if (ms != null) {
+        m.mstate = ms & ~C.TERRAIN_FALLOUT_MASK;
+        m.terrain_fallout = ms & C.TERRAIN_FALLOUT_MASK;
+    }
     const { objectSpecies, fruit, altarAlignment } = rec.appearance ?? {};
     if (objectSpecies) C.set_mcorpsenm(m, monsterByKey(objectSpecies));
     if (fruit) C.set_mcorpsenm(m, entityNumber(fruit));
@@ -1996,7 +1998,7 @@ function importLevelDocument(part) {
         .sort((a, b) => a.oy - b.oy || a.ox - b.ox);
     lev.buriedobjlist = ord.buriedObjects.map(id => Object.assign(objectOf(id), { where: C.OBJ_BURIED }));
     lev.monsters = ord.monsters.map((id) => importMonster(ent.monsters[id])).reverse();
-    lev.pending_terrain_effects = lev.monsters.some((m) => m.terrain_fallout); // restore.c getlev()
+    lev.pending_terrain_effects = lev.monsters.reduce((bits, m) => bits | m.terrain_fallout, 0);
     for (const id of part.roomOrder) {
         const rec = part.rooms[id], r = roomAt(lev, entityNumber(id));
         r.sbrooms = rec.subrooms.map((sid) => roomAt(lev, entityNumber(sid)));
@@ -2302,7 +2304,8 @@ function importStaticOverlays(so) {
         o.material = C.materialnm.indexOf(def.material);
         o.oc_tough = def.tough ? 1 : 0;
         if (def.generationProbability !== undefined) o.oc_prob = def.generationProbability;
-        if (isZappable(o)) o.dir = Math.max(0, ZAPS.indexOf(def.directionBehavior));
+        if (isZappable(o) && def.directionBehavior !== 'none')
+            o.dir = Math.max(0, ZAPS.indexOf(def.directionBehavior));
     }
     game.ffruit = so.fruits.reduceRight((nextf, f) => importFields({ nextf }, FruitDefinition, f), null);
 }
@@ -2843,7 +2846,8 @@ function exportSkillState(u) {
     const { P_SKILL, P_MAX, P_ADV } = build_skill_state(), skills = {};
     for (let i = 0; i < SKILL_COUNT; i++)
         skills[SKILLS[i]] = { current: P_SKILL[i], maximum: P_MAX[i], advance: P_ADV[i] };
-    return { skills, advancementHistory: (u.skill_record ?? []).map(i => SKILLS[i]) };
+    const advancementHistory = Array.from({ length: u.skills_advanced }, (_, i) => SKILLS[u.skill_record[i]]);
+    return { skills, advancementHistory };
 }
 // enhance.js derives each skill from the role's table plus what this game
 // changed: starting weapons (u.skill_init_basics), practice (u.skill_training),
@@ -3152,7 +3156,15 @@ function exportGameplayFlags() {
 
 // Wire keys use key2txt spelling, including meta-space's trailing space.
 const bindingKeys = Array.from({ length: 256 }, (_, code) => key2txt(code));
+const importRules = (rules, ruleOf) => rules.map(({ pattern, action }) => {
+    const { regex, error } = ere_compile(pattern);
+    if (error) throw new TypeError(error);
+    return { pattern, regex, ...ruleOf(action) };
+});
 function importGameplayFlags(flags) {
+    game.msgtypes = importRules(flags.messageRules, (action) => ({ msgtype: MSGTYPE_ACTIONS.indexOf(action) }));
+    game.msgtype_type = msgtype_type;
+    game.apelist = importRules(flags.autopickupExceptions, (action) => ({ grab: action === 'always pick up' }));
     importFields(game, GameplayFlags, flags);
     // cmd_binds_signature reads the dispatch layout, not just the option fields.
     const { num_pad, num_pad_mode } = game.iflags;
