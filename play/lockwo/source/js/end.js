@@ -282,7 +282,7 @@ async function compute_ugrave_arise(mtmp) {
 }
 
 async function make_hero_corpse_and_grave(how) {
-    const DISSOLVED = 6;
+    const BURNING = 5, DISSOLVED = 6, STONING = 8, TURNED_SLIME = 9;
     if (how === PANICKED || how === BURNING || how === DISSOLVED
         || how === STONING || how === TURNED_SLIME)
         return null;
@@ -770,8 +770,7 @@ async function done(how) {
                 // 'n' skips the bones file but the game still ends.
                 let save_bones = true;
                 if (wizard && (((game.flags?.paranoia_bits) | 0) & PARANOID_BONES)) {
-                    const { paranoid_query } = await import('./eat.js');
-                    save_bones = await paranoid_query(true, 'Save bones?');
+                    save_bones = await (await import('./eat.js')).paranoid_query(true, 'Save bones?');
                 } else {
                     if (wizard) save_bones = (await d.y_n('Save bones?', 'yn', 'n', false)) === 'y';
                 }
@@ -1449,8 +1448,9 @@ function topten_list(t0) {
     for (let i = 0; i < list.length && !skip_scores; i++) {
         const r = i + 1;
         // config.h PERS_IS_UID: all games in this record file share a uid.
-        if (!(END_OWN || r <= END_TOP
-              || (r >= rank0 - END_AROUND && r <= rank0 + END_AROUND))) continue;
+        if (!(r <= END_TOP
+              || (r >= rank0 - END_AROUND && r <= rank0 + END_AROUND)
+              || END_OWN)) continue;
         if (r === rank0 - END_AROUND && rank0 > END_TOP + END_AROUND + 1 && !END_OWN)
             shown.push({ rank: -1, entry: null, so: false, blank: true });
         if (r !== rank0) shown.push({ rank: r, entry: list[i], so: false });
@@ -1725,7 +1725,8 @@ import {
 } from './mkobj.js';
 
 // hack.h:484-495 death codes end.js did not already name.
-const CHOKING = 1, STARVING = 3, BURNING = 5;
+const CHOKING = 1, POISONING = 2, STARVING = 3, DROWNING = 4;
+const BURNING = 5;
 const STONING = 8, TURNED_SLIME = 9, TRICKED = 12;
 // hack.h:602-604 killer.format.
 const KILLED_BY_AN = 0, KILLED_BY = 1, NO_KILLER_PREFIX = 2;

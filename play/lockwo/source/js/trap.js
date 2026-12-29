@@ -18,6 +18,7 @@ import { is_in_usignarr } from './hacklib.js';
 import { rn2, rnl, rn1, rnd, d } from './rng.js';
 import { newsym, pline, m_at, update_topl, urgent_topl, topl_more, impossible, canseemon_shared, Hallucination_u,
          feel_location, feel_newsym, docrt, under_water, You_feel, You_see, You_hear, set_msg_mon, have_warning, update_lastseentyp, hold_botl_hp,
+         flash_obj_glyph, show_bg_glyph, Deaf_hero,
          flush_screen, nh_delay_output, display_nhwindow_message, status_hold } from './display.js';
 import { map_trap } from './detect.js';
 import { rn2_on_display_rng } from './disprng.js';
@@ -3731,7 +3732,7 @@ async function untrap_box(box, force, confused) {
     }
     if ((box.otrapped
          && (force || (!confused && rn2(MAXULEV + 1 - (u.ulevel | 0)) < 10)))
-        || (box.tknown && box.otrapped)
+        || box.tknown
         || (!force && confused && !rn2(3))) {
         if (!(box.tknown && box.dknown))
             await pline(`You find a trap on ${the(xname(box))}!`);
@@ -3889,15 +3890,14 @@ export async function untrap_at(x, y, force, autounlock_door = false) {
             const { safe_qbuf } = await import('./pickup.js');
             const { ansimpleoname } = await import('./invent.js');
             if (otmp.tknown && !otmp.otrapped) continue;
-            const known = otmp.tknown && otmp.otrapped && otmp.dknown;
-            const q = known
+            const q = (otmp.tknown && otmp.dknown)
                 ? safe_qbuf('Disarm this ', null, otmp, xname, ansimpleoname, 'a box')
                 : safe_qbuf('There is ', ' here.  Check it for traps?', otmp,
                             obj_doname, ansimpleoname, 'a box');
             const c = await ynq(q);
             if (c === 'q') return 0;
             if (c === 'y') {
-                if (known) await disarm_box(otmp, force, confused);
+                if (otmp.tknown && otmp.dknown) await disarm_box(otmp, force, confused);
                 else await untrap_box(otmp, force, confused);
                 return 1; /* even for 'no' at the "Disarm it?" prompt */
             }
@@ -5792,7 +5792,6 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
     const { thitu, ohitmon } = await import('./monmove.js');
     const { dmgval } = await import('./uhitm.js');
     const { flooreffects } = await import('./do.js');
-    const { flash_obj_glyph, show_bg_glyph, You_hear, Deaf_hero } = await import('./display.js');
     const { wake_nearto } = await import('./mon.js');
     let otmp = sobj_at_floor(otyp, x1, y1);
     let otherside = false;

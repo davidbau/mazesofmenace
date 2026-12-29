@@ -286,10 +286,9 @@ export async function explode(x, y, type, dam, olet, expltype) {
 
     if (olet === MON_EXPLODE && !you_exploding) {
         str = game.killer?.name || null;
-        unmorphed_str = str?.match(/morphed into an? (.*)/)?.[1] || null;
+        unmorphed_str = str?.match(/morphed into an? (.*)/)?.[1];
         if (unmorphed_str) unmorphed_str = `${s_suffix(unmorphed_str)} explosion`;
-        do_hallu = Hallucination_u() && (/(?:'s|s') explosion/i.test(str || '')
-            || /explosion of an? /.test(str || ''));
+        do_hallu = Hallucination_u() && /(?:'s|s') explosion|explosion of an? /i.test(str);
     }
     if (type === PHYS_EXPL_TYPE) {
         adtyp = AD_PHYS;
@@ -404,16 +403,15 @@ export async function explode(x, y, type, dam, olet, expltype) {
                 } else if (inside_engulfer) {
                     continue;
                 }
-                let evaded = null;
                 const target = m_at(xx, yy) || (u && xx === u.ux && yy === u.uy ? u.usteed : null);
-                if (target && !await (await import('./extensions.js'))
-                    .extensionAttack(target, 'magic:blast', false)) evaded = target;
+                const evaded = target && !await (await import('./extensions.js'))
+                    .extensionAttack(target, 'magic:blast', false);
                 if (!(u?.uswallow && !game.context?.mon_moving))
                     await zap_over_floor(xx, yy, type, shopdamage, false, exploding_wand_typ);
 
                 let mtmp = m_at(xx, yy);
                 if (!mtmp && u && xx === u.ux && yy === u.uy) mtmp = u.usteed;
-                if (mtmp === evaded) continue;
+                if (evaded && mtmp === target) continue;
                 if (!mtmp) continue;
                 if (do_hallu) str = hallucinated_explosion(20);
                 if (engulfing_u(mtmp)) {
@@ -813,8 +811,7 @@ export async function mon_explodes(mon, mattk) {
     else if (adtyp >= AD_MAGM && adtyp <= AD_SPC2) type = -((adtyp - 1) + 20);
     else return;                            /* impossible("unknown type") */
     const { monster_by_pmidx, pmname_of_pmidx } = await import('./makemon.js');
-    const base = monster_by_pmidx(mon.cham ?? -1);
-    const altform = base && is_shapeshifter_flag(base) ? mon.data?.pmidx : null;
+    const altform = mon.cham >= 0 && is_shapeshifter_flag(monster_by_pmidx(mon.cham)) ? mon.mnum : null;
 
     // C: "Kill it now so it won't appear to be caught in its own explosion."
     // The AT_BOOM-on-death caller (xkilled -> corpse_chance) arrives with the

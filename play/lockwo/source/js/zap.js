@@ -97,6 +97,7 @@ export function show_beam_cell(x, y, dx, dy, beamtype) {
                     ZAPCOLORS[beamtype] ?? CLR_ORANGE, dec);
 }
 import { DEADMONSTER, set_ustuck, dealloc_monst, replmon,
+         copy_mextra,
          restore_cham, unstuck, mongone } from './mon.js';
 import { MON_WEP, is_vampshifter, monflee, Invis as Invis_hero_mm } from './monmove.js';
 import { killed, canspotmon, mon_nam, Monnam, x_monnam,
@@ -5093,7 +5094,8 @@ const PM_KNIGHT_ROLE = 4;
 function Is_container_z(o) { return !!(objects[o?.otyp]?.flags & F_CONTAINER_Z); }
 // C ref: obj.h Is_box(o) = (otyp == LARGE_BOX || otyp == CHEST || otyp == ICE_BOX).
 function Is_box_z(o) {
-    return o?.otyp === LARGE_BOX || o?.otyp === CHEST || o?.otyp === ICE_BOX || !!objects[o?.otyp]?.mod_box;
+    if (objects[o?.otyp]?.mod_box) return true;
+    return o?.otyp === LARGE_BOX || o?.otyp === CHEST || o?.otyp === ICE_BOX;
 }
 // C ref: obj.h SchroedingersBox(o) = (otyp == LARGE_BOX && spe == 1).
 function SchroedingersBox_z(o) { return o?.otyp === LARGE_BOX && o?.spe === 1; }
@@ -5807,7 +5809,7 @@ export async function revive(corpse, by_hero) {
                 mtmp = christen_monst(mtmp, MGIVENNAME(ghost));
                 use_corpse_name = false;
             }
-            (await import('./mon.js')).copy_mextra(mtmp, ghost);
+            copy_mextra(mtmp, ghost);
             /* was ghost, now alive, it's all very confusing */
             mtmp.mconf = 1;
             /* separate ghost monster no longer exists */

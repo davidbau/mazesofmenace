@@ -30,7 +30,8 @@ import { A_CON, PICK_ONE, is_pool_or_lava, is_pool, CQ_CANNED, CQ_REPEAT, CMDQ_K
 import { objects } from './mkobj.js';
 import { Known_wwalking, Known_lwalking } from './zap.js';
 import { pending_glyph_cursor, cls_flush_messages, m_at, vobj_at, covers_objects, object_glyph, trap_glyph, flush_screen, newsym, pline, update_topl, topl_more, display_nhwindow_message, wrap_topl, topl_rows, y_n, docrt, show_glyph_cell, terrain_background_glyph, getpos_is_feature_sym, getpos_find_feature, is_cmap_engraving_at, engraving_glyph, bg_attr, feel_location, canspotself, mimic_object_glyph, furniture_mimic_glyph, obj_is_generic, remember_topl, note_topl, Hallucination_u, remembered_glyph_otyp, terrain_glyph, displayed_doormask, You_feel, note_dec_prefix_msg, nh_delay_output } from './display.js';
-import { putstr_message, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, getpos_cliparound, curs_map, glyph_to_cmap } from './display.js';
+import { putstr_message, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells,
+         getpos_cliparound, curs_map, glyph_to_cmap, cls, mapDescAt } from './display.js';
 import { S_stone, S_ndoor, S_vodbridge, S_hcdbridge, S_pool, S_lava } from './symbols.js';
 import { gloc_is_door } from './getpos.js';
 import { do_screen_description, look_at_object, look_at_monster, decode_mixed, set_pager_deps, lookat, self_seen_suffix, trap_description, glyph_prefix_is_symset_meta } from './pager.js';
@@ -1818,7 +1819,7 @@ function terrain_description(x, y, full = false) {
         if (glyph && (tm || shown) && !covers_objects(loc))
             return trap_description(trap.ttyp, x, y);
     }
-    const description = game.level.mapDescriptions?.[`${x},${y}`];
+    const description = mapDescAt(x, y);
     if (description) return description.text;
     // Even stairs and doorways draw as spaces in the Blank symbol set.
     // The remembered cmap identifies stone independently of the symbol.
@@ -1861,8 +1862,10 @@ function terrain_description(x, y, full = false) {
     // closed door into a portcullis.
     if (!_td_full && loc.remembered_glyph?.ch === loc.disp_ch) {
         if (rcm >= S_vodbridge && rcm <= S_hcdbridge) return defsyms[rcm].explanation;
-        if (rcm === S_ndoor && typ === DBWALL) return 'open drawbridge portcullis';
-        if (rcm === S_pool || rcm === S_lava) return waterbody_name(x, y);
+        if (rcm === S_ndoor && typ === DBWALL)
+            return 'open drawbridge portcullis';
+        if (rcm === S_pool || rcm === S_lava)
+            return waterbody_name(x, y);
     }
     // The same holds for a remembered iron-bars glyph whose bars were dissolved
     // out of sight (dissolve_bars(): typ now ROOM/CORR).
@@ -3688,19 +3691,16 @@ export async function reveal_terrain(which_subset) {
             if (rg && rg.objotyp == null && !rg.pile && !rg.darkroom && !rg.bwEngr
                 && !(!keep_traps && remembered_trap)) {
                 // the closing "dirty hack": S_litcorr is shown as S_corr
-                if (is_litcorr_cell(rg)) {
-                    const c = corr_glyph_cell(false);
-                    show_glyph_cell(x, y, c.ch, c.color, c.dec, bg_attr(rg));
-                } else {
-                    show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg));
-                }
+                const c = is_litcorr_cell(rg) ? corr_glyph_cell(false)
+                    : { ch: rg.ch, color: rg.color, dec: rg.decgfx };
+                show_glyph_cell(x, y, c.ch, c.color, c.dec, bg_attr(rg));
                 continue;
             }
-            let bg = terrain_background_glyph(loc, x, y);
+            const bg = terrain_background_glyph(loc, x, y);
             // S_litcorr -> S_corr: a lit corridor drops to the plain corridor
             // glyph in the terrain view.
-            if (is_litcorr_cell(bg)) bg = corr_glyph_cell(false);
-            show_glyph_cell(x, y, bg.ch, bg.color, bg.dec);
+            const cell = is_litcorr_cell(bg) ? corr_glyph_cell(false) : bg;
+            show_glyph_cell(x, y, cell.ch, cell.color, cell.dec);
         }
     }
     // The map's last row overlaps the title row of an unclipped three-line
@@ -3792,7 +3792,7 @@ export async function monster_detect(otmp, mclass) {
     }
 
     const swallowed = u?.uswallow;                  // before unconstrain_map()
-    await (await import('./display.js')).cls();
+    await cls();
     const unconstrained = unconstrain_map();
     const msym = mclass ? def_monsyms[mclass]?.sym : 0;
     let woken = false;
@@ -4793,9 +4793,8 @@ async function do_look_all(nearby, do_mons) {
                         const ogch = og.dec ? (DEC_TO_UNICODE[og.ch] || og.ch) : og.ch;
                         // A random object glyph remembered while hallucinating
                         // (hallucotyp) is an object glyph all the same.
-                        const rg = loc.remembered_glyph;
-                        const remObjShown = !!(rg?.objotyp || rg?.hallucotyp)
-                            && rg.ch === loc.disp_ch;
+                        const remObjShown = !!(loc.remembered_glyph?.objotyp || loc.remembered_glyph?.hallucotyp)
+                            && loc.remembered_glyph.ch === loc.disp_ch;
                         if (cellSym(loc) === ogch || remObjShown) {
                             // C look_at_object(): distant_name(otmp, dknown ?
                             // doname_with_price : doname_vague_quan) — NOT doname.

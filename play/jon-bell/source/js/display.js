@@ -3235,8 +3235,8 @@ export function bw_terrain_inverse_at(loc) {
 const UNKNOWN_MLET = 53;
 const _mon_mlet = mndx => MON_MLET[ext.mon(mndx)?.like ?? mndx] ?? UNKNOWN_MLET;
 function _mon_mcolor(mndx, fallback = 7) {
-    const type = ext.mon(mndx);
-    return type?.mcolor ?? MON_MCOLOR[type?.like ?? mndx] ?? fallback;
+    const customSpecies = ext.mon(mndx);
+    return customSpecies?.mcolor ?? MON_MCOLOR[customSpecies?.like ?? mndx] ?? fallback;
 }
 
 function _obj_to_glyph(obj, raw = false) {
@@ -3560,11 +3560,11 @@ export async function flash_glyph_at(x, y, glyph, repeatcount) {
  * colorMon is the monster at the destination when reflecting elsewhere. */
 export function mon_to_glyph(mon, colorMon = mon) {
     const hallucinating = _hallucinating_dsp(), raw = mon.data?.pmidx ?? mon.mnum ?? mon.mndx;
-    const modType = hallucinating ? undefined : ext.mon(raw);
-    const mndx = hallucinating ? random_monster() : (modType ? modType.like : raw);
-    const moduleMonsterColor = !hallucinating && ext.mon(colorMon?.data?.pmidx ?? colorMon?.mnum ?? colorMon?.mndx);
+    const customSpecies = hallucinating ? undefined : ext.mon(raw);
+    const mndx = hallucinating ? random_monster() : (customSpecies ? customSpecies.like : raw);
+    const colorSpecies = !hallucinating && ext.mon(colorMon?.data?.pmidx ?? colorMon?.mnum ?? colorMon?.mndx);
     const color = rogue_ibm_color() ? (mon.female ? NO_COLOR : CLR_YELLOW)
-        : ((moduleMonsterColor?.like === mndx ? moduleMonsterColor.mcolor : undefined) ?? MON_MCOLOR[mndx]);
+        : ((colorSpecies?.like === mndx ? colorSpecies.mcolor : undefined) ?? MON_MCOLOR[mndx]);
     return { ch: monster_symbol(MON_MLET[mndx]), color, decgfx: false,
              cls: GLYPHCLS_MON, attr: _wizmgender_attr(mon.female),
              glyph: mndx + (mon.female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) };
@@ -3886,12 +3886,12 @@ function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detect
     let mndx = _hallu
         ? rn2_on_display_rng(MON_MCOLOR.length)
         : (worm_tail ? PM_LONG_WORM_TAIL_DISP : ((mon.mnum ?? mon.mndx) | 0));
-    const modType = _hallu || worm_tail ? undefined : ext.mon(mndx);
-    if (modType) mndx = modType.like;
+    const customSpecies = _hallu || worm_tail ? undefined : ext.mon(mndx);
+    if (customSpecies) mndx = customSpecies.like;
     const mlet = (mndx >= 0 && mndx < MON_MLET.length) ? MON_MLET[mndx] : 53; // 53='@' human fallback
     const mch = monster_symbol(mlet);
     let mcol = (mndx >= 0 && mndx < MON_MCOLOR.length) ? MON_MCOLOR[mndx] : 7;
-    if (modType?.mcolor != null) mcol = modType.mcolor;
+    if (customSpecies?.mcolor != null) mcol = customSpecies.mcolor;
     /* C display.c:3010-3065: detected, pet and female Rogue glyphs have
      * NO_COLOR; normal male glyphs are yellow. Hallucination randomizes the
      * species, but retains gender and uses a normal/detected glyph for pets
@@ -3950,9 +3950,9 @@ function _oos_sensed_monster(x, y, loc) {
 export function show_detected_monster_glyph(x, y, mndx, mon, detected) {
     if (suppress_map_output() || !isok(x, y)) return;
     const pet = !detected && !!mon.mtame;
-    const modType = ext.mon(mndx);
-    if (modType) mndx = modType.like;
-    let color = modType?.mcolor ?? MON_MCOLOR[mndx];
+    const customSpecies = ext.mon(mndx);
+    if (customSpecies) mndx = customSpecies.like;
+    let color = customSpecies?.mcolor ?? MON_MCOLOR[mndx];
     if (rogue_ibm_color())
         color = (detected || pet || mon.female) ? NO_COLOR : CLR_YELLOW;
     let attr = detected && game.iflags?.wc_inverse !== false

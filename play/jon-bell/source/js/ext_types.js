@@ -50,42 +50,18 @@ import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN, OC_NAME, MKOBJ_OC_CLASS, OC_COST } from './objnam.js';
 import './artifact.js';
 
-const NUM_OBJECTS = 481, NUMMONS = 383, NROFARTIFACTS = 33, NATTK = 6, NO_COLOR = 8;
+const NUM_OBJECTS = 481, NUMMONS = 383, NROFARTIFACTS = 33, NO_COLOR = 8;
 
-// The spec words of API.md, in the order of the C enums they name.
-const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7, spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
-const ATTACK_DAMAGE_TYPE = { physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4, shock: 6, poison: 7, acid: 8,
-    blind: 11, stun: 12, slow: 13, paralyze: 14, drain_life: 15, drain_energy: 16, wound_legs: 17,
-    stick: 19, rust: 24, confuse: 25, drain_dexterity: 30, drain_constitution: 31,
-    disease: 33, decay: 34, hallucinate: 36, corrode: 42 };
-const DEFAULT_ATTACK_DAMAGE_TYPE = 'physical';
-const RESISTANCE = { fire: 0, cold: 1, sleep: 2, disintegration: 3, shock: 4, poison: 5, acid: 6, stone: 7 };
-const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk: 7, chirp: 8,
-    hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
 export const MATERIAL_NAMES = ['mysterious', 'liquid', 'wax', 'organic', 'flesh', 'paper',
     'cloth', 'leather', 'wooden', 'bone', 'dragonhide', 'iron',
     'metal', 'copper', 'silver', 'gold', 'platinum', 'mithril',
     'plastic', 'glass', 'gemstone', 'stone'];
 const MATERIAL = Object.fromEntries(MATERIAL_NAMES.map((k, i) => [k, i]));
 const SPBOOK_CLASS = 10, COIN_CLASS = 12, BALL_CLASS = 15, CHAIN_CLASS = 16, VENOM_CLASS = 17;   // objclass.h
-// C bitmasks (monflag.h) and tuple indexes inside makemon_mons.json rows.
-// DIET occupies the top 3 bits of mflags1 (0xe0000000), so writes use `>>> 0`.
-const G_UNIQ = 4096, G_NOGEN = 512, G_GENO = 32, G_NOCORPSE = 16;
-const M1_FLY = 1, M1_BREATHLESS = 1024, M1_DIET = 0xe0000000;
-const DIET = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
-const LEVEL = 1, DIFFICULTY = 2, GENO = 3, ALIGNMENT = 4, RESISTS = 5, FLAGS1 = 6, SPEED = 9;
 const MAX_TYPE_NAME_LEN = 40;
 const isTypeName = value => typeof value === 'string' && value.length >= 1 && value.length <= MAX_TYPE_NAME_LEN
     && /^[ -9;-~]+$/.test(value);
 const isIdSegment = isString(/^[a-z][a-z0-9_]{1,31}$/);
-const MODULE_SPEC_LIMITS = {
-    objectSpec: { weight: [0, 30000], cost: [0, 30000] },
-    artifactSpec: { cost: [0, 100000] },
-    monsterSpec: { level: [0, 49], speed: [0, 60], ac: [-40, 10], magic_resistance: [0, 100],
-        alignment: [-20, 20], weight: [0, 30000], nutrition: [0, 30000] },
-};
-const inSpecLimits = (spec, kind) => Object.entries(MODULE_SPEC_LIMITS[kind]).every(([field, [low, high]]) =>
-    spec[field] === undefined || intRange(spec[field], low, high));
 const REFUSED_OBJECT_CLASSES = [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS];
 
 function object_type(spec) {
@@ -135,6 +111,34 @@ const color_of = (name) => colornames.find((entry) => entry.name === name && ent
     ?? unknownName(name, 'color');
 
 export const monster_named = id => Object.values(types.monsters).find(type => type.id === id);
+
+const MODULE_SPEC_LIMITS = {
+    objectSpec: { weight: [0, 30000], cost: [0, 30000] },
+    artifactSpec: { cost: [0, 100000] },
+    monsterSpec: { level: [0, 49], speed: [0, 60], ac: [-40, 10], magic_resistance: [0, 100],
+        alignment: [-20, 20], weight: [0, 30000], nutrition: [0, 30000] },
+};
+const inSpecLimits = (spec, kind) => Object.entries(MODULE_SPEC_LIMITS[kind]).every(([field, [low, high]]) =>
+    spec[field] === undefined || intRange(spec[field], low, high));
+
+// C bitmasks (monflag.h) and tuple indexes inside makemon_mons.json rows.
+// DIET occupies the top 3 bits of mflags1 (0xe0000000), so writes use `>>> 0`.
+const G_UNIQ = 4096, G_NOGEN = 512, G_GENO = 32, G_NOCORPSE = 16;
+const M1_FLY = 1, M1_BREATHLESS = 1024, M1_DIET = 0xe0000000;
+const DIET = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
+const LEVEL = 1, DIFFICULTY = 2, GENO = 3, ALIGNMENT = 4, RESISTS = 5, FLAGS1 = 6, SPEED = 9;
+
+// The spec words of API.md, in the order of the C enums they name.
+const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7, spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
+const ATTACK_DAMAGE_TYPE = { physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4, shock: 6, poison: 7, acid: 8,
+    blind: 11, stun: 12, slow: 13, paralyze: 14, drain_life: 15, drain_energy: 16, wound_legs: 17,
+    stick: 19, rust: 24, confuse: 25, drain_dexterity: 30, drain_constitution: 31,
+    disease: 33, decay: 34, hallucinate: 36, corrode: 42 };
+const DEFAULT_ATTACK_DAMAGE_TYPE = 'physical';
+const RESISTANCE = { fire: 0, cold: 1, sleep: 2, disintegration: 3, shock: 4, poison: 5, acid: 6, stone: 7 };
+const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk: 7, chirp: 8,
+    hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
+const NATTK = 6;
 
 function monster_type(spec) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).

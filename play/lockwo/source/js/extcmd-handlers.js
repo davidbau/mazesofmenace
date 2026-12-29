@@ -25,6 +25,7 @@ import {
     doprinuse, dofire, ddoinv, dotypeinv, dodiscovered, dolook, doswapweapon,
     dotakeoff, doprring, doprtool, doprwep, doprgold, dopramulet,
     doprarm, near_capacity, worn_extrinsic,
+    youmonst_data,
 } from './invent.js';
 import { pluslvl, losexp, rank_of } from './exper.js';
 import { MAXULEV, IS_WALL, SDOOR, BOLT_LIM, STRAT_WAITMASK, JUMPING,
@@ -38,7 +39,7 @@ import { couldsee, Blind } from './vision.js';
 import { align_gname, halu_gname } from './role.js';
 import { map_invisible, doredraw, stairway_at } from './display.js';
 import { STATUE, objects, place_object, weight, COIN_CLASS, CORPSE, STRANGE_OBJECT, CHEST } from './mkobj.js';
-import { extensionDoorMessage, extensionEvent, extensionMonsterEvent,
+import { extensionDoorMessage, extensionDoorLine, extensionMonsterEvent,
          extensionObjectEvent, extensionPickLock } from './extensions.js';
 import { delobj, stackobj, doddrop, yname, ysimple_name,
          flush_addinv_plines } from './invent.js';
@@ -71,7 +72,7 @@ import { HORN_OF_PLENTY, TALLOW_CANDLE, WAX_CANDLE, POT_OIL, OIL_LAMP, MAGIC_LAM
 import { query_objlist, INVORDER_SORT, INCLUDE_VENOM, USE_INVLET, SIGNAL_NOMENU } from './pickup.js';
 import { getobj, GETOBJ_PROMPT, consume_obj_charge, ansimpleoname, askchain, ggetobj, currency } from './invent.js';
 import { container_at, able_to_loot, tipcontainer, tip_ok, menu_style,
-         pickup_state,
+         pickup_state, mod_box_looted,
          u_handsy, add_valid_menu_class, allow_category,
          explain_container_prompt, out_container, in_container, query_classes,
          ck_bag, is_worn_by_type, menu_class_present,
@@ -116,7 +117,7 @@ import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
 import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
-import { cmd_before, do_repeat, offer_unlock_tool } from './cmd.js';
+import { cmd_before, do_repeat, offer_unlock_tool, b_trapped, doherecmdmenu } from './cmd.js';
 import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
@@ -2427,9 +2428,7 @@ async function use_container(box, more_containers) {
     if (used && box.where !== OBJ_FREE && box.where !== OBJ_ONBILL && box.where !== OBJ_DELETED) box.cknown = 1;
     delete game._modal_screen;
     (await import('./shk.js')).sellobj_state(SELL_NORMAL); // in case in_container() set it
-    if (objects[box.otyp]?.mod_box && (used || inspected)
-        && box.where !== OBJ_FREE && box.where !== OBJ_ONBILL && box.where !== OBJ_DELETED)
-        await extensionObjectEvent(box, 'loot');
+    if (used || inspected) await mod_box_looted(box);
     return used ? 1 : 0;
 }
 
@@ -2445,6 +2444,13 @@ function nextMenuCh(ch) {
     if (ch === 'z') return 'A';
     if (ch === 'Z') return 'a';
     return String.fromCharCode(ch.charCodeAt(0) + 1);
+}
+
+// wintty.c process_menu_window(): these menus have headings, so an unselected
+// entry shows its object symbol in place of '-' only with menuobjsyms bit 4 off.
+function corner_menu_sym(sym, selected) {
+    return !selected && (game.iflags?.use_menu_glyphs ?? true)
+        && !((game.iflags?.menuobjsyms ?? 4) & 4) ? sym : null;
 }
 
 // Shared PICK_ANY selection loop for the loot menus: render selection state,
@@ -2958,9 +2964,8 @@ async function loot_containers_menu(boxes) {
     }
     const buildLines = () => {
         const lines = [{ text: 'Loot which containers?', ...menuHeadStyle() }, { text: '' }];
-        const showSyms = (game.iflags?.use_menu_glyphs ?? true) && !((game.iflags?.menuobjsyms ?? 4) & 4);
         for (const it of items) {
-            const sym = showSyms && !it.selected ? it.sym : null;
+            const sym = corner_menu_sym(it.sym, it.selected);
             const mark = it.selected ? (it.count > 0 ? '#' : '+') : sym?.ch ?? '-';
             lines.push({ text: `${it.letter} ${mark} ${it.desc}`, symColor: sym?.color });
         }
@@ -2998,7 +3003,6 @@ async function doloot_core() {
     // C ref: pickup.c doloot_core():2198 — `if (nohands(gy.youmonst.data))`:
     // a handless form can't loot at all.  Every player monster has hands, so
     // the current form decides.
-    const { youmonst_data } = await import('./invent.js');
     const ydata = youmonst_data();
     if (ydata && nohands(ydata)) {
         await pline('You have no hands!');
@@ -3091,14 +3095,11 @@ async function doloot_core() {
         if (c !== 'y' && (mon_beside(u.ux, u.uy) || game.iflags?.menu_requested)) {
             const { getdir } = await import('./cmd.js');
             const dir = await getdir('Loot in what direction?');
-            if (!dir) {
-                // C ref: cmd.c:3954-3956 get_adjacent_loc() returns 0 after
-                // "Never mind." and doloot_core() returns ECMD_OK, so CQ_REPEAT
-                // keeps [loot, <key>]; getdir() flagged a cancel.
-                game.context._getobj_cancelled = false;
-                await pline('Never mind.');
-                return 0;
-            }
+            // C ref: cmd.c:3954-3956 get_adjacent_loc() returns 0 after
+            // "Never mind." and doloot_core() returns ECMD_OK, so CQ_REPEAT
+            // keeps [loot, <key>]; getdir() flagged a cancel.
+            if (!dir) game.context._getobj_cancelled = false;
+            if (!dir) { await pline('Never mind.'); return 0; }
             cc.x = u.ux + dir.dx;
             cc.y = u.uy + dir.dy;
             if (!isok(cc.x, cc.y)) { await pline('Invalid loot location'); return 0; }
@@ -3155,8 +3156,7 @@ export async function picklock() {
         ? extensionDoorMessage(u.ux + (u.dx | 0), u.uy + (u.dy | 0), action, 'lock', message)
         : message;
     let action;
-    const doorLine = async (action, message) => print(await doorText(action, message));
-    const pline = (message) => action ? doorLine(action, message) : print(message);
+    const pline = async (message) => print(action ? await doorText(action, message) : message);
     if (!xl || (!xl.box && !xl.door)) {
         game._picklock_box = null;
         game.xlock = null;
@@ -3180,11 +3180,8 @@ export async function picklock() {
         if (game.level?.at(u.ux + dx, u.uy + dy) !== door) {
             return stop();
         }
-        const refusal = lock_door_refusal(door.doormask, doorLine);
-        if (refusal) {
-            await refusal;
-            return stop();
-        }
+        if (await lock_door_refusal(door.doormask,
+            extensionDoorLine(u.ux + dx, u.uy + dy, 'lock'))) return stop();
     }
 
     // C lock.c:92-96.  `nohands()` only applies to a polymorphed hero here
@@ -3240,7 +3237,7 @@ export async function picklock() {
         const door = xl.door;
         const x = u.ux + (u.dx | 0), y = u.uy + (u.dy | 0);
         if (door.doormask & D_TRAPPED) {
-            await (await import('./cmd.js')).b_trapped('door', true, {x, y, command: 'lock'});
+            await b_trapped('door', true, {x, y, command: 'lock'});
             door.doormask = D_NODOOR;
             (await import('./vision.js')).unblock_point(x, y);
             if ((await import('./shkroom.js')).in_rooms(x, y, SHOPBASE)[0])
@@ -3373,8 +3370,8 @@ async function doforce() {
         // state — the forcelock occupation's first message then pages it with
         // "--More--".
         await update_topl(picktyp
-            ? `You force ${yname(uwep)} into a crack and pry.`
-            : `You start bashing it with ${yname(uwep)}.`);
+            ? `You force ${force_yname(uwep)} into a crack and pry.`
+            : `You start bashing it with ${force_yname(uwep)}.`);
         // Begin the forcelock occupation (set_occupation(forcelock,...)).  C
         // ref: lock.c doforce(): chance = objects[uwep->otyp].oc_wldam * 2.
         // The forcelock() occupation then runs each turn from the move loop
@@ -3387,6 +3384,11 @@ async function doforce() {
     if (chosen) game._force_box = chosen;
     else await pline('You decide not to force the issue.');
     return 1; // ECMD_TIME — a turn elapses (the move loop advances monsters)
+}
+
+// yname for the wielded weapon in the force message ("your Sting").
+function force_yname(uwep) {
+    return yname(uwep);
 }
 
 // C ref: lock.c chest_shatter_msg(otmp) — message for a forced-open chest's
@@ -4446,7 +4448,6 @@ async function wizmondiff_extcmd() {
 // there_cmd_menu*() functions; see dotherecmdmenu_extcmd() for the CQ_CANNED
 // dispatch.
 async function doherecmdmenu_extcmd() {
-    const { doherecmdmenu } = await import('./cmd.js');
     return await run_canned_menu_choice(await doherecmdmenu());
 }
 
@@ -4844,10 +4845,8 @@ async function prefix_got_input(txt, res) {
 // C ref: cmd.c rhack() do_cmdq_extcmd -- a CMDQ_EXTCMD entry (queued by an
 // earlier doextcmd() for #repeat) runs its command directly, no '#' prompt.
 export async function run_extcmd_txt(txt) {
-    if (game.extensions?.listeners.has('cmd_before')) {
-        const override = await cmd_before(txt);
-        if (override !== null) return override;
-    }
+    const override = await cmd_before(txt);
+    if (override !== null) return override;
     const fn = HANDLERS[txt];
     // C ref: cmd.c rhack():3728-3729. A queued extended command is dispatched
     // directly, so its f_text arms the timed occupation BEFORE the first call.
@@ -4872,12 +4871,10 @@ export async function doextcmd() {
             return 0;
         }
         const [txt, flags] = EXTCMDLIST[idx];
-        if (game.extensions?.listeners.has('cmd_before')) {
-            const override = await cmd_before(txt);
-            if (override !== null) {
-                if (override) game._ext_tlist = txt;
-                return override;
-            }
+        const override = await cmd_before(txt);
+        if (override !== null) {
+            if (override) game._ext_tlist = txt;
+            return override;
         }
         // C ref: cmd.c:463 can_do_extcmd() — a WIZMODECMD command must be
         // refused outside wizard mode even when typed by its FULL NAME (not
@@ -4967,38 +4964,49 @@ async function choose_tip_container_menu() {
 
 // C ref: pickup.c:3906 tipcontainer_gettarget() — the carried containers that
 // could take box's contents.  Tipping into one needs free hands; one known to
-// be locked is listed but can't be picked.  With none to pick, the contents go
-// to the floor and no menu is shown.
+// be locked is listed but can't be picked.  Pass 0 counts the targets; with
+// none, the contents go to the floor and pass 1 shows no menu.
 async function tipcontainer_gettarget(box, only_count_targets = false) {
-    const targets = only_count_targets ? null : [];
-    let count = 0, hands_available;
-    for (const otmp of inventoryArray()) {
-        if (otmp === box) continue;
-        if (!is_container_otyp(otmp.otyp)
-            || objects[otmp.otyp].holds === false
-            || (otmp.otyp === BAG_OF_TRICKS_OTYP && otmp.dknown
-                && objects[otmp.otyp]?.oc_name_known))
-            continue;
-        hands_available ??= await u_handsy();
-        const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
-        if (!exclude_it) count++;
-        targets?.push({ otmp, exclude_it });
+    const dummyobj = {};
+    /* tip to floor does not require free hands */
+    const entries = [{ sel: '-', text: 'on the floor', value: dummyobj, selected: true },
+                     { sel: null, text: '' }];
+    let n_conts = 0, hands_available = true;
+    let count = 0;
+    for (let looppass = 0; looppass < 2; looppass++) {
+        if (looppass === 1) {
+            if (only_count_targets || !count) break;
+            // surface() may draw a random liquid name, so only when the menu opens
+            entries[0].text = `on the ${surface(game.u.ux, game.u.uy)}`;
+        }
+        for (const otmp of inventoryArray()) {
+            if (otmp === box) continue;
+            /* bag of tricks passes Is_container(); only include it if it isn't
+               known to be a bag of tricks */
+            if (!is_container_otyp(otmp.otyp)
+                || objects[otmp.otyp].holds === false
+                || (otmp.otyp === BAG_OF_TRICKS_OTYP && otmp.dknown
+                    && objects[otmp.otyp]?.oc_name_known))
+                continue;
+            if (!n_conts++) hands_available = await u_handsy(); /* might issue message */
+            /* container-to-container tip requires free hands; exclude a
+               container known to be locked */
+            const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
+            if (looppass === 0) {
+                if (!exclude_it) count++;
+                continue;
+            }
+            entries.push(exclude_it ? { sel: null, text: `    ${obj_doname(otmp)}` }
+                                    : { sel: otmp.invlet, text: obj_doname(otmp), value: otmp });
+            entries.at(-1).sym = menu_glyph_sym(flash_obj_glyph(otmp));
+        }
     }
     if (only_count_targets) return count;
     if (!count) return { target: null, cancelled: false };
-
-    const floor = {};
-    const entries = [{ sel: '-', text: `on the ${surface(game.u.ux, game.u.uy)}`, value: floor, selected: true },
-                     { sel: null, text: '' }];
-    for (const { otmp, exclude_it } of targets) {
-        const text = (exclude_it ? '    ' : '') + obj_doname(otmp);
-        const sym = menu_glyph_sym(flash_obj_glyph(otmp));
-        entries.push({ sel: exclude_it ? null : otmp.invlet, text, value: otmp, sym });
-    }
     const picks = await run_pickone_corner_menu(
         `Where to tip the contents of ${obj_doname(box)}`, entries);
-    // PICK_ONE may also return the preselected floor entry.
-    return { target: picks?.find(value => value !== floor) ?? null, cancelled: !picks };
+    /* PICK_ONE with a preselected item might also return the floor entry */
+    return { target: picks?.find((value) => value !== dummyobj) ?? null, cancelled: !picks };
 }
 
 // C ref: win/tty/wintty.c process_menu_window()/tty_select_menu() for a
@@ -5026,10 +5034,8 @@ async function run_pickone_corner_menu(title, entries) {
     let blankTop = false;      // getlin("Search for:") cleared the title row
     for (;;) {
         const lines = [{ text: blankTop ? '' : title, ...menuHeadStyle() }, { text: '' }];
-        const showSyms = (game.iflags?.use_menu_glyphs ?? true)
-            && !((game.iflags?.menuobjsyms ?? 4) & 4);
         for (const e of entries) {
-            const sym = showSyms && e.sel && !e.selected ? e.sym : null;
+            const sym = e.sel ? corner_menu_sym(e.sym, e.selected) : null;
             lines.push({ text: e.sel ? `${e.sel} ${e.selected ? '*' : sym?.ch ?? '-'} ${e.text}` : e.text,
                          symColor: sym?.color });
         }

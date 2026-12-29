@@ -56,6 +56,16 @@ function dlb_fgets(data, pos, max) {
     return { line: s, next: i };
 }
 
+// The first outoracle() loads the table (go.oracle_flg); oracle_loc is then
+// mutated by outoracle() as oracularities are used up.
+// C saves oracle_cnt and oracle_loc in savegamestate(). Keep the table on
+// game so it survives a real process boundary and resets for a new game.
+function init_oracles() {
+    if (game.oracles) return game.oracles;
+    const loc = oracle_offsets();
+    return (game.oracles = { cnt: loc.length, loc });
+}
+
 // C ref: rumors.c:577 init_oracles(fp): skip the "don't edit" comment, read
 // the count, then that many "%5lx" offsets, the file's oracularities in order.
 export function oracle_offsets() {
@@ -69,16 +79,6 @@ export function oracle_offsets() {
         loc.push(parseInt(line.trim(), 16));
     }
     return loc;
-}
-
-// The first outoracle() loads the table (go.oracle_flg); oracle_loc is then
-// mutated by outoracle() as oracularities are used up.
-// C saves oracle_cnt and oracle_loc in savegamestate(). Keep the table on
-// game so it survives a real process boundary and resets for a new game.
-function init_oracles() {
-    if (game.oracles) return game.oracles;
-    const loc = oracle_offsets();
-    return (game.oracles = { cnt: loc.length, loc });
 }
 
 // C ref: rumors.c:640 outoracle(special, delphi).  The one draw is
@@ -587,7 +587,7 @@ export function init_CapMons() {
         CapMonstCnt = CapBogonCnt = 0;
 
         /* gather applicable actual monsters */
-        for (let mndx = LOW_PM_R; mndx < NUMMONS; ++mndx) {
+        for (let mndx = LOW_PM_R; mndx < NUMMONS_R(); ++mndx) {
             const mptr = monster_by_pmidx(mndx);
             if (!mptr) continue;
             if (((mptr.geno | 0) & G_UNIQ) !== 0 && !the_unique_pm_r(mptr))
@@ -690,5 +690,9 @@ function unpadline_r(line) {
     return line.slice(0, p);
 }
 
+// C ref: const.js LOW_PM (0) and NUMMONS; the loop names native species only.
 import { NUMMONS } from './disprng.js';
 const LOW_PM_R = 0;
+function NUMMONS_R() {
+    return NUMMONS;
+}

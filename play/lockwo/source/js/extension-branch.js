@@ -23,9 +23,7 @@ export function extensionLevel(lev = game.u?.uz) {
 }
 
 export function branchWaterName(x, y) {
-    for (const { name, area } of extensionLevel()?.waterNames ?? [])
-        if (!area || within_bounded_area(x, y, ...area)) return name;
-    return null;
+    return extensionLevel()?.waterNames?.find(({ area }) => !area || within_bounded_area(x, y, ...area))?.name ?? null;
 }
 
 export function branchState(key) {

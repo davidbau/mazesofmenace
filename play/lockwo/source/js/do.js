@@ -85,7 +85,7 @@ import { BOULDER, run_object_timers, requeue_level_timers, mksobj, AMULET_OF_YEN
 import { vision_reset, vision_recalc, Blind, cansee,
          recalc_block_point } from './vision.js';
 import { hide_monst, DEADMONSTER, ceiling_hider, wake_nearto } from './mon.js';
-import { maybe_set_terrain_effects } from './mon.js';
+import { maybe_set_terrain_effects, dmonsfree } from './mon.js';
 import { mflags2_of, M2_STALK, is_swimmer_flag, throws_rocks_flag,
          is_flyer_flag, mflags1_of, mflags3_of, M1_WALLWALK, M2_UNDEAD,
          M3_DISPLACES, humanoid, msound_of } from './monflags_data.js';
@@ -471,26 +471,6 @@ function on_qstart_level_do() {
 // wizard ^V command in the recorded sessions: makes the destination level if
 // it has not been visited, places the hero at a random spot, and brings the
 // adjacent pet along.
-// C ref: do.c:1376 save_currentstate() (INSURANCE), the parts that are game
-// state: savelev(WRITING) purges detached monsters and resets each engraving's
-// text pointer to its buffer start; savestateinlock() copies the top line into
-// the ^P ring.
-export async function save_currentstate() {
-    const ps = game.program_state;
-    if (!ps?.something_worth_saving || ps.in_self_recover || ps.in_checkpoint
-        || !(game.flags.ins_chkpt ?? game.flags.checkpoint ?? true)) return;
-    ps.in_checkpoint = 1;
-    try {
-        mark_level_saved();
-        if (!ps.in_idlecheckpoint && game.iflags?.purge_monsters)
-            await (await import('./mon.js')).dmonsfree();
-        await (await import('./engrave.js')).save_engravings(WRITING);
-        remember_topl();
-    } finally {
-        ps.in_checkpoint = 0;
-    }
-}
-
 export async function goto_level(newlevel, at_stairs, falling, portal) {
     const g = game;
     const u = g.u;
@@ -3305,6 +3285,25 @@ export async function currentlevel_rewrite() {
 
 // C ref: dungeon.c:1376 ledger_no(lev).  js/bones.js:69 has the faithful private
 // copy and js/dig.js:924 a reduced one; js/dungeon.js should own the export.
+
+// C ref: do.c:1376 save_currentstate() (INSURANCE), the parts that are game
+// state: savelev(WRITING) purges detached monsters and resets each engraving's
+// text pointer to its buffer start; savestateinlock() copies the top line into
+// the ^P ring.
+export async function save_currentstate() {
+    const ps = game.program_state;
+    if (!ps?.something_worth_saving || ps.in_self_recover || ps.in_checkpoint
+        || !mark_level_saved(true)) return;
+    ps.in_checkpoint = 1;
+    try {
+        if (!ps.in_idlecheckpoint && game.iflags?.purge_monsters)
+            await dmonsfree();
+        await (await import('./engrave.js')).save_engravings(WRITING);
+        remember_topl();
+    } finally {
+        ps.in_checkpoint = 0;
+    }
+}
 
 // ── badspot (C ref: do.c:1400) ──────────────────────────────────────────────
 // COMMENTED OUT in 3.7's do.c (it sits inside a /* */ block right above

@@ -2205,13 +2205,13 @@ function optfn_perminv_mode(o, negated, opts, op, result) {
         }
         if (i === PERMINV_MODES.length) {
             config_error_add(`Unknown ${o.name} parameter '${op}'`);
-            result.iflags.perminv_mode = InvOptNone;
+            result.iflags.perminv_mode = 0;
             result.iflags.perm_invent = false;
             return OPTN_SILENTERR;
         }
         keep(o, op, result);
     } else if (negated) {
-        result.iflags.perminv_mode = InvOptNone;
+        result.iflags.perminv_mode = 0;
         result.iflags.perm_invent = false;
         keep(o, false, result);
     }
@@ -5339,8 +5339,9 @@ export async function handler_disclose() {
     tmpwin = create_nhwindow(NHW_MENU);
     start_menu(tmpwin, MENU_BEHAVE_STANDARD);
     for (i = 0; i < NUM_DISCLOSURE_OPTIONS; i++) {
-        buf = `${disclosure_names[i]}${game.iflags?.menu_tab_sep ? '\t' /* b08c4f92b */
-            : ''.padEnd(12 - disclosure_names[i].length)}[${end_disclose[i]}${DISCLOSURE_OPTIONS[i]}]`;
+        buf = `${String(disclosure_names[i]).padEnd(12, ' ')}`
+              + `[${end_disclose[i]}${DISCLOSURE_OPTIONS[i]}]`;
+        if (game.iflags?.menu_tab_sep) buf = buf.replace(/ *\[/, '\t['); /* b08c4f92b */
         add_menu(tmpwin, null, { a_int: i + 1 }, DISCLOSURE_OPTIONS[i],
                  0, ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
         disc_cat[i] = 0;
@@ -7202,14 +7203,13 @@ function svb_bases_food() {
 // registered with fruitadd().  Returns the stored name so the caller can echo
 // C's "Fruit is now \"%s\"." when give_opt_msg is set.
 export function set_pl_fruit(op) {
-    op = mungspaces(String(op ?? ''));
+    let name = sanitize_name(nmcpy(mungspaces(String(op ?? '')), PL_FSIZ));
+    if (!name) name = 'slime mold';
     game.svp = game.svp || {};
     // C ref: options.c optfn_fruit(): a new name replaces the current fruit
     // rather than adding one while no fruit object has been made.
-    const forig = !fruit_from_name(op, false, null) && !game.flags?.made_fruit
-        ? fruit_from_name(game.svp.pl_fruit, false, null) : null;
-    let name = sanitize_name(nmcpy(op, PL_FSIZ));
-    if (!name) name = 'slime mold';
+    const forig = !fruit_from_name(mungspaces(String(op ?? '')), false, null)
+        && !game.flags?.made_fruit ? fruit_from_name(game.svp.pl_fruit, false, null) : null;
     game.svp.pl_fruit = name;
     fruitadd(name, forig);
     return name;

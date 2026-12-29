@@ -585,12 +585,11 @@ const OPT_VALUE = {
     pettype: () => ({ c: 'cat', d: 'dog', h: 'horse', n: 'none' })[game.preferred_pet] || 'random',
     fruit: () => fruitStr(),
     perminv_mode: () => {
-        const mode = game.iflags?.perminv_mode ?? 0;
-        let text = OPTS.PERMINV_MODE_DESCR[mode] || OPTS.PERMINV_MODE_DESCR[0];
-        if (mode && !game.iflags?.perm_invent)
-            text = mode === 8 ? text.replace(' currently', '') + ' (Off)'
-                              : text.replace(' inventory', ' invent') + " ('perm_invent' is Off)";
-        return text;
+        const mode = game.iflags?.perminv_mode | 0;
+        const text = OPTS.PERMINV_MODE_DESCR[mode] || OPTS.PERMINV_MODE_DESCR[0];
+        if (!mode || game.iflags.perm_invent) return text;
+        return mode === 8 ? text.replace(' currently', '') + ' (Off)'
+            : text.replace(' inventory', ' invent') + " ('perm_invent' is Off)";
     },
     versinfo: () => {
         const bits = game.flags?.versinfo ?? 1;
@@ -1393,7 +1392,8 @@ async function dosetSimpleLoop() {
         // other rows. Only a page change repaints them.
         let blankTop = false;
         for (;;) {
-            if (!blankTop) renderSimpleMenuPage(pages[page], page, npages);
+            if (!blankTop)
+                renderSimpleMenuPage(pages[page], page, npages);
             game._modal_screen = 'optmenu';
             let c = await nhgetch();
             delete game._modal_screen;
@@ -1527,12 +1527,8 @@ function toggleSimpleBool(name) {
         applyBooleanToggle(name, rawBoolValue(name) !== true);
         return;
     }
-    if (name === 'color') {
+    if (name === 'color' || name === 'hitpointbar' || name === 'showexp' || name === 'time') {
         applyBooleanToggle(name, !(rawBoolValue(name) ?? SIMPLE_BOOL_DEFAULT[name]));
-        return;
-    }
-    if (name === 'hitpointbar' || name === 'showexp' || name === 'time') {
-        applyBooleanToggle(name, !game.flags[name]);
         return;
     }
     const dflt = SIMPLE_BOOL_DEFAULT[name] ?? false;

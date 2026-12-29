@@ -76,9 +76,7 @@ export const TIN = 296;
 export const SLIME_MOLD = 285;
 export const KELP_FROND = 275;
 export const CANDY_BAR = 288;
-export const MEATBALL = 267;
-export const MEAT_STICK = 268;
-export const ENORMOUS_MEATBALL = 269;
+export const MEATBALL = 267, MEAT_STICK = 268, ENORMOUS_MEATBALL = 269;
 export const MEAT_RING = 270;
 export const GLOB_OF_GRAY_OOZE = 271;
 export const GLOB_OF_BROWN_PUDDING = 272;
@@ -1561,7 +1559,8 @@ export function requeue_global_timers() {
 
 function requeue_timers(timers) {
     timers.sort((a, b) => a.when - b.when || (b.seq ?? 0) - (a.seq ?? 0));
-    for (const t of timers) t.seq = next_timer_seq();
+    for (const t of timers)
+        t.seq = next_timer_seq();
 }
 
 // C ref: timeout.c run_timers() — expire object timers in timeout order,
@@ -1923,6 +1922,7 @@ function Is_container(otyp) {
 export function is_lockbox_otyp(otyp) {
     return otyp === LARGE_BOX || otyp === CHEST || !!objects[otyp]?.mod_box;
 }
+export function Is_box(obj) { return is_lockbox_otyp(obj?.otyp); }
 
 // Class-uniform base weights from objects.h (the class macros hard-code these
 // rather than carrying a per-item wt argument).

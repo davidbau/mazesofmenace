@@ -70,7 +70,8 @@ function minend3_level_init_solidfill(filling) {
         for (let y = 0; y <= ymm; y++) {
             if (!set_levltyp_lit(x, y, filling, lit ? 1 : 0)) continue;
             const loc = game.level.at(x, y);
-            clear_flags(loc); loc.horizontal = false; loc.roomno = 0; loc.edge = false;
+            clear_flags(loc);
+            loc.flags = 0; loc.horizontal = false; loc.roomno = 0; loc.edge = false;
         }
 }
 

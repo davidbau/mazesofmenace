@@ -18,15 +18,14 @@ export const extensionError = id => rule => { throw new TypeError(`Extension ${i
 const firstFalseStops = result => result === false;
 const firstTrueStops = result => result === true;
 const firstNonEmptyStringStops = result => typeof result === 'string' && !!result;
-// object_used: a loot or broken use never stops the dispatch.
-const objectUsedStops = (result, { how }) =>
-    !['loot', 'broken'].includes(how) && (firstTrueStops(result) || result === 'used_up');
 export const extensionEvents = {
     cmd_before: result => firstFalseStops(result) || result === 'handled',
     hero_step: firstFalseStops, hero_bump: null, hero_kick: firstFalseStops, hero_climb: firstFalseStops,
     door_message: firstNonEmptyStringStops,
     attack_monster: firstFalseStops, hero_attack_monster: firstFalseStops, pick_lock: firstFalseStops, pickup: null,
-    object_used: objectUsedStops,
+    // object_used: a loot or broken use never stops the dispatch.
+    object_used: (result, { how }) =>
+        !['loot', 'broken'].includes(how) && (firstTrueStops(result) || result === 'used_up'),
     monster_lifesave: firstTrueStops, monster_action: firstFalseStops, monster_attack_hero: firstFalseStops,
     monster_killed: null, chat: firstTrueStops, level_leave: null, level_travel: null, end_turn: null,
 };
@@ -60,15 +59,14 @@ export const boxPrototypes = ['large box', 'chest'];
 export function checkExtensionState(key, value) {
     if (typeof key !== 'string') throw new TypeError('Extension state key must be a string');
     if (key === '__host_enabled' && value !== true) throw new TypeError('Invalid extension enabled flag');
-    const tooLong = s => s.length > 1048576 && [...s].length > 1048576;
+    const tooLong = s => typeof s === 'string' && s.length > 1048576 && [...s].length > 1048576;
     function visit(k, v, depth) {
         if (k === '__proto__' || (k === 'constructor' && v && Object.hasOwn(v, 'prototype')))
             throw new TypeError('Unsafe extension state member');
-        if (depth > 256 || tooLong(k) || (typeof v === 'string' && tooLong(v)))
+        if (depth > 256 || tooLong(k) || tooLong(v))
             throw new TypeError('Extension state exceeds save limits');
-        if (v && typeof v === 'object') {
+        if (v && typeof v === 'object')
             for (const name of Object.keys(v)) visit(name, v[name], depth + 1);
-        }
     }
     visit(key, value, 5);
 }
@@ -80,7 +78,7 @@ export function checkExtensionState(key, value) {
 export function rewriteModuleImports(source, staticURL, dynamicName) {
     // A lone quote is still a token if the literal is unfinished. The
     // module loader reports syntax errors after rewriting its specifiers.
-    const token = /(\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)|(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2|(["'])|[$\w]+|./gsy;
+    const token = /(\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)|(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2|["']|[$\w]+|./gsy;
     const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
     const regexp = /\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
     let pos = 0, copied = 0, out = '', dynamic = false, variables = false;
@@ -92,7 +90,7 @@ export function rewriteModuleImports(source, staticURL, dynamicName) {
         let prev = '', before = '', prevPos = 0, depth = 0;
         while (pos < source.length) {
             const start = token.lastIndex = pos;
-            let [t, ignored, quote, loneQuote] = token.exec(source);
+            let [t, ignored] = token.exec(source);
             pos = token.lastIndex;
             if (ignored) continue;
             if (t === '`') {
@@ -109,7 +107,7 @@ export function rewriteModuleImports(source, staticURL, dynamicName) {
                 if (regexp.exec(source)) { pos = regexp.lastIndex; t = '/regexp/'; }
             } else if (t === '{') depth++;
             else if (t === '}' && --depth < 0 && substitution) return;
-            else if ((quote || loneQuote) && (prev === 'from' || prev === 'import')) {
+            else if (/^["']/.test(t) && (prev === 'from' || prev === 'import')) {
                 // Let the JS engine decode escapes in a quoted specifier. t
                 // is exactly one string token, never an arbitrary expression.
                 const spec = t.includes('\\') ? Function(`"use strict"; return ${t}`)() : t.slice(1, -1);
@@ -125,7 +123,7 @@ export function rewriteModuleImports(source, staticURL, dynamicName) {
     return { source: out + source.slice(copied), dynamic, variables };
 }
 
-const inRange = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
+export const inRange = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
 const integer = (low, high) => value => inRange(value, low, high);
 const boolean = value => typeof value === 'boolean';
 const name = value => plain(value, 1, 40) && !value.includes(':');
@@ -149,12 +147,6 @@ export function canonicalJSON(value) {
 
 // Content field tables also define the allowed keys. An empty rule
 // defers validation of a prototype, material or color to the registry.
-function typeFields(spec, rules, kind, fail) {
-    checkClosedRecord(spec, ['id', 'name', ...Object.keys(rules)], kind, fail);
-    for (const [key, [check, label = key]] of Object.entries(rules))
-        if (check && spec[key] !== undefined && !check(spec[key])) fail(`invalid ${label}`);
-}
-
 const contentRules = {
     object: {
         like: [],
@@ -199,7 +191,9 @@ export function validateContent({ id, content }) {
                 fail('invalid or duplicate type id');
             ids.add(spec.id);
             if (!name(typeName(spec))) fail('invalid type name');
-            typeFields(spec, rules, kind, fail);
+            checkClosedRecord(spec, ['id', 'name', ...Object.keys(rules)], kind, fail);
+            for (const [key, [check, label = key]] of Object.entries(rules))
+                if (check && spec[key] !== undefined && !check(spec[key])) fail(`invalid ${label}`);
             if (kind === 'artifact') {
                 if (spec.name === undefined) fail('invalid artifact name');
                 if (!content.objects.some(object => object.id === spec.object)) fail('artifact must use an owned object type');
@@ -255,9 +249,10 @@ export function validateDefinition({ id, definition: def, replaces }) {
             checkClosedRecord(water, ['name', 'area'], 'water name', fail);
             if (typeof water.name !== 'string' || !/^[a-z][a-z ]{0,29}$/.test(water.name)) fail('invalid water name');
             const area = water.area;
-            if (area !== undefined && (!Array.isArray(area) || area.length !== 4 || !Array.from(area).every(Number.isInteger)
-                || area[0] < 0 || area[1] < 0 || area[2] > 79 || area[3] > 20
-                || area[0] > area[2] || area[1] > area[3])) fail('invalid area');
+            // [lx, ly, hx, hy]: 0 <= lx <= hx <= 79 and 0 <= ly <= hy <= 20.
+            if (area !== undefined && (!Array.isArray(area) || area.length !== 4
+                || !inRange(area[0], 0, area[2]) || !inRange(area[2], 0, 79)
+                || !inRange(area[1], 0, area[3]) || !inRange(area[3], 0, 20))) fail('invalid area');
         }
     }
     if (def.conducts !== undefined) {

@@ -103,9 +103,7 @@ function decodeGameState({ root, nodes, extensionModules, moduleState }) {
         }
     }
 
-    const result = resolve(root);
-    if (extensionModules !== undefined) Object.assign(result, { extensionModules, moduleState });
-    return result;
+    return Object.assign(resolve(root), extensionModules && { extensionModules, moduleState });
 }
 
 const TYPED_ARRAY_CTORS = {

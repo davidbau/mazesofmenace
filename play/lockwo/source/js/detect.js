@@ -9,7 +9,7 @@ import { makeplural } from './plural.js';
 import { game } from './gstate.js';
 import { pline, newsym, terrain_background_glyph, show_glyph_cell,
          disp_cell_color, cmap_to_glyph, trap_to_glyph, engraving_to_glyph, seen_obj_to_glyph, is_litcorr_cell,
-         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_remembered_cell,
+         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_remembered_cell, remember_glyph,
          object_glyph, corr_glyph_cell, vobj_at, trap_glyph, engraving_glyph, bg_attr, obj_is_piletop, obj_is_generic, Deaf_hero, map_object as display_map_object, You_see, You_feel } from './display.js';
 import { engr_at } from './engrave.js';
 import { visible_region_at } from './region.js';
@@ -490,7 +490,7 @@ export function premap_detect() {
             if (loc.typ === SDOOR)
                 loc.wall_info = 0; /* C ref: detect.c:2146 (see rm.h for explanation) */
             const bg = terrain_background_glyph(loc, x, y);
-            loc.glyph = terrain_glyph_num(x, y);
+            loc.glyph = bg.glyph;
             loc.remembered_glyph = { ch: bg.ch, color: bg.color, decgfx: bg.dec, wall: !!bg.wall, bars: !!bg.bars };
             const obj = vobj_at(x, y);
             /* C: map_object(obj, 1) -- a hallucinating hero memorises a random
@@ -788,17 +788,14 @@ function magic_map_background(x, y, show) {
     // show_map_spot()'s tail when the trap still exists and is seen, or when it
     // was the glyph DISPLAYED before mapping (oldglyph); a trap that was deleted
     // meanwhile (arrow trap used up) and sat under a sensed monster is forgotten.
-    const old = game.level.flags.hero_memory && glyph_parts(loc.glyph);
-    const remember = old && (glyph_is_unexplored(old) || glyph_is_cmap(old));
-    if (remember || show) {
-        const cell = remembered_cell(glyph, x, y);
-        if (remember) {
-            loc.glyph = glyph;
-            loc.remembered_glyph = cell;
+    if (game.level?.flags?.hero_memory) {
+        const old = glyph_parts(loc.glyph);
+        if (glyph_is_unexplored(old) || glyph_is_cmap(old)) {
+            remember_glyph(loc, remembered_cell(glyph, x, y), glyph);
             loc.mapped_trap_ttyp = 0;
         }
-        if (show) draw_remembered_cell(x, y, cell);
     }
+    if (show) draw_remembered_cell(x, y, remembered_cell(glyph, x, y));
     update_lastseentyp(x, y); /* display.c:257 */
 }
 

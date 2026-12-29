@@ -41,6 +41,8 @@ import { msound_of, MS_LEADER, MS_NEMESIS, mflags2_of, is_undead_flag,
 import { can_carry, DEADMONSTER } from './mon.js';
 import { is_armed } from './monattk_data.js';
 import { delete_contents } from './shk.js';
+import { fobj, obj_attach_mid } from './mkobj.js';
+import { rest_engravings_fixup, reset_oattached_mids } from './restore.js';
 
 // ── small accessors that mirror the C globals/macros bones.c relies on ──
 
@@ -243,12 +245,16 @@ export async function getbones() {
 
         // C ref: bones.c:760 — wizard "Unlink bones?" gate.  'n' (default) keeps
         // the file; 'y' deletes it.  Either way the bones stay loaded.
-        if (!is_wizard() || await y_n('Unlink bones?') !== 'n') {
-            if (storage.removeItem) {
-                storage.removeItem(key);
-                if (game.historyRequest !== undefined) (game.unlinkedBones ??= []).push([key, blob]);
-            } else if (is_wizard()) storage.setItem(key, '');
+        if (is_wizard()) {
+            if ((await y_n('Unlink bones?')) !== 'n') {
+                if (storage.removeItem) storage.removeItem(key);
+                else storage.setItem(key, '');
+            }
+        } else if (storage.removeItem) {
+            storage.removeItem(key);
         }
+        // undo puts a removed bones file back
+        if (game.historyRequest !== undefined && storage.getItem(key) === null) (game.unlinkedBones ??= []).push([key, blob]);
 
         // Commit the graft LAST (after both prompts) so the display kept showing
         // the departing level throughout — C's getlev swaps levl[][] here but the
@@ -315,7 +321,7 @@ export async function getbones() {
         // Medusa..Castle maze level without a downstair one.
         await bones_ghostly_fixup();
         // restore.c:1301-1304: reset_oattached_mids(ghostly), clear_id_mapping()
-        (await import('./restore.js')).reset_oattached_mids(true);
+        reset_oattached_mids(true);
         game.id_map = null;
 
         // C ref: bones.c getbones(): a bones monster whose species is extinct or
@@ -419,8 +425,8 @@ export function bones_key(uz) {
 // restobjchn()/restmon()'s `if (ghostly)` re-identification.  Returns the graft
 // bundle { level, stairs } without installing it (the caller defers that).
 async function bones_getlev(blob) {
-    const { deserializeGameState, rest_engravings_fixup } = await import('./restore.js');
-    const { next_ident, fobj } = await import('./mkobj.js');
+    const { deserializeGameState } = await import('./restore.js');
+    const { next_ident } = await import('./mkobj.js');
     const { rest_track } = await import('./track.js');
     const bundle = deserializeGameState(blob);
     const level = bundle.level || bundle;
@@ -524,7 +530,6 @@ async function bones_getlev(blob) {
         const deps = {
             O: { objects, FOOD_CLASS },
             obj_extract_self, dealloc_obj, free_oname, free_omonst, set_corpsenm,
-            delete_contents,
             exist_artifact, artifact_exists, cant_revive, is_quest_artifact, ONAME_BONES,
             /* bones.c sanitize_name(ONAME(otmp)): in place */
             sanitize_name: (o) => setONAME(o, sanitize_name(ONAME(o))),
@@ -578,18 +583,13 @@ export function can_make_bones() {
     if (ext?.objects.length || ext?.monsters.length) {
         const objectTypes = new Set(ext.objects.map(type => type.otyp));
         const species = new Set(ext.monsters.map(type => type.pmidx));
-        const customMonster = m => m && (species.has(m.mnum) || species.has(m.data?.pmidx)
-            || species.has(m.cham) || customItems(m.minvent));
+        // set_mon_data() keeps mnum equal to data's index, and every list is an array
+        const customItems = items => items?.some(customItem);
+        const customMonster = m => m && (species.has(m.mnum) || species.has(m.cham) || customItems(m.minvent));
         const customItem = o => o && (objectTypes.has(o.otyp) || species.has(o.corpsenm)
             || customMonster(o.oextra?.omonst) || customItems(o.cobj));
-        function customItems(items) {
-            if (Array.isArray(items)) return items.some(customItem);
-            for (let o = items; o; o = o.nobj) if (customItem(o)) return true;
-            return false;
-        }
-        if (customItems(game.invent ?? game.gi?.invent ?? game.u?.invent) || customItems(game.level?.objects)
-            || customItems(game.level?.buriedobjlist) || game.level?.monsters?.some(m =>
-                !DEADMONSTER(m) && customMonster(m))) return false;
+        if (customItems(game.invent) || customItems(game.level.objects) || customItems(game.level.buriedobjlist)
+            || game.level.monsters.some(m => !DEADMONSTER(m) && customMonster(m))) return false;
     }
     const uz = game.u?.uz;
 
@@ -911,7 +911,7 @@ export async function savebones(how = 0, corpse = null) {
                 mongets(mtmp, MUMMY_WRAPPING);
             (await import('./worn.js')).m_dowear(mtmp, true);
         } else if (corpse) {
-            (await import('./mkobj.js')).obj_attach_mid(corpse, mtmp.m_id);
+            obj_attach_mid(corpse, mtmp.m_id);
         }
         } /* !LEAVESTATUE */
         if (mtmp) {
@@ -954,7 +954,6 @@ export async function savebones(how = 0, corpse = null) {
             O,
             obj_extract_self: inv.obj_extract_self,
             dealloc_obj: mk.dealloc_obj,
-            delete_contents,
             free_oname: (await import('./do_name.js')).free_oname,
             free_omonst: mk.free_omonst,
             set_corpsenm: mk.set_corpsenm,
@@ -1157,7 +1156,7 @@ export async function resetobjs(ochain, restore, deps = {}) {
         if (otmp.in_use) {
             /* a bag of holding that was blowing up when the hero died
                takes what it still holds with it */
-            if (otmp.cobj?.length) deps.delete_contents?.(otmp);
+            delete_contents(otmp);
             deps.obj_extract_self?.(otmp);
             deps.dealloc_obj?.(otmp);
             continue;

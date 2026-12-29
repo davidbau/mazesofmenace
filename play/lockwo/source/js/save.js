@@ -21,7 +21,7 @@ import { game } from './gstate.js';
 import { GameMap } from './game.js';
 import { monster_by_pmidx } from './makemon.js';
 import { forget_temple_entry } from './priest.js';
-import { DEADMONSTER } from './mon.js';
+import { DEADMONSTER, dmonsfree } from './mon.js';
 import { restore_level_chains } from './mkroom.js';
 import { NO_COLOR } from './terminal.js';
 import { y_n, pline, docrt, getmsghistory } from './display.js';
@@ -738,7 +738,7 @@ export function savemonchn(mtmp_list, mode) {
             recs.push(savemon(mtmp));
             if (hasInvent) {
                 const sub = saveobjchn(mtmp, 'minvent', mode);
-                recs.push({ minvent: sub });
+                if (sub) recs.push({ minvent: sub });
             }
         }
         if (release_data(mode)) {
@@ -948,7 +948,7 @@ export async function savelev_core(lev, mode) {
            count, which the next dmonsfree() then reports as a
            count mismatch */
         if (game.iflags?.purge_monsters)
-            await (await import('./mon.js')).dmonsfree();
+            await dmonsfree();
         /* clear objs_deleted list too */
         if (game.objs_deleted?.length)
             (await import('./mkobj.js')).dobjsfree(); /* really free deleted objects */

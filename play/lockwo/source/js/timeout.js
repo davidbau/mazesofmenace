@@ -587,17 +587,14 @@ const TIMED_PROPS = [
       set: (u, v) => { u.uprops.Stun = v; u.Stunned = v > 0; },
       expire: expire_stun },
     { name: 'CONFUSION',
-      propertyName: 'Confusion',
       get: (u) => u.uprops?.Confusion || 0,
       set: (u, v) => { u.uprops.Confusion = v; u.uconf = v > 0; },
       expire: expire_confusion },
     { name: 'BLINDED',
-      propertyName: 'Blinded',
       get: (u) => u.blinded || 0,
       set: (u, v) => { u.blinded = v; },
       expire: expire_blinded },
     { name: 'DEAF',
-      propertyName: 'Deaf',
       get: (u) => u.uprops?.HDeaf || 0,
       set: (u, v) => { u.uprops.HDeaf = v; },
       // C timeout.c:757-760: `set_itimeout(&HDeaf, 1L); make_deaf(0L, TRUE);
@@ -617,7 +614,6 @@ const TIMED_PROPS = [
     timed_uprop('STONED', 'Stoned', expire_stoned),
     timed_uprop('STRANGLED', 'Strangled', expire_strangled),
     { name: 'VOMITING',
-      propertyName: 'Vomiting',
       get: (u) => u.uprops?.Vomiting || 0,
       set: (u, v) => { u.uprops.Vomiting = v; },
       expire: async () => (await import('./potion.js')).make_vomiting(0, true) },
@@ -630,12 +626,10 @@ const TIMED_PROPS = [
       expire: expire_hallucination },
     timed_uprop('HALLUC_RES', 'HHalluc_resistance'),
     { name: 'FUMBLING',
-      propertyName: 'Fumbling',
       get: (u) => (u.HFumbling | 0) & TIMEOUT,
       set: (u, v) => { u.HFumbling = ((u.HFumbling | 0) & ~TIMEOUT) | (v & TIMEOUT); },
       expire: expire_fumbling },
     { name: 'WOUNDED_LEGS',
-      propertyName: 'Wounded_legs',
       get: (u) => u.HWounded_legs || 0,
       set: (u, v) => { u.HWounded_legs = v; },
       expire: async () => { await heal_legs(0); await stop_occupation(); } },
@@ -650,7 +644,6 @@ const TIMED_PROPS = [
     timed_uprop('CLAIRVOYANT', 'HClairvoyant'),
     timed_uprop('INFRAVISION', 'HInfravision'),
     { name: 'DETECT_MONSTERS',
-      propertyName: 'Detect_monsters',
       get: (u) => (u.uprops?.HDetect_monsters | 0) & TIMEOUT,
       set: (u, v) => {
           const flags = (u.uprops?.HDetect_monsters | 0) & ~TIMEOUT;
@@ -673,7 +666,6 @@ const TIMED_PROPS = [
     timed_uprop('TELEPORT', 'HTeleportation'),
     timed_uprop('TELEPORT_CONTROL', 'HTeleport_control'),
     { name: 'LEVITATION',
-      propertyName: 'Levitation',
       get: (u) => (u.uprops?.Levitation | 0) & TIMEOUT,
       set: (u, v) => {
           const flags = (u.uprops?.Levitation | 0) & ~TIMEOUT;
@@ -688,7 +680,6 @@ const TIMED_PROPS = [
           await float_down(C.I_SPECIAL | TIMEOUT, 0);
       } },
     { name: 'FLYING',
-      propertyName: 'Flying',
       get: (u) => (u.uprops?.Flying | 0) & TIMEOUT,
       set: (u, v) => {
           const flags = (u.uprops?.Flying | 0) & ~TIMEOUT;
@@ -741,6 +732,9 @@ const TIMED_PROPS = [
     timed_uprop('FIXED_ABIL', 'HFixed_abil'),
     timed_uprop('LIFESAVED', 'HLifesaved'),
 ];
+// livesnap.js reads each entry's youprop.h name.  An entry that does not give
+// one is named like its prop.h name (CONFUSION is Confusion).
+for (const prop of TIMED_PROPS) prop.propertyName ??= prop.name[0] + prop.name.slice(1).toLowerCase();
 
 
 

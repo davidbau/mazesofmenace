@@ -2019,15 +2019,35 @@ const ZT_MAGIC_MISSILE = 0;
 const ZT_COLD = 2, ZT_SLEEP = 3, ZT_DEATH = 4, ZT_LIGHTNING = 5,
       ZT_POISON_GAS = 6, ZT_ACID = 7;
 // The rays' names in the attack hooks' "magic:<ray>" kinds, by damage type.
-const RAY_KIND = ['magic-missile', 'fire', 'cold', 'sleep', 'death', 'lightning', 'poison-gas', 'acid'];
+const RAY_MAGIC_ATTACK_KINDS = [
+    'magic:magic-missile', 'magic:fire', 'magic:cold', 'magic:sleep',
+    'magic:death', 'magic:lightning', 'magic:poison-gas', 'magic:acid',
+];
 // The "magic:<name>" kind of each effect bhitm() gives a monster, by the name
 // of the wand, spell or potion.
-const BHITM_KIND = {
-    ...Object.fromEntries('striking polymorph cancellation teleportation locking probing opening healing light sleep'.split(' ').map(k => [k, k])),
-    'force bolt': 'striking', 'slow monster': 'slow', 'speed monster': 'speed',
-    'undead turning': 'turn-undead', 'turn undead': 'turn-undead', 'teleport away': 'teleportation',
-    'make invisible': 'invisibility', 'wizard lock': 'locking', knock: 'opening', 'extra healing': 'healing',
-    'stone to flesh': 'stone-to-flesh', 'drain life': 'drain-life',
+const BHITM_MAGIC_ATTACK_KINDS = {
+    striking: 'magic:striking',
+    'force bolt': 'magic:striking',
+    'slow monster': 'magic:slow',
+    'speed monster': 'magic:speed',
+    'undead turning': 'magic:turn-undead',
+    'turn undead': 'magic:turn-undead',
+    polymorph: 'magic:polymorph',
+    cancellation: 'magic:cancellation',
+    teleportation: 'magic:teleportation',
+    'teleport away': 'magic:teleportation',
+    'make invisible': 'magic:invisibility',
+    locking: 'magic:locking',
+    'wizard lock': 'magic:locking',
+    probing: 'magic:probing',
+    opening: 'magic:opening',
+    knock: 'magic:opening',
+    healing: 'magic:healing',
+    'extra healing': 'magic:healing',
+    light: 'magic:light',
+    sleep: 'magic:sleep',
+    'stone to flesh': 'magic:stone-to-flesh',
+    'drain life': 'magic:drain-life',
 };
 // door_message: what a ray that breaks a door does to it.
 const DOOR_ZAPPED = { [ZT_FIRE]: 'burned', [ZT_COLD]: 'shattered', [ZT_DEATH]: 'disintegrated', [ZT_LIGHTNING]: 'splintered' };
@@ -2483,7 +2503,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
      * loop (and after the fireball explode() below, which itself repoints
      * g.bhitpos while walking the blast). */
     const save_bhitpos = { ...(g.gb?.bhitpos ?? g.bhitpos ?? { x: 0, y: 0 }) };
-    const rayKind = `magic:${RAY_KIND[damgtype]}`;
+    const rayKind = RAY_MAGIC_ATTACK_KINDS[damgtype];
 
     tmp_at(DISP_BEAM, zapdir_to_glyph(dx, dy, hdmgtype));
     while (range-- > 0) {
@@ -5608,8 +5628,8 @@ function _bhitm_disguised_box_or_door(mtmp) {
 }
 async function _bhitm_wand(mtmp, obj) {
     const otyp = obj ? (obj.otyp | 0) : 0;
-    const kind = BHITM_KIND[OC_NAME[otyp]];
-    if (kind && await ext.attack_refused(mtmp, `magic:${kind}`)) return 0; /* zap.c:160 */
+    const magicKind = BHITM_MAGIC_ATTACK_KINDS[OC_NAME[otyp]];
+    if (magicKind && await ext.attack_refused(mtmp, magicKind)) return 0; /* zap.c:160 */
     const bhitpos = game.bhitpos || { x: 0, y: 0 };
     game.notonhead = (game.gn ||= {}).notonhead = mtmp.mx !== bhitpos.x || mtmp.my !== bhitpos.y;
     if (otyp === WAN_STRIKING || otyp === SPE_FORCE_BOLT) {

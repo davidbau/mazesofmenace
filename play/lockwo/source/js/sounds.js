@@ -130,7 +130,7 @@ export async function dosounds() {
                 for (let vx = sroom.lx; vx <= sroom.hx && !gold_in_vault; vx++)
                     for (let vy = sroom.ly; vy <= sroom.hy; vy++)
                         if (gold_at(vx, vy)) { gold_in_vault = true; break; }
-                if (vault_occupied(g.u.urooms) !== (game.level.rooms.indexOf(sroom) + ROOMOFFSET)) {
+                if (vault_occupied() !== (game.level.rooms.indexOf(sroom) + ROOMOFFSET)) {
                     await You_hear(gold_in_vault
                                    ? (!hallu ? 'someone counting gold coins.'
                                              : 'the quarterback calling the play.')

@@ -4,7 +4,7 @@ import { game } from './gstate.js';
 import * as C from './const.js';
 import { show_glyph_cell, draw_remembered_cell, glyph_to_cmap, flush_screen,
     remembered_cell, symOverrideChar, nh_delay_output, docrt, display_nhwindow_message } from './display.js';
-import { checkClosedRecord } from './extension-validate.js';
+import { checkClosedRecord, inRange } from './extension-validate.js';
 import { S_stone, S_room, S_darkroom, S_corr, S_litcorr } from './symbols.js';
 import { vision_recalc, vision_reset } from './vision.js';
 import { translate_melt_ice_timers } from './timeout.js';
@@ -44,7 +44,7 @@ function planSlides(rectangles, order) {
     if (!Array.isArray(rectangles) || !rectangles.length || !Array.isArray(order)
         || order.length !== rectangles.length || new Set(order).size !== order.length)
         invalid('Invalid rectangle permutation');
-    for (const n of order) if (!Number.isInteger(n) || n < 1 || n > order.length)
+    for (const n of order) if (!inRange(n, 1, order.length))
         invalid('Invalid permutation destination');
     const { width, height } = rectangles[0] || {};
     for (const r of rectangles) {
@@ -66,9 +66,10 @@ function planSlides(rectangles, order) {
             const loc = game.level.at(x, y), hero = C.u_at(x, y);
             slide.moving ||= loc.typ !== C.STONE;
             slide.hero ||= hero;
-            slide.cells.push({ x, y, loc, open: !hero && displaysOpenGround(loc),
-                ch: loc.disp_ch ?? ' ', color: loc.disp_color, dec: loc.disp_decgfx,
-                attr: loc.disp_attr, dark: loc.disp_dark, pile: loc.disp_pile });
+            // shown: the show_glyph_cell() arguments after x, y that draw this
+            // square's current image anywhere, keeping its color.
+            slide.cells.push({ x, y, loc, open: !hero && displaysOpenGround(loc), shown: [loc.disp_ch ?? ' ',
+                loc.disp_color, loc.disp_decgfx, loc.disp_attr, true, loc.disp_dark, loc.disp_pile] });
         }
         if (slide !== zero) slides.push(slide);
     }
@@ -78,7 +79,7 @@ function planSlides(rectangles, order) {
 
 function animationTiming(options) {
     function checkedWeight(n) {
-        if (!Number.isInteger(n) || n < 1 || n > 79) invalid('Invalid animation timing');
+        if (!inRange(n, 1, 79)) invalid('Invalid animation timing');
         return n;
     }
     checkClosedRecord(options, ['animationWeights', 'animationStep'], 'animation', invalid);
@@ -91,8 +92,7 @@ function animationTiming(options) {
         for (const weight of weights) total += checkedWeight(weight);
         return { weights, total };
     }
-    const step = Object.hasOwn(options, 'animationStep') ? options.animationStep : 1;
-    return { step: checkedWeight(step) };
+    return { step: checkedWeight(Object.hasOwn(options, 'animationStep') ? options.animationStep : 1) };
 }
 
 function* roomsIn(list, count = list?.length) {
@@ -121,7 +121,7 @@ function splitReason(delta, rooms, arrivals) {
         if (!whole(r.lx, r.ly, r.hx, r.hy) || !whole(r.nlx, r.nly, r.nhx, r.nhy)) return 'split_arrival';
     for (const { x, y, worm } of map.wormsegs || [])
         if (!same(delta(x, y), delta(worm.mx, worm.my))) return 'split_worm';
-    for (const trap of map.traps || []) {
+    for (const trap of map.traps) {
         const { tx, ty, conjoined } = trap, d = delta(tx, ty);
         for (const p of launchPoints(trap))
             if (p && C.isok(p.x, p.y) && !same(d, delta(p.x, p.y))) return 'split_trap';
@@ -145,16 +145,12 @@ function displaysOpenGround(loc) {
         && openGround.has(glyph_to_cmap(loc.glyph));
 }
 
-function paintCell(x, y, c) {
-    show_glyph_cell(x, y, c.ch, c.color, c.dec, c.attr, true, c.dark, c.pile);
-}
-
 function clearFrame(previous, delta, landing) {
     const map = game.level;
     for (const k of previous) {
         const x = k % C.COLNO, y = Math.floor(k / C.COLNO);
         if (delta(x, y).moving) {
-            if (landing[k]) paintCell(x, y, landing[k]);
+            if (landing[k]) show_glyph_cell(x, y, ...landing[k].shown);
             else show_glyph_cell(x, y, ' ');
         } else {
             // A slide never queries live objects when restoring the backdrop.
@@ -186,7 +182,7 @@ async function animateSlides(slides, delta, { weights, total, step }) {
     function paint(image, dx, dy, pass) {
         for (const c of image.cells) if (pass === undefined || c.open === pass) {
             const x = c.x + dx, y = c.y + dy;
-            paintCell(x, y, c);
+            show_glyph_cell(x, y, ...c.shown);
             previous.add(index(x, y));
         }
     }
@@ -230,14 +226,14 @@ function moveContents(delta, rooms, arrivals) {
     }
     points(map.objects, 'ox', 'oy');
     points(map.buriedobjlist, 'ox', 'oy');
-    for (const mon of map.monsters || []) {
+    for (const mon of map.monsters) {
         point(mon, 'mx', 'my');
         for (const p of [mon.mgoal, mon.epri?.shrpos, mon.eshk?.shk, mon.eshk?.shd]) point(p);
     }
     points(map.wormsegs);
     for (const tail of map.wtails || [])
         for (let s = tail; s; s = s.nseg) point(s, 'wx', 'wy');
-    for (const trap of map.traps || []) {
+    for (const trap of map.traps) {
         point(trap, 'tx', 'ty');
         for (const p of launchPoints(trap)) point(p);
     }

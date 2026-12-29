@@ -2016,10 +2016,12 @@ export function ledger_no(lev) {
     return (lev.dlevel | 0) + (game.dungeons?.[lev.dnum]?.ledger_start | 0);
 }
 // save.c:541: writing a level, unlike merely freeing it, sets VISITED.
+// A checkpoint writes it only when checkpointing is on; returns whether it did.
 export function mark_level_saved(checkpoint = false) {
-    if (checkpoint && !(game.flags.ins_chkpt ?? game.flags.checkpoint ?? true)) return;
+    if (checkpoint && !(game.flags.ins_chkpt ?? game.flags.checkpoint ?? true)) return false;
     const info = (game.level_info ??= []);
     (info[ledger_no(game.u.uz)] ??= { flags: 0 }).flags |= VISITED;
+    return true;
 }
 function maxledgerno() {
     const d = game.dungeons?.[(game.n_dgns | 0) - 1];
@@ -2977,15 +2979,17 @@ export function count_feat_lastseentyp(mptr, x, y) {
          *  once their structure's main entrance has been seen. */
     case DOOR:
         if (Is_knox_level(game.u?.uz)) {
+            let ty;
+
             /* Throne is four columns away (knox.lua can be flipped), either
              * directly in line or one row higher or lower, and doesn't have
              * to have been seen yet. */
-            const throne = (tx, ty) => isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ);
-            for (let ty = y - 1; ty <= y + 1; ++ty)
-                if (throne(x - 4, ty) || throne(x + 4, ty)) {
-                    mptr.flags.ludios = 1;
-                    break;
-                }
+            for (const tx of [x - 4, x + 4])
+                for (ty = y - 1; ty <= y + 1; ++ty)
+                    if (isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ)) {
+                        mptr.flags.ludios = 1;
+                        break;
+                    }
             break;
         }
         if (is_drawbridge_wall(x, y) < 0)

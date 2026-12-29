@@ -11,7 +11,7 @@ import { ONAME, has_oname, setONAME } from './const.js';
 
 import { s_suffix, plur, letter } from './hacklib.js';
 import { find_mac as worn_find_mac, clear_bypasses, bypass_obj } from './worn.js';
-import { is_embedded_skin, worn_table, armcat_to_wornmask, armor_delay, bimanual_otyp } from './worn.js';
+import { is_embedded_skin, worn_table, armcat_to_wornmask, armor_delay, bimanual } from './worn.js';
 import { rn1, rn2, rnd, rnl, d } from './rng.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { docrt, flush_screen, newsym, see_monsters, set_mimic_blocking, map_object, pline, putStatusRow, StatusRows, status_sweep, status_cuts_snapshot, status_sweep_reached, status_cuts_restore, status_sweep_botlx, apply_status_cuts, blank_status_rows, render_map_to_grid, commit_stale_glyph_buffer, y_n, topl_more, topl_more_ext, update_topl, bot, bot_snapshot, status_hold, m_at, display_nhwindow_message, obj_to_glyph, youmonst_menu_glyph, object_glyph, flash_obj_glyph, menu_glyph_sym, remember_topl, yn_prompt_history, key2txt, note_topl, putmsghistory, wrap_topl, show_glyph_cell, tmp_at_flash, map_invisible, verbalize, pline_vision_flush, queue_impossible, flush_impossibles } from './display.js';
@@ -134,6 +134,7 @@ import { moveloop_turn, moveloop_input_redraw, youHaveFast, youHaveVeryFast } fr
 import { acurr_eff, acurr_str_encoded, exercise, set_moreluck } from './attrib.js';
 import { onbill, shk_scan, add_to_billobjs, shopper_financial_report, money_cnt_invent, hidden_gold,
          costly_spot, addtobill, stolen_value, unpaid_cost, doinvbill, oid_price_adjustment,
+         remote_burglary,
          check_unpaid, picked_container } from './shk.js';
 import { shop_keeper, in_rooms as in_rooms_shk } from './shkroom.js';
 import { is_drawbridge_wall } from './dbridge.js';
@@ -948,13 +949,6 @@ function same_price(obj1, obj2) {
 function fmon_list() { return game.level?.monsters || game.fmon || []; }
 function nmon_after(m) { const l = fmon_list(); const i = l.indexOf(m); return i >= 0 && i + 1 < l.length ? l[i + 1] : null; }
 function obj_to_any(obj) { return obj; }
-function clear_tin(obj) {
-    const tin = game.context?.tin;
-    if (tin?.tin === obj) {
-        tin.tin = null;
-        tin.o_id = 0;
-    }
-}
 export function obfree(obj, merge) {
     removeObjectFromAllInventories(obj);
     if (obj.otyp === LEASH && obj.leashmon) {
@@ -1585,9 +1579,8 @@ function cmdq_add_int(which, n) { _cmdq(which).push({ typ: CMDQ_INT, intval: n }
 // `arg` marks an answer to a prompt, which C never records as a command
 // (its command entries are CMDQ_EXTCMD); a bare command key is exported as one.
 export function cmdq_add_key(which, k, arg = false) {
-    const e = { typ: CMDQ_KEY, key: typeof k === 'number' ? k : String(k).charCodeAt(0) };
-    if (arg) e.arg = true;
-    _cmdq(which).push(e);
+    _cmdq(which).push({ typ: CMDQ_KEY, key: typeof k === 'number' ? k : String(k).charCodeAt(0) });
+    if (arg) _cmdq(which).at(-1).arg = true;
 }
 function silly_thing_to() { return 'That is a silly thing to do.'; }
 /* worn.c bypass_objlist(): setting the bits raises svc.context.bypasses so the
@@ -1907,8 +1900,8 @@ function inventoryRows(lets = null, ofilter = null, wantReply = false) {
     const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
         | (flags().sortpack !== false ? SORTLOOT_PACK : 0);
     // C sorts the whole pack before filtering displayed inventory letters.
-    const pack = inventoryArray(), menuName = check_for_puzzling_nonmerge(pack);
-    const inv = sortloot(pack, sortflags).map((entry) => entry.obj)
+    const menuName = check_for_puzzling_nonmerge(inventoryArray());
+    const inv = sortloot(inventoryArray(), sortflags).map((entry) => entry.obj)
         .filter((obj) => obj && (!lets || String(lets).includes(obj.invlet))
             && (!ofilter || ofilter(obj)));
     if (!inv.length) return [];
@@ -2235,7 +2228,7 @@ export function renderMenuLines(flat, cursor = [36, 8], maxcolPad = 2) {
 // getline.c's morc: the key that dismissed the last page.
 export async function tty_text_window(lines, maxcol = null) {
     const display = game.nhDisplay;
-    if (!display?.clearScreen) return 0;
+    if (!display?.clearScreen) return;
     // C ref: wintty.c:1921-1922 pages a recalled top line before its history window.
     await page_topline_before_window();
     const cols = display.cols ?? 80;
@@ -2357,10 +2350,8 @@ export function menu_screen_restore(snap, entries, first = 0) {
         const row = snap[y];
         if (y < limit && entries?.[first + y]?.item?._changed)
             Object.assign(row[col], display.grid[y][col]);
-        for (let x = 0; x < row.length; x++) {
-            const { ch, color, attr } = row[x];
-            display.setCell(x, y, ch, color, attr);
-        }
+        for (let x = 0; x < row.length; x++)
+            display.setCell(x, y, row[x].ch, row[x].color, row[x].attr);
     }
 }
 
@@ -3179,20 +3170,15 @@ export function sortloot_cmp(sli1, sli2) {
     return sli1.indx - sli2.indx;
 }
 
-// invent.c:635 sorts via hacklib.c:62's index array. glibc msort_with_tmp
-// visits the left half, the right half, then merges. The comparison order
+// invent.c:635 sorts via hacklib.c:62's index array with libc qsort(), which
+// glibc implements as msort_with_tmp: it visits the left half, the right
+// half, then merges. The comparison order
 // matters: loot_classify observes each object on its first comparison,
 // appending its appearance to the discoveries list.
-function sortloot_entries(arr) {
-    const tmp = arr.length > 2 ? new Array(arr.length >> 1) : null;
+export function c_qsort(arr, cmp) {
+    const tmp = new Array(arr.length >> 1);
     const sort = (lo, hi) => {
         if (hi - lo < 2) return;
-        if (hi - lo === 2) {
-            if (sortloot_cmp(arr[lo], arr[lo + 1]) > 0) {
-                const t = arr[lo]; arr[lo] = arr[lo + 1]; arr[lo + 1] = t;
-            }
-            return;
-        }
         const mid = lo + ((hi - lo) >> 1);
         sort(lo, mid);
         sort(mid, hi);
@@ -3200,7 +3186,7 @@ function sortloot_entries(arr) {
         for (let i = 0; i < n; i++) tmp[i] = arr[lo + i];
         let left = 0, right = mid, dst = lo;
         while (left < n && right < hi)
-            arr[dst++] = sortloot_cmp(tmp[left], arr[right]) <= 0 ? tmp[left++] : arr[right++];
+            arr[dst++] = cmp(tmp[left], arr[right]) <= 0 ? tmp[left++] : arr[right++];
         while (left < n) arr[dst++] = tmp[left++];
     };
     sort(0, arr.length);
@@ -3220,7 +3206,7 @@ export function sortloot(olist, mode = 0, by_nexthere = false, filterfunc = null
     }
     if (mode && arr.length > 1) {
         game.sortlootmode = mode;
-        sortloot_entries(arr);
+        c_qsort(arr, sortloot_cmp);
         game.sortlootmode = 0;
         for (const item of arr) item.str = null;
     }
@@ -3795,6 +3781,13 @@ export function freeinv_core(obj) {
     clear_tin(obj);
     return invoke_off;
 }
+function clear_tin(obj) {
+    /* C ref: invent.c freeinv_core(): `if (obj == svc.context.tin.tin)` clear */
+    if (game.context?.tin?.tin === obj) {
+        game.context.tin.tin = null;
+        game.context.tin.o_id = 0;
+    }
+}
 
 // C ref: invent.c freeinv(obj):1402 -> mkobj.c extract_nobj():2595 — unlink
 // from the hero's inventory AND set obj->where = OBJ_FREE.  The where write
@@ -4274,12 +4267,59 @@ export async function getobj(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
 // hands/self ('-'), a typed count (get_count, which keeps reading keys), the
 // '?'/'*' menus, the gold and throw restrictions, and the stack split.
 async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
+    let forceprompt = (ctrlflags & GETOBJ_PROMPT) !== 0;
     const allowcnt = (ctrlflags & GETOBJ_ALLOWCNT) !== 0;
-    let qbufPlain, qbuf, buf, lets, altlets, allownone, firstCanned;
-    let oneloop = false, ilet = '';
+    let bufHands = '';
+    let allownone = false;
+    const altlets = [];
+    let inaccess = 0;
+    let qbufPlain, qbuf, buf, lets, firstCanned;
+    // C ref: invent.c getobj(): a queued answer is resolved before reassign()
+    // can re-letter the pack, so only an interactive pick builds the prompt,
+    // at most once (it sets qbuf).  True when there is nothing to pick.
+    const build_prompt = async () => {
+        // '-' is advertised only when hands are suggested.
+        switch (obj_ok(null)) {
+            case GETOBJ_SUGGEST: allownone = true; bufHands = HANDS_SYM + ' '; break;
+            case GETOBJ_DOWNPLAY:
+            case GETOBJ_EXCLUDE_INACCESS:
+            case GETOBJ_EXCLUDE_SELECTABLE:
+                allownone = true; altlets.push(HANDS_SYM); break;
+            case GETOBJ_EXCLUDE_NONINVENT: forceprompt = false; inaccess++; break;
+            default: break;
+        }
+
+        // Under nofixinv, re-letter before collecting the candidates.
+        if (!flags().invlet_constant) reassign();
+
+        lets = '';
+        let suggested = 0;
+        for (const otmp of [...inventoryArray()].sort(compareInvlet)) {
+            const v = obj_ok(otmp);
+            if (v === GETOBJ_EXCLUDE_INACCESS) { inaccess++; continue; }
+            if (v === GETOBJ_EXCLUDE || v === GETOBJ_EXCLUDE_SELECTABLE) continue;
+            if (v === GETOBJ_DOWNPLAY) { altlets.push(otmp.invlet); forceprompt = true; continue; }
+            if (v === GETOBJ_SUGGEST) { lets += otmp.invlet; suggested++; }
+        }
+
+        buf = bufHands + lets;
+        if (suggested === 0 && buf.endsWith(' ')) buf = buf.slice(0, -1);
+        if (suggested > 5) buf = bufHands + compactify(lets);
+
+        if (suggested === 0 && !forceprompt && !allownone) {
+            await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
+            return true;
+        }
+
+        qbufPlain = `What do you want to ${word}?`;
+        qbuf = qbufPlain;
+        if (!buf) qbuf += ' [*]';
+        else qbuf += ` [${buf} or ?*]`;
+    };
+    let oneloop = false;
+    let ilet = '';
     for (;;) {
-        // C ref: invent.c getobj(): resolve a queued answer before reassign()
-        // can re-letter the pack. Consult the queue again after an invalid pick.
+        // The queue is consulted again after an invalid pick.
         let canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
         let cqcnt = 0;
         if (canned && canned.typ === CMDQ_INT && allowcnt) {
@@ -4293,51 +4333,7 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             cmdq_clear(CQ_CANNED); /* non-key (or unwanted count): C returns NULL */
             return null;
         }
-
-        if (!canned && qbuf === undefined) {
-            let forceprompt = (ctrlflags & GETOBJ_PROMPT) !== 0;
-            let bufHands = '';
-            allownone = false;
-            altlets = [];
-            let inaccess = 0;
-            // '-' is advertised only when hands are suggested.
-            switch (obj_ok(null)) {
-                case GETOBJ_SUGGEST: allownone = true; bufHands = HANDS_SYM + ' '; break;
-                case GETOBJ_DOWNPLAY:
-                case GETOBJ_EXCLUDE_INACCESS:
-                case GETOBJ_EXCLUDE_SELECTABLE:
-                    allownone = true; altlets.push(HANDS_SYM); break;
-                case GETOBJ_EXCLUDE_NONINVENT: forceprompt = false; inaccess++; break;
-                default: break;
-            }
-
-            // Under nofixinv, re-letter before collecting the candidates.
-            if (!flags().invlet_constant) reassign();
-
-            lets = '';
-            let suggested = 0;
-            for (const otmp of [...inventoryArray()].sort(compareInvlet)) {
-                const v = obj_ok(otmp);
-                if (v === GETOBJ_EXCLUDE_INACCESS) { inaccess++; continue; }
-                if (v === GETOBJ_EXCLUDE || v === GETOBJ_EXCLUDE_SELECTABLE) continue;
-                if (v === GETOBJ_DOWNPLAY) { altlets.push(otmp.invlet); forceprompt = true; continue; }
-                if (v === GETOBJ_SUGGEST) { lets += otmp.invlet; suggested++; }
-            }
-
-            buf = bufHands + lets;
-            if (suggested === 0 && buf.endsWith(' ')) buf = buf.slice(0, -1);
-            if (suggested > 5) buf = bufHands + compactify(lets);
-
-            if (suggested === 0 && !forceprompt && !allownone) {
-                await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
-                return null;
-            }
-
-            qbufPlain = `What do you want to ${word}?`;
-            qbuf = qbufPlain;
-            if (!buf) qbuf += ' [*]';
-            else qbuf += ` [${buf} or ?*]`;
-        }
+        if (!canned && qbuf === undefined && await build_prompt()) return null;
         let key;
         if (!canned && game.in_doagain) {
             // C ref: invent.c getobj() `if (gi.in_doagain) { ilet = readchar();
@@ -5641,7 +5637,7 @@ async function accessory_or_armor_on(obj) {
             if (on_fn_after) await on_fn_after();
         };
         afternmv.armor_on = on_fn_after;
-        start_dress_delay(delay, 'dressing up', 'You finish your dressing maneuver.', afternmv);
+        await run_dress_occupation(delay, 'You finish your dressing maneuver.', afternmv);
         if (game._allow_inventory_update !== undefined) update_inventory();
         return ECMD_TIME;
     }
@@ -5675,6 +5671,13 @@ function armor_on_fn(mask) {
 // *_on routine it stands for by accessory_or_armor_on().
 function dressing_boots_on() {
     return game.afternmv?.armor_on === Boots_on;
+}
+
+// C ref: do_wear.c accessory_or_armor_on() — nomul(delay) with
+// multi_reason "dressing up" (armoroff() uses "disrobing").
+async function run_dress_occupation(delay, msg, afternmv) {
+    start_occupation(delay, msg, afternmv);
+    game.multi_reason = 'dressing up';
 }
 
 // C ref: do_wear.c dowear() — the 'W' command.
@@ -6076,12 +6079,9 @@ export async function doremring() {
 // do_wear.c: both donning and doffing leave the countdown to allmain,
 // not to the continuing-occupation branch (which skips end_turn).
 function start_occupation(delay, msg, afternmv) {
-    start_dress_delay(delay, 'disrobing', msg, afternmv);
-}
-function start_dress_delay(delay, reason, msg, afternmv) {
     nomul(-delay);   /* ends any run/rush in progress (end_running) */
     game.multi = -delay;
-    game.multi_reason = reason;
+    game.multi_reason = 'disrobing';
     game.nomovemsg = msg;
     game.afternmv = afternmv || null;
 }
@@ -6319,11 +6319,8 @@ function wield_ok(obj) {
 // swords, the tsurugi, all the polearms, the dwarvish mattock, the
 // quarterstaff and the unicorn horn (the one WEPTOOL with bi == 1).  Used both
 // for the wield-with-shield restriction and for the
-// "(weapon in hands)" inventory phrasing.
-export function bimanual(obj) {
-    return !!obj && (obj.oclass === WEAPON_CLASS || obj.oclass === TOOL_CLASS)
-        && bimanual_otyp(obj.otyp);
-}
+// "(weapon in hands)" inventory phrasing.  worn.js keeps the table.
+export { bimanual };
 // C ref: obj.h is_sword(otmp) — WEAPON_CLASS with oc_skill in
 // P_SHORT_SWORD..P_SABER.  The range here was P_BROAD_SWORD..P_TWO_HANDED_SWORD
 // (6..8), so short swords, scimitars and sabers were not swords, and a wielded
@@ -10277,7 +10274,7 @@ export async function pick_one_obj(obj, count = 0) {
     const held = addinv(obj);
     const deciphered = !!game._addinv_plines?.length;
     await flush_artitouch();
-    if (remote_rob) await (await import('./shk.js')).remote_burglary(pick_ox, pick_oy);
+    if (remote_rob) await remote_burglary(pick_ox, pick_oy);
     // C ref: pickup.c pickup_prinv(held, count, "lifting") — only announce an
     // encumbrance-level change since the last check this pickup() call (reset
     // to 0 by pickup() before lifting anything).
@@ -10811,10 +10808,14 @@ export async function select_pick_one_menu(items, plan) {
 // C ref: invent.c reroll_menu(). Under lootabc the tty assigns the letters.
 // Closing without a selection falls back to a yes/no question.
 export async function reroll_menu() {
+    const inv = Array.isArray(game.invent) ? game.invent : [];
     const items = [
-        { selector: game.flags.lootabc ? null : 'p', achar: 'n', desc: 'start the game with this character' },
-        { selector: game.flags.lootabc ? null : 'r', achar: 'y', desc: 'reroll another character' },
+        { selector: 'p', achar: 'n', desc: 'start the game with this character',
+          selected: false, count: -1, gselector: null, skipinvert: false },
+        { selector: 'r', achar: 'y', desc: 'reroll another character',
+          selected: false, count: -1, gselector: null, skipinvert: false },
     ];
+    if (game.flags.lootabc) for (const item of items) item.selector = null;
     const plan = [
         { str: 'Reroll this character?', ...menuHeadStyle() }, { str: '' },
         { item: items[0] }, { item: items[1] }, { str: '' },
@@ -10825,8 +10826,9 @@ export async function reroll_menu() {
     game.iflags.override_ID = true;
     distantname_adjust(1);
     try {
-        for (const obj of game.invent)
+        for (const obj of inv) {
             plan.push({ str: on_doname_base(obj, 0) });
+        }
     } finally {
         distantname_adjust(-1);
         game.iflags.override_ID = savedOverrideID;
@@ -10844,7 +10846,9 @@ export async function reroll_menu() {
     delete game._modal_screen;
     await docrt();
     await flush_screen(1);
-    return (picked[0]?.achar ?? await y_n('Reroll this character?')) === 'y';
+    const option = picked.length > 0 ? picked[0].achar
+        : await y_n('Reroll this character?');
+    return option === 'y';
 }
 export function set_cknown_lknown(obj) { if (Is_container(obj) || obj?.otyp === STATUE) obj.cknown = obj.lknown = 1; else if (obj?.otyp === TIN) obj.cknown = 1; }
 export function fully_identify_obj(otmp) { makeknown(otmp?.otyp); if (otmp?.oartifact) discover_artifact(otmp.oartifact); observe_object(otmp); if (otmp) otmp.known = otmp.bknown = otmp.rknown = 1; set_cknown_lknown(otmp); if (otmp?.otyp === EGG && otmp.corpsenm !== NON_PM) learn_egg_type(otmp.corpsenm); }
@@ -10942,8 +10946,12 @@ export async function wiz_identify() {
         title += ` -- unidentified or partially identified item${unid_cnt === 1 ? '' : 's'}`;
     const plan = [{ str: title }];
     const items = [];
-    let headStyle, savedOverrideID;
-    if (unid_cnt) {
+    if (!unid_cnt) {
+        plan.push({ str: '(all items are permanently identified already)' });
+        // invent.c:3248 sorts and observes the pack even when none is listed.
+        sortloot(inventoryArray(), (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
+            | (flags().sortpack !== false ? SORTLOOT_PACK : 0));
+    } else {
         // C wizcmds.c:53-60 and invent.c:3247-3249 use the live command key,
         // falling back to ^I when #wizidentify has no keyboard binding.
         const boundKey = cmd_from_func('wiz_identify');
@@ -10953,25 +10961,19 @@ export async function wiz_identify() {
         items.push({ selector: '_', desc: prompt, obj: null, selected: false,
                      count: -1, gselector: identifyKey, skipinvert: true });
         plan.push({ item: items[0] });
-        headStyle = menuHeadStyle(!!game.program_state?.gameover);
+        const headStyle = menuHeadStyle(!!game.program_state?.gameover);
         // C ref: wizcmds.c wiz_identify() sets iflags.override_ID before calling
         // display_inventory(); objnam.c's doname()/xname() then report every
         // listed item (even ones not_fully_identified() would still filter out
         // elsewhere) with known=dknown=bknown=TRUE, so this menu shows what the
         // item REALLY is rather than its current (partial) identification state.
         game.iflags = game.iflags || {};
-        savedOverrideID = game.iflags.override_ID;
+        const savedOverrideID = game.iflags.override_ID;
         game.iflags.override_ID = true;
-    }
-    try {
-        const sortpack = flags().sortpack !== false;
-        const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
-            | (sortpack ? SORTLOOT_PACK : 0);
-        if (!unid_cnt) {
-            // invent.c:3248 sorts and observes the pack even when none is listed.
-            sortloot(inventoryArray(), sortflags);
-            plan.push({ str: '(all items are permanently identified already)' });
-        } else {
+        try {
+            const sortpack = flags().sortpack !== false;
+            const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
+                | (sortpack ? SORTLOOT_PACK : 0);
             const sorted = sortloot(inventoryArray(), sortflags).map((e) => e.obj)
                 .filter((o) => o && not_fully_identified(o));
             const addItem = (obj) => {
@@ -10996,9 +10998,9 @@ export async function wiz_identify() {
                     for (const obj of group) addItem(obj);
                 }
             }
+        } finally {
+            game.iflags.override_ID = savedOverrideID;
         }
-    } finally {
-        if (unid_cnt) game.iflags.override_ID = savedOverrideID;
     }
     const picked = await tty_select_menu(items, plan, PICK_ANY);
     await dismiss_invent_screen();
@@ -11813,11 +11815,10 @@ async function itemactions_run(otmp, act, getDir) {
             return (await dosacrifice()) === 1 ? ECMD_TIME : ECMD_OK;
         } finally { iflags.menu_requested = false; }
     }
-    case IA_BUY_OBJ: {
+    case IA_BUY_OBJ:
         await recordRepeat('ia_buy');
         seedInvlet();
         return (await ia_buy()) === ECMD_TIME ? ECMD_TIME : ECMD_OK;
-    }
     case IA_QUAFF_OBJ: {
         // C: m-prefix so a fountain/sink here is ignored.
         await recordRepeat('do_reqmenu', 'dodrink');

@@ -58,7 +58,7 @@ import {
     is_crackable,
     is_corrodeable,
     is_rottable,
-    is_lockbox_otyp,
+    Is_box,
 } from './mkobj.js';
 import { P_BOOMERANG, P_DART, P_BOW, P_CROSSBOW, P_SHURIKEN,
     WT_IRON_BALL_INCR, P_POLEARMS, P_HAMMER, ONAME_WISH, ONAME_NO_FLAGS,
@@ -66,7 +66,7 @@ import { P_BOOMERANG, P_DART, P_BOW, P_CROSSBOW, P_SHURIKEN,
 import {
     rnd_otyp_by_namedesc,
     o_ranges,
-    alt_spellings,
+    spellings,
     wishymatch,
     strstri,
     is_poisonable,
@@ -157,9 +157,8 @@ function gemBase() {
 
 // C ref: hack.h Luck — u.uluck + u.moreluck.
 function Luck() { return (game.u?.uluck | 0) + (game.u?.moreluck | 0); }
-// C ref: obj.h Is_box(o) / NON_PM.
+// C ref: obj.h NON_PM.
 const NON_PM = -1, LOW_PM = 0;
-function Is_box(o) { return is_lockbox_otyp(o.otyp); }
 
 // C ref: objclass.h FIRST_GLASS_GEM..LAST_GLASS_GEM — the worthless glass run.
 function firstGlassGem() { return OT('WORTHLESS_WHITE_GLASS'); }
@@ -660,7 +659,7 @@ function postparse1b(d) {
         if (sng !== d.bp) { if (d.cnt === 1) d.cnt = 2; d.bp = sng; }
     }
     // alternate spellings
-    for (const [sp, ob] of alt_spellings)
+    for (const [sp, ob] of spellings)
         if (wishymatch(d.bp, sp, true)) { d.typ = ob; return 2; }
 
     // C ref: objnam.c:4469 — two fixups the shuffled spellings list can't do:
@@ -969,7 +968,7 @@ function postparse3(d) {
 
     // class but no type: alternate spellings within class
     if (d.oclass && !d.typ) {
-        for (const [sp, ob] of alt_spellings)
+        for (const [sp, ob] of spellings)
             if (objects[ob].oc_class === d.oclass && wishymatch(d.bp, sp, true)) {
                 d.typ = ob; return 2;
             }

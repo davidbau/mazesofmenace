@@ -1612,12 +1612,11 @@ export async function wiz_custom() {
 
         win = wt.tty_create_nhwindow(NHW_MENU);
         wt.tty_start_menu(win, MENU_BEHAVE_STANDARD);
-        const heading = game.iflags?.menu_tab_sep
-            ? 'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8'
-            : '    glyph  glyph identifier                        '
-              + '     sym   clr customcolor unicode utf8';
         wt.tty_add_menu(win, wiz_nul_glyphinfo, {}, 0, 0, menuHeadAttr(), menuHeadColor(),
-                        heading,
+                        game.iflags?.menu_tab_sep
+                        ? 'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8' :
+                        '    glyph  glyph identifier                        '
+                        + '     sym   clr customcolor unicode utf8',
                         MENU_ITEMFLAGS_NONE);
         bufa = `${wizcustom}: colorcount=${game.iflags?.colorcount ?? 256} ${
             sv.name ? sv.name : 'default'}`;
@@ -1772,16 +1771,14 @@ export function wizcustom_callback(win, glyphnum, id) {
         const cgm = wizcustom_glyphmap(id);
         if (cgm && (cgm.u || cgm.customcolor !== 0)) {
             const tab = game.iflags?.menu_tab_sep;
-            const num = String(glyphnum).padStart(4, '0');
-            const sym = String(cgm.showsym).padStart(3, '0');
-            const clrs = String(cgm.color).padStart(2, '0');
-            const bufc = cgm.customcolor.toString(16).padStart(11, '0');
             const separator = tab ? '\t' : ' ';
-            const bufa = tab ? id + separator : padRight(id, 45);
-            const buf = `[${num}]${separator}${bufa}'\\${sym}'${separator}${clrs}${separator}${bufc}${separator}`;
+            const bufa = `[${String(glyphnum).padStart(4, '0')}]${separator}${tab ? id + separator : padRight(id, 45)}`;
+            const bufb = `'\\${String(cgm.showsym).padStart(3, '0')}'${separator}${
+                String(cgm.color).padStart(2, '0')}${separator}`;
+            const bufc = cgm.customcolor.toString(16).padStart(11, '0');
             const any = { a_int: glyphnum + 1, a_void: glyphnum + 1 }; /* avoid 0 */
             wizcustom_wt.tty_add_menu(win, wiz_nul_glyphinfo, any, 0, 0, ATR_NONE,
-                                      clr, buf,
+                                      clr, `${bufa}${bufb}${bufc}${separator}`,
                                       MENU_ITEMFLAGS_NONE);
         }
     }

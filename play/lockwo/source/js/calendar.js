@@ -71,14 +71,9 @@ const TZ_PARTS = new Intl.DateTimeFormat('en-US', {
 // A Phase II launch names a fixed zone: config.tzOffset minutes added to the
 // local datetime give UTC (scripts/record-session.mjs records in Etc/GMT±N,
 // which has no DST).  Without one, the Phase I recorder's RECORDER_TZ applies.
-function tz_offset_minutes() {
-    return Number.isInteger(game.tzOffset) ? game.tzOffset : null;
-}
-
 function tz_fields(ms) {
-    const west = tz_offset_minutes();
-    if (west !== null) {
-        const d = new Date(ms - west * 60000);
+    if (Number.isInteger(game.tzOffset)) {
+        const d = new Date(ms - game.tzOffset * 60000);
         return { y: d.getUTCFullYear(), mon: d.getUTCMonth(), mday: d.getUTCDate(),
                  hour: d.getUTCHours(), min: d.getUTCMinutes(), sec: d.getUTCSeconds() };
     }
@@ -98,10 +93,10 @@ export function recorder_ubirthday(datetime) {
     const dt = String(datetime || '');
     if (!/^\d{14}$/.test(dt)) return 0;
     const n = (a, b) => +dt.slice(a, b);
-    const west = tz_offset_minutes();
+    /* the launch's zone, as in tz_fields() */
     return Math.trunc(Date.UTC(n(0, 4), n(4, 6) - 1, n(6, 8),
                                n(8, 10), n(10, 12), n(12, 14)) / 1000)
-           + (west !== null ? west * 60 : -RECORDER_UTC_OFFSET);
+           + (Number.isInteger(game.tzOffset) ? game.tzOffset * 60 : -RECORDER_UTC_OFFSET);
 }
 
 // C ref: calendar.c:40 getlt() / libc localtime(&date) — a full struct tm for

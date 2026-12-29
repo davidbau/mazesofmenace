@@ -259,8 +259,7 @@ export function base_mmove(mon) {
 // C ref: monsters.h LVL() mmove — the SPECIES base speed, which is what
 // exper.c experience() reads (not the monster's adjusted movement).
 export function mmove_of(data) {
-    const speed = data?.mmove;
-    if (speed != null) return speed;
+    if (data?.mmove != null) return data.mmove;
     return MMOVE_BY_PMIDX[data?.pmidx] ?? PET_MMOVE_BY_PMIDX[data?.pmidx] ?? NORMAL_SPEED;
 }
 
@@ -746,20 +745,19 @@ function cant_drown(flags) {
 }
 
 // mon.c:5562,5606: check changed forms before the next monster movement pass.
-export function maybe_set_terrain_effects(mon, oldmdat) {
+// Every C caller discards its result (and so the old form it compares), so
+// neither is kept here.
+export function maybe_set_terrain_effects(mon) {
     const { mx, my, data } = mon;
     if (!(is_pool(mx, my) || is_lava(mx, my) || Is_waterlevel(game.u?.uz)
-        || game.level?.at(mx, my)?.typ === FOUNTAIN)) return false;
+        || game.level?.at(mx, my)?.typ === FOUNTAIN)) return;
     const steed_aloft = mon === game.u?.usteed && (Flying_fu() || Levitation_fu());
     const above_water = (is_flyer_m(data) || is_floater(data)) && !steed_aloft;
-    const can_drown = !cant_drown(mflags1_of(data));
-    const fallout = (above_water ? 0 : NONFLYER_VS_LIQUID) | (can_drown ? CANDROWN_VS_LIQUID : 0);
-    if (!fallout) return false;
+    const fallout = (above_water ? 0 : NONFLYER_VS_LIQUID)
+        | (cant_drown(mflags1_of(data)) ? 0 : CANDROWN_VS_LIQUID);
+    if (!fallout) return;
     mon.terrain_fallout |= fallout; // mon.c:5581-5591, hack.h:732-733 bits
     game.level.pending_terrain_effects |= mon.terrain_fallout;
-    return !oldmdat
-        || (!above_water && !steed_aloft && (is_flyer_m(oldmdat) || is_floater(oldmdat)))
-        || (can_drown && cant_drown(mflags1_of(oldmdat)));
 }
 hooks.maybe_set_terrain_effects = maybe_set_terrain_effects;
 
@@ -1299,6 +1297,9 @@ export async function mon_break_armor(mon, polyspot) {
 // C ref: mon.c movemon_singlemon(mtmp) — drive one monster's move, returning
 // true if it still has movement points left after this action.
 async function movemon_singlemon(mtmp) {
+    /* mon.c:1233-1251 (9f7a9d2c8): dead or off-map monsters bank no movement */
+    if (DEADMONSTER(mtmp) || mtmp.mx == null || mtmp.mx <= 0 || mon_offmap(mtmp))
+        mtmp.movement = 0;
     // C ref: mon.c:1233 — one DEAD monster still gets a move: a vault guard
     // parked at <0,0> whose temporary corridor is still on the map.  gd_move()
     // is what tears that corridor down and finally clears isgd.  This test
@@ -1308,14 +1309,15 @@ async function movemon_singlemon(mtmp) {
             await (await import('./vault.js')).gd_move(mtmp);
             mtmp.mlstmv = game.moves || 0;
         }
-        mtmp.movement = 0;
         return false;
     }
-    /* mon.c:1239-1251 (9f7a9d2c8): dead or off-map monsters bank no movement */
-    if (DEADMONSTER(mtmp) || mtmp.mx == null || mtmp.mx <= 0 || mon_offmap(mtmp)) {
-        mtmp.movement = 0;
-        return false;
-    }
+    if (DEADMONSTER(mtmp)) return false;
+    if (mtmp.mx == null || mtmp.mx <= 0) return false; // off-map
+    // C ref: mon.c:1245 `if (mon_offmap(mtmp)) return FALSE;` — a steed that
+    // arrived with the hero on a new level keeps MON_STILL_ARRIVING (dog.c
+    // mon_arrive() returns early for it), so it does not move until dismounted
+    // (place_monster() resets mstate to MON_FLOOR).
+    if (mon_offmap(mtmp)) return false;
 
     // C ref: mon.c:1248 — m_everyturn_effect() runs BEFORE the movement-point
     // gate, so a fog cloud trails vapor every turn even on turns it is too slow

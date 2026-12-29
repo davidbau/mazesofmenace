@@ -603,6 +603,12 @@ function med_finalize(lregions) {
     med_fixup_statues();
 }
 
+// C ref: lspo_teleport_region() dir="up" -> LR_UPTELE -> svu.updest.  The
+// dir="down" form is vly_teleport_region(..., 'down'); a script may set both.
+function med_updest(left, upper, right, lower) {
+    vly_teleport_region(left, upper, right, lower, false, 'up');
+}
+
 // selection:set(x,y) stores an absolute coordinate and rndcoord() hands back a
 // map-relative one.  A constant offset cannot change the bounding-box walk
 // order, so the set is kept map-relative throughout.
@@ -624,7 +630,7 @@ export async function makemaz_medusa1() {
     splev_region_lit(31, 12, 45, 12, 0);
 
     vly_teleport_region(1, 1, 5, 17, false, 'down');       // dir="down" -> svd.dndest
-    vly_teleport_region(26, 4, 50, 15, false, 'up');  // dir="up"   -> svu.updest
+    med_updest(26, 4, 50, 15);                     // dir="up"   -> svu.updest
 
     quest_place_stair(5, 14, true);
     quest_place_stair(36, 10, false);
@@ -676,7 +682,7 @@ export async function makemaz_medusa2() {
     vly_region(67, 8, 69, 11, med_litstate_rnd(1), OROOM, 0, false);
 
     vly_teleport_region(2, 3, 5, 16, false, 'down');       // dir="down"
-    vly_teleport_region(61, 3, 72, 16, false, 'up');  // dir="up"
+    med_updest(61, 3, 72, 16);                     // dir="up"
 
     quest_place_stair(4, 9, true);
     quest_place_stair(68, 10, false);
@@ -800,7 +806,7 @@ export async function makemaz_medusa4() {
     vly_region(13, 3, 18, 13, med_litstate_rnd(1), OROOM, 0, true);
 
     vly_teleport_region(64, 1, 74, 17, false, 'down');     // dir="down"
-    vly_teleport_region(2, 2, 18, 13, false, 'up');  // dir="up"
+    med_updest(2, 2, 18, 13);                     // dir="up"
 
     const lregions = [med_lregion(LR_UPSTAIR, 67, 1, 74, 20)];
 

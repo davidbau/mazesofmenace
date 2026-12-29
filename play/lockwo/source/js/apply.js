@@ -26,6 +26,7 @@ import { Levitation_hero, Fumbling_hero, Passes_walls_hero, Wounded_legs_hero, D
 import { HBlinded_hero, Blinded_hero, Blindfolded_hero } from './youprop.js';
 import { game } from './gstate.js';
 import { time_shown_changed } from './gstate.js';
+import { extensionEvent, extensionObjectEvent } from './extensions.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Blind as Blind_vision } from './vision.js';
 import { Hallucination_u } from './display.js';
@@ -582,7 +583,7 @@ export async function doapply() {
     const { retouch_object, arti_speak } = await import('./artifact.js');
     if (!(await retouch_object(ref, false)))
         return ECMD_TIME; /* evading your grasp costs a turn */
-    if (await (await import('./extensions.js')).extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
+    if (await extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
     let res = await doapply_obj(ref.obj);
     /* This assumes that anything that potentially destroyed obj has kept
      * track of it and cleared oartifact before this point. */
@@ -1714,7 +1715,7 @@ async function reapply_after_wield(obj, command = doapply) {
         return ECMD_OK;
     }
     _invent.cmdq_pop(CQ_CANNED); /* rhack() pops the queued command */
-    const answer = await (await import('./extensions.js')).extensionEvent('cmd_before', head.ec_entry.ef_txt);
+    const answer = await extensionEvent('cmd_before', head.ec_entry.ef_txt);
     if (answer === false) {
         CM.reset_cmd_vars(true);
         // The enclosing rhack must not put the vetoed retry back on CQ_REPEAT.
@@ -2203,12 +2204,14 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
     const A = await ap_load();
     const D = A.display;
     let x = game.u.ux, y = game.u.uy;
-    let hit = null;
+    // zap.c:3892-3922, 4123: bhitpos is where the beam stopped, the last
+    // square it passed when a wall or the map edge stops it.
+    game.bhitpos = { x, y };
     if (flashed)
         await D.tmp_at(DISP_BEAM_A, D.fn_cmap_to_glyph(79 /* S_flashbeam */));
     while (range-- > 0) {
         x += dx; y += dy;
-        if (!isok(x, y)) { x -= dx; y -= dy; break; }
+        if (!isok(x, y)) break;
         const loc = game.level.at(x, y);
         if (flashed && !Blind_vision())
             await A.lightsrc.show_transient_light(null, x, y);
@@ -2217,18 +2220,23 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
             mon = null;
         if (mon) {
             game.notonhead = (x !== mon.mx || y !== mon.my);
-            if (flashed && mon.minvis) {
+            if (flashed) {
+                if (!mon.minvis) {
+                    game.bhitpos = { x, y };
+                    await D.tmp_at(DISP_END_A, 0);
+                    return mon;
+                }
                 obj.ox = game.u.ux; obj.oy = game.u.uy;
                 await A.uhitm.flash_hits_mon(mon, obj);
             } else if (!mon.minvis || ap_perceives(mon.data)) {
-                hit = mon;
-                break;
+                game.bhitpos = { x, y };
+                return mon;
             }
         }
         if (!ZAP_POS(loc.typ)
-            || (IS_DOOR(loc.typ) && (loc.doormask & (D_CLOSED | D_LOCKED)))) {
-            x -= dx; y -= dy; break;
-        }
+            || (IS_DOOR(loc.typ) && (loc.doormask & (D_CLOSED | D_LOCKED))))
+            break;
+        game.bhitpos = { x, y };
         if (flashed) {
             /* 'I' present but no monster: erase; do this before tmp_at() */
             if (loc.invisMon && A.vision.cansee(x, y)) {
@@ -2243,10 +2251,9 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
             await D.nh_delay_output();
         }
     }
-    game.bhitpos = { x, y }; /* zap.c:3892-3922, 4123: where the beam stopped */
     if (flashed)
         await D.tmp_at(DISP_END_A, 0);
-    return hit;
+    return null;
 }
 // C ref: teleport.c enexto(cc, xx, yy, mdat) == enexto_gpflags(.., NO_MM_FLAGS);
 // the result is written into the caller's `cc` out-parameter.

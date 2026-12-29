@@ -314,8 +314,9 @@ export const stairs = linked(record(fieldsOf(flag, {
     destinationLevel: ["tolev", levelId],
     traversedByHero: "u_traversed",
 }), () => ({ tolev: {} })));
+const HERO_TRACK_SLOTS = 100;
 export const HERO_TRACK = fields({
-    capacity: ["utrack.length", derived(n => n ?? 100)],
+    capacity: ["utrack.length", derived(n => n ?? HERO_TRACK_SLOTS)],
     count: ["utcnt", int],
     nextIndex: ["utpnt", int],
     slots: ["utrack", listOf(point)],
@@ -761,7 +762,8 @@ export const region = {
 
 // Keep each exclusion as one record. The level's chain already carries
 // the partition and order produced by construction or permutation.
+const EXCLUSION_ZONE_TYPES = ["down stair", "up stair", "portal", "branch", "teleport", "up teleport", "down teleport", "monster generation"];
 export const exclusions = listOf(record({
-    type: ["zonetype", choice(["down stair","up stair","portal","branch","teleport","up teleport","down teleport","monster generation"])],
+    type: ["zonetype", choice(EXCLUSION_ZONE_TYPES)],
     rectangle: ["", rect]
 }));

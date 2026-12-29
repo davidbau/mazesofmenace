@@ -63,7 +63,7 @@ import {
     POTION_CLASS, SCROLL_CLASS, SPBOOK_CLASS, WAND_CLASS, COIN_CLASS,
     GEM_CLASS, ROCK_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS,
     GOLD_PIECE,
-    is_lockbox_otyp,
+    Is_box,
 } from './mkobj.js';
 import { base_armcat } from './objarmor_data.js';
 import { OBJ_COST } from './objcost_data.js';
@@ -267,7 +267,7 @@ export const o_ranges = [
 ];
 
 // Alternate spellings.  C ref: objnam.c spellings[].  (otyp numbers.)
-export const alt_spellings = [
+export const spellings = [
     ['pickax', 259 /*PICK_AXE*/],
     ['whip', 82 /*BULLWHIP*/],
     ['saber', 51 /*SILVER_SABER*/],
@@ -398,12 +398,17 @@ export function rnd_otyp_by_namedesc(name, oclass, xtra_prob) {
     const minglob = GLOB_OF_GRAY_OOZE;
     const maxglob = GLOB_OF_BLACK_PUDDING;
 
-    const lo = oclass ? bases[oclass & 0xff] : MAXOCLASSES;
-    const hi = oclass ? bases[(oclass & 0xff) + 1] : NUM_OBJECTS;
-    for (let i = lo; i < objects.length; ++i) {
-        // Native classes occupy contiguous ranges. Module rows follow all of them.
-        if (i === hi) i = NUM_OBJECTS;
-        if (i >= objects.length) break;
+    let lo, hi;
+    if (oclass) {
+        lo = bases[oclass & 0xff];
+        hi = bases[(oclass & 0xff) + 1] - 1;
+    } else {
+        lo = MAXOCLASSES; // STRANGE_OBJECT + 1
+        hi = NUM_OBJECTS - 1;
+    }
+
+    // Native classes occupy contiguous ranges. Module rows follow all of them.
+    for (let i = lo; i < objects.length; i = (i === hi ? NUM_OBJECTS : i + 1)) {
         if (oclass && objects[i].oclass !== oclass) continue;
         // C ref: options.c:7341 — SLIME_MOLD is renamed "fruit".
         let zn = i === SLIME_MOLD_ ? 'fruit' : OBJ_NAME(objects[i]);
@@ -663,7 +668,6 @@ function is_damageable(o) {
     return is_rustprone(o) || is_flammable(o) || is_rottable(o)
         || is_corrodeable(o) || is_crackable(o);
 }
-function Is_box(o) { return is_lockbox_otyp(o.otyp); }
 /* obj.h Is_container(o) = objects[].oc_container == objects.h F_CONTAINER */
 function Is_container(o) { return !!(objects[o.otyp]?.flags & F_CONTAINER); }
 function Has_contents(o) { return !!(o?.cobj && o.cobj.length); }
@@ -1861,10 +1865,9 @@ export function doname_base(obj, doname_flags, corpseGender = false) {
             /* (quan == 1) => want corpse_xname() to supply the article,
                (quan != 1) => already have a count or "some" as prefix */
             const cxarg = (((obj.quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE);
-            const genderFlag = corpseGender ? CXN_ADDGNDR : 0;
             const save_xnamep = gx.xnamep;
 
-            const cxstr = corpse_xname(obj, prefix, cxarg | genderFlag);
+            const cxstr = corpse_xname(obj, prefix, cxarg | (corpseGender ? CXN_ADDGNDR : 0));
             prefix = `${cxstr} `;
             releaseobuf(cur_obuf()); /* avoid consuming an extra obuf */
             gx.xnamep = save_xnamep;

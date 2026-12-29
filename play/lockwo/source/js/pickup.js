@@ -16,7 +16,7 @@ import { display_nhwindow_message, newsym_force } from './display.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
 import {
-    OBJ_FREE, OBJ_DELETED, Sokoban,
+    OBJ_FREE, OBJ_ONBILL, OBJ_DELETED, Sokoban,
     isok, is_pit, is_hole, TT_PIT,
     SLT_ENCUMBER, MOD_ENCUMBER, HVY_ENCUMBER, EXT_ENCUMBER,
     UNENCUMBERED, OVERLOADED,
@@ -25,7 +25,7 @@ import {
     ROT_CORPSE, REVIVE_MON, SHRINK_GLOB, OMONST,
     is_pool, is_lava, A_WIS, HAND } from './const.js';
 import {
-    Is_container as is_container_otyp, is_lockbox_otyp,
+    Is_container as is_container_otyp, Is_box,
     COIN_CLASS, MAXOCLASSES, CORPSE, STATUE, BOULDER, LOADSTONE, GOLD_PIECE,
     SCR_SCARE_MONSTER, WAN_CANCELLATION, AMULET_OF_YENDOR, BELL_OF_OPENING,
     LARGE_BOX, CHEST, ICE_BOX, BAG_OF_HOLDING, BAG_OF_TRICKS, HORN_OF_PLENTY,
@@ -156,9 +156,6 @@ function chain_to_array(list, by_nexthere = false) {
 function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 function Is_container(obj) {
     return is_container_otyp(obj?.otyp);
-}
-function Is_box(obj) {
-    return is_lockbox_otyp(obj?.otyp);
 }
 function Is_mbag(obj) {
     return obj?.otyp === BAG_OF_HOLDING || obj?.otyp === BAG_OF_TRICKS;
@@ -2060,8 +2057,7 @@ export async function tipcontainer_checks(box, targetbox, allowempty) {
     } else if (!allowempty && !Has_contents(box)) {
         box.cknown = 1;
         await pline(`${upstart(thesimpleoname(box))} is empty.`);
-        if (objects[box.otyp]?.mod_box)
-            await extensionObjectEvent(box, 'loot');
+        await mod_box_looted(box);
         return TIPCHECK_EMPTY;
     }
     return TIPCHECK_OK;
@@ -2181,7 +2177,14 @@ export async function tipcontainer(box, targetbox = null) {
     box.owt = weight(box);
     if (targetbox) targetbox.owt = weight(targetbox);
     if (srcheld || dstheld) await encumber_msg();
-    if (objects[box.otyp]?.mod_box && box.where !== OBJ_FREE && box.where !== OBJ_DELETED)
+    await mod_box_looted(box);
+}
+
+// API.md: a module box reports a completed look inside with 'loot',
+// unless the box has left play.
+export async function mod_box_looted(box) {
+    if (objects[box.otyp]?.mod_box && box.where !== OBJ_FREE
+        && box.where !== OBJ_ONBILL && box.where !== OBJ_DELETED)
         await extensionObjectEvent(box, 'loot');
 }
 

@@ -10,14 +10,12 @@ import { game } from '../gstate.js';
 import { mkmap } from '../mkmap.js';
 import { TIN, bless, mksobj_at, weight } from '../mkobj.js';
 import { rn2 } from '../rng.js';
-import { selection_do_grow, selection_iterate } from '../selvar.js';
+import { l_selection_rect, selection_do_grow, selection_iterate } from '../selvar.js';
 import {
     bigrm_load_map, bigrm_wallification, flip_level, get_location,
     good_stair_loc, map_cleanup, quest_level_init_solidfill, quest_region_light,
     remove_boundary_syms, set_ok_location_func, shuffle, splev_link_doors_rooms,
     vly_non_diggable,
-} from '../sp_lev.js';
-import {
     lspo_replace_terrain, percent, reset_xystart_size, selection_match, sel_set_ter,
     splev_stairway_site, SET_LIT_NOCHANGE, wallify_map, splev_mkstairs_at,
 } from '../sp_lev.js';
@@ -72,15 +70,8 @@ export async function makemaz_mon_loca() {
     const floor = selection_do_grow(selection_match('.'));
     selection_iterate(floor, (x, y) => sel_set_ter(x, y, { ter: ROOM, tlit: 1 }));
     // selection.rect(0,0,78,20) draws only the perimeter, relative to (1,0).
-    const stone = { ter: STONE, tlit: SET_LIT_NOCHANGE };
-    for (let x = 1; x < COLNO; x++) {
-        sel_set_ter(x, 0, stone);
-        sel_set_ter(x, ROWNO - 1, stone);
-    }
-    for (let y = 1; y < ROWNO - 1; y++) {
-        sel_set_ter(1, y, stone);
-        sel_set_ter(COLNO - 1, y, stone);
-    }
+    const edges = l_selection_rect(null, 1, 0, COLNO - 1, ROWNO - 1);
+    selection_iterate(edges, (x, y) => sel_set_ter(x, y, { ter: STONE, tlit: SET_LIT_NOCHANGE }));
     quest_region_light(0, 0, 78, 20, true);
     vly_non_diggable(0, 0, 75, 20);
 

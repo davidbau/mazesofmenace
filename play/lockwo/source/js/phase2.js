@@ -18,7 +18,7 @@
 //   observation to the caller and parks a promise; step(key) resolves it
 //   (_send) and waits for the next observation.  close() rejects the parked
 //   read with CLOSED and waits for _play() to unwind.  One engine, so a new
-//   session closes the previous one (activeSession).
+//   session closes the previous one (activeSessionClose).
 //
 // Observation capture
 //   Capture at a blocking read or when the game ends. Internal queued keys

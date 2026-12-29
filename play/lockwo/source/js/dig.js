@@ -334,7 +334,8 @@ export async function mdig_tunnel(mtmp) {
         return false;
     } else if (here.typ === SCORR) {
         // C ref: dig.c:1447 — secret corridor becomes an ordinary corridor.
-        here.typ = CORR; clear_flags(here);
+        here.typ = CORR; here.flags = 0;
+        clear_flags(here);
         unblock_point(mtmp.mx, mtmp.my);
         newsym(mtmp.mx, mtmp.my);
         await draft_message(false);
@@ -361,22 +362,26 @@ export async function mdig_tunnel(mtmp) {
         }
         const flags = game.level?.flags || {};
         if (flags.is_maze_lev) {
-            here.typ = ROOM; clear_flags(here);
+            here.typ = ROOM; here.flags = 0;
+            clear_flags(here);
         } else if (flags.is_cavernous_lev && !in_town(mtmp.mx, mtmp.my)) {
-            here.typ = CORR; clear_flags(here);
+            here.typ = CORR; here.flags = 0;
+            clear_flags(here);
         } else {
             here.typ = DOOR; here.doormask = D_NODOOR;
         }
     } else if (IS_TREE(here.typ)) {
         // C ref: dig.c:1482 — a felled tree becomes room floor; pile 1..4 drops
         // fruit (rnd_treefruit_at -> rn2(5) + mksobj_at).
-        here.typ = ROOM; clear_flags(here);
+        here.typ = ROOM; here.flags = 0;
+        clear_flags(here);
         if (pile && pile < 5)
             rnd_treefruit_at(mtmp.mx, mtmp.my);
     } else {
         // C ref: dig.c:1486 — plain rock becomes a corridor; pile 1..4 drops a
         // boulder (pile==1) or a rock (pile 2..4) as debris.
-        here.typ = CORR; clear_flags(here);
+        here.typ = CORR; here.flags = 0;
+        clear_flags(here);
         if (pile && pile < 5)
             mksobj_at((pile === 1) ? BOULDER : ROCK, mtmp.mx, mtmp.my, true, false);
     }
@@ -560,7 +565,8 @@ export async function zap_dig() {
                         await add_damage(zx, zy, SHOP_WALL_COST);
                         shopwall = true;
                     }
-                    room.typ = ROOM; clear_flags(room);
+                    room.typ = ROOM; room.flags = 0;
+                    clear_flags(room);
                     unblock_point(zx, zy);
                     newsym(zx, zy);
                 } else if (!Blind()) {
@@ -569,7 +575,8 @@ export async function zap_dig() {
                 break;
             } else if (IS_TREE(room.typ)) {
                 if (!((room.wall_info || 0) & W_NONDIGGABLE)) {
-                    room.typ = ROOM; clear_flags(room);
+                    room.typ = ROOM; room.flags = 0;
+                    clear_flags(room);
                     unblock_point(zx, zy);
                     newsym(zx, zy);
                 } else if (!Blind()) {
@@ -578,7 +585,8 @@ export async function zap_dig() {
                 break;
             } else if (room.typ === STONE || room.typ === SCORR) {
                 if (!((room.wall_info || 0) & W_NONDIGGABLE)) {
-                    room.typ = CORR; clear_flags(room);
+                    room.typ = CORR; room.flags = 0;
+                    clear_flags(room);
                     unblock_point(zx, zy);
                     newsym(zx, zy);
                 } else if (!Blind()) {
@@ -598,16 +606,19 @@ export async function zap_dig() {
                 }
                 await watch_dig(null, zx, zy, true);
                 if (lvl.flags?.is_cavernous_lev && !in_town(zx, zy)) {
-                    room.typ = CORR; clear_flags(room);
+                    room.typ = CORR; room.flags = 0;
+                    clear_flags(room);
                 } else {
                     room.typ = DOOR; room.doormask = D_NODOOR;
                 }
                 digdepth -= 2;
             } else if (IS_TREE(room.typ)) {
-                room.typ = ROOM; clear_flags(room);
+                room.typ = ROOM; room.flags = 0;
+                clear_flags(room);
                 digdepth -= 2;
             } else { /* IS_OBSTRUCTED but not IS_WALL/SDOOR/TREE: plain rock */
-                room.typ = CORR; clear_flags(room);
+                room.typ = CORR; room.flags = 0;
+                clear_flags(room);
                 digdepth--;
             }
             unblock_point(zx, zy); // vision
@@ -1494,7 +1505,8 @@ export async function dig() {
                 }
                 if (digtyp === DIGTYP_TREE) {
                     digtxt = 'You cut down the tree.';
-                    lev.typ = ROOM; clear_flags(lev);
+                    lev.typ = ROOM; lev.flags = 0;
+                    clear_flags(lev);
                     if (!rn2(5)) rnd_treefruit_at(dpx, dpy);
                     if (Race_idx_if(RACE_ELF) || Role_idx_if(ROLE_RANGER)) {
                         const { adjalign } = await import('./attrib.js');
@@ -1502,7 +1514,8 @@ export async function dig() {
                     }
                 } else {
                     digtxt = 'You succeed in cutting away some rock.';
-                    lev.typ = CORR; clear_flags(lev);
+                    lev.typ = CORR; lev.flags = 0;
+                    clear_flags(lev);
                 }
             } else if (IS_WALL(lev.typ)) {
                 if (shopedge) {
@@ -1511,10 +1524,12 @@ export async function dig() {
                     dmgtxt = 'damage';
                 }
                 if (game.level.flags?.is_maze_lev) {
-                    lev.typ = ROOM; clear_flags(lev);
+                    lev.typ = ROOM; lev.flags = 0;
+                    clear_flags(lev);
                 } else if (game.level.flags?.is_cavernous_lev
                            && !in_town(dpx, dpy)) {
-                    lev.typ = CORR; clear_flags(lev);
+                    lev.typ = CORR; lev.flags = 0;
+                    clear_flags(lev);
                 } else {
                     lev.typ = DOOR; lev.doormask = D_NODOOR;
                 }

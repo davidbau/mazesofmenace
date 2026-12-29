@@ -320,8 +320,8 @@ export const MONSTER = C.fieldsOf(C.int, {
     /* A statue trap's model dies with its pack emptied by hand (trap.c:404-413): only carried bits are an aggregate. */
     wornMask: ["misc_worn_check", {
         enc: (mask, ctx, mon) => {
-            const baseMask = mask & ~I_SPECIAL;
-            return C.int64.enc(mon.mhp > 0 ? baseMask : (baseMask & carriedWorn(mon)));
+            const monsterAggregateFlags = mask & ~I_SPECIAL;
+            return C.int64.enc(mon.mhp > 0 ? monsterAggregateFlags : (monsterAggregateFlags & carriedWorn(mon)));
         },
         dec: Number,
     }],

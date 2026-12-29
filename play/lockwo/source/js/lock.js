@@ -72,9 +72,11 @@ const LOCK_DOOR_REFUSALS = {
     [D_BROKEN]: ['is_broken', 'This door is broken.'],
     [D_ISOPEN]: ['is_open', 'You cannot lock an open door.'],
 };
-export function lock_door_refusal(mask, doorLine) {
+// True when the door's state refuses (un)locking; that message is shown.
+export async function lock_door_refusal(mask, doorLine) {
     const refusal = LOCK_DOOR_REFUSALS[mask];
-    return refusal && doorLine(...refusal);
+    if (refusal) await doorLine(...refusal);
+    return !!refusal;
 }
 
 // C ref: lock.c:1056 boxlock(obj, otmp) — obj IS a box.  Returns TRUE when
@@ -121,14 +123,14 @@ export async function doorlock(otmp, x, y) {
     const door = game.level?.at?.(x, y);
     if (!door) return false;
     const { extensionDoorLine, extensionDoorHear } = await import('./extensions.js');
-    const doorLine = extensionDoorLine(x, y, 'magic');
     const { cansee, block_point, unblock_point, recalc_block_point,
             vision_recalc } = await import('./vision.js');
-    const { newsym, m_at, Deaf_hero, canseemon_shared } = await import('./display.js');
+    const { newsym, m_at, Deaf_hero,
+            canseemon_shared } = await import('./display.js');
     const { Unaware, Is_rogue_level, SHOPBASE } = await import('./const.js');
     const { obstructed } = await import('./cmd.js');
     let action = 'revealed';
-    const pline = (message) => doorLine(action, message);
+    const pline = (message) => extensionDoorLine(x, y, 'magic')(action, message);
     const You_hear = (message) => extensionDoorHear(x, y, action, 'magic', message);
     const { wake_nearto } = await import('./mon.js');
     const { in_rooms } = await import('./shkroom.js');

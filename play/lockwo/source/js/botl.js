@@ -1125,8 +1125,8 @@ function engine_restore(sv) {
     for (let k = 0; k < sv.bl.length; k++)
         for (let f = 0; f < sv.bl[k].length; f++) {
             const e = gb.blstats[k][f];
+            for (const key of Object.keys(e)) if (!(key in sv.bl[k][f])) delete e[key];
             const s = sv.bl[k][f];
-            for (const key of Object.keys(e)) if (!(key in s)) delete e[key];
             // This preview snapshot is consumed here. Keep unchanged objects
             // in the live state so undo snapshots can share them.
             s.a = reuse_equal(e.a, s.a);

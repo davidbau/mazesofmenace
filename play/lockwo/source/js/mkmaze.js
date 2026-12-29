@@ -351,8 +351,9 @@ function set_bubble_bg(loc, glyph, typ, lit) {
     loc.roomno = 0;
     loc.edge = false;
     loc.invisMon = false;
-    const cell = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
-    remember_glyph(loc, reuse_equal(loc.remembered_glyph, cell), cmap_to_glyph(glyph.cmap));
+    const previous = loc.remembered_glyph;
+    loc.remembered_glyph = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
+    remember_glyph(loc, reuse_equal(previous, loc.remembered_glyph), cmap_to_glyph(glyph.cmap));
 }
 
 // C ref: display.h cmap_to_glyph(S_water/S_air/S_cloud) — the base element's

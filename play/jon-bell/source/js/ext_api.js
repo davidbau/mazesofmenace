@@ -30,7 +30,7 @@ const BUC = {
     blessed: Obj.bless, cursed: Obj.curse,
     async uncursed(obj) { await Obj.unbless(obj); await Obj.uncurse(obj); },
 };
-const PASSAGE_WRAP_WIDTH = 76, DOOR = 23, OBJ_FREE = 0, OBJ_FLOOR = 1, OBJ_INVENT = 3, isAccessibleDoorOrOpen = typ => typ >= DOOR;
+const PASSAGE_WRAP_WIDTH = 76, OBJ_FREE = 0, OBJ_FLOOR = 1, OBJ_INVENT = 3;
 
 export function objectView(obj) {
     const customType = ext.obj(obj), nativeName = OC_NAME[obj.otyp], moduleArtifact = ext.artifact(obj);
@@ -81,18 +81,17 @@ function assertSavable(name, value, depth) {
 
 export function ext_api(mod) {
     const { map, des, selection } = buildMapApi(), monster = buildMonsterApi(mod);
-    const state = {};
-    state.get = key => hasOwn(game.ext.state[mod.id], key) ? ext.cloneData(game.ext.state[mod.id][key]) : undefined;
-    state.set = function set(key, value) {
-        key = String(key);
-        if (key === '__host_enabled') return;
-        const jsonClone = JSON.parse(JSON.stringify(value === undefined ? null : value));
-        assertSavable(key, jsonClone, 1);
-        game.ext.state[mod.id][key] = jsonClone;
-    };
     const api = {};
     api.on = (event, listener) => ext.listen(mod, event, listener);
-    api.state = guardApi(mod.id, 'api.state', state);
+    api.state = guardApi(mod.id, 'api.state', {});
+    api.state.get = key => hasOwn(game.ext.state[mod.id], key) ? ext.cloneData(game.ext.state[mod.id][key]) : undefined;
+    api.state.set = function set(key, value) {
+        key = String(key);
+        if (key === '__host_enabled') return;
+        const normalizedJson = JSON.parse(JSON.stringify(value === undefined ? null : value));
+        assertSavable(key, normalizedJson, 1);
+        game.ext.state[mod.id][key] = normalizedJson;
+    };
     api.moves = () => game.moves;
     api.rn2 = n => rn2(n);
     api.displayRn2 = n => rn2_on_display_rng(n);
@@ -139,6 +138,7 @@ export function ext_api(mod) {
         await rloc_to(mon, x, y);
         return true;
     };
+    const DOOR = 23, isAccessibleDoorOrOpen = typ => typ >= DOOR;
     api.moveObject = async function moveObject(oid, x, y) {
         const obj = objChain(game.fobj).find(o => o.o_id === oid);
         if (!obj || obj.where !== OBJ_FLOOR || OC_NAME[obj.otyp] === 'boulder' || obj === game.uball || obj === game.uchain
@@ -163,7 +163,8 @@ export function ext_api(mod) {
             if (!placed) return false;
         } else {
             const typ = requireMapSquareOrThrowTypeError(x, y).typ;
-            if ((!isAccessibleDoorOrOpen(typ) && !(isWater(typ) && ext.float_at(x, y))) || m_at(x, y)) return false;
+            const accessible = isAccessibleDoorOrOpen(typ) || (isWater(typ) && ext.float_at(x, y));
+            if (!accessible || m_at(x, y)) return false;
         }
         await teleds(x, y, TELEDS_NO_FLAGS);
         return true;

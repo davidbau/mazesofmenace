@@ -75,7 +75,7 @@ export const ARM_SUIT = 0, ARM_SHIELD = 1, ARM_HELM = 2, ARM_GLOVES = 3,
 // all three are tabulated here over the whole armour range 89..172.  Order is
 // [otyp, a_ac, oc_armcat, oc_delay]; the a_ac column agrees with all 15
 // hand-derived entries in makemon.js's MERC_A_AC and the delay column with
-// invent.js's ARMOR_OC_DELAY.
+// objects.h's oc_delay (invent.js armor_delay()).
 const ARMOR_TABLE = [
     // helmets (ARM_HELM)
     [89, 1, 2, 1], [90, 1, 2, 1], [91, 2, 2, 1], [92, 0, 2, 0],
@@ -253,12 +253,10 @@ const BIMANUAL = new Set([
     70 /*bec de corbin*/, 71 /*dwarvish mattock*/, 79 /*quarterstaff*/,
     261 /*unicorn horn*/,
 ]);
-export function bimanual_otyp(otyp) {
-    return BIMANUAL.has(objects[otyp]?.mod_like ?? otyp);
-}
-function bimanual(o) {
+export function bimanual(o) {
     const cls = o?.oclass ?? objects[o?.otyp]?.oclass;
-    return (cls === WEAPON_CLASS || cls === TOOL_CLASS) && bimanual_otyp(o?.otyp);
+    return (cls === WEAPON_CLASS || cls === TOOL_CLASS)
+        && BIMANUAL.has(objects[o?.otyp]?.mod_like ?? o?.otyp);
 }
 
 const MUMMY_WRAPPING = 138, SPEED_BOOTS = 166, HELM_OF_OPPOSITE_ALIGNMENT = 99,

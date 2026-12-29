@@ -11,7 +11,7 @@ const wordOps = {
     w: '\\w', W: '[^\\w\\x00]', s: '[' + classes.space + ']', S: '[^\\x00' + classes.space + ']',
     b: '\\b', B: '\\B', '<': '\\b(?=\\w)', '>': '\\b(?!\\w)', '`': '^', "'": endOfString,
 };
-const byte = (code) => '\\x' + code.toString(16).padStart(2, '0');
+const byte = (ch) => '\\x' + ch.charCodeAt(0).toString(16).padStart(2, '0');
 const bracketError = 'Unmatched [, [^, [:, [., or [=';
 const badRepeat = 'Invalid preceding regular expression';
 const badRange = 'Invalid range end';
@@ -33,19 +33,18 @@ export function ere_compile(pattern) {
         if (negated) i++;
         if (i === src.length) fail('Invalid regular expression');
         const first = i;
-        let body = '', pending = -1, range = false;
+        let body = '', pending = '', range = false;
         for (; i < src.length; i++) {
-            const ch = src[i];
+            let ch = src[i];
             if (ch === ']' && i !== first) {
                 i++;
                 return '[' + (negated ? '^\\x00' : '') + body + ']';
             }
             if (ch === '-' && i !== first && !range && src[i + 1] !== ']') {
-                if (pending < 0) fail(badRange);
+                if (!pending) fail(badRange);
                 range = true;
                 continue;
             }
-            let c = ch.charCodeAt(0);
             const kind = src[i + 1];
             if (ch === '[' && (kind === ':' || kind === '.' || kind === '=')) {
                 const end = src.indexOf(kind + ']', i + 2);
@@ -57,20 +56,20 @@ export function ere_compile(pattern) {
                     if (!Object.hasOwn(classes, name)) fail('Invalid character class name');
                 } else if (name.length !== 1) fail('Invalid collation character');
                 if (kind !== '.') {
-                    body += kind === ':' ? classes[name] : byte(name.charCodeAt(0));
-                    pending = -1;
+                    body += kind === ':' ? classes[name] : byte(name);
+                    pending = '';
                     continue;
                 }
-                c = name.charCodeAt(0);
+                ch = name;
             }
             // Emit a literal immediately. If it starts a range, the next
             // endpoint appends '-' after it, unless the range is invalid.
             if (range) {
-                if (c < pending) fail(badRange);
+                if (ch < pending) fail(badRange);
                 body += '-';
             }
-            body += byte(c);
-            pending = range ? -1 : c;
+            body += byte(ch);
+            pending = range ? '' : ch;
             range = false;
         }
         fail(bracketError);
@@ -105,12 +104,12 @@ export function ere_compile(pattern) {
                 } else if (Object.hasOwn(wordOps, e)) {
                     anchor = !'wWsS'.includes(e);
                     atom = wordOps[e];
-                } else atom = byte(e.charCodeAt(0));
+                } else atom = byte(e);
             } else if (repeatOperators.includes(ch)) fail(badRepeat);
             else if (ch === '^' || ch === '$') {
                 anchor = true;
                 atom = ch === '^' ? '^' : endOfString;
-            } else atom = ch === '.' ? '[^\\x00]' : byte(ch.charCodeAt(0));
+            } else atom = ch === '.' ? '[^\\x00]' : byte(ch);
             while (i < src.length && repeatOperators.includes(src[i])) {
                 if (anchor) fail(badRepeat);
                 let op = src[i++];

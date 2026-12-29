@@ -30,7 +30,8 @@ import {
 import { bail, tty_init_message_history } from './wintty.js';
 import { NO_COLOR } from './terminal.js';
 import { menuHeadStyle } from './menuattr.js';
-import { menuColorStyle, paintMenuLine, menu_screen_snapshot, menu_screen_restore, select_command_menu } from './invent.js';
+import { menuColorStyle, paintMenuLine } from './invent.js';
+import { menu_screen_snapshot, menu_screen_restore, select_command_menu } from './invent.js';
 import { serializeGrid } from './screen_serialize.js';
 import './light.js';   // registers game.lightsources_hook for vision_recalc
 import {
@@ -83,13 +84,11 @@ export class NethackGame {
     constructor(opts = {}) {
         this._seed = opts.seed || 0;
         this._datetime = opts.datetime || null;
-        // Minutes west of UTC for a Phase II launch (calendar.js); undefined
-        // keeps the Phase I recorder's zone.
-        this._tzOffset = opts.tzOffset;
-        // config.configfile_path (options.js configfile()).
-        this._configfile_path = opts.configfile_path;
         this._nethackrc = opts.nethackrc || '';
-        this._jsModules = opts.jsModules;
+        // A Phase II launch config: tzOffset (minutes west of UTC, calendar.js;
+        // undefined keeps the Phase I recorder's zone), configfile_path
+        // (options.js configfile()) and jsModules.
+        this._launch = opts;
         // Cross-segment persistence handle. The judge sandbox passes a
         // shared Web-Storage-shaped object here so save / record /
         // bones survive across segments of a session; the browser
@@ -319,8 +318,8 @@ export class NethackGame {
         // Fixed in-game datetime "YYYYMMDDHHMMSS" — drives the moon-phase /
         // Friday-the-13th game-start messages.  C ref: calendar.c getnow.
         g.datetime = this._datetime || null;
-        g.tzOffset = this._tzOffset;
-        g.configfile_path = this._configfile_path;
+        g.tzOffset = this._launch.tzOffset;
+        g.configfile_path = this._launch.configfile_path;
         // C ref: u_init.c u_init() `ubirthday = getnow()` — the game-start
         // clock, fixed for the life of the character.  Kept on `game` so it is
         // serialized into the save file: a restored game keeps the ORIGINAL
@@ -344,7 +343,7 @@ export class NethackGame {
         enableRngLog();
 
         // Parse nethackrc
-        configureExtensions(this._jsModules);
+        configureExtensions(this._launch.jsModules);
         const opts = await parseNethackrc(this._nethackrc);
         g.plname = opts.name || '';
         // C ref: optlist.h NHOPTB(sparkle, ..., On, ...) — default On; options.c initoptions_init() flags.sortloot = 'l'.
@@ -1577,7 +1576,6 @@ export class NethackGame {
         const disp = game.nhDisplay;
         const saved = menu_screen_snapshot(), [col, row, visible] = disp.getCursor();
         if (echo) disp.putstr(col, row, echo, NO_COLOR);
-        const choices = game.extensions.choices;
         // There is no status window during character selection.
         const defaults = {
             _statusClsBlank: true, _menuTruncCarry: null, _utf8Forget: null, _statusCuts: null,
@@ -1592,7 +1590,7 @@ export class NethackGame {
             { text: 'Enable which game extensions?', ...menuHeadStyle() }, { text: '' },
             { text: 'Selected extensions are enabled for this game.' }, { text: '' },
         ];
-        choices.forEach((c, i) => {
+        game.extensions.choices.forEach((c, i) => {
             entries.push({ text: c.name, item: {
                 value: c, sel: i < 26 ? String.fromCharCode(97 + i) : undefined,
                 selected: c.enabled,

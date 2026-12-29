@@ -49,7 +49,8 @@ import { find_misc, use_misc, searches_for_item, find_offensive,
     use_offensive as muse_use_offensive } from './muse.js';
 import {
     COLNO, ROWNO, MTSZ, BOLT_LIM, DOOR, ROOM, D_CLOSED, D_LOCKED, D_BROKEN,
-    D_ISOPEN, D_NODOOR, D_TRAPPED, D_WARNED,
+    D_ISOPEN, D_NODOOR, D_TRAPPED,
+    D_WARNED,
     IS_OBSTRUCTED, IS_DOOR, IS_POOL, IS_LAVA, isok, OBJ_AT, is_pit,
     IS_STWALL, IS_WALL, IS_TREE, IS_ROOM, W_NONPASSWALL, ALLOW_DIG,
     ARROW_TRAP, DART_TRAP, ROCKTRAP, SQKY_BOARD, BEAR_TRAP, LANDMINE,
@@ -5237,8 +5238,6 @@ export async function m_consume_obj(mtmp, otmp) {
         const heal = ofood && fcn === _name_to_pmidx_cf('nurse');
         const eyes = otyp === CARROT_OTYP;
         const mstone = mstoning_obj(otmp);
-        /* not 'corpsenm', which is only set for corpses */
-        const pyroegg = otyp === EGG_OTYP && otmp.corpsenm === _name_to_pmidx_cf('pyrolisk');
         delobj(otmp); /* munch */
         if (poly || slimer) {
             const ptr = slimer ? monster_by_pmidx(_name_to_pmidx_cf('green slime')) : null;
@@ -5270,7 +5269,8 @@ export async function m_consume_obj(mtmp, otmp) {
             const { quickmimic } = await import('./dogmove.js');
             await quickmimic(mtmp);
         }
-        if (pyroegg) {
+        /* fcn, not 'corpsenm', which is only set for corpses */
+        if (otyp === EGG_OTYP && fcn === _name_to_pmidx_cf('pyrolisk')) {
             const { explode } = await import('./explode.js');
             await explode(mtmp.mx, mtmp.my, -11, d(3, 6), 0, 5 /* EXPL_FIERY */);
         }
@@ -7089,11 +7089,8 @@ export async function ohitmon(mtmp, otmp, range, verbose, bx, by, thrower) {
     // own square (a long worm's tail); potionhit() reads it for "head"/"body".
     game.notonhead = (bx !== mtmp.mx || by !== mtmp.my);
     if (!await extensionAttack(mtmp, 'projectile', false)) {
-        if (!range) {
-            await drop_thrown_missile(thrower,otmp,bx,by,0);
-            return true;
-        }
-        return false;
+        if (!range) await drop_thrown_missile(thrower, otmp, bx, by, 0);
+        return !range;
     }
     // C's ohitmon() does not call shade_miss(); the callers' flight loops do,
     // before reaching here.
@@ -7927,7 +7924,7 @@ const P_SLING_SKILL = 21;
 const S_IMP = 9;            // defsym.h MONSYM index
 // C ref: objects.h WEAPON()'s `bi` field for the PWEP/arwep entries.  Every
 // polearm is two-handed; the lance and the aklys are not (objects.h:294-384).
-// (js/invent.js keeps the full BIMANUAL_OTYPS set but does not export it, and a
+// (kept here because a
 // static import of invent.js here would close a module cycle.)
 const BIMANUAL_RWEP = new Set([63, 64, 61, 68, 65, 60, 67, 62, 69, 70, 66, 59]);
 

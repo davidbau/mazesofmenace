@@ -1264,10 +1264,11 @@ export function rnd_otyp_by_namedesc_js(name, oclass, xtra_prob) {
     }
     /* The search runs on to the extension modules' types (oc_prob 0); one of
      * them is returned as its type record. */
+    const MODULE_OC_PROB = 0;
     if (!oclass) for (const type of Object.values(ext.types.objects)) {
         if (!wishymatch(name, type.name, true)) continue;
         validobjs.push(type);
-        maxprob += xtra_prob;
+        maxprob += MODULE_OC_PROB + xtra_prob;
     }
 
     if (validobjs.length > 0 && maxprob > 0) {
@@ -4200,10 +4201,13 @@ function _xn_ctx(obj, cxn_flags, side_effects) {
         known: false, dknown: false, bknown: false,
     };
     const modType = ext.obj(obj);
-    if (modType) Object.assign(c, {
-        typ: modType.like === SPE_NOVEL ? SPE_NOVEL : modType.otyp,
-        nn: true, actualn: modType.name, dn: null, un: null,
-    });
+    if (modType) {
+        const oc_name_known = true, oc_descr = null, oc_uname = null;
+        Object.assign(c, {
+            typ: modType.like === SPE_NOVEL ? SPE_NOVEL : modType.otyp,
+            nn: oc_name_known, actualn: modType.name, dn: oc_descr, un: oc_uname,
+        });
+    }
     if (!modType && _Role_if(ROLE_IDX_SAMURAI)) {
         const j = Japanese_item_name(typ);
         if (j != null)

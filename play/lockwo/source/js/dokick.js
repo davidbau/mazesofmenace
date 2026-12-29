@@ -221,13 +221,14 @@ function unmap_invisible(x, y) {
 
 // C ref: mon.c get_iter_mons(func) / get_iter_mons_xy(func, x, y) — walk fmon
 // applying the predicate; both dokick.c call sites ignore the result.
-async function get_iter_mons(fn, x, y) {
+async function get_iter_mons_xy(fn, x, y) {
     for (const mtmp of fmonOrder()) {
         if (DEADMONSTER(mtmp) || mon_offmap(mtmp)) continue;
         if (await fn(mtmp, x, y)) return mtmp;
     }
     return null;
 }
+const get_iter_mons = get_iter_mons_xy; // x and y stay undefined
 
 // C ref: dokick.c kickstr(buf, kickobjnam) — the cause of death when the kick
 // kills the kicker (kick_ouch -> losehp(.., kickstr(..), KILLED_BY)).  With no
@@ -410,7 +411,7 @@ export async function kick_door(x, y, avrg_attrib) {
         // C ref: dokick.c:966 pline("%s!!", (Deaf || !rn2(3)) ? "Thwack" :
         // "Whammm") — Thwack when rn2(3)==0 (or Deaf), else Whammm.
         await doorLine('resisted', `${(Deaf() || rn2(3) === 0) ? 'Thwack' : 'Whammm'}!!`);
-        if (in_town(x, y)) await get_iter_mons(watchman_door_damage, x, y);
+        if (in_town(x, y)) await get_iter_mons_xy(watchman_door_damage, x, y);
     }
     // C ref: topl.c — pline() leaves the message unacknowledged
     // (toplin = TOPLINE_NEED_MORE).  A turn-consuming kick is followed by the

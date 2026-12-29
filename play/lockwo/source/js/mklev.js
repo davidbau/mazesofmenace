@@ -27,6 +27,7 @@ import { set_mktrap_victim, bind_sp_lev_externs, filler_region, lspo_map, lspo_r
          splev_create_monster, splev_link_doors_rooms, remove_boundary_syms,
          ensure_way_out,
          bigrm_get_location_dry, lspo_replace_terrain, bigrm_load_map,
+         load_special,
          SET_LIT_NOCHANGE } from './sp_lev.js';
 import { splev_finish_object, splev_table_spe } from './sp_lev.js';
 import { create_maze, walkfrom, mz, reset_maze_bounds, mkportal, makemaz, mazexy,
@@ -220,8 +221,8 @@ function bad_location(x, y, nlx, nly, nhx, nhy) {
 // C ref: mkmaze.c place_lregion — pick a location in area (lx, ly, hx, hy) but
 // not in (nlx, nly, nhx, nhy) and place something (based on rtype) there.
 export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, lev, placeHero = u_on_newpos) {
-    // C ref: mkmaze.c put_lregion_here().
-    async function put_lregion_here(x, y, oneshot) {
+    // C ref: mkmaze.c put_lregion_here(), with C's parameters; placeHero is place_lregion's.
+    async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev) {
         let mtmp;
         if (bad_location(x, y, nlx, nly, nhx, nhy) || is_exclusion_zone(rtype, x, y)) {
             if (!oneshot) {
@@ -291,14 +292,14 @@ export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, l
     for (let trycnt = 0; trycnt < 200; trycnt++) {
         const x = rn1((hx - lx) + 1, lx);
         const y = rn1((hy - ly) + 1, ly);
-        if (await put_lregion_here(x, y, oneshot))
+        if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev))
             return;
     }
     // Deterministic fallback
     oneshot = true;
     for (let x = lx; x <= hx; x++)
         for (let y = ly; y <= hy; y++)
-            if (await put_lregion_here(x, y, oneshot))
+            if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev))
                 return;
 }
 
@@ -473,7 +474,6 @@ async function makelevel() {
     // anyway, so this cannot regress them).
     const slev = Is_special(g.u?.uz);
     if (slev && game.extensions?.builders.has(slev.proto)) {
-        const { load_special } = await import('./sp_lev.js');
         await load_special(slev.proto);
         return;
     }

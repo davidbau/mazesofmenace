@@ -42,7 +42,7 @@ export async function doextversion() {
     }
     const { display_text_window } = await import('./pager.js');
     await display_text_window(lines);
-    return ECMD_OK;
+    return 0; // ECMD_OK
 }
 
 // ═════════════════════════════════════════════════════════════════════════

@@ -3422,14 +3422,8 @@ export function flip_level(flp, extras = false) {
 
     // sp_lev.c:893: mirror the exclusion rectangles with the terrain.
     for (const ez of g.exclusion_zones || []) {
-        if (flp & 1) {
-            const a = FlipY(ez.ly), b = FlipY(ez.hy);
-            [ez.ly, ez.hy] = [Math.min(a, b), Math.max(a, b)];
-        }
-        if (flp & 2) {
-            const a = FlipX(ez.lx), b = FlipX(ez.hx);
-            [ez.lx, ez.hx] = [Math.min(a, b), Math.max(a, b)];
-        }
+        if (flp & 1) [ez.ly, ez.hy] = [FlipY(ez.ly), FlipY(ez.hy)].sort((a, b) => a - b);
+        if (flp & 2) [ez.lx, ez.hx] = [FlipX(ez.lx), FlipX(ez.hx)].sort((a, b) => a - b);
     }
 
     // C ref: sp_lev.c:898-912, active-level flips move the hero too.
@@ -4097,9 +4091,9 @@ function splev_your_race(ptr) {
 //   * the In_mines your_race rn2(3) (sp_lev.c:1957).
 //   * the location (explicit: none; random: the get_location loop).
 export function splev_create_monster({ name = null, cls = 0, mx = null, my = null,
-                                peaceful = null, croom = null, asleep = null,
                                 waiting = false, female: explicitFemale = null,
-                                givenName = null, keep_default_invent = true }) {
+                                givenName = null, keep_default_invent = true,
+                                peaceful = null, croom = null, asleep = null }) {
     let ptr = null;
     // C ref: sp_lev.c:2125 `mtmp->female = m->female` — tmpmons.female stays 0
     // unless find_montype() picked a gender for a named species.
@@ -6037,9 +6031,11 @@ export async function lspo_monster(...args) {
     const monster = await create_monster(tmpmons, spl.coder?.croom);
 
     if ((tmpmons.has_invent & CUSTOM_INVENT) && typeof t?.inventory === 'function') {
-        const result = t.inventory(monster);
-        if (result?.then) return result.then(() => monster).finally(spo_end_moninvent);
-        spo_end_moninvent();
+        try {
+            await t.inventory(monster);
+        } finally {
+            spo_end_moninvent();
+        }
     }
 
     return monster;
@@ -6286,14 +6282,11 @@ export async function lspo_object(...args) {
     } while ((quancnt > 0) && ((tmpobj.id > STRANGE_OBJECT_OTYP)
                                && !oc_merge(tmpobj.id)));
 
-    if (typeof t?.contents === 'function') {
-        const result = t.contents(otmp);
-        if (result?.then) return result.then(() => otmp).finally(() => {
-            if ((tmpobj.containment & SP_OBJ_CONTAINER) !== 0) spo_pop_container();
-        });
+    try {
+        if (typeof t?.contents === 'function') await t.contents(otmp);
+    } finally {
+        if ((tmpobj.containment & SP_OBJ_CONTAINER) !== 0) spo_pop_container();
     }
-
-    if ((tmpobj.containment & SP_OBJ_CONTAINER) !== 0) spo_pop_container();
 
     return otmp;
 }

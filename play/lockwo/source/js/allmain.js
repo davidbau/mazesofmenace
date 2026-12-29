@@ -60,6 +60,8 @@ import { check_special_room } from './shkroom.js';
 import { runtime_info_init } from './mdlib.js';
 import { map_menu_cmd, mapped_menu_cmds, default_menu_cmds } from './options.js';
 import { rcfile_mention_decor } from './options.js';
+import { save_currentstate, run_deferred_lvltport, deferred_goto } from './do.js';
+import { runmode_delay_output } from './hack.js';
 
 // C ref: allmain.c mvl_change is process-local, not part of saved context.
 let mvl_change = 0;
@@ -376,7 +378,7 @@ async function newgame_real() {
     }
 
     g.program_state.something_worth_saving = 1;
-    await (await import('./do.js')).save_currentstate();
+    await save_currentstate();
 
     // C ref: allmain.c:914 and pline.c:239-274. The greeting's pline owns
     // the flush. A hidden greeting must leave the published pre-AC status
@@ -627,7 +629,6 @@ async function enter_tutorial_level() {
     if (g.u.umovement == null) g.u.umovement = NORMAL_SPEED;
     // C ref: do.c:1633,1994 goto_level() check_special_room(TRUE), then
     // (FALSE): the room lists restart on the tutorial level.
-    const { check_special_room } = await import('./shkroom.js');
     await check_special_room(true);
     await check_special_room(false);
 
@@ -1955,8 +1956,8 @@ export async function moveloop_input_redraw() {
 // The command's deferred travel precedes its end_turn listeners. Travel
 // queued by those listeners belongs to the following pass.
 export async function post_command_goto() {
-    if (game._lvltport_dest) await (await import('./do.js')).run_deferred_lvltport();
-    if (game.u.utotype) await (await import('./do.js')).deferred_goto();
+    if (game._lvltport_dest) await run_deferred_lvltport();
+    if (game.u.utotype) await deferred_goto();
 }
 
 // C ref: allmain.c:558 — `if (gl.luacore && nhcb_counts[NHCB_END_TURN])
@@ -2414,7 +2415,7 @@ async function moveloop_core_body() {
             reset_eat(); /* allmain.c:508: an interrupted meal is flagged for reset */
         }
         // C ref: allmain.c:510 — interruption clears multi before the delay.
-        await (await import('./hack.js')).runmode_delay_output();
+        await runmode_delay_output();
         return;
     }
 
@@ -2434,7 +2435,7 @@ async function moveloop_core_body() {
             await (await import('./hack.js')).stop_occupation();
             reset_eat();
         }
-        await (await import('./hack.js')).runmode_delay_output();
+        await runmode_delay_output();
         return;
     }
 
@@ -2504,8 +2505,9 @@ async function moveloop_core_body() {
     // tutorial registers one (nhlib.lua tutorial_turn()).
     // A run can process the next pass's monster phase inline, then hand back
     // its (helpless) command half with move set and no input to read.
-    if (!g._end_turn_cb_ran || (g.multi < 0 && g.context.move && g.extensions?.listeners.has('end_turn')))
-        await end_turn_callbacks();
+    if (g.multi < 0 && g.context.move && g.extensions?.listeners.has('end_turn'))
+        g._end_turn_cb_ran = false;
+    if (!g._end_turn_cb_ran) await end_turn_callbacks();
     g._end_turn_cb_ran = false;
 
     // A command that took game time schedules the per-turn work for the

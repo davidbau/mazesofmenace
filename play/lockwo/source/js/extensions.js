@@ -100,8 +100,6 @@ import { hurtle, tamedog } from './dothrow.js';
 import { vampshifted } from './insight.js';
 import { mstrength } from './mondata.js';
 
-const MANIFEST_FILE = 'module.json';
-
 const cloneJSON = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 const modulePath = p => typeof p === 'string' && /^[A-Za-z0-9._/-]*\.mjs$/.test(p)
     && !p.startsWith('/') && !p.split('/').includes('..');
@@ -126,11 +124,11 @@ function checkModuleFiles(record, fail) {
     const keys = ['id', 'entry', 'files'];
     checkClosedRecord(record, keys, 'module record', fail, keys);
     if (!isRecord(record.files)) fail('files must be an object');
-    if (!Object.hasOwn(record.files, MANIFEST_FILE)) fail('missing module.json');
+    if (!('module.json' in record.files)) fail('missing module.json');
     const files = new Map();
     for (const [path, source] of Object.entries(record.files)) {
         if (typeof source !== 'string') fail(`invalid file ${path}`);
-        if (path === MANIFEST_FILE) continue;
+        if (path === 'module.json') continue;
         if (!modulePath(path)) fail(`invalid file ${path}`);
         const canonical = cleanModulePath(path);
         if (files.has(canonical)) fail(`duplicate file ${path}`);
@@ -140,20 +138,21 @@ function checkModuleFiles(record, fail) {
 }
 
 // module.json (API.md "Module identity and loading"): its id and entry must
-// match the record's.
+// match the record's. The id is then taken.
 function readModuleManifest(record, ids, fail) {
     let m;
-    try { m = JSON.parse(record.files[MANIFEST_FILE]); } catch { fail('module.json must be JSON'); }
+    try { m = JSON.parse(record.files['module.json']); } catch { fail('module.json must be JSON'); }
     const required = ['id', 'version', 'name', 'description', 'defaultEnabled', 'entry'];
     checkClosedRecord(m, [...required, 'replaces', 'adds'], 'module.json', fail, required);
     if (typeof m.id !== 'string' || !/^[a-z][a-z0-9_-]{1,31}$/.test(m.id) || m.id !== record.id || ids.has(m.id)) fail('invalid or duplicate id');
     if (!Number.isSafeInteger(m.version) || m.version < 1) fail('invalid version');
     if (!plain(m.name, 1, 60) || !plain(m.description, 0, 160)) fail('invalid name or description');
     if (typeof m.defaultEnabled !== 'boolean') fail('defaultEnabled must be boolean');
-    if (!modulePath(m.entry) || m.entry !== record.entry || !Object.hasOwn(record.files, m.entry)) fail('invalid entry');
-    if (Object.hasOwn(m, 'adds') && Object.hasOwn(m, 'replaces')) fail('adds and replaces are mutually exclusive');
-    if (Object.hasOwn(m, 'adds')) fail(`unsupported added branch ${m.adds}`);
-    if (Object.hasOwn(m, 'replaces') && m.replaces !== 'sokoban') fail(`unsupported replacement branch ${m.replaces}`);
+    if (!modulePath(m.entry) || m.entry !== record.entry || !(m.entry in record.files)) fail('invalid entry');
+    if ('adds' in m && 'replaces' in m) fail('adds and replaces are mutually exclusive');
+    if ('adds' in m) fail(`unsupported added branch ${m.adds}`);
+    if ('replaces' in m && m.replaces !== 'sokoban') fail(`unsupported replacement branch ${m.replaces}`);
+    ids.add(m.id);
     return m;
 }
 
@@ -172,9 +171,7 @@ export function configureExtensions(records = []) {
     const choices = Array.from(records, record => {
         const fail = extensionError(record?.id);
         const files = checkModuleFiles(record, fail);
-        const manifest = readModuleManifest(record, ids, fail);
-        ids.add(manifest.id);
-        return { ...manifest, files, record, enabled: false };
+        return { ...readModuleManifest(record, ids, fail), files, record, enabled: false };
     });
     game.moduleState = {};
     // The display uses native symbols even when no optional content is enabled.
@@ -230,7 +227,6 @@ async function importTree({ record, files }) {
     // as static imports, even when its specifier is computed during play.
     // Every install rebinds the resolver to its own tree.
     const bridge = `data:text/javascript,export let load;export function bind(f){load=f}#${record.id}`;
-    let needBridge = false;
     function url(path) {
         if (urls.has(path)) return urls.get(path);
         if (resolving.has(path)) fail(`cyclic static import ${path}`);
@@ -242,19 +238,15 @@ async function importTree({ record, files }) {
             while (original.includes(local)) local += '_';
             let { source, dynamic, variables } = rewriteModuleImports(original,
                 spec => url(resolve(path, spec)), local);
-            if (dynamic) {
-                needBridge = true;
-                source += `\nimport {load as ${local}_load} from ${JSON.stringify(bridge)};`
-                    + `\nfunction ${local}(spec,options){return ${local}_load(${JSON.stringify(path)},spec,options)}\n`;
-            }
+            if (dynamic) source += `\nimport {load as ${local}_load} from ${JSON.stringify(bridge)};`
+                + `\nfunction ${local}(spec,options){return ${local}_load(${JSON.stringify(path)},spec,options)}\n`;
             const tag = variables ? `?${generation}` : '';
             urls.set(path, 'data:text/javascript,' + encodeURIComponent(source + `\n//# sourceURL=extension:${record.id}/${path}${tag}\n`));
             return urls.get(path);
         } finally { resolving.delete(path); }
     }
     const entry = url(cleanModulePath(record.entry));
-    if (needBridge) (await import(bridge)).bind(async (from, spec, options) =>
-        import(url(resolve(from, String(spec))), options));
+    (await import(bridge)).bind(async (from, spec, options) => import(url(resolve(from, String(spec))), options));
     return import(entry);
 }
 
@@ -268,6 +260,7 @@ function registerBranchDefinition(host, installed, fail) {
         levels: levels.map(({ build, ...fields }) => ({ ...structuredClone(fields), build })),
     };
     if (host.branch) fail(`branch already replaced by ${host.branch.id}`);
+    // A refused branch leaves nothing registered, so check every id first.
     for (const level of def.levels)
         if (dungeon.nativeSpecialLevel(level.id)) fail(`native level id ${level.id}`);
     host.branch = installed;
@@ -326,14 +319,13 @@ async function installModule(host, choice) {
     const mod = await importTree(choice);
     const fail = extensionError(choice.id);
     if (typeof mod.install !== 'function') fail('install must be a function');
-    const installed = { ...choice };
+    const installed = { ...choice, definition: mod.definition };
     if (mod.content !== undefined) {
         try { installed.content = structuredClone(mod.content); }
         catch { fail('content must contain only static data'); }
         validateContent(installed);
         registerContent(installed);
     }
-    installed.definition = mod.definition;
     validateDefinition(installed);
     installed.api = extensionAPI(installed);
     host.modules.push(installed);
@@ -406,6 +398,13 @@ function makeItem(spec, otyp = itemType(spec)) {
 const accessibleObject = oid => invent.o_on(oid, game.invent) || invent.o_on(oid, game.level.objects);
 const anyObject = oid => accessibleObject(oid) || invent.o_on(oid, game.level.buriedobjlist)
     || game.level.monsters.map(mon => invent.o_on(oid, mon.minvent)).find(Boolean);
+// Take an object out of the hero's inventory, the floor or a container.
+function extractObject(obj) {
+    const { where, ox, oy } = obj;
+    if (where === C.OBJ_INVENT) invent.freeinv(obj);
+    else invent.obj_extract_self(obj);
+    if (where === C.OBJ_FLOOR) display.newsym(ox, oy);
+}
 function destination(mod, id, branchOnly) {
     const levels = mod.definition?.levels;
     const index = levels?.findIndex(level => level.id === id) ?? -1;
@@ -513,8 +512,7 @@ function extensionAPI(mod) {
     api.map.setDescription = async (x, y, text, color, glyph) => {
         if (text === null && (color != null || glyph != null)) typeError('Cleared description has overrides');
         const key = descriptionKey(x, y, text, color, glyph), descriptions = game.level.mapDescriptions ||= {};
-        const value = text === null ? undefined : { text, ...(color == null ? {} : { color }),
-            ...(glyph == null ? {} : { glyph }) };
+        const value = text === null ? undefined : { text, color: color ?? undefined, glyph: glyph ?? undefined };
         const old = descriptions[key];
         if (['text', 'color', 'glyph'].every(field => old?.[field] === value?.[field])) return false;
         if (value) descriptions[key] = value;
@@ -583,8 +581,8 @@ function extensionAPI(mod) {
     };
     api.des.map_description = spec => {
         if (spec.text === null) typeError('Missing map description');
-        const key = descriptionKey(spec.x + sp.gx.xstart, spec.y + sp.gy.ystart, spec.text, spec.color, spec.glyph);
-        const descriptions = game.level.mapDescriptions ||= {};
+        const key = descriptionKey(spec.x + sp.gx.xstart, spec.y + sp.gy.ystart, spec.text, spec.color, spec.glyph),
+            descriptions = game.level.mapDescriptions ||= {};
         if (descriptions[key]) typeError('Duplicate map description');
         descriptions[key] = { text: spec.text, glyph: spec.glyph, color: spec.color };
     };
@@ -625,9 +623,7 @@ function extensionAPI(mod) {
     api.monster.take = async (mid,oid) => {
         const mon=ownedMonster(mid), obj=accessibleObject(oid);
         if(!mon||!obj||obj.owornmask) return false;
-        const { where, ox, oy } = obj;
-        if(where===C.OBJ_INVENT) invent.freeinv(obj); else invent.obj_extract_self(obj);
-        if(where===C.OBJ_FLOOR) display.newsym(ox, oy);
+        extractObject(obj);
         makemon.mpickobj(mon,obj); return true;
     };
     api.monster.stow = async (mid,oid,containerOid) => {
@@ -714,8 +710,8 @@ function extensionAPI(mod) {
         if(artifact) {
             const info=game.artiinfo?.[artifact];
             const kept = info?.exists && !artifactOrigins.some(key => info[key]);
-            if(artifactModule.arti_exists(artifact)&&!kept) { invent.obfree(obj,null); return null; }
             if(kept) game.artiexist.delete(artifact);
+            else if(artifactModule.arti_exists(artifact)) { invent.obfree(obj,null); return null; }
             await invent.oname(obj,record.name,C.ONAME_LEVEL_DEF|C.ONAME_KNOW_ARTI);
             obj.dknown=obj.known=obj.rknown=1; artifactModule.discover_artifact(artifact);
         }
@@ -727,7 +723,7 @@ function extensionAPI(mod) {
     api.consume = async oid => {
         const obj=accessibleObject(oid);
         if(!obj || (obj.owornmask & ~(C.W_WEP|C.W_SWAPWEP|C.W_QUIVER))) return false;
-        const artifact=obj.oartifact && artifactModule.artilist[obj.oartifact]?.mod_id ? obj.oartifact : 0;
+        const artifact=obj.oartifact && artifactModule.artilist[obj.oartifact].mod_id ? obj.oartifact : 0;
         const info=artifact && {...game.artiinfo[artifact]};
         if(obj.where===C.OBJ_INVENT) invent.useup(obj);
         else if(obj.where===C.OBJ_FLOOR) await invent.useupf(obj,1);
@@ -760,9 +756,7 @@ function extensionAPI(mod) {
     api.sendObject = async (oid,id) => {
         const dest = destination(mod, id, true), obj = invent.o_on(oid, game.level.objects);
         if (!obj || obj.owornmask || here(dest)) return false;
-        const { where, ox, oy } = obj;
-        invent.obj_extract_self(obj);
-        if (where === C.OBJ_FLOOR) display.newsym(ox, oy);
+        extractObject(obj);
         mkobj.add_to_migration(obj);
         obj.ox=dest.dnum; obj.oy=dest.dlevel; obj.owornmask=C.MIGR_RANDOM|C.MIGR_NOBREAK; return true;
     };
@@ -781,12 +775,11 @@ function extensionAPI(mod) {
     };
     api.teleport = async (x,y) => {
         if (x === undefined && y === undefined) {
-            const region = game.updest || {};
+            // Every writer of game.updest sets all eight fields.
+            const { lx = 0, ly = 0, hx = 0, hy = 0, nlx = -1, nly = -1, nhx = -1, nhy = -1 } = game.updest || {};
             const { place_lregion } = await import('./mklev.js');
             let target;
-            await place_lregion(region.lx || 0,region.ly || 0,region.hx || 0,region.hy || 0,
-                region.nlx ?? -1,region.nly ?? -1,region.nhx ?? -1,region.nhy ?? -1,
-                C.LR_UPTELE,null,(tx,ty) => { target=[tx,ty]; });
+            await place_lregion(lx,ly,hx,hy,nlx,nly,nhx,nhy,C.LR_UPTELE,null,(tx,ty) => { target=[tx,ty]; });
             if (!target) { await display.impossible("Couldn't place lregion type 4!"); return false; }
             [x,y]=target;
         }
@@ -894,14 +887,13 @@ function monsterFlags1(prototype, spec) {
     return f1;
 }
 function registerMonsterType(spec, fail) {
-    const monsters = game.extensions.monsters;
     const name = typeName(spec);
     const prototype = makemon.monster_by_pmidx(makemon.name_to_pmidx(spec.like));
     if (!prototype || prototype.mod_id || (prototype.geno & C.G_UNIQ)
         || (prototype.name !== spec.like && makemon.pmname_of_pmidx(prototype.pmidx, C.MALE) !== spec.like))
         fail(`invalid monster prototype ${spec.like}`);
     if (makemon.hasNativeMonsterName(name) || makemon.name_to_pmidx(name) >= 0) fail(`duplicate monster name ${name}`);
-    const pmidx = NUMMONS + monsters.length;
+    const pmidx = NUMMONS + game.extensions.monsters.length;
     const monster = { ...prototype, pmidx, mr: mon_mr(prototype),
         mod_id: spec.id, mod_like: prototype.pmidx, name,
         geno: (prototype.geno & ~C.G_GENO) | C.G_NOGEN, killer: spec.killer };
@@ -925,7 +917,7 @@ function registerMonsterType(spec, fail) {
     ]);
     monster.difficulty = mstrength(monster);
     (game.mvitals ??= [])[pmidx] ??= { born: 0, died: 0, mvflags: monster.geno & C.G_NOCORPSE };
-    monsters.push(monster);
+    game.extensions.monsters.push(monster);
     return monster;
 }
 
@@ -1033,9 +1025,9 @@ export function restoreExtensionReflections() {
     const field = extensionLevel()?.reflectionState;
     const tuples = field && branchState(field);
     for (const tuple of Array.isArray(tuples) ? tuples : []) {
-        if (!Array.isArray(tuple) || tuple.length !== 4 || !tuple.every(Number.isInteger)) continue;
+        if (!Array.isArray(tuple) || tuple.length !== 4) continue;
         const [sx, sy, x, y] = tuple;
-        if (C.isok(sx,sy) && C.isok(x,y)) game.extensions.reflections[`${x},${y}`] = [sx,sy];
+        if (coordinateValid(sx, sy) && coordinateValid(x, y)) game.extensions.reflections[`${x},${y}`] = [sx,sy];
     }
 }
 undo_rebuild(restoreExtensionReflections);
@@ -1064,7 +1056,7 @@ export async function extensionPickLock(tool, box, x, y) {
 }
 
 export function extensionMagicKind(obj) {
-    const name = objects[obj.otyp]?.name;
+    const name = objects[obj.otyp].name;
     const kind = {
         'force bolt':'striking', 'slow monster':'slow', 'speed monster':'speed',
         'turn undead':'turn-undead', 'undead turning':'turn-undead',

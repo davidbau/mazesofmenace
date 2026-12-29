@@ -279,6 +279,12 @@ function tourist_or_dunce() {
         || (game.uarmu && !game.uarm && !game.uarmc);
 }
 
+// C ref: u.ubirthday, assigned at game start; shk.c casts the saved
+// time_t to signed int before the remainder.
+function ubirthday() {
+    return game.ubirthday | 0;
+}
+
 // C ref: shk.c get_cost() — each worthless glass gem is priced as one of two
 // real gems, picked by a per-game pseudorandom bit.  Indexed from
 // FIRST_GLASS_GEM; [pseudorand ? a : b].
@@ -304,7 +310,8 @@ export function get_cost(obj, shkp) {
     if (!obj.dknown || !objects[obj.otyp]?.oc_name_known) {
         if (obj.oclass === GEM_CLASS && objects[obj.otyp]?.material === GLASS) {
             // shk.c casts the saved time_t to signed int *before* the remainder.
-            const pseudorand = (game.ubirthday | 0) % obj.otyp >= Math.trunc(obj.otyp / 2);
+            const pseudorand =
+                (ubirthday() % obj.otyp) >= Math.trunc(obj.otyp / 2);
             const pair = GLASS_GEM_PRICED_AS[obj.otyp - FIRST_GLASS_GEM];
             // C impossible()s on an out-of-range glass gem and uses
             // objects[STRANGE_OBJECT].oc_cost (0).

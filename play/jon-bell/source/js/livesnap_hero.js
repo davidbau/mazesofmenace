@@ -100,8 +100,6 @@ const achievements = {
     dec: wire => wire.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
 };
 
-// The experience system keeps both C longs as BigInts, including after resume.
-const experience = { enc: value => String(value ?? 0), dec: BigInt };
 const BCPOS_DIFFER = 0, BCPOS_CHAIN_ON_BALL = 1, BCPOS_BALL_ON_CHAIN = 2;
 const BC_ORDERS = Object.assign([], {
     [BCPOS_DIFFER]: [],
@@ -130,6 +128,11 @@ const CONDUCT_STATE = C.recordOf(C.int, {
     reserved4: C.int,
 });
 
+// The experience system keeps both C longs as BigInts, including after resume.
+const experience = { enc: value => String(value ?? 0), dec: BigInt };
+const MAXULEV = 30;
+const fixed30LevelGains = { enc: list => Array.from({ length: MAXULEV }, (_, i) => list[i] ?? 0), dec: list => Array.from({ length: MAXULEV }, (_, i) => list[i] ?? 0) };
+
 // Every path is explicit and starts at the game or its hero record.
 // Conduct includes reserved1, the number of branches after Undo. The
 // timeline itself stays in the session even when this hero is suspended.
@@ -154,8 +157,8 @@ export const HERO = [
             highestLevelEver: "ulevelpeak",
             experiencePoints: ["uexp", experience],
             scoreExperience: ["urexp", experience],
-            levelHpGains: ["uhpinc", C.same],
-            levelEnergyGains: ["ueninc", C.same],
+            levelHpGains: ["uhpinc", fixed30LevelGains],
+            levelEnergyGains: ["ueninc", fixed30LevelGains],
         })],
         health: ["u", C.recordOf(C.int, { current: "uhp", maximum: "uhpmax", peakMaximum: "uhppeak" })],
         energy: ["u", C.recordOf(C.int, { current: "uen", maximum: "uenmax", peakMaximum: "uenpeak" })],

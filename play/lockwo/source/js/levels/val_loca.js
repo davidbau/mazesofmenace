@@ -45,7 +45,8 @@ export function val_lvlfill_solid(filling) {
         for (let y = 0; y <= ymax; y++) {
             if (!set_levltyp_lit(x, y, filling, lit)) continue;
             const loc = game.level?.at(x, y);
-            if (loc) { clear_flags(loc); loc.horizontal = false; loc.roomno = 0; loc.edge = false; }
+            clear_flags(loc); // set_levltyp_lit() found the location
+            if (loc) { loc.flags = 0; loc.horizontal = false; loc.roomno = 0; loc.edge = false; }
         }
 }
 

@@ -132,8 +132,8 @@ export function atoi(s) {
     if (n <= 0x7fffffff)
         return neg ? -n : n;
     let v = BigInt(s.slice(start, i));
-    v = neg ? (v > LONG_MAX + 1n ? -(LONG_MAX + 1n) : -v) : (v > LONG_MAX ? LONG_MAX : v);
-    return Number(BigInt.asIntN(32, v));
+    if (v > LONG_MAX) v = neg ? LONG_MAX + 1n : LONG_MAX;
+    return Number(BigInt.asIntN(32, neg ? -v : v));
 }
 
 // C ref: hacklib.c mungspaces() — remove excess whitespace: tabs become

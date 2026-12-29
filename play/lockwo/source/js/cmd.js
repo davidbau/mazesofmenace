@@ -12,7 +12,7 @@ import { extensionBump, extensionDoorMessage, extensionDoorLine, extensionStep, 
 import { branchWaterName, sokoName, extension_water_support_at } from './extension-branch.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
-import { newsym_force, trap_to_glyph, pline as print } from './display.js';
+import { newsym_force, trap_to_glyph, pline as print, put_topl_line, expand_utf8_markers, utf8_symhandling } from './display.js';
 import { newsym, flush_screen, pline, m_at, update_topl, y_n, topl_more, wrap_topl, see_nearby_objects, map_invisible, unmap_object, map_object, canseemon_shared, wall_shows_as_stone, feel_location, stairway_at, stairs_go_down, known_branch_stairs, docrt, docrt_flags, trap_glyph, feel_newsym, covers_objects, show_glyph_cell, hero_glyph, display_nhwindow_message, remember_topl, yn_prompt_history, key2txt, is_cmap_engraving_at, remembered_glyph_sig, displayed_glyph_sig, You_feel, You_hear } from './display.js';
 import { vision_recalc, cansee, recalc_block_point, block_point, Blind, vision_reset } from './vision.js';
 import { hliquid, Some_Monnam, m_monnam, YMonnam, y_monnam } from './do_name.js';
@@ -27,6 +27,7 @@ import { ddoinv, dismiss_invent_screen, dolook,
          renderWindowScreen, renderMenuLines, ECMD_NOTHANDLED, describe_decor,
          dotypeinv, doprtool, nohands_youmonst, notake_youmonst, wiz_identify,
          xname, otense, inv_cnt, invlet_basic, splitobj, freeinv, obj_doname, ansimpleoname,
+         yname, ysimple_name,
          obj_extract_self, youmonst_data_pub, carried_weight } from './invent.js';
 import { makeplural } from './plural.js';
 import { the, The } from './objnam.js';
@@ -48,6 +49,7 @@ import { mfind0 } from './detect.js';
 import { do_gamelog } from './insight.js';
 import { skill_window_advance, uwep_skill_type, p_skill_of, use_skill } from './enhance.js';
 import { wiz_level_tele, dodown, doup, revive_nasty, random_teleport_level,
+         save_currentstate,
          flooreffects, boulder_hits_pool, set_uinwater, danger_uprops, u_on_rndspot, u_collide_m, u_rooted } from './do.js';
 import { spoteffects, t_at, immune_to_trap, into_vs_onto, trap_explanation, trapname,
          TRAP_CLEARLY_IMMUNE, deltrap, fill_pit, blow_up_landmine, seetrap,
@@ -58,7 +60,7 @@ import { doset, dosetSimple } from './doset.js';
 import { do_run, do_run_prefixed, isRunKey, RUN_DX, RUN_DY, do_farlook, do_look_full, doterrain, avoid_moving_on_trap, run_stop_for_monster_at, could_move_onto_boulder, getpos, gather_locs_interesting, set_msg_xy, cannot_push_msg, rock_disappear_msg, runmode_delay_output, nomul, handle_tip, invocation_message, cant_squeeze_thru_hero } from './hack.js';
 import { menuHeadStyle } from './menuattr.js';
 import { COLNO, ROWNO, STONE, DOOR, D_CLOSED, D_LOCKED,
-         Sokoban, JUMPING,
+         JUMPING,
          D_ISOPEN, D_BROKEN, D_NODOOR, D_TRAPPED,
          SDOOR, SCORR, CORR, IS_WALL, IS_OBSTRUCTED, IS_ROCK, isok, IS_DOOR,
          IS_STWALL, IS_FURNITURE,
@@ -856,7 +858,7 @@ const LARGEST_INT = 32767;
 
 async function get_count(inkey) {
     let cnt = 0;
-    let key = inkey ?? await nhgetch();
+    let key = inkey;
     let backspaced = false, showzero = true;
     let echoed = false;
     for (;;) {
@@ -930,6 +932,7 @@ function ecmd_note(res) {
 // API.md §3: both direct keys and extended commands pass through this gate.
 // null leaves the command to NetHack; otherwise this is its ECMD result.
 export async function cmd_before(name) {
+    if (!game.extensions?.listeners.has('cmd_before')) return null;
     const answer = game._tutorial_active && name === 'save'
         ? false : await extensionEvent('cmd_before', name);
     if (answer === false) {
@@ -1114,7 +1117,7 @@ export async function rhack(key) {
         if (replay) {
             // queued command: no count handling
         } else if (startsCount && !game._modal_screen) {
-            key = await get_count(npCmd.num_pad ? undefined : key);
+            key = await get_count(npCmd.num_pad ? await nhgetch() : key);
             // ESC after a count cancels it (C: clears WIN_MESSAGE, multi 0).
             if (key === 27) {
                 game._pending_message = '';
@@ -1200,7 +1203,7 @@ export async function rhack(key) {
         game.cmd_bind = cmdbind_get(key & 0xff);
     // Dispatch uses e.g. "move:4" internally. Extensions see ext_func_tab's "moveeast".
     const bound = key !== 27 && game.cmd_bind?.cmd;
-    if (!game._modal_screen && bound && game.extensions?.listeners.has('cmd_before')) {
+    if (!game._modal_screen && bound) {
         const result = await cmd_before(bound.ef_txt);
         if (result !== null) {
             const fn = bound.ef_funct;
@@ -2382,8 +2385,7 @@ export async function rhack(key) {
     // effects and timed commands can clear it while leaving multi negative.
     // The no-time handler must capture its result before those effects.
     // _cmdq_reset: a count result whose CANCEL/FAIL bits reset even with time spent.
-    let getobjCancelled = !!game.context._getobj_cancelled && !game.context.move;
-    if (game.context._cmdq_reset) getobjCancelled = true;
+    const getobjCancelled = (!!game.context._getobj_cancelled && !game.context.move) || game.context._cmdq_reset;
     game.context._cmdq_reset = false;
     const itemactionRepeat = game._itemaction_repeat;
     game._itemaction_repeat = false;
@@ -2477,13 +2479,12 @@ export async function rhack(key) {
     // A run cut short by savelife() is not this command's result: in C the
     // run went on in moveloop_core() long after rhack() returned, and
     // savelife()'s context.move = 0 must not look like ECMD_OK here.
-    const savelifeRun = !!game.context._savelife_run;
-    delete game.context._savelife_run;
-    if (!badCommand && !npBad && repeatName && !game.context.move && !savelifeRun) {
+    if (!badCommand && !npBad && repeatName && !game.context.move && !game.context._savelife_run) {
         game.travelmap = null;
         if (!travelTimed && !isMovementKey(ch) && !isRunKey(ch) && !(repeatBind?.flags & PREFIXCMD))
             game.context.mv = false, game.context.run = 0; // reset_cmd_vars()
     }
+    delete game.context._savelife_run;
     // C ref: cmd.c:3810-3815 reset_cmd_vars() clears both forcefight and
     // domove_attempting after a completed no-time command. Leaving WALK set
     // after a failed command makes the next rush take just one step.
@@ -2840,7 +2841,7 @@ export async function getdir(s) {
         const canned = cmdq_pop(CQ_CANNED);
         if (canned) {
             if (canned.typ === CMDQ_DIR)
-                return getdir_confdir({ dx: Math.sign(canned.dirx), dy: Math.sign(canned.diry),
+                return getdir_confdir({ dx: canned.dirx, dy: canned.diry,
                                         dz: canned.dirz });
             if (canned.typ === CMDQ_KEY)
                 return getdir_answer(canned.key, s);
@@ -2856,7 +2857,7 @@ export async function getdir(s) {
         const rep = cmdq_pop(CQ_REPEAT);
         if (rep) {
             if (rep.typ === CMDQ_DIR)
-                return getdir_confdir({ dx: Math.sign(rep.dirx), dy: Math.sign(rep.diry), dz: rep.dirz });
+                return getdir_confdir({ dx: rep.dirx, dy: rep.diry, dz: rep.dirz });
             if (rep.typ === CMDQ_KEY)
                 return getdir_answer(rep.key, s);
         }
@@ -3011,6 +3012,9 @@ async function getdir_answer(key, s) {
 // zap/apply/throw itself, not just on movement.  Skipping it left the stream a
 // draw short at seed5006 step 183 (zapping a wand while confused).
 export function getdir_confdir(res) {
+    // A queued direction (a click's offset) counts only by its sign.
+    res.dx = Math.sign(res.dx);
+    res.dy = Math.sign(res.dy);
     const u = game.u;
     if (!u) return res;
     u.dx = res.dx; u.dy = res.dy; u.dz = res.dz | 0;   // movecmd() sets all three
@@ -3113,7 +3117,7 @@ export async function stumble_on_door_mimic(x, y) {
 }
 
 export async function doopen_indir(x, y) {
-    let cx, cy, doorAction, doorLine;
+    let doorAction, doorLine;
     const pline = (message) => doorAction ? doorLine(doorAction, message) : print(message);
     const u = game.u;
     // C ref: lock.c:788 — refused BEFORE getdir(), so no direction key is read.
@@ -3121,6 +3125,7 @@ export async function doopen_indir(x, y) {
         await pline("You can't open anything -- you have no hands!");
         return 0; // ECMD_OK
     }
+    let cx, cy;
     if (x > 0 && y >= 0) {
         cx = x; cy = y;
     } else {
@@ -3543,7 +3548,6 @@ async function pick_lock_door(pick, cx, cy, door) {
 
 // C ref: lock.c:486: preserve "your osaku" or "your credit card named Fido".
 export async function offer_unlock_tool(pick) {
-    const { yname, ysimple_name } = await import('./invent.js');
     const qbuf = pick ? safe_qbuf('Unlock it with ', '?', pick, yname, ysimple_name, 'that')
                       : 'Unlock it with the strange object?';
     return y_n(qbuf, 'ynq\x1b', 'q');
@@ -3586,14 +3590,11 @@ export async function pick_lock(pick) {
 
     // get_adjacent_loc(NULL, "Invalid location!", u.ux, u.uy, &cc):
     const dir = await getdir();
-    if (!dir) {
-        // C ref: cmd.c:3954-3956 get_adjacent_loc() returns 0 after "Never
-        // mind."; pick_lock() then returns PICKLOCK_DID_NOTHING (ECMD_OK), so
-        // CQ_REPEAT keeps [apply, <item>, <key>]; getdir() flagged a cancel.
-        game.context._getobj_cancelled = false;
-        await pline('Never mind.');
-        return PICKLOCK_DID_NOTHING;
-    }
+    // C ref: cmd.c:3954-3956 get_adjacent_loc() returns 0 after "Never
+    // mind."; pick_lock() then returns PICKLOCK_DID_NOTHING (ECMD_OK), so
+    // CQ_REPEAT keeps [apply, <item>, <key>]; getdir() flagged a cancel.
+    if (!dir) game.context._getobj_cancelled = false;
+    if (!dir) { await pline('Never mind.'); return PICKLOCK_DID_NOTHING; }
     const cx = u.ux + dir.dx, cy = u.uy + dir.dy;
     if (!isok(cx, cy)) { await pline('Invalid location!'); return PICKLOCK_DID_NOTHING; }
 
@@ -3708,11 +3709,7 @@ export async function pick_lock(pick) {
                 await doorLine('no_door', `You ${Blind() ? 'feel' : 'see'} no door there.`);
             return learned ? PICKLOCK_LEARNED_SOMETHING : PICKLOCK_DID_NOTHING;
         }
-        const refusal = lock_door_refusal(door.doormask, doorLine);
-        if (refusal) {
-            await refusal;
-            return PICKLOCK_LEARNED_SOMETHING;
-        }
+        if (await lock_door_refusal(door.doormask, doorLine)) return PICKLOCK_LEARNED_SOMETHING;
         // C ref: lock.c:605 — AUTOUNLOCK_UNTRAP applies to #apply on a door too:
         // offer to check it for a trap first ('y' ends the attempt, 'q' abandons).
         if (((game.flags?.autounlock ?? 2) & 1) && await could_untrap(false, false)) {
@@ -4000,7 +3997,9 @@ export async function domove(dx, dy, attemptTracked = true) {
 
 // test_move's own messages precede the observation. A level transfer
 // requested by a bump listener still takes a turn on the arrival level.
-async function refused_step(x, y) {
+// The refused square is C's test_move(x, y): u.ux + u.dx, u.uy + u.dy, unless
+// something since has turned the hero's direction (a confused autodig).
+async function refused_step(x = game.u.ux + game.u.dx, y = game.u.uy + game.u.dy) {
     await extensionBump(x, y);
     game.context.move = game.context.extensionTransfer ? 1 : 0;
     nomul(0);
@@ -4253,7 +4252,7 @@ async function domove_core(dx, dy, attemptTracked) {
             if (_bd.shkp) await block_door_feedback(_bd.shkp);
             if (_blockedDiag)
                 await mention_diagonal_door(newx, newy, !!_bd.into);
-            return refused_step(newx, newy);
+            return refused_step();
         }
         // C ref: hack.c:2843 test_move(DO_MOVE) also runs when a safe pet
         // stands on the destination: the tight-diagonal squeeze test applies.
@@ -4264,12 +4263,12 @@ async function domove_core(dx, dy, attemptTracked) {
                 await pline(why === 3 ? 'You cannot pass that way.'
                     : why === 2 ? 'You are carrying too much to get through.'
                     : 'Your body is too large to fit through.');
-                return refused_step(newx, newy);
+                return refused_step();
             }
         } else if (!displaceu && u.dx && u.dy && !blocksMove(newx, newy)
                    && worm_cross(u.ux, u.uy, newx, newy)) {
             await pline(`${YMonnam(m_at(u.ux, newy))} is in your way.`);
-            return refused_step(newx, newy);
+            return refused_step();
         }
         // C ref: hack.c:2843 test_move(DO_MOVE) -> moverock(): a boulder on the
         // peaceful/pet's square (giants share squares with boulders) is pushed or
@@ -4598,11 +4597,11 @@ async function domove_core(dx, dy, attemptTracked) {
                 _oozeDoor = true;
             } else if (game.u.uinwater) {
                 await pline('There is an obstacle there.');
-                return refused_step(newx, newy);
+                return refused_step();
             } else if ((mflags1_of(_df) & M1_TUNNEL) !== 0
                        && (mflags1_of(_df) & 0x40 /* M1_NEEDPICK */) === 0) {
                 if (await still_chewing(newx, newy)) {
-                    return refused_step(newx, newy);
+                    return refused_step();
                 }
             } else if ((mflags1_of(_df) & 0x4 /* M1_AMORPHOUS */) !== 0) {
                 await pline("You try to ooze under the door, but can't squeeze your possessions through.");
@@ -4677,7 +4676,7 @@ async function domove_core(dx, dy, attemptTracked) {
             // C ref: hack.c domove_core() — a failed test_move() without
             // context.door_opened does `context.move = 0; nomul(0);`, which
             // ends a travel/run so the refusal is printed only once.
-            return refused_step(newx, newy);
+            return refused_step();
             }
         }
     }
@@ -4710,7 +4709,7 @@ async function domove_core(dx, dy, attemptTracked) {
         // destination, so a blind hero may feel a wall there.
         feel_refused_step(newx, newy, u.dx, u.dy);
         await mention_diagonal_door(newx, newy, !!_bdm.into);
-        return refused_step(newx, newy);
+        return refused_step();
     }
 
     // ── tight diagonal ──  C ref: hack.c:1153-1172, which runs BEFORE the
@@ -4726,13 +4725,13 @@ async function domove_core(dx, dy, attemptTracked) {
             await pline(why === 3 ? 'You cannot pass that way.'
                 : why === 2 ? 'You are carrying too much to get through.'
                 : 'Your body is too large to fit through.');
-            return refused_step(newx, newy);
+            return refused_step();
         }
     } else if (u.dx && u.dy && !blocksMove(newx, newy)
                && worm_cross(u.ux, u.uy, newx, newy)) {
         /* C ref: hack.c:1175 — consecutive long worm segments at <ux,y> and <x,uy> */
         await pline(`${YMonnam(m_at(u.ux, newy))} is in your way.`);
-        return refused_step(newx, newy);
+        return refused_step();
     }
 
     // C ref: hack.c test_move() obstacle arm (DO_MOVE): an iron-bars square is
@@ -4749,7 +4748,7 @@ async function domove_core(dx, dy, attemptTracked) {
             if ((dmgtype(_hf, AD_RUST) || dmgtype(_hf, AD_CORR)
                  || (mflags1_of(_hf) & M1_METALLIVORE) !== 0)
                 && await still_chewing(newx, newy)) {
-                return refused_step(newx, newy);
+                return refused_step();
             }
             if (passes_bars(_hf)) _blocked = false;
         } else if (_ol && IS_OBSTRUCTED(_ol.typ)
@@ -4757,7 +4756,7 @@ async function domove_core(dx, dy, attemptTracked) {
                    && (mflags1_of(_hf) & 0x40 /* M1_NEEDPICK */) === 0) {
             if (Blind()) feel_location(newx, newy);
             if (await still_chewing(newx, newy)) {
-                return refused_step(newx, newy);
+                return refused_step();
             }
             _blocked = blocksMove(newx, newy);
         }
@@ -4797,8 +4796,7 @@ async function domove_core(dx, dy, attemptTracked) {
             await pline('That drawbridge is up!');
         } else if (hero_passes_walls() && In_sokoban(u.uz)) {
             /* soko restriction stays even after puzzle is solved */
-            const name = sokoName();
-            await pline(`The ${name.replace(/^The /i, '')} walls resist your ability.`);
+            await pline(`The ${sokoName().replace(/^The /i, '')} walls resist your ability.`);
         } else if (game.flags?.mention_walls) {
             const tgt = game.level?.at(newx, newy);
             // C ref: hack.c test_move(): sym = glyph_to_cmap(back_to_glyph(x, y));
@@ -5333,7 +5331,7 @@ export async function climb_pit() {
     }
     // The hero's own form: a polymorphed hero may cling (M1_CLING) or be huge.
     const form = u.Upolyd ? u.data : null;
-    if ((Flying_fu() || (form && (mflags1_of(form) & M1_CLING) !== 0)) && !Sokoban()) {
+    if ((Flying_fu() || (form && (mflags1_of(form) & M1_CLING) !== 0)) && !Sokoban_boulder()) {
         await pline(`You ${u_locomotion('climb')} from the ${pitname}.`);
         set_utrap(0, 0); /* reset_utrap(FALSE) */
         await fill_pit(u.ux, u.uy);
@@ -5345,7 +5343,7 @@ export async function climb_pit() {
     const easy = !!form && (form.pmidx === 300 /* PM_PIT_FIEND */ || (form.msize ?? 0) >= 4 /* MZ_HUGE */);
     if (!(--u.utrap) || easy) {
         set_utrap(0, 0); /* reset_utrap(FALSE) */
-        await pline(`${(Sokoban() && Levitation_fu())
+        await pline(`${(Sokoban_boulder() && Levitation_fu())
             ? 'You struggle against the air currents and float'
             : u.usteed ? 'You ride' : 'You crawl'} to the edge of the ${pitname}.`);
         await fill_pit(u.ux, u.uy);
@@ -5423,11 +5421,14 @@ function hero_verysmall() {
     const u = game.u;
     return !!u?.Upolyd && ((u.data?.msize ?? 2) < 1);
 }
+// C ref: rm.h Sokoban == svl.level.flags.sokoban_rules.  js/dungeon.js:1723
+// keeps the same private copy under the same name.
+function Sokoban_boulder() { return !!game.level?.flags?.sokoban_rules; }
 // C ref: trap.c:7039 sokoban_guilt().  js/read.js:2153 keeps the same private
 // copy (gated on In_sokoban there; the real C guard is Sokoban, this port's
 // level-flag copy, which is what is used here).
 function sokoban_guilt_boulder() {
-    if (!Sokoban()) return;
+    if (!Sokoban_boulder()) return;
     const u = game.u;
     u.uconduct = u.uconduct || {};
     u.uconduct.sokocheat = (u.uconduct.sokocheat || 0) + 1;
@@ -5481,7 +5482,7 @@ async function acid_msg_boulder(barsx, barsy, nodissolve) {
 async function cannot_push(otmp, sx, sy) {
     const u = game.u;
     if (hero_throws_rocks()) {
-        const canpickup = !Sokoban()
+        const canpickup = !Sokoban_boulder()
             && (inv_cnt(false) < invlet_basic || !carrying(BOULDER));
         const willpickup = canpickup && game.flags?.pickup
             && !game.context?.nopick && autopick_testobj(otmp, true);
@@ -5587,7 +5588,7 @@ async function test_move_boulder(newx, newy) {
     // C ref: hack.c test_move(): the whole boulder arm (run stop and moverock())
     // is gated on `sobj_at(BOULDER, x, y) && (Sokoban || !Passes_walls)`: a hero
     // who passes through walls (xorn form...) walks onto the boulder's square.
-    if (bobj && hero_passes_walls() && !Sokoban()) return false;
+    if (bobj && hero_passes_walls() && !Sokoban_boulder()) return false;
     // C ref: hack.c:1217 — a hero who is rushing/running/travelling
     // (context.run >= 2) stops in front of a boulder instead of pushing it,
     // and C's `if (!test_move(...DO_MOVE)) { move = 0; nomul(0); }` at
@@ -5597,7 +5598,7 @@ async function test_move_boulder(newx, newy) {
     if (bobj && (game.context.run || 0) >= 2
         && !Blind() && !Hallucination() && !could_move_onto_boulder(newx, newy)) {
         if (game.flags?.mention_walls) { set_msg_xy(newx, newy); await pline('A boulder blocks your path.'); }
-        await refused_step(newx, newy);
+        await refused_step();
         return true;
     }
     if (bobj) {
@@ -5605,9 +5606,9 @@ async function test_move_boulder(newx, newy) {
         const form = youmonst_data_pub();
         if ((mflags1_of(form) & M1_TUNNEL) !== 0
             && (mflags1_of(form) & 0x40 /* M1_NEEDPICK */) === 0
-            && !Sokoban()) {
+            && !Sokoban_boulder()) {
             if (!await still_chewing(newx, newy)) return false;
-            await refused_step(newx, newy);
+            await refused_step();
             return true;
         }
         // C ref: hack.c:1001 test_move() starts with context.door_opened = FALSE;
@@ -5716,7 +5717,7 @@ async function moverock(otmp, sx, sy, dx, dy) {
         const costly = costly_spot(sx, sy) && !!shop_keeper(in_rooms(sx, sy, SHOPBASE)[0]);
 
         // C ref: hack.c:442 KMH: Sokoban doesn't let you push boulders diagonally.
-        if (Sokoban() && dx && dy) {
+        if (Sokoban_boulder() && dx && dy) {
             if (Blind()) feel_location(sx, sy);
             await pline(`${The_pushable_name(otmp)} won't roll diagonally on this ${surface(sx, sy)}.`);
             return await cannot_push(otmp, sx, sy);
@@ -6186,6 +6187,11 @@ async function look_here_after_move(x, y, _pickedSome = false, skipDfeature = fa
     }
     const inv = await import('./invent.js');
     await inv.look_here(objCount, (_pickedSome ? 1 : 0) | (skipDfeature ? 2 : 0));
+}
+
+// Object name with article for the "here" command menu (C: doname()).
+async function objDoname(obj) {
+    return obj_doname(obj);
 }
 
 // C ref: hack.c:2945 — "your tread on the ground may disturb the slumber of
@@ -7145,7 +7151,6 @@ const spkeys_binds = [
 // (msghist(): cw->data[]/maxrow/maxcol, filled by remember_topl()).  The
 // Single and combination modes allow ^P to advance history at a wrapped More.
 export async function doprev_message() {
-    const { msghist, put_topl_line, expand_utf8_markers, utf8_symhandling } = await import('./display.js');
     const { tty_text_window } = await import('./invent.js');
     const h = msghist();
     const mode = String(game.iflags?.prevmsg_window ?? 's')[0].toLowerCase();
@@ -7894,7 +7899,7 @@ export async function makemap_prepost(pre, wiztower) {
         await flush_screen(1);
         await deliver_splev_message();   /* level entry */
         await check_special_room(false); /* room entry */
-        await (await import('./do.js')).save_currentstate();
+        await save_currentstate();
     }
 }
 function cmd_on_level(a, b) {
@@ -8415,9 +8420,9 @@ export async function handler_rebind_keys_add(keyfirst) {
                 return;
         }
 
-        /* remember the command, not the binding; binding overwrites it in place */
         prevcmd = cmdbind_get(key);
-        const previousCommand = prevcmd?.cmd;
+        /* a copy: binding overwrites the entry's command in place */
+        if (prevcmd) prevcmd = { ...prevcmd };
 
         const errors = [];
         const bound = cmd_bind_key(key, cmdstr, true, errors);
@@ -8427,9 +8432,9 @@ export async function handler_rebind_keys_add(keyfirst) {
             /* the rc-derived inputs the table is rebuilt from must keep it */
             (game.keybind ||= {})[String.fromCharCode(key)] = cmdstr;
             cmd_binds_sig = cmd_binds_signature();
-            if (prevcmd && previousCommand !== ec) {
+            if (prevcmd && prevcmd.cmd !== ec) {
                 await pline(`Changed key '${cmd_key2txt(key)}' from `
-                    + `"${previousCommand.ef_txt}" to "${cmdstr}".`);
+                    + `"${prevcmd.cmd.ef_txt}" to "${cmdstr}".`);
             } else if (!prevcmd) {
                 await pline(`Bound key '${cmd_key2txt(key)}' to "${cmdstr}".`);
             }
@@ -9269,11 +9274,10 @@ const MCMD_NOTHING = 0, MCMD_OPEN_DOOR = 1, MCMD_LOCK_DOOR = 2,
       MCMD_DOWN = 19, MCMD_DISMOUNT = 20, MCMD_MONABILITY = 21,
       MCMD_PICKUP = 22, MCMD_LOOT = 23, MCMD_TIP = 24, MCMD_EAT = 25,
       MCMD_DROP = 26, MCMD_REST = 27, MCMD_LOOK_HERE = 28, MCMD_LOOK_AT = 29,
-      MCMD_PRAY = 30, MCMD_ENGRAVE = 31, MCMD_ATTRIBUTES = 32,
-      MCMD_PREVIOUS_MESSAGES = 33, MCMD_ATTACK_NEXT2U = 34,
-      MCMD_UNTRAP_HERE = 35, MCMD_OFFER = 36, MCMD_INVENTORY = 37,
-      MCMD_CAST_SPELL = 38, MCMD_JUMP = 39, MCMD_THROW_OBJ = 40,
-      MCMD_TRAVEL = 41;
+      MCMD_ATTACK_NEXT2U = 30, MCMD_UNTRAP_HERE = 31, MCMD_OFFER = 32,
+      MCMD_INVENTORY = 33, MCMD_CAST_SPELL = 34, MCMD_THROW_OBJ = 35,
+      MCMD_TRAVEL = 36, MCMD_PRAY = 37, MCMD_ENGRAVE = 38, MCMD_ATTRIBUTES = 39,
+      MCMD_PREVIOUS_MESSAGES = 40, MCMD_JUMP = 41;
 
 // C ref: cmd.c:4421 mcmd_addmenu(win, act, txt).
 export function mcmd_addmenu(win, act, txt) {
@@ -9325,18 +9329,18 @@ export async function there_cmd_menu_self(win, x, y, act) {
     const pile = objects_at(x, y) || [];
     const otmp = pile[0];
     if (otmp) {
-        buf = `Pick up ${pile.length > 1 ? 'items' : obj_doname(otmp)}`;
+        buf = `Pick up ${pile.length > 1 ? 'items' : await objDoname(otmp)}`;
         mcmd_addmenu(win, MCMD_PICKUP, buf), ++K;
 
         if (cmd_Is_container(otmp)) {
-            buf = `Loot ${obj_doname(otmp)}`;
+            buf = `Loot ${await objDoname(otmp)}`;
             mcmd_addmenu(win, MCMD_LOOT, buf), ++K;
 
-            buf = `Tip ${obj_doname(otmp)}`;
+            buf = `Tip ${await objDoname(otmp)}`;
             mcmd_addmenu(win, MCMD_TIP, buf), ++K;
         }
         if (otmp.oclass === FOOD_CLASS_CMD) {
-            buf = `Eat ${obj_doname(otmp)}`;
+            buf = `Eat ${await objDoname(otmp)}`;
             mcmd_addmenu(win, MCMD_EAT, buf), ++K;
         }
     }
@@ -9903,7 +9907,11 @@ export async function parse() {
            it back to commandInp so get_count() supports 'altmeta' */
         cmd_set_input_state('commandInp');
 
-        foo = await get_count();
+        // C: get_count((char *) 0, '\0', LARGEST_INT, &gc.command_count,
+        // GC_NOFLAGS).  This file's get_count() takes the FIRST key as its
+        // argument rather than reading it itself, and writes gc.command_count
+        // and gm.multi on the way out, so the read moves to the call site.
+        foo = await get_count(await nhgetch());
     }
     game.last_command_count = game.command_count;
 

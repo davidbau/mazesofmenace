@@ -1146,10 +1146,8 @@ export async function learn_step() {
     const sb = g.context?.spbook;
     const book = sb?.book;
     /* the book can be destroyed mid-study (burned by a fire explosion) */
-    if (!book) {
-        if (sb) sb.delay = sb.o_id = 0;
-        return 0;
-    }
+    if (!book && sb) sb.delay = sb.o_id = 0;
+    if (!book) return 0;
     const u = g.u;
 
     // "JDS: lenses give 50% faster reading; 33% smaller read time" — the rn2(2)
@@ -1414,8 +1412,8 @@ export async function deadbook(book2) {
             const { sobj_at } = await import('./invent.js');
             const { revive } = await import('./zap.js');
             await mkundead({ x: u.ux, y: u.uy }, true, NO_MINVENT, {
-                level_difficulty, morguemon, sobj_at, revive, makemon: makemon_announced,
-                enexto: (x, y, mdat) => enexto_gpflags(x, y, mdat, 0),
+                level_difficulty: level_difficulty,
+                morguemon, enexto: (x, y, mdat) => enexto_gpflags(x, y, mdat, 0), sobj_at, revive, makemon: makemon_announced,
             });
         }
     };

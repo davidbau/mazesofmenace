@@ -32,7 +32,7 @@ import { Monnam, canspotmon, mon_nam } from './uhitm.js';
 import { sensemon } from './mon.js';
 import { canseemon_shared as canseemon_tele } from './display.js';
 import {
-    mon_offmap, MON_OFF_MAP_BITS,
+    mon_offmap as mon_offmap_, MON_OFF_MAP_BITS,
     COLNO, ROWNO, DOOR, POOL, DRAWBRIDGE_UP, LAVAPOOL, LAVAWALL,
     D_CLOSED, D_LOCKED, STRAT_APPEARMSG, BOLT_LIM, TEMPLE, engulfing_u,
     MM_IGNOREWATER, MM_IGNORELAVA, IS_WATERWALL, Is_waterlevel, A_INT, A_CHA, LR_MONGEN,
@@ -948,7 +948,7 @@ export async function tele_to_rnd_pet() {
     /* C walks fmon newest-first; rn2(cnt) reservoir pick is order-dependent */
     for (const mtmp of [...(game.level?.monsters || [])].reverse()) {
         if (!mtmp) continue;
-        if ((mtmp.mhp | 0) >= 1 && mtmp.mtame && !mon_offmap(mtmp)) {
+        if ((mtmp.mhp | 0) >= 1 && mtmp.mtame && !mon_offmap_(mtmp)) {
             cnt++;
             if (!rn2(cnt)) pet = mtmp;
         }

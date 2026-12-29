@@ -24,7 +24,7 @@ import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { worm_known } from './worm.js';
 import { key2txt, displayed_corr_is_lit, mon_to_glyph_pub, render_map_to_grid, match_warn_of_mon, pline, topl_more, flush_screen, canspotself, useDECgraphics, obj_is_generic, remembered_glyph_otyp, remember_topl, yn_prompt_history, yn_cmdq_answer, yn_cmdq_save, displayed_doormask, symOverrideChar, symsetHighByte, wall_angle, page_topline_before_window, docrt, note_corner_window, apply_utf8_forget } from './display.js';
 import { decgfxMapChar, is_utf8_marker, glyph_parts, glyph_to_cmap, symbol_overrides,
-         back_to_glyph, native_terrain_glyph } from './display.js';
+         back_to_glyph, native_terrain_glyph, mapDescAt } from './display.js';
 import { renderWindowScreen, dismiss_invent_screen, distant_name_pub, floor_object_name, doname_vague_quan, ice_descr, paintMenuLine } from './invent.js';
 import { observe_object } from './o_init.js';
 import { doextversion } from './version.js';
@@ -38,6 +38,7 @@ import { EXTCMD_TABLE } from './cmd_data.js';
 import { Cmd_num_pad, Cmd_pcHack_compat, Cmd_spkey, NHKF, spkey_name,
          getpos_movecmd_effects,
          cmdbind_get as live_cmdbind_get, direction_key_rows } from './cmd.js';
+import { create_nhwindow, start_menu, add_menu, end_menu, select_menu, destroy_nhwindow } from './windows.js';
 
 const COLS = 80;
 const ROWS = 24;
@@ -588,8 +589,6 @@ export async function dohelp() {
     // The license list may grow past a page. Use the tty's ordinary menu
     // geometry and dismissal before opening the chosen file or topic.
     if (notices.length) {
-        const { create_nhwindow, start_menu, add_menu, end_menu, select_menu, destroy_nhwindow } = await import('./windows.js');
-        const { NHW_MENU, PICK_ONE } = await import('./const.js');
         const win = create_nhwindow(NHW_MENU), picks = [];
         start_menu(win, 0);
         for (const topic of items) add_menu(win, null, topic, topic.accel, 0, 0, NO_COLOR, topic.text, 0);
@@ -910,6 +909,7 @@ export async function whatis_menu_pick(render) {
 // descriptors with no kind tag.
 
 import { COLNO, ROWNO, BOLT_LIM, BUFSZ, isok, STONE, SCORR, SDOOR, ROOM, CORR,
+         NHW_MENU, PICK_ONE,
          DOOR, ICE, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, TREE, CLOUD,
          STAIRS, LADDER, ALTAR, FOUNTAIN, SINK, THRONE, IRONBARS, AIR,
          DBWALL, DRAWBRIDGE_UP, DRAWBRIDGE_DOWN,
@@ -1116,8 +1116,7 @@ export function pg_glyph_at(x, y) {
     if (loc.disp_reflection != null) {
         const p = glyph_parts(loc.disp_reflection), sym = loc.disp_ch;
         if (p.kind === 'monster') return { kind: 'monster', mon: m_at(x, y), sym, x, y };
-        return { kind: 'object', otyp: p.kind === 'corpse' ? CORPSE : p.kind === 'statue' ? STATUE : p.otyp,
-                 corpsenm: p.pm, sym, x, y };
+        return { kind: 'object', otyp: p.otyp, corpsenm: p.pm, sym, x, y };
     }
     /* display.c:1373 swallowed(): an engulfed hero's adjacent spots show S_sw_tl..S_sw_br */
     const k = game.u?.uswallow ? (y - game.u.uy) * 3 + x - game.u.ux + 4 : 4;
@@ -1257,8 +1256,9 @@ export function pg_glyph_at(x, y) {
 // leaves in gt.toplines and so in the ^P ring (a byte-valued code point), or null.
 export function glyph_prefix_is_symset_meta(x, y) {
     const g = pg_glyph_at(x, y);
-    if (!(g.kind === 'cmap' && (!!g.dec || cmap_symset_remapped(g.cmap)
-        || symsetHighByte(LOADSYMS_PCHAR_NAMES[g.cmap]) != null))) return null;
+    const meta = g.kind === 'cmap' && (!!g.dec || cmap_symset_remapped(g.cmap)
+        || symsetHighByte(LOADSYMS_PCHAR_NAMES[g.cmap]) != null);
+    if (!meta) return null;
     const s = showsym(SYM_OFF_P + g.cmap, '');
     return s.charCodeAt(0) >= 0x80 ? s : null;
 }
@@ -1971,7 +1971,7 @@ export function lookat(x, y) {
             buf = defsyms[symidx]?.explanation || '';
             break;
         }
-        const landmark = game.level?.mapDescriptions?.[`${x},${y}`];
+        const landmark = mapDescAt(x, y);
         if (landmark) buf = landmark.text;
     } else {                                        /* not mon, obj, trap, cmap */
         buf = 'unexplored area';
@@ -2079,7 +2079,7 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
         glyph = pg_glyph_at(cc.x, cc.y);
         // API.md §4: the landmark changes lookat's explanation, not the
         // native symbol or the other things that share it.
-        if (glyph.kind === 'cmap' && game.level.mapDescriptions?.[`${cc.x},${cc.y}`]) {
+        if (glyph.kind === 'cmap' && mapDescAt(cc.x, cc.y)) {
             need_to_look = true;
             const loc = game.level.at(cc.x, cc.y);
             if (loc.glyph === back_to_glyph(cc.x, cc.y) || (loc.typ === ROOM && glyph.cmap === S_darkroom)) {
@@ -2342,8 +2342,7 @@ function didlook(cc, looked, found, need_to_look, out_str, firstmatch,
             add_quoted_engraving(cc.x, cc.y, temp_buf, false);
             /* a long engraving can fill temp_buf; leave room for ')'
                within what out_str can still take */
-            const room = Math.max(0, maxLength - out_str.s.length - 1);
-            temp_buf.s = temp_buf.s.slice(0, room);
+            temp_buf.s = temp_buf.s.slice(0, Math.max(0, maxLength - out_str.s.length - 1));
             temp_buf.s += ')';
             out_str.s = (out_str.s + temp_buf.s).slice(0, maxLength);
             found = 1;                              /* we have something to look up */

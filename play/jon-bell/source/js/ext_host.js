@@ -50,21 +50,28 @@ function resetModules() {
 }
 
 const STOP_ON_FALSE = answer => answer === false;
-
-const ADMISSION_HOOKS   = 'hero_step hero_kick hero_climb pick_lock '
-                        + 'monster_action monster_attack_hero attack_monster hero_attack_monster';
-const OBSERVATION_HOOKS = 'hero_bump pickup monster_killed level_leave level_travel end_turn';
-
-const hookGroup = (names, rule) => fromEntries(names.split(' ').map((n) => [n, rule]));
+const OBSERVATION_NEVER_STOPS = () => false;
 const HOOK_STOPS_CHAIN = {
-    ...hookGroup(ADMISSION_HOOKS, STOP_ON_FALSE),
-    ...hookGroup(OBSERVATION_HOOKS, () => false),
+    hero_step: STOP_ON_FALSE,
+    hero_kick: STOP_ON_FALSE,
+    hero_climb: STOP_ON_FALSE,
+    pick_lock: STOP_ON_FALSE,
+    monster_action: STOP_ON_FALSE,
+    monster_attack_hero: STOP_ON_FALSE,
+    attack_monster: STOP_ON_FALSE,
+    hero_attack_monster: STOP_ON_FALSE,
+    hero_bump: OBSERVATION_NEVER_STOPS,
+    pickup: OBSERVATION_NEVER_STOPS,
+    monster_killed: OBSERVATION_NEVER_STOPS,
+    level_leave: OBSERVATION_NEVER_STOPS,
+    level_travel: OBSERVATION_NEVER_STOPS,
+    end_turn: OBSERVATION_NEVER_STOPS,
+    monster_lifesave: answer => answer === true,
+    chat: answer => answer === true,
+    cmd_before: answer => answer === false || answer === 'handled',
+    object_used: (answer, { how }) => (how === 'loot' || how === 'broken') ? false : (answer === true || answer === 'used_up'),
+    door_message: answer => typeof answer === 'string' && answer !== '',
 };
-HOOK_STOPS_CHAIN.monster_lifesave = (answer) => answer === true;
-HOOK_STOPS_CHAIN.chat = (answer) => answer === true;
-HOOK_STOPS_CHAIN.cmd_before = (answer) => answer === false || answer === 'handled';
-HOOK_STOPS_CHAIN.object_used = (answer, { how }) => (how === 'loot' || how === 'broken') ? false : (answer === true || answer === 'used_up');
-HOOK_STOPS_CHAIN.door_message = (answer) => typeof answer === 'string' && answer !== '';
 
 export function listen(mod, event, listener) {
     if (!HOOK_STOPS_CHAIN[event] || typeof listener !== 'function') throw new TypeError(`api.on: no event ${event}`);
@@ -87,6 +94,14 @@ export function ext_hook(event, payload) {
 }
 export { ext_hook as hook };
 
+function checkModuleExports(mod) {
+    if (typeof mod.install !== 'function') invalid('no install(api)');
+    if (mod.definition) check_definition(mod);
+    else if (mod.replaces) invalid('replaces requires definition');
+    for (const [name, build] of entries(mod.levels ?? {}))
+        if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
+}
+
 export async function load() {
     resetModules();
     for (const id of game.ext.enabled)
@@ -100,22 +115,19 @@ export async function load() {
         try {
             refuseUnknownApisInSourceBeforeInstall(listed);
             const mod = { ...await import(module_entry_url(listed)), ...listed, listeners: {} };
-            if (typeof mod.install !== 'function') invalid('no install(api)');
-            if (mod.definition) check_definition(mod);
-            else if (mod.replaces) invalid('replaces requires definition');
-            for (const [name, build] of entries(mod.levels ?? {}))
-                if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
-
+            checkModuleExports(mod);
             game.ext.state[mod.id] = { __host_enabled: true };
             loaded.push(mod);
             if (!branchMod && mod.definition) branchMod = mod;
             mod.api = ext_api(mod);
             mod.install(mod.api);
 
+            const MAX_NOTICE_TITLE_LEN = 60, MAX_NOTICE_LINE_LEN = 79;
             if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
+            const validTitle = isString(new RegExp(`^[ -~]{1,${MAX_NOTICE_TITLE_LEN}}$`));
+            const validText = isString(new RegExp(`^([ -~]{0,${MAX_NOTICE_LINE_LEN}}(\n|$))*$`));
             for (const { title, text } of mod.notices ?? [])
-                if (!MODULE_JSON.name(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
-                    invalid(`bad notice "${title}"`);
+                if (!validTitle(title) || !validText(text)) invalid(`bad notice "${title}"`);
         } catch (error) {
             throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
         }

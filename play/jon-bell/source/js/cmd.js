@@ -18015,27 +18015,36 @@ async function there_cmd_menu(x, y, click) {
     const typ = loc ? (loc.typ | 0) : STONE;
     const items = [];
     let act = null;
+    let chosen = null;
     const far = Math.max(Math.abs(dx), Math.abs(dy)) > 1;
-    if (far) {
-        /* there_cmd_menu_far (cmd.c:4624-4636) */
+
+    function addFarPrimaryClickActions() {
         if (click === CLICK_1) {
             if (linedup(u.ux | 0, u.uy | 0, x, y, 1) && dist2(u.ux | 0, u.uy | 0, x, y) < 18 * 18)
                 items.push({ act: 'THROW_OBJ', txt: 'Throw something' });
             items.push({ act: 'TRAVEL', txt: 'Travel here' });
         }
     }
+    function addClosedDoorActions() {
+        items.push({ act: 'OPEN_DOOR', txt: 'Open the door' });
+        const key_or_pick = !!(carrying(_IA_SKELETON_KEY_OTYP) || carrying(_IA_LOCK_PICK_OTYP));
+        const card = !!carrying(_IA_CREDIT_CARD_OTYP);
+        if (key_or_pick || card)
+            items.push({ act: 'LOCK_DOOR',
+                         txt: key_or_pick ? 'Lock or unlock the door' : 'Unlock the door' });
+        items.push({ act: 'UNTRAP_DOOR', txt: 'Search the door for a trap' });
+        items.push({ act: 'KICK_DOOR', txt: 'Kick the door' });
+    }
+
+    if (far) {
+        /* there_cmd_menu_far (cmd.c:4624-4636) */
+        addFarPrimaryClickActions();
+    }
     /* there_cmd_menu_next2u: x,y is adjacent by construction (|dx|,|dy| <= 1). */
     if (!far && IS_DOOR(typ)) {
         const dm = (loc.doormask | 0);
         if (dm & (D_CLOSED | D_LOCKED)) {
-            items.push({ act: 'OPEN_DOOR', txt: 'Open the door' });
-            const key_or_pick = !!(carrying(_IA_SKELETON_KEY_OTYP) || carrying(_IA_LOCK_PICK_OTYP));
-            const card = !!carrying(_IA_CREDIT_CARD_OTYP);
-            if (key_or_pick || card)
-                items.push({ act: 'LOCK_DOOR',
-                             txt: key_or_pick ? 'Lock or unlock the door' : 'Unlock the door' });
-            items.push({ act: 'UNTRAP_DOOR', txt: 'Search the door for a trap' });
-            items.push({ act: 'KICK_DOOR', txt: 'Kick the door' });
+            addClosedDoorActions();
         } else if ((dm & D_ISOPEN) && (click === CLICK_2)) {
             items.push({ act: 'CLOSE_DOOR', txt: 'Close the door' });
         }
@@ -18079,7 +18088,6 @@ async function there_cmd_menu(x, y, click) {
     if (click === CLICK_1 || click === CLICK_2)
         items.push({ act: 'LOOK_AT', txt: 'Look at map symbol' });
     const K = items.length;
-    let chosen = null;
     if (!K) {
         /* C cmd.c:4864-4874: no menu options, queue movement or travel.
          * Keyboard getdir targets are adjacent by construction. */
