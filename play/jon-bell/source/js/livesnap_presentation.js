@@ -9,18 +9,19 @@ import { status_hilite_linestr_gather } from './botl.js';
 import { stateShared } from './state.js';
 import { custom_glyph_field, custom_glyph_overrides, purge_custom_entries } from './glyphs.js';
 
+const PERSISTENT_INVENTORY_MODES = [
+    ["none", 0],
+    ["all except gold", 1],
+    ["full including gold", 2],
+    ["all except gold with unused letters", 5],
+    ["full including gold with unused letters", 6],
+    ["items in use", 8],
+];
 function loadSymbolSet(name, slot) {
     if (name) return Symbols.load_symset(name, slot);
     Symbols.clear_symsetentry(slot, true);
     (slot ? Symbols.init_rogue_symbols : Symbols.init_primary_symbols)();
 }
-const portableSymbolSet = slot => ({
-    enc: state => state.gs.symset[slot].name ?? null,
-    dec: (name, ctx, state) => {
-        if ((state.gs.symset[slot].name ?? null) !== name) loadSymbolSet(name, slot);
-        if (!slot) state._symsetLoaded = name;
-    },
-});
 const customGlyphOverrides = slot => ({
     enc: () => custom_glyph_overrides(slot),
     dec: (rows, ctx, state) => {
@@ -38,9 +39,18 @@ const customGlyphOverrides = slot => ({
         for (const symbolSet of [...otherSets, selectedSet]) loadSymbolSet(symbolSet, slot);
     },
 });
+export function validateRulesAndSymbols(flags, { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] }) {
+    for (const { colorSpec } of menuColorRules ?? []) {
+        const [color, attribute = 'none'] = colorSpec.split(/&(.*)/s);
+        menuColor.dec(color);
+        menuAttribute.dec(attribute);
+    }
+    for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
+        for (const { pattern } of rules ?? []) regcomp(nativeText.dec(pattern));
+    for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);
+}
+
 const SYM_CONTROL = 1, SYM_BOULDER = 2, SYM_X_OFFSET = 190;
-const BOULDER_IDX = SYM_X_OFFSET + SYM_BOULDER, BOULDER_DEFAULT = 96;
-const boulderCodePoint = state => state._livesnapBoulderCodePoint ?? (state.go?.ov_primary_syms?.[BOULDER_IDX] || BOULDER_DEFAULT);
 const symbols = Symbols.LOADSYMS.filter(sp => sp.range !== SYM_CONTROL);
 export const symbolNames = choice(symbols.map(sp => sp.name), symbols.map(sp => sp.idx));
 const symbolOverrides = (field, init) => orderedSet({
@@ -78,25 +88,15 @@ export const menuAttribute = nativeDefault(choicePairs([
     ["underline", 4], ["blink", 5], ["inverse", 7],
 ]), 7);
 
-export function validateRulesAndSymbols(flags, { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] }) {
-    for (const { colorSpec } of menuColorRules ?? []) {
-        const [color, attribute = 'none'] = colorSpec.split(/&(.*)/s);
-        menuColor.dec(color);
-        menuAttribute.dec(attribute);
-    }
-    for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
-        for (const { pattern } of rules ?? []) regcomp(nativeText.dec(pattern));
-    for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);
-}
-
-const PERSISTENT_INVENTORY_MODES = [
-    ["none", 0],
-    ["all except gold", 1],
-    ["full including gold", 2],
-    ["all except gold with unused letters", 5],
-    ["full including gold with unused letters", 6],
-    ["items in use", 8],
-];
+const BOULDER_IDX = SYM_X_OFFSET + SYM_BOULDER, BOULDER_DEFAULT = 96;
+const boulderCodePoint = state => state._livesnapBoulderCodePoint ?? (state.go?.ov_primary_syms?.[BOULDER_IDX] || BOULDER_DEFAULT);
+const portableSymbolSet = slot => ({
+    enc: state => state.gs.symset[slot].name ?? null,
+    dec: (name, ctx, state) => {
+        if ((state.gs.symset[slot].name ?? null) !== name) loadSymbolSet(name, slot);
+        if (!slot) state._symsetLoaded = name;
+    },
+});
 const MENU_OBJECT_SYMBOL_MODES = [
     "none", "headers", "entries", "headers and entries",
     "entries without headers", "headers or entries",
@@ -176,10 +176,10 @@ export const DISPLAY_OPTIONS = [
             })),
             dec: (wire, ctx, state) => {
                 state.menu_colorings = wire.length ? wire.toReversed().map(({ pattern, colorSpec }) => {
-                    const ca = {};
-                    if (!Colors.color_attr_parse_str(ca, colorSpec)) throw new Error(`livesnap: invalid menuColorRule ${colorSpec}`);
-                    const p = nativeText.dec(pattern);
-                    return { match: regcomp(p), color: ca.color, attr: ca.attr, origstr: p };
+                    const colorAndAttr = {};
+                    if (!Colors.color_attr_parse_str(colorAndAttr, colorSpec)) throw new Error(`livesnap: invalid menuColorRule ${colorSpec}`);
+                    const patternText = nativeText.dec(pattern);
+                    return { match: regcomp(patternText), color: colorAndAttr.color, attr: colorAndAttr.attr, origstr: patternText };
                 }) : null;
             },
         }, []],

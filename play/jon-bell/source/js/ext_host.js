@@ -252,18 +252,22 @@ export function mods_option(value, configError) {
     enableKeepingFirstPerBranch(ids, (second, first) => configError(`mods: '${second.id}' replaces the same branch as '${first.id}'`));
 }
 
-const SELECTOR_DESCRIPTION_WRAP_WIDTH = 72;
-export const wrap_passage = line => wrap_line(line, 76, 0);
+const PASSAGE_WRAP_WIDTH = 76, SELECTOR_DESCRIPTION_WRAP_WIDTH = 72;
+export const wrap_passage = line => wrap_line(line, PASSAGE_WRAP_WIDTH, 0);
 export const wrap_description = text => wrap_line(text, SELECTOR_DESCRIPTION_WRAP_WIDTH, 1).filter(Boolean);
-export function wrap_line(line, width, firstBreak) {
+export function wrap_line(line, width, minSpaceIndex) {
     const rows = [];
     while (line.length > width) {
-        const spaceUpToWidth = line.lastIndexOf(' ', width), breaksAtSpace = spaceUpToWidth >= firstBreak;
+        const spaceUpToWidth = line.lastIndexOf(' ', width), breaksAtSpace = spaceUpToWidth >= minSpaceIndex;
         rows.push(line.slice(0, breaksAtSpace ? spaceUpToWidth : width));
         line = line.slice(breaksAtSpace ? spaceUpToWidth + 1 : width);
     }
     return [...rows, line];
 }
+
+// How a module sees a monster or an object (supplied explicitly by ext_api.js
+// when load() imports it), and the hooks whose payload is such a view.
+let views;
 
 // ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────
 // Engine call sites by event:
@@ -333,9 +337,6 @@ export { ext_hook as hook };
 // The caller may keep the origin to detect relocation by a listener.
 export const hero_target = (event, from, x, y) => ext_hook(event, { from, to: { x, y }, level: level_id() });
 
-// How a module sees a monster or an object (supplied explicitly by ext_api.js
-// when load() imports it), and the hooks whose payload is such a view.
-let views;
 export const monster_hook = (event, mon, extra) =>
     loaded.length ? ext_hook(event, { ...views.monster(mon), ...extra }) : undefined;
 export const object_hook = (event, obj, extra) =>
@@ -562,13 +563,14 @@ export const reflections = () => (!loaded.length ? []
 // absent from `saved` do not survive; no default merging), and the active
 // level's transient reflection overlays are rebuilt directly from its
 // `reflectionState` ([sx, sy, tx, ty] -> "tx,ty": [sx, sy]).
+const MIN_MAP_X = 1, MAX_MAP_X = 79, MIN_MAP_Y = 0, MAX_MAP_Y = 20;
 const isReflectionTuple = entry => isArray(entry) && entry.length === 4
-    && intRange(entry[0], 1, 79) && intRange(entry[1], 0, 20)
-    && intRange(entry[2], 1, 79) && intRange(entry[3], 0, 20);
+    && intRange(entry[0], MIN_MAP_X, MAX_MAP_X) && intRange(entry[1], MIN_MAP_Y, MAX_MAP_Y)
+    && intRange(entry[2], MIN_MAP_X, MAX_MAP_X) && intRange(entry[3], MIN_MAP_Y, MAX_MAP_Y);
 export function restore(moduleState) {
     for (const { id } of loaded) game.ext.state[id] = structuredClone(moduleState?.[id] ?? { __host_enabled: true });
     const targets = branch_state(here()?.reflectionState);
     game.ext.reflect = fromEntries((isArray(targets) ? targets : [])
         .filter(isReflectionTuple)
-        .map(([sx, sy, tx, ty]) => [`${tx},${ty}`, [sx, sy]]));
+        .map(([sourceX, sourceY, targetX, targetY]) => [`${targetX},${targetY}`, [sourceX, sourceY]]));
 }

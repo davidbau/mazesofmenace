@@ -3095,7 +3095,8 @@ async function m_calcdistress(mtmp) {
 
 /* C mon.c:5561 — flag a polymorphed or revived monster that its liquid
  * square may now harm; terrain_effects() acts on it in the monster phase. */
-const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, TERRAIN_FALLOUT_MASK = 1879048192;
+const nonflyer_vs_liquid = 0x10000000, candrown_vs_liquid = 0x20000000;
+const TERRAIN_FALLOUT_MASK = 0x70000000;
 export function maybe_set_terrain_effects(mtmp) {
     const FOUNTAIN = 28, M1_FLY_ML = 1, M1_SWIM_ML = 2, M1_AMPHIBIOUS_ML = 512, M1_BREATHLESS_ML = 1024, S_EYE_ML = 5, S_LIGHT_ML = 25;
     const mdat = mtmp.data;

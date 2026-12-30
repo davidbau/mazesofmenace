@@ -2741,8 +2741,9 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     const lookup = imported || utf8 || objectType === BOULDER_OTYP;
     let index;
     if (lookup) {
+        const SWALLOW_GLYPHS_PER_MONSTER = 8;
         if (cls === GLYPHCLS_SWALLOW)
-            index = GLYPH_SWALLOW_OFF + monGlyph * 8 + cmap - S_sw_tl;
+            index = GLYPH_SWALLOW_OFF + monGlyph * SWALLOW_GLYPHS_PER_MONSTER + cmap - S_sw_tl;
         else if (monGlyph >= 0)
             index = monGlyph;
         else
@@ -2753,10 +2754,12 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     }
     const glyphEntry = lookup && glyphmap[index];
     const { customcolor: importedColor, u: unicode } = glyphEntry || {};
-    if (imported && landmark?.color === undefined
+    const MIN_CUSTOM_COLORS = 256, COLOR_INDEX_MASK = 0xff;
+    const useImportedColor = imported && landmark?.color === undefined
         && game.iflags?.use_color !== false && game.iflags?.customcolors !== false
-        && (game.iflags?.colorcount ?? 256) >= 256 && importedColor)
-        color = importedColor & NH_BASIC_COLOR ? importedColor & 0xff : NO_COLOR;
+        && (game.iflags?.colorcount ?? MIN_CUSTOM_COLORS) >= MIN_CUSTOM_COLORS && importedColor;
+    if (useImportedColor)
+        color = importedColor & NH_BASIC_COLOR ? importedColor & COLOR_INDEX_MASK : NO_COLOR;
     if (unicode?.p && landmark?.ch === undefined) {
         ch = unicode.utf8str;
         utf8 = false;
@@ -3837,10 +3840,12 @@ function show_mon_or_warn(x, y, ch, color, decgfx, attr, cls, warning = false, w
 }
 
 function pet_hilite_attr() {
-    const attr = game.iflags?.wc2_petattr ?? 7;
-    if (attr === 7) return 1;
-    if (attr === 1) return 2;
-    if (attr === 4) return 4;
+    const PET_INVERSE = 7, PET_BOLD = 1, PET_UNDERLINE = 4;
+    const INVERSE_BIT = 1, BOLD_BIT = 2, UNDERLINE_BIT = 4;
+    const attr = game.iflags?.wc2_petattr ?? PET_INVERSE;
+    if (attr === PET_INVERSE) return INVERSE_BIT;
+    if (attr === PET_BOLD) return BOLD_BIT;
+    if (attr === PET_UNDERLINE) return UNDERLINE_BIT;
     return 0;
 }
 
@@ -6220,7 +6225,8 @@ function _track_physical_cell(x, y, cell) {
 }
 /* A blank glyph the tty prints inverse or in a colour (S_air, a ghost's
  * S_ghost) is a cell of the screen, not a gap (wintty.c tty_print_glyph). */
-export const painted_blank = (attr, color) => !!(attr & 1)
+const TTY_INVERSE = 1;
+export const painted_blank = (attr, color) => !!(attr & TTY_INVERSE)
     || ansiColor(color ?? NO_COLOR) !== ANSI_DEFAULT;
 const _painted = (cell) => cell.ch && (cell.ch !== ' ' || painted_blank(cell.attr, cell.color));
 
@@ -6249,7 +6255,8 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
         cache = rows[y] = { xlo, xhi, noGap, cells: [] };
     const rogueMap = rogue_graphics();
     const rogueColor = rogue_ibm_color();
-    const decAllowed = rogueMap ? ![H_IBM, H_UTF8].includes(gs.symset?.[1]?.handling)
+    const ROGUESET = 1;
+    const decAllowed = rogueMap ? ![H_IBM, H_UTF8].includes(gs.symset?.[ROGUESET]?.handling)
         : (!gs.symset?.[PRIMARYSET]?.handling || dec_mode() || generic_symset()
         || (game._decStaleFrom != null && screenY + 1 >= game._decStaleFrom));
     const u = game.u;
@@ -6275,8 +6282,9 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
         && cache.version === version && sameMode) return cache.output;
     const trackEpyx = _needs_epyx_phys();
     const useDarkgray = game.iflags?.wc2_darkgray !== false;
-    const rowKey = live && !phys && !game._getpos_frame_sel && !trackEpyx
-        && xlo === 1 && xhi === COLNO - 1 && !noGap && paint
+    const canCacheFullRow = live && !phys && !game._getpos_frame_sel && !trackEpyx
+        && xlo === 1 && xhi === COLNO - 1 && !noGap && paint;
+    const rowKey = canCacheFullRow
         ? `${version}|${+rogueMap}|${+rogueColor}|${+decAllowed}|${+heroColor}|${heroX}|${heroY}|${petAttrVal}|${+useDarkgray}`
         : null;
     if (rowKey && paint.rows[y]?.key === rowKey) return paint.rows[y].output;
@@ -10609,7 +10617,9 @@ function set_status_cursor(column) {
 
 export function status_cursor_after_time(oldTime) {
     const rows = _threeStatusLines() && _statusRows3().map(_status_sgr);
-    if (rows && status_cursor_after_bot(String(game._screen_output).split('\n'), rows, false)?.[0])
+    const cursorColumn = rows
+        && status_cursor_after_bot(String(game._screen_output).split('\n'), rows, false)?.[0];
+    if (cursorColumn)
         return;
     const row = rows ? rows.at(-1) : _statusLine2();
     const text = String(row).replace(/\x1b\[[0-9;]*m/g, '');

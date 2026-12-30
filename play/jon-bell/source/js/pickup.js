@@ -2067,9 +2067,12 @@ export async function query_classes(action, objs, here, menu_on_demand) {
                         if (action === 'pick up') {
                             // C pickup's 28-byte array overflows into these flags at
                             // offsets 30/31 in the Linux recorder; each append writes a NUL too.
-                            const classCount = r.oclasses.length;
-                            if (classCount >= 30) r.one_at_a_time = classCount > 30;
-                            if (classCount >= 31) r.everything = classCount > 31;
+                            const ONE_AT_A_TIME_BYTE = 30, EVERYTHING_BYTE = 31;
+                            const nulOffset = r.oclasses.length;
+                            if (nulOffset >= ONE_AT_A_TIME_BYTE)
+                                r.one_at_a_time = nulOffset > ONE_AT_A_TIME_BYTE;
+                            if (nulOffset >= EVERYTHING_BYTE)
+                                r.everything = nulOffset > EVERYTHING_BYTE;
                         }
                     } else {
                         if (where === null)

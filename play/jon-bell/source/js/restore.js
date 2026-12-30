@@ -325,7 +325,7 @@ export async function getlev(lev, restoreFloor = null) {
     for (let mtmp = g.fmon; mtmp; mtmp = mtmp.nmon)
         if (mtmp.isshk) set_residency(mtmp, false);
     await restoreFloorAfterShopResidency(g.fobj);
-    const TERRAIN_FALLOUT_MASK = 1879048192;
+    const TERRAIN_FALLOUT_MASK = 0x70000000;
     for (let mtmp = g.fmon; mtmp; mtmp = mtmp.nmon) {
         g.pending_terrain_effects |= mtmp.mstate & TERRAIN_FALLOUT_MASK;
         /* set some monst fields to sane values when coming from a bones file */

@@ -27,10 +27,6 @@ const isOwnSpecies = (mod, mon) => ext.mon(mon?.mnum)?.mods.has(mod.id);
 export const canMoveMonster = mon => mon && !mon.wormno && !mon.mtrapped && mon !== game.u.usteed && mon !== game.u.ustuck;
 
 export function buildMonsterApi(api, mod) {
-    const ownedHere = mid => {
-        const mon = liveMonster(mid);
-        return isOwnSpecies(mod, mon) ? mon : undefined;
-    };
     api.monster = {};
     api.monster.current = function current(mid) {
         const mon = ownedHere(mid);
@@ -58,6 +54,10 @@ export function buildMonsterApi(api, mod) {
         for (const spec of inventory) await mpickobj(mon, await makeObject(spec));
         return monsterView(mon);
     };
+    function ownedHere(mid) {
+        const mon = liveMonster(mid);
+        return isOwnSpecies(mod, mon) ? mon : undefined;
+    }
     api.monster.take = async function take(mid, oid) {
         const mon = ownedHere(mid);
         if (!mon) return false;
@@ -73,9 +73,10 @@ export function buildMonsterApi(api, mod) {
         const mon = ownedHere(mid);
         if (!mon) return false;
         const pack = objChain(mon.minvent);
-        const obj = pack.find(o => o.o_id === oid), box = pack.find(o => o.o_id === containerOid);
-        if (!obj || !box || obj === box || obj.owornmask || !ext.Is_container(box) || OC_NAME[box.otyp] === 'bag of tricks'
-            || ext.holdsNothing(box)) return false;
+        const obj = pack.find(item => item.o_id === oid);
+        const box = pack.find(item => item.o_id === containerOid);
+        if (!obj || !box || obj === box || obj.owornmask) return false;
+        if (!ext.Is_container(box) || OC_NAME[box.otyp] === 'bag of tricks' || ext.holdsNothing(box)) return false;
         Obj.obj_extract_self(obj);
         await Obj.add_to_container(box, obj);
         box.owt = Obj.weight(box);
@@ -116,7 +117,8 @@ export function buildMonsterApi(api, mod) {
         return true;
     };
     api.monster.flee = async function flee(mid, turns) {
-        assertTypeError(ext.intRange(turns, 1, 127), `bad flee turns ${turns}`);
+        const MAX_FLEE_TURNS = 127;
+        assertTypeError(ext.intRange(turns, 1, MAX_FLEE_TURNS), `bad flee turns ${turns}`);
         const mon = ownedHere(mid);
         if (!mon) return false;
         await Makemon.monflee(mon, turns, true, false);

@@ -30,7 +30,8 @@ export function checkpoint_topline() {
     const history = _msg_history_arr(), lastFiled = history.at(-1);
     const buffer = game._pending_message || game._resultMessage
         || (game._toplEmptyAfterSuppress ? '' : lastFiled) || '';
-    const pages = buffer === lastFiled || game._getlin_hist?.has(buffer)
+    const keepAsSinglePage = buffer === lastFiled || game._getlin_hist?.has(buffer);
+    const pages = keepAsSinglePage
         ? [buffer] : _topl_more_pages(buffer, _topl_joins_snapshot(buffer));
     if (pages.length > 1 && !pages.at(-1)) pages.pop();
     const shownPage = pages.at(-1);

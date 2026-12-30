@@ -13,9 +13,64 @@ import { wish_history_list } from './zap.js';
 import * as Lua from './nhlua.js';
 import { msgmv, set_msgmv } from './mon.js';
 
+const ENCODED_FARLOOK_GLYPH = /^([\x80-\xff]) {8}/;
+function decodeRecallText(wire) {
+    if (wire?.bytes != null) return wire.bytes;
+    const farlookGlyph = ENCODED_FARLOOK_GLYPH.exec(wire ?? '');
+    const isUtf8Symset = game.gs?.symset?.[game.gc?.currentgraphics ?? 0]?.handling === H_UTF8;
+    if (!farlookGlyph || isUtf8Symset) return C.nativeText.dec(wire);
+    const tag = Display.dec_mode() ? '\x0e' : '\x0f';
+    const ch = String.fromCharCode(farlookGlyph[1].charCodeAt(0) & 0x7f);
+    return `${tag}${ch}\x0f\x1b[8C${C.nativeText.dec(wire.slice(9))}`;
+}
+
+export function restoreMessageHistory(history, messageWindow, checkpointDisplaced) {
+    game._msg_semantics = {};
+    game._messageStarts = []; // bootstrap messages have no part in the restored tty stream.
+    const savedMessages = history.messages.map(decodeLine);
+    const pendingMessage = history.pendingMessage && decodeLine(history.pendingMessage);
+    // Trim before tty hard wrapping so padding cannot push the next row down.
+    const shown = messageWindow?.currentMessages?.join('\n').replace(/ +(?=\n|$)/g, '') ?? '';
+    // Partial rings identify the checkpoint copy directly. Own saves also
+    // retain the displaced native line (or null for the last empty slot).
+    const capacity = historyLimit();
+    const checkpointCopied = history.oldestAtNextWrite
+        && (savedMessages.length < capacity || checkpointDisplaced !== undefined);
+    // As after ^P, the window is paint only. Restore the logical buffer
+    // from HistoryState even when the same text happens to be visible.
+    const lines = savedMessages.slice(checkpointCopied ? 1 : 0);
+    if (checkpointDisplaced) lines.unshift(checkpointDisplaced);
+    if (pendingMessage) lines.push(pendingMessage);
+    // Hard wrapping is keyed by text. Flattening a newline onto a verbatim
+    // long line would give both entries the same recall and export behavior.
+    const longLines = new Set(
+        [...checkpointCopied ? [savedMessages[0]] : [], ...lines]
+            .map(l => l.text).filter(t => Display._topl_visualLen(t) >= MESSAGE_HISTORY_WRAP_COLS),
+    );
+    const unwrap = s => {
+        const flat = s.replace(/\n/g, ' ');
+        return !longLines.has(flat) && String(wrapRecallText(flat, flat, true)) === String(wrapRecallText(s, s, false)) ? flat : s;
+    };
+    Object.assign(game, {
+        _ckptToplSlot: checkpointCopied ? unwrap(savedMessages[0].text) : null,
+        _ckptToplMove: checkpointCopied ? nullableInt64.dec(savedMessages[0].move) : null,
+        _msg_history: lines.map(l => l === checkpointDisplaced ? l.text : unwrap(l.text)),
+        _getlin_hist: new Set([...longLines].filter(t => unwrap(t) === t)),
+        _ckptToplHistoryLength: lines.length,
+        _msg_moves: lines.map(l => nullableInt64.dec(l.move)),
+        _topl_move: nullableInt64.dec(pendingMessage?.move ?? null),
+        _toplEmptyAfterSuppress: !pendingMessage, _pending_message: shown,
+        _topl_suppress_once: !!shown && !pendingMessage,
+        _topl_history_recall: shown && pendingMessage ? shown : null,
+        _msg_ring_imported: savedMessages.length >= Math.max(capacity, 20),
+    });
+    C.decode(HISTORY, game, history, {});
+}
+const decodeLine = line => ({ ...line, text: decodeRecallText(line.text) });
+const historyLimit = () => game.iflags.msg_history | 0;
+
 const nullableInt64 = C.orNull(C.int64, null);
 const FARLOOK_GLYPH_TAG = /^[\x0e\x0f]([\s\S])\x0f/;
-const ENCODED_FARLOOK_GLYPH = /^([\x80-\xff]) {8}/;
 const MESSAGE_HISTORY_WRAP_COLS = 80, H_UTF8 = 5;
 
 function wrapRecallText(text, semantic = text, wrap = !game._getlin_hist?.has(text)) {
@@ -38,19 +93,7 @@ function wrapRecallText(text, semantic = text, wrap = !game._getlin_hist?.has(te
     return String(wire) === text ? wire : Object.assign(new String(wire), { bytes: text });
 }
 
-function decodeRecallText(wire) {
-    if (wire?.bytes != null) return wire.bytes;
-    const farlookGlyph = ENCODED_FARLOOK_GLYPH.exec(wire ?? '');
-    const isUtf8Symset = game.gs?.symset?.[game.gc?.currentgraphics ?? 0]?.handling === H_UTF8;
-    if (!farlookGlyph || isUtf8Symset) return C.nativeText.dec(wire);
-    const tag = Display.dec_mode() ? '\x0e' : '\x0f';
-    const ch = String.fromCharCode(farlookGlyph[1].charCodeAt(0) & 0x7f);
-    return `${tag}${ch}\x0f\x1b[8C${C.nativeText.dec(wire.slice(9))}`;
-}
-const decodeLine = line => ({ ...line, text: decodeRecallText(line.text) });
 const messageEntry = (text, move, semantic) => ({ text: wrapRecallText(text, semantic), move: nullableInt64.enc(move) });
-const historyLimit = () => game.iflags.msg_history | 0;
-
 export function exportMessageHistory(ctx) {
     Display.topline_started();
     const rawHistory = game._msg_history,
@@ -69,9 +112,13 @@ export function exportMessageHistory(ctx) {
         messages.splice(0, ringFull ? 1 : 0, messageEntry(game._ckptToplSlot, game._ckptToplMove));
     }
     const recalling = game._prevmsg_next != null && game._prevmsg_history_length === historyLen;
-    const offset = !recalling || game._prevmsg_next === -1 ? 0
-        : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
-        : filed.length - game._prevmsg_next;
+    const NO_RECALL_INDEX = -1;
+    let offset = 0;
+    if (recalling && game._prevmsg_next !== NO_RECALL_INDEX) {
+        offset = game.iflags.prevmsg_window === 'c'
+            ? game._prevmsg_combo | 0
+            : filed.length - game._prevmsg_next;
+    }
     return {
         messages, pendingMessage,
         messageRecallOffset: Math.max(0, Math.min(messages.length, offset)),
@@ -120,46 +167,3 @@ export const HISTORY = C.fields({
     gameLog: ["gamelog", gameLog, []],
     wishHistory: ["", C.moduleVariable(s => wish_history_list(s)?.slice(0, 20), C.listOf(C.nativeText)), []],
 });
-
-export function restoreMessageHistory(history, messageWindow, checkpointDisplaced) {
-    game._msg_semantics = {};
-    game._messageStarts = []; // bootstrap messages have no part in the restored tty stream.
-    const savedMessages = history.messages.map(decodeLine);
-    const pendingMessage = history.pendingMessage && decodeLine(history.pendingMessage);
-    // Trim before tty hard wrapping so padding cannot push the next row down.
-    const shown = messageWindow?.currentMessages?.join('\n').replace(/ +(?=\n|$)/g, '') ?? '';
-    // Partial rings identify the checkpoint copy directly. Own saves also
-    // retain the displaced native line (or null for the last empty slot).
-    const capacity = historyLimit();
-    const checkpointCopied = history.oldestAtNextWrite
-        && (savedMessages.length < capacity || checkpointDisplaced !== undefined);
-    // As after ^P, the window is paint only. Restore the logical buffer
-    // from HistoryState even when the same text happens to be visible.
-    const lines = savedMessages.slice(checkpointCopied ? 1 : 0);
-    if (checkpointDisplaced) lines.unshift(checkpointDisplaced);
-    if (pendingMessage) lines.push(pendingMessage);
-    // Hard wrapping is keyed by text. Flattening a newline onto a verbatim
-    // long line would give both entries the same recall and export behavior.
-    const longLines = new Set(
-        [...checkpointCopied ? [savedMessages[0]] : [], ...lines]
-            .map(l => l.text).filter(t => Display._topl_visualLen(t) >= MESSAGE_HISTORY_WRAP_COLS),
-    );
-    const unwrap = s => {
-        const flat = s.replace(/\n/g, ' ');
-        return !longLines.has(flat) && String(wrapRecallText(flat, flat, true)) === String(wrapRecallText(s, s, false)) ? flat : s;
-    };
-    Object.assign(game, {
-        _ckptToplSlot: checkpointCopied ? unwrap(savedMessages[0].text) : null,
-        _ckptToplMove: checkpointCopied ? nullableInt64.dec(savedMessages[0].move) : null,
-        _msg_history: lines.map(l => l === checkpointDisplaced ? l.text : unwrap(l.text)),
-        _getlin_hist: new Set([...longLines].filter(t => unwrap(t) === t)),
-        _ckptToplHistoryLength: lines.length,
-        _msg_moves: lines.map(l => nullableInt64.dec(l.move)),
-        _topl_move: nullableInt64.dec(pendingMessage?.move ?? null),
-        _toplEmptyAfterSuppress: !pendingMessage, _pending_message: shown,
-        _topl_suppress_once: !!shown && !pendingMessage,
-        _topl_history_recall: shown && pendingMessage ? shown : null,
-        _msg_ring_imported: savedMessages.length >= Math.max(capacity, 20),
-    });
-    C.decode(HISTORY, game, history, {});
-}

@@ -6,30 +6,9 @@
 import * as Makemon from './makemon.js';
 import * as C from './livesnap_codecs.js';
 import { migrationTraits } from './livesnap_objects.js';
-import { ENGRAVING_TYPE } from './livesnap_map_levels.js';
+import { ENGRAVING_TYPE } from './livesnap_level_records.js';
 import { HUNGER } from './livesnap_hero.js';
 
-const STALE_ALIGN_SHIFT_CACHE = [0, null];
-function alignShiftCacheForThisMove(state) {
-    const [cachedOnMove, cachedSpecialLevel] = Makemon.align_shift_cache();
-    return cachedOnMove === state.moves ? [cachedOnMove, cachedSpecialLevel] : STALE_ALIGN_SHIFT_CACHE;
-}
-const historicalObjectId = C.idOrNull("object");
-const historicalMonsterId = C.idOrNull("monster");
-// Prize fields share a prefix for the identity, native type and optional module id.
-// Castle uses the historical _old spelling for its identity.
-function prizeType(prefix, oid = prefix + '_oid') {
-    const otyp = prefix + '_otyp', mod = prefix + '_mod';
-    return {
-        enc: a => !a?.[oid] ? null : a[mod] ? `mod:${a[mod]}` : C.orNull(C.objectKey, 0).enc(a[otyp]),
-        dec: (wire, ctx, a) => {
-            if (!wire) { a[otyp] = 0; delete a[mod]; return; }
-            const type = C.moduleObjectTypeByKey(wire);
-            a[otyp] = type ? type.like : C.objectKey.dec(wire);
-            a[mod] = type?.id;
-        },
-    };
-}
 /** lock.c xlock; picktyp is the unlocking tool's object type, or for #force 0 (a blunt weapon) or 1 (a blade). */
 const lockAttempt = {
     enc: (xlock, ctx) => !xlock || !(xlock.box || xlock.door || xlock.usedtime) ? null : {
@@ -69,16 +48,34 @@ const repeatEntry = {
         intval: value, next: null,
     }),
 };
-const tipsShown = {
-    enc: tips => String((tips ?? []).reduce((mask, shown, tip) => mask | (shown && 1 << tip), 0)),
-    dec: wire => Array.from({ length: 4 }, (_, tip) => !!(Number(wire) & 1 << tip)),
-};
-// Warning masks are native bitsets, but their portable ordered sets retain supplied order.
-const warningTraits = field => [field, C.orderedSet(migrationTraits, `_livesnapTraitOrder.${field}`), []];
 export const resumableCommandWork = state => state.u.utotype || state.context.resume_wish
     || state.context.victual?.piece || state.context.tin?.tin || state.context.spbook?.book
     || state.xlock?.usedtime || state.context.takeoff?.mask
     || (state.context.digging?.effort && state.context.digging.level?.dlevel > 0);
+const historicalObjectId = C.idOrNull("object");
+const historicalMonsterId = C.idOrNull("monster");
+// Prize fields share a prefix for the identity, native type and optional module id.
+// Castle uses the historical _old spelling for its identity.
+function prizeType(prefix, oid = prefix + '_oid') {
+    const otyp = prefix + '_otyp', mod = prefix + '_mod';
+    return {
+        enc: prizes => {
+            if (!prizes?.[oid]) return null;
+            if (prizes[mod]) return `mod:${prizes[mod]}`;
+            return C.orNull(C.objectKey, 0).enc(prizes[otyp]);
+        },
+        dec: (wire, ctx, prizes) => {
+            if (!wire) {
+                prizes[otyp] = 0;
+                delete prizes[mod];
+                return;
+            }
+            const type = C.moduleObjectTypeByKey(wire);
+            prizes[otyp] = type ? type.like : C.objectKey.dec(wire);
+            prizes[mod] = type?.id;
+        },
+    };
+}
 const COMMAND_CONTEXT_HISTORY = {
     splitObjects: ["objsplit", C.recordOf(historicalObjectId, {
         parent: "parent_oid",
@@ -104,6 +101,12 @@ const COMMAND_CONTEXT_HISTORY = {
         minetownReached: ["", C.dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', C.bool), false],
     }, '', null)],
 };
+const tipsShown = {
+    enc: tips => String((tips ?? []).reduce((mask, shown, tip) => mask | (shown && 1 << tip), 0)),
+    dec: wire => Array.from({ length: 4 }, (_, tip) => !!(Number(wire) & 1 << tip)),
+};
+// Warning masks are native bitsets, but their portable ordered sets retain supplied order.
+const warningTraits = field => [field, C.orderedSet(migrationTraits, `_livesnapTraitOrder.${field}`), []];
 export const COMMAND_CONTEXT = [
     ...C.fieldsOf(C.flag, {
         wizardCount: ["no_of_wizards", C.int],
@@ -238,3 +241,9 @@ export const COMMAND_CONTEXT = [
         objectBypassesPresent: ["", C.dualSync('context.bypasses', 'svc.context.bypasses', C.flag), false],
     }),
 ];
+
+const STALE_ALIGN_SHIFT_CACHE = [0, null];
+function alignShiftCacheForThisMove(state) {
+    const [cachedOnMove, cachedSpecialLevel] = Makemon.align_shift_cache();
+    return cachedOnMove === state.moves ? [cachedOnMove, cachedSpecialLevel] : STALE_ALIGN_SHIFT_CACHE;
+}

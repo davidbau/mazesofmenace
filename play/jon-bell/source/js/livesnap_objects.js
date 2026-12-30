@@ -216,9 +216,10 @@ function preserveUnmodeledRawFields(obj, typedFields, condition, ctx) {
 }
 function decodeTypeFields(wire, ctx, obj) {
     const { stateKind, key } = C.objectType(obj.otyp);
-    const traits = migratingToSpecies(obj) ? obj.corpsenm : null;
-    if (traits === null) {
-        let initialCorpsenm = -1;
+    const savedMigrationTraits = migratingToSpecies(obj) ? obj.corpsenm : null;
+    if (savedMigrationTraits === null) {
+        const NO_SPECIES = -1;
+        let initialCorpsenm = NO_SPECIES;
         if (obj.globby)
             initialCorpsenm = C.monsterKey.dec(key.slice('glob of '.length));
         else if (['boulder', 'loadstone'].includes(key))
@@ -227,7 +228,7 @@ function decodeTypeFields(wire, ctx, obj) {
     }
     if (stateKind === 'tin') tin.dec(wire, ctx, obj);
     else C.decode(OBJECT_SPECIAL_FIELDS[stateKind], obj, wire, ctx);
-    if (traits !== null) obj.corpsenm = traits;
+    if (savedMigrationTraits !== null) obj.corpsenm = savedMigrationTraits;
 }
 const tinPreparation = C.vocabulary.tinPreparation;
 const SPINACH = 1;

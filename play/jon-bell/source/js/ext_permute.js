@@ -46,9 +46,9 @@ function* structures() {
     for (const trap of level.traps ?? []) {
         const trapSquare = [trap.tx, trap.ty];
         yield ['split_trap', [trapSquare, ...trapEndpoints(trap).map(end => [end.x, end.y])]];
-        const joined = [0, 1, 2, 3, 4, 5, 6, 7].filter(dir => NH.is_pit(trap.ttyp) && (trap.conjoined & (1 << dir)));
-        const XDIR = [-1, -1, 0, 1, 1, 1, 0, -1], YDIR = [0, -1, -1, -1, 0, 1, 1, 1];
-        yield ['split_pit', [trapSquare, ...joined.map(dir => add_xy(trapSquare, [XDIR[dir], YDIR[dir]]))]];
+        const joinedPitBits = [0, 1, 2, 3, 4, 5, 6, 7].filter(bit => NH.is_pit(trap.ttyp) && (trap.conjoined & (1 << bit)));
+        const DX_BY_BIT = [-1, -1, 0, 1, 1, 1, 0, -1], DY_BY_BIT = [0, -1, -1, -1, 0, 1, 1, 1];
+        yield ['split_pit', [trapSquare, ...joinedPitBits.map(bit => add_xy(trapSquare, [DX_BY_BIT[bit], DY_BY_BIT[bit]]))]];
     }
     for (const worm of listNodes(game.fmon, 'nmon'))
         if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...Worm.worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
@@ -74,19 +74,18 @@ function validateRectanglePermutation(rectangles, order, options) {
     const validOrder = Array.isArray(order) && order.length === rectangles?.length
         && order.toSorted((a, b) => a - b).every((slot, i) => slot === i + 1);
     const { animationStep, animationWeights } = options;
+    const MAX_STEP = 79, MAX_WEIGHTS = 80, MAX_WEIGHT = 79;
     const validAnimation = exactKeys(options, 'animationStep')
-        ? intRange(animationStep, 1, 79)
+        ? intRange(animationStep, 1, MAX_STEP)
         : exactKeys(options, 'animationWeights') && Array.isArray(animationWeights)
-            && intRange(animationWeights.length, 1, 80)
-            && Array.from(animationWeights).every(weight => intRange(weight, 1, 79));
+            && intRange(animationWeights.length, 1, MAX_WEIGHTS)
+            && Array.from(animationWeights).every(weight => intRange(weight, 1, MAX_WEIGHT));
     if (!validRectangles || !validOrder || !validAnimation)
         throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
 }
 
 const COLNO = 80, ROWNO = 21, DB_DIR = 3, EXCLUSION_PREFIX = 'n', S_STONE_C = 0, S_ROOM_C = 19, S_CORR_C = 22;
 const PORTCULLIS_OFFSET = [[0, -1], [0, 1], [1, 0], [-1, 0]];
-const squaresOf = ({ x, y, width, height }) =>
-    Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
 
 export async function permuteRectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
@@ -116,6 +115,10 @@ export async function permuteRectangles(rectangles, order, options = {}) {
     await Display.docrt(true);
     return { ok: true };
 }
+
+const squaresOf = ({ x, y, width, height }) =>
+    Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
+const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
 
 const S_DARKROOM_C = 20, S_LITCORR_C = 23, OPEN_GROUND = [S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C];
 
@@ -200,7 +203,6 @@ async function animatePermutation(rectangles, moves, offsets) {
 }
 const paint = ([x, y], cell) => Display.show_glyph_cell(x, y, cell.disp_ch, cell.disp_color, cell.disp_decgfx,
     cell.disp_attr, cell.disp_cls, false, null, null, null, cell.disp_cmap, false, null, true);
-const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
 
 function commitPermutationMoves(rectangles, level, u, moveByCell, moveOf) {
     const shift = sq => add_xy(sq, moveOf(sq));

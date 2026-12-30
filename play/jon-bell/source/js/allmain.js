@@ -1156,7 +1156,10 @@ export async function stop_occupation() {
 export function faithful_input_redraw() {
     const g = game;
     /* A game resumed from a Livesnap stands at the prompt its record was taken at: this redraw is in the record. */
-    if (g.program_state.resumed_at_prompt) return void (g.program_state.resumed_at_prompt = false);
+    if (g.program_state.resumed_at_prompt) {
+        g.program_state.resumed_at_prompt = false;
+        return;
+    }
     const clean = g._redrawClean, settledScreenCached = typeof clean === 'string';
     if (settledScreenCached && !g.vision_full_recalc && !_fumble_hallucinating() && !g.ext?.enabled?.length)
         return;

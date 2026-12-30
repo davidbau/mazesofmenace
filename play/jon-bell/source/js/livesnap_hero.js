@@ -1,20 +1,20 @@
 // Hero attributes, properties, polymorph, equipment and conduct.
 import * as C from './livesnap_codecs.js';
-import { glyph as rememberedGlyph } from './livesnap_map_levels.js';
+import { glyph as rememberedGlyph } from './livesnap_map_glyphs.js';
 import { appearance } from './livesnap_monsters.js';
 
 // ── 3.4 Properties: u.uprops[] keyed by every ruleset property ─────────────
 const PROPERTY_SLOTS = [...C.vocabulary.property.toValue];
 const PROPERTY = C.fields({ intrinsic: C.int64, extrinsic: C.int64, blocked: C.int64 });
-const DEAF = 16, TIMEOUT = 0xffffff;
+const DEAF = 16, TIMEOUT_MASK = 0xffffff;
 /** C's one HDeaf is two words in the port: u.uprops[DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
 const properties = {
     enc: (u, ctx) => {
         const props = C.mapEntries(PROPERTY_SLOTS, ([key, index]) => [key, C.encode(PROPERTY, u.uprops[index], ctx)]);
-        const deaf = u.uprops[DEAF]?.intrinsic;
-        const sources = (deaf | u.HDeaf) & ~TIMEOUT;
-        const timeout = Math.max(deaf & TIMEOUT, u.HDeaf & TIMEOUT);
-        props[C.vocabulary.property.enc(DEAF)].intrinsic = C.int64.enc(sources | timeout);
+        const slotIntrinsic = u.uprops[DEAF]?.intrinsic;
+        const combinedSources = (slotIntrinsic | u.HDeaf) & ~TIMEOUT_MASK;
+        const longerTimeout = Math.max(slotIntrinsic & TIMEOUT_MASK, u.HDeaf & TIMEOUT_MASK);
+        props[C.vocabulary.property.enc(DEAF)].intrinsic = C.int64.enc(combinedSources | longerTimeout);
         return props;
     },
     dec: (wire, ctx, state, u) => {

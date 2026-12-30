@@ -1843,7 +1843,10 @@ export async function playChargen(ctx) {
             else if (key === K_ESC) { if (!counted) break; }
             else if ('.-,\\@~'.includes(ch)) {
                 for (const module of items) {
-                    const enabled = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !module.enabled;
+                    let enabled;
+                    if ('.,'.includes(ch)) enabled = true;
+                    else if ('-\\'.includes(ch)) enabled = false;
+                    else enabled = !module.enabled;
                     if (enabled !== module.enabled) set(module, enabled);
                 }
             } else if (ch === ':') {

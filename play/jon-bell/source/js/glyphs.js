@@ -76,8 +76,9 @@ stateRoot(() => {
     if (saved === savedCustomizations && !glyphmapDirty) return;
     glyphmapDirty = false;
     glyphmap.forEach((glyph, index) => {
-        glyph.customcolor = saved.colors[2 * index];
-        glyph.color256idx = saved.colors[2 * index + 1];
+        const colorPairStart = 2 * index;
+        glyph.customcolor = saved.colors[colorPairStart];
+        glyph.color256idx = saved.colors[colorPairStart + 1];
         glyph.u = null;
     });
     for (const [index, unicode] of saved.unicode) glyphmap[index].u = { ...unicode };

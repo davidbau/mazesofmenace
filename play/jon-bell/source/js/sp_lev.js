@@ -1,7 +1,9 @@
 export { find_objtype };
 export function des_coder_state(saved) {
-    const room = r => saved ? (typeof r === 'number' ? game.level.rooms[r] : r)
-        : (game.level.rooms.includes(r) ? game.level.rooms.indexOf(r) : r);
+    const room = roomRef => {
+        if (saved) return typeof roomRef === 'number' ? game.level.rooms[roomRef] : roomRef;
+        return game.level.rooms.includes(roomRef) ? game.level.rooms.indexOf(roomRef) : roomRef;
+    };
     const coder = saved?.coder ?? game.gc.coder;
     if (!coder) return null;
     const state = { ...coder, croom: room(coder.croom), tmproomlist: coder.tmproomlist.map(room) };
@@ -5080,17 +5082,19 @@ export function lspo_gas_cloud(args) {
     const table = args?.type === 'table' ? args : { get: key => args?.[key] };
     const { x, y } = get_table_xy_or_coord(table);
     const damage = get_table_int_opt(table, 'damage', 0);
-    const ttl = get_table_int_opt(table, 'ttl', -2);
+    const NO_COORD = -1, KEEP_GENERATED_TTL = -2;
+    const ttl = get_table_int_opt(table, 'ttl', KEEP_GENERATED_TTL);
     let cloud;
-    if (x === -1 && y === -1) {
+    if (x === NO_COORD && y === NO_COORD) {
         const sel = table.get('selection');
         if (!sel)
             throw new Error('lspo_gas_cloud: expected a selection');
         cloud = create_gas_cloud_selection(sel, damage);
     } else {
-        cloud = create_gas_cloud(x, y, 1, damage);
+        const CLOUD_SIZE = 1;
+        cloud = create_gas_cloud(x, y, CLOUD_SIZE, damage);
     }
-    if (ttl > -2)
+    if (ttl > KEEP_GENERATED_TTL)
         cloud.ttl = ttl;
     return 0;
 }

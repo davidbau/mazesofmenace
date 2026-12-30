@@ -12,7 +12,7 @@ import { ledger_no } from './dungeon.js';
 import {
     encode, int64, nativeText, monsterKey, mapSymbol, mapEntries, pick, definedFields, forEachCell, jsonEqual,
 } from './livesnap_codecs.js';
-import { glyph, drawnDescriptor } from './livesnap_map_levels.js';
+import { glyph, drawnDescriptor } from './livesnap_map_glyphs.js';
 import { MAP_WINDOW, DISPLAY_OPTIONS } from './livesnap_presentation.js';
 import { resumableCommandWork } from './livesnap_command_context.js';
 
@@ -138,8 +138,13 @@ export function drawGlyph(x, y, loc, wire, ctx, buffered = false) {
 }
 const bufferedGlyph = ctx => drawnDescriptor(Display.displayed_glyph_descriptor(ctx.loc), ctx);
 export const TTY_FIRST_X = 1;
-const bufferPaint = loc => [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr];
-const cellPaint = cell => [cell.ch, cell.color, cell.dec, cell.attr];
+
+const encodePrivateValue = value => JSON.parse(JSON.stringify(value, (_, entry) => {
+    if (typeof entry === 'bigint') return { $big: String(entry) };
+    if (entry instanceof Map) return { $map: [...entry] };
+    if (entry instanceof Set) return { $set: [...entry] };
+    return entry;
+}));
 
 export const TTY_EXTENSION = 'org.mazesofmenace.tty.v1';
 export function presentationDocument(level, topline, history, ctx) {
@@ -233,12 +238,17 @@ const TTY_BOXES = [
     ['crash', 'gc', ['crash_name', 'crash_email', 'crash_urlmax']],
     ['gd', 'gd', ['domove_attempting']],
 ];
-const encodePrivateValue = value => JSON.parse(JSON.stringify(value, (_, entry) => {
-    if (typeof entry === 'bigint') return { $big: String(entry) };
-    if (entry instanceof Map) return { $map: [...entry] };
-    if (entry instanceof Set) return { $set: [...entry] };
-    return entry;
-}));
+
+const { entries } = Object;
+// These two caches index the port's unbounded history. Wire indices are
+// relative to its end because importing retains only the configured ring.
+function shiftHistoryIndexes(field, value, shift) {
+    if (field === '_ckptToplHistoryLength') return value + shift;
+    if (field === '_msg_semantics')
+        return mapEntries(entries(value), ([index, text]) => [Number(index) + shift, text]);
+    return value;
+}
+
 const decodePrivateValue = value => JSON.parse(JSON.stringify(value), (_, entry) => {
     if (entry?.$big) return BigInt(entry.$big);
     if (entry?.$map) return new Map(entry.$map);
@@ -246,6 +256,8 @@ const decodePrivateValue = value => JSON.parse(JSON.stringify(value), (_, entry)
     return entry;
 });
 const COLNO = 80, ROWNO = 21, TERMINAL_ROWS = 24, NO_COLOR = 8;
+const bufferPaint = loc => [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr];
+const cellPaint = cell => [cell.ch, cell.color, cell.dec, cell.attr];
 const UNPAINTED_CELL = [' ', NO_COLOR, false, 0];
 const PRIVATE_STATE = [
     ['statusFit', Display.status_fit_state],
@@ -321,10 +333,10 @@ export function restorePrivateTty(savedTty, history, historyLength, ctx) {
         }
     });
     const backdrops = new Map(tty.backdrops ?? []);
-    const paint = new Map(tty.paint.map(([cellIndex, ...cell]) => [cellIndex, cell]));
+    const SKIP_PAINT_CHAR = '\x01', paint = new Map(tty.paint.map(([cellIndex, ...cell]) => [cellIndex, cell]));
     forEachCell(game.level.locations, TTY_FIRST_X, (loc, cellIndex) => {
         // Control glyphs keep their buffer identity and the physical paint beneath it.
-        if (loc.disp_ch !== '\x01')
+        if (loc.disp_ch !== SKIP_PAINT_CHAR)
             applyPaint(loc, paint.get(cellIndex) ?? UNPAINTED_CELL);
         loc.disp_capture_cell = null;
         loc.disp_capture_cache = null;
@@ -332,7 +344,7 @@ export function restorePrivateTty(savedTty, history, historyLength, ctx) {
         // Retain physical descriptors, including erased blanks and dormant Rogue colours.
         const physical = game._epyxPhys?.get(cellIndex);
         const glyph = physical?.glyph;
-        if (physical && loc.disp_ch !== '\x01') {
+        if (physical && loc.disp_ch !== SKIP_PAINT_CHAR) {
             loc.disp_capture_cell = physical;
             loc.disp_color = physical.color;
             if (!buffered) {
@@ -361,16 +373,8 @@ export function restorePrivateTty(savedTty, history, historyLength, ctx) {
 function applyPaint(loc, paint) {
     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint;
 }
-// These two caches index the port's unbounded history. Wire indices are
-// relative to its end because importing retains only the configured ring.
-function shiftHistoryIndexes(field, value, shift) {
-    if (field === '_ckptToplHistoryLength') return value + shift;
-    if (field === '_msg_semantics')
-        return mapEntries(entries(value), ([index, text]) => [Number(index) + shift, text]);
-    return value;
-}
 
-const { entries, assign } = Object;
+const { assign } = Object;
 
 export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tty, restoreKnowledge) {
     const { visionClear = [], visionPointers, colorSlot } = tty ?? {};

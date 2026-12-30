@@ -2961,7 +2961,8 @@ async function makemap_unmakemon(mtmp, migratory) {
         await setpaid(mtmp);
     }
     if (migratory) {
-        const MON_MIGRATING = 4, MON_LIMBO = 8, MON_ENDGAME_MIGR = 64, TERRAIN_FALLOUT_MASK = 1879048192;
+        const MON_MIGRATING = 0x04, MON_LIMBO = 0x08, MON_ENDGAME_MIGR = 0x40;
+        const TERRAIN_FALLOUT_MASK = 0x70000000;
         mtmp.mstate = ((mtmp.mstate | 0) | 0x01 /* MON_OFFMAP */)
             & ~(MON_MIGRATING | MON_LIMBO | MON_ENDGAME_MIGR | TERRAIN_FALLOUT_MASK);
         mtmp.nmon = g.fmon;

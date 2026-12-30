@@ -2,7 +2,7 @@
 // bundle first so a module key selects its native template's union arm.
 // Only properties marked x-livesnap-default can disappear on export.
 // Import fills absent defaults before any field codec reads the record.
-import { TERRAIN_DEFAULTS } from './livesnap_map_levels.js';
+import { TERRAIN_DEFAULTS } from './livesnap_map_glyphs.js';
 import { jsonEqual } from './livesnap_codecs.js';
 import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 export const MODULES = 'ai.mazesofmenace.phase2.modules.v1';
@@ -66,7 +66,11 @@ export const preservedAllDefaultColumnsFromImport = (columns, defaults) => Objec
 // Sibling annotations describe defaults and target kinds, never the shape.
 // schemaProperties reads x-livesnap-default from the original property before this lookup.
 const resolveRef = node => node?.$ref ? schemaDefs[node.$ref.slice('#/$defs/'.length)] : node;
-const jsonValueType = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+const jsonValueType = value => {
+    if (value === null) return 'null';
+    if (Array.isArray(value)) return 'array';
+    return typeof value;
+};
 const EMPTY_PROPS = {}, propertyRows = new WeakMap();
 function schemaProperties(props) {
     let rows = propertyRows.get(props);

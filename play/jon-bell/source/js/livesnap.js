@@ -1,8 +1,8 @@
 import * as C from './livesnap_codecs.js';
+import * as R from './livesnap_level_records.js';
 import { HERO } from './livesnap_hero.js';
 import './livesnap_objects.js';
 import * as Mon from './livesnap_monsters.js';
-import * as M from './livesnap_map_levels.js';
 import * as Opt from './livesnap_options.js';
 import * as Cmd from './livesnap_command_context.js';
 import * as P from './livesnap_presentation.js';
@@ -28,16 +28,28 @@ import { quest_text_loaded } from './nhlib.js';
 import { light_chain } from './light.js';
 import * as Worm from './worm.js';
 import * as Region from './region.js';
-import * as K from './livesnap_dungeon_knowledge.js';
+import * as Dg from './livesnap_dungeon.js';
+import * as K from './livesnap_knowledge_progress.js';
 import * as L from './livesnap_level_entities.js';
 
-const { values, keys, entries, fromEntries, assign } = Object;
-const { refuse } = C;
-// A settled command boundary becomes a portable bundle; Undo remains owned by the session.
-const RULESET = C.registry.ruleset;
-const SESSION_FORMAT = 'mazes-phase2-session-3';
-const MATCHED_CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
-const withLaunchDefaults = config => ({ ...config, tzOffset: config?.tzOffset ?? 0, nethackrc: config?.nethackrc ?? '' });
+// A level, in play or stored, as the bundle savelev() files: the current
+// level's pieces are fields of `game`, a stored level's are in game.levelStore.
+// Import counterpart (`importPortableSave()`): populates `game.levelStore` for all manifest.levels,
+// extracts & deletes `current = ledger_no(game.u.uz)`, clears `LFILE_EXISTS` on `level_info[current]`,
+// subtracts `stored.omoves` from each stored level's `stasis_until`, and installs `LEVEL_PIECES`,
+// `_track`, `_engr_map`, `waterLevel.dec()`, `worms_rest_snapshot()`, `regions_rest_snapshot()` onto `game`.
+const LEVEL_PIECES = ['level', 'stairs', 'fmon', 'fobj', 'ftrap', 'updest', 'dndest', 'exclusion_zones', 'billobjs'];
+function collectActiveAndStoredLevels(current) {
+    const views = new Map([...game.levelStore ?? []].map(([ledger, view]) => [ledger, { ...view, stored: true }]));
+    views.set(current, {
+        ...C.pick(game, LEVEL_PIECES), omoves: game.moves, track: game._track, engravings: Mklev._engr_map,
+        worms: Worm.worms_save_snapshot(), regions: { ...Region.regions_save_snapshot(), current: true },
+        timers: listNodes(game.gt?.timer_base), light_sources: listNodes(light_chain()),
+    });
+    if (!game._livesnapLevelOrder) return views;
+    game._livesnapLevelOrder = [...new Set([...game._livesnapLevelOrder, ...views.keys()])].filter(l => views.has(l));
+    return new Map(game._livesnapLevelOrder.map(l => [l, views.get(l)]));
+}
 
 // All five documents use the same format version. Only some carry a ruleset.
 const header = kind => ({ format: `nethack-livesnap-${kind}-1`, schemaVersion: 1 });
@@ -99,6 +111,10 @@ function validateLightSourceIds(global) {
 
 const SQUEAKY_BOARD_MAX_NOTE_INDEX = 11;
 
+const SESSION_FORMAT = 'mazes-phase2-session-3';
+const MATCHED_CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
+const withLaunchDefaults = config => ({ ...config, tzOffset: config?.tzOffset ?? 0, nethackrc: config?.nethackrc ?? '' });
+
 // Preflight runs before the adapter closes the current session.
 export function preflightEnvelopeAndConfigBeforeClose(record, config) {
     const { format, settings, config: savedConfig, game: bundle } = record ?? {};
@@ -141,20 +157,10 @@ export function preflightEnvelopeAndConfigBeforeClose(record, config) {
     validateLightSourceIds(global);
 }
 
-function enabledModuleIdentities() {
-    return ext.loaded().map(({ id, version, content }) => ({ id, version, namespace: content?.namespace ?? null }));
-}
-function modulesExtension() {
-    const typeList = (table, like) => values(table).map(t => ({ key: C.moduleKey(t), ...like && { like: like.enc(t.like) } }));
-    const modules = enabledModuleIdentities();
-    return modules.length ? { [D.MODULES]: {
-        modules,
-        moduleState: structuredClone(game.ext.state),
-        objectTypes: typeList(types.objects, C.objectKey), monsterTypes: typeList(types.monsters, C.monsterKey),
-        artifactTypes: typeList(types.artifacts),
-    } } : {};
-}
-
+const { values, keys, entries, fromEntries, assign } = Object;
+const { refuse } = C;
+// A settled command boundary becomes a portable bundle; Undo remains owned by the session.
+const RULESET = C.registry.ruleset;
 const MODULE_NAMESPACE_RE = /^[a-z][a-z0-9_]{1,31}$/;
 
 function validateModules(savedSources, savedState, launchModules) {
@@ -197,9 +203,21 @@ function validateModules(savedSources, savedState, launchModules) {
     }
 }
 
-const PM_MONK = 336, WEAPON_CLASS = 2, MAX_TYPE = 37;
-const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, NHCORE_ENTER_TUTORIAL = 5, NHCORE_LEAVE_TUTORIAL = 6;
-const W_ARM = 1;
+function enabledModuleIdentities() {
+    return ext.loaded().map(({ id, version, content }) => ({ id, version, namespace: content?.namespace ?? null }));
+}
+function modulesExtension() {
+    const typeList = (table, like) => values(table).map(t => ({ key: C.moduleKey(t), ...like && { like: like.enc(t.like) } }));
+    const modules = enabledModuleIdentities();
+    return modules.length ? { [D.MODULES]: {
+        modules,
+        moduleState: structuredClone(game.ext.state),
+        objectTypes: typeList(types.objects, C.objectKey), monsterTypes: typeList(types.monsters, C.monsterKey),
+        artifactTypes: typeList(types.artifacts),
+    } } : {};
+}
+
+const PM_MONK = 336, WEAPON_CLASS = 2;
 
 // Decode over the bootstrap game; finish RNG, recall and tty state at its first prompt.
 export async function importPortableSave(record) {
@@ -226,7 +244,7 @@ export async function importPortableSave(record) {
     game._livesnapRequirements = manifest.requirements;
     game._livesnapExtensions = structuredClone(fromEntries(entries(extensions ?? {}).filter(([key]) => key !== D.MODULES)));
     game.iflags.undo = record.settings?.historyEnabled !== false;
-    K.restoreDungeonMetadata(ctx);
+    Dg.restoreDungeonMetadata(ctx);
     for (const [key, tbl] of GLOBAL_TABLES) C.decode(tbl, game, global[key], ctx);
     const { u, iflags } = game;
     // Portable retravel memory supplies the executor target when travel is inactive.
@@ -295,7 +313,7 @@ export async function importPortableSave(record) {
         const current = ledger_no(u.uz);
         const view = views.get(current);
         views.delete(current);
-        game.level_info[current].flags &= ~K.LFILE_EXISTS;   // do.c:1651: a level is filed when it is left
+        game.level_info[current].flags &= ~Dg.LFILE_EXISTS;   // do.c:1651: a level is filed when it is left
         for (const stored of views.values()) stored.level.flags.stasis_until -= stored.omoves;   // save.c:570
         Mklev.clear_level_structures();
         game.gx.xstart = game.gy.ystart = 0;    // mklev.c:1555 leaves the map origin zero; nhlobj.c:424 still reads it
@@ -304,7 +322,7 @@ export async function importPortableSave(record) {
         Mklev._engr_map.clear();
         for (const [positionKey, engr] of view.engravings) Mklev._engr_map.set(positionKey, engr);
         activePart = parts[currentLevel];
-        if (activePart.waterLevel) M.waterLevel.dec(activePart.waterLevel);
+        if (activePart.waterLevel) R.waterLevel.dec(activePart.waterLevel);
         Worm.worms_rest_snapshot(view.worms);
         Region.regions_rest_snapshot(view.regions, 0, true);
         activeMons = listNodes(game.fmon, 'nmon');
@@ -312,7 +330,8 @@ export async function importPortableSave(record) {
             if (L.onLevelWormNumber(mon)) await Worm.place_wsegs(mon, null);
         iflags.purge_monsters = activeMons.filter(mon =>
             (mon.mstate & Mon.MON_DETACH) && mon.mhp <= 0).length;
-        const liquidMask = nonflyer_vs_liquid | candrown_vs_liquid;
+        const NONFLYER_VS_LIQUID = 268435456, CAN_DROWN_VS_LIQUID = 536870912;
+        const liquidMask = NONFLYER_VS_LIQUID | CAN_DROWN_VS_LIQUID;
         game.pending_terrain_effects = activeMons.reduce(
             (mask, mon) => mask | (mon.mstate & liquidMask), 0);
         L.restoreTimerQueueAndLightSourceOrder(parts, views, currentLevel, ctx);
@@ -354,7 +373,8 @@ export async function importPortableSave(record) {
         iflags.use_color = iflags.wc_color !== false;
         delete game._gm_use_color;
         delete iflags._blTerrain;
-        iflags.terrain_typ = MAX_TYPE;
+        const RESET_TERRAIN_TYPE = 37;
+        iflags.terrain_typ = RESET_TERRAIN_TYPE;
         // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
         for (const key of keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(key)) delete game[key];
 
@@ -413,13 +433,14 @@ export async function importPortableSave(record) {
         if (reflections) game.ext.reflect = structuredClone(reflections);
         // An underwater redraw leaves vision pending; its look re-rolls a hallucinated memory here.
         if (heroCell) heroCell.remembered_glyph = heroMemory;
-        const pending = history.pendingMessage, len = game._msg_history.length, off = history.messageRecallOffset;
-        if (off) assign(game, {
-            _prevmsg_next: pending && off === len ? -2 : len - Number(!!pending) - off,
-            _prevmsg_history_length: len, _prevmsg_combo: off,
+        const PENDING_AT_FULL_OFFSET = -2;
+        const pending = history.pendingMessage, len = game._msg_history.length, recallOffset = history.messageRecallOffset;
+        if (recallOffset) assign(game, {
+            _prevmsg_next: pending && recallOffset === len ? PENDING_AT_FULL_OFFSET : len - Number(!!pending) - recallOffset,
+            _prevmsg_history_length: len, _prevmsg_combo: recallOffset,
             _prevmsg_emptyTopl: !pending, _prevmsg_cycleEmpty: !pending, _prevmsg_emptyLen: len,
         });
-        K.restorePrng(global.rng);
+        Dg.restorePrng(global.rng);
         if (savedTty) return Tty.restorePrivateTty(savedTty, history, len, ctx);
 
         // Portable-only import keeps the redraw. It populated just one
@@ -427,6 +448,14 @@ export async function importPortableSave(record) {
         for (const slots of values(game._blPctSlots ?? {})) slots.fill(slots[0] || slots[1]);
     }
 }
+
+const NHCORE_ENTER_TUTORIAL = 5, NHCORE_LEAVE_TUTORIAL = 6;
+const TUTORIAL_LUA_CALLBACKS = [
+    ['commandBefore', 'tutorial command filter', 'tutorial_cmd_before'],
+    ['levelEnter', 'tutorial enter', 'tutorial_enter'],
+    ['levelLeave', 'tutorial leave', 'tutorial_leave'],
+    ['endTurn', 'tutorial turn', 'tutorial_turn'],
+];
 
 /** Make newgame() build the record's character without asking anything. */
 export function prepareSavedCharacterWithoutPrompts(record) {
@@ -445,12 +474,6 @@ const GLOBAL_TABLES = [
     ['gameplayFlags', Opt.GAMEPLAY_FLAGS], ['hero', HERO], ['commandContext', Cmd.COMMAND_CONTEXT],
 ];
 
-const TUTORIAL_LUA_CALLBACKS = [
-    ['commandBefore', 'tutorial command filter', 'tutorial_cmd_before'],
-    ['levelEnter', 'tutorial enter', 'tutorial_enter'],
-    ['levelLeave', 'tutorial leave', 'tutorial_leave'],
-    ['endTurn', 'tutorial turn', 'tutorial_turn'],
-];
 const upstreamScriptState = () => ({ kind: 'upstream-5.0.0',
     data: {
         callbacks: C.mapEntries(TUTORIAL_LUA_CALLBACKS, ([name, key], i) => [name, game.nhcb_counts?.[i] ? [key] : []]),
@@ -467,8 +490,8 @@ function exportGlobalDocument(ctx) {
     return {
         ...header('global'), ruleset: RULESET, partId: 'global',
         ...tables, identity: { gameId: ctx.gameId, ...tables.identity },
-        rng: K.exportPortablePrngStreams(),
-        tutorial: exportTutorialState(ctx), dungeon: K.exportDungeonState(ctx), knowledge: K.exportKnowledgeState(ctx),
+        rng: Dg.exportPortablePrngStreams(),
+        tutorial: exportTutorialState(ctx), dungeon: Dg.exportDungeonState(ctx), knowledge: K.exportKnowledgeState(ctx),
         progress: K.exportProgress(ctx), staticOverlays: K.exportStaticOverlays(),
         scriptState: upstreamScriptState(), history: History.exportMessageHistory(ctx),
         entities: {
@@ -484,6 +507,8 @@ function exportGlobalDocument(ctx) {
         extensions: { ...game._livesnapExtensions, ...modulesExtension() },
     };
 }
+
+const W_ARM = 1;
 
 /** The suspended ordinary game shares the active game's entity registry. */
 const suspendedRealGame = () => ({ ...game, u: copy_you(game.gg.gmst_ubak ?? game.u), invent: game.gg.gmst_invent,
@@ -517,23 +542,3 @@ function restoreTutorialSuspension(tutorial, ctx) {
         gmst_invent: parked.invent, gmst_spl_book: parked.spl_book, gmst_disco: K.discoveries(saved.objectDiscoveries),
         gmst_mvitals: K.vitality.dec(saved.monsterVitality ?? {}, ctx, saved.eggKnowledge) });
 }
-
-// A level, in play or stored, as the bundle savelev() files: the current
-// level's pieces are fields of `game`, a stored level's are in game.levelStore.
-// Import counterpart (`importPortableSave()`): populates `game.levelStore` for all manifest.levels,
-// extracts & deletes `current = ledger_no(game.u.uz)`, clears `LFILE_EXISTS` on `level_info[current]`,
-// subtracts `stored.omoves` from each stored level's `stasis_until`, and installs `LEVEL_PIECES`,
-// `_track`, `_engr_map`, `waterLevel.dec()`, `worms_rest_snapshot()`, `regions_rest_snapshot()` onto `game`.
-const LEVEL_PIECES = ['level', 'stairs', 'fmon', 'fobj', 'ftrap', 'updest', 'dndest', 'exclusion_zones', 'billobjs'];
-function collectActiveAndStoredLevels(current) {
-    const views = new Map([...game.levelStore ?? []].map(([ledger, view]) => [ledger, { ...view, stored: true }]));
-    views.set(current, {
-        ...C.pick(game, LEVEL_PIECES), omoves: game.moves, track: game._track, engravings: Mklev._engr_map,
-        worms: Worm.worms_save_snapshot(), regions: { ...Region.regions_save_snapshot(), current: true },
-        timers: listNodes(game.gt?.timer_base), light_sources: listNodes(light_chain()),
-    });
-    if (!game._livesnapLevelOrder) return views;
-    game._livesnapLevelOrder = [...new Set([...game._livesnapLevelOrder, ...views.keys()])].filter(l => views.has(l));
-    return new Map(game._livesnapLevelOrder.map(l => [l, views.get(l)]));
-}
-

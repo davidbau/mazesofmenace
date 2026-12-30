@@ -94,10 +94,6 @@ const MENU_INVERT_BEHAVIORS = [
     "skip protected rows when selecting",
     "never toggle protected rows",
 ];
-/** options.c:3021: pray, trap and swim are confirmed unless the rc says otherwise. */
-const PARANOID_PRAY = 32, PARANOID_SWIM = 1024, PARANOID_TRAP = 2048;
-const AUTOUNLOCK_APPLY_KEY = 2;
-const PARANOID_DEFAULT = PARANOID_PRAY | PARANOID_SWIM | PARANOID_TRAP;
 
 /** The four rule lists of an options file, each in the order the game tests it (newest rule first). */
 // Launch, preflight and restore all use GNU ERE, independent of tty state.
@@ -209,6 +205,12 @@ export function validateCommandOverrides(flags) {
     }
 }
 
+/** options.c:3021: pray, trap and swim are confirmed unless the rc says otherwise. */
+const PARANOID_PRAY = 32, PARANOID_SWIM = 1024, PARANOID_TRAP = 2048;
+const AUTOUNLOCK_APPLY_KEY = 2;
+const PARANOID_DEFAULT = PARANOID_PRAY | PARANOID_SWIM | PARANOID_TRAP;
+
+const MAJOR_SHIFT = 24, MINOR_SHIFT = 16, PATCH_SHIFT = 8;
 export const GAMEPLAY_FLAGS = [
     ...C.fieldsOf(C.bool, {
         autoDig: "autodig",
@@ -280,15 +282,15 @@ export const GAMEPLAY_FLAGS = [
             enc: value => {
                 if (!value) return '';
                 const BYTE_MASK = 0xff;
-                const major = value >>> 24;
-                const minor = (value >> 16) & BYTE_MASK;
-                const patch = (value >> 8) & BYTE_MASK;
+                const major = value >>> MAJOR_SHIFT;
+                const minor = (value >> MINOR_SHIFT) & BYTE_MASK;
+                const patch = (value >> PATCH_SHIFT) & BYTE_MASK;
                 return `${major}.${minor}.${patch}`;
             },
             dec: wire => {
                 if (!wire) return 0;
                 const [major, minor, patch] = wire.split('.');
-                return (major << 24) | (minor << 16) | (patch << 8);
+                return (major << MAJOR_SHIFT) | (minor << MINOR_SHIFT) | (patch << PATCH_SHIFT);
             },
         }],
         discoverySort: ["discosort", C.nativeDefault(C.choicePairs([

@@ -3347,7 +3347,9 @@ export async function deferred_goto() {
  * can stand on it, and else on the nearest square where he can (enexto). */
 async function landAfterLevelTravel(x, y) {
     const u = game.u, from = [u.ux, u.uy], typ = game.level.at(x, y).typ;
-    if (m_at(x, y) || !(NH.ACCESSIBLE(typ) || (IS_POOL(typ) && ext.float_at(x, y)))) {
+    const canLandHere = !m_at(x, y)
+        && (NH.ACCESSIBLE(typ) || (IS_POOL(typ) && ext.float_at(x, y)));
+    if (!canLandHere) {
         const near = enexto_out(x, y, null);
         if (!near) return lifecycle_impossible('extension hero transfer could not use its requested landing');
         ({ x, y } = near);

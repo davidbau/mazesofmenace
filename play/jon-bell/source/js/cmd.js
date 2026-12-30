@@ -1807,7 +1807,8 @@ export async function get_count(allowchars, inkey, maxcount, count, gc_flags) {
                 inkey = 0;
             } else {
                 g.program_state.input_state = save_input_state;
-                g._readingCount = save_input_state === 1;
+                const COMMAND_INPUT = 1;
+                g._readingCount = save_input_state === COMMAND_INPUT;
                 key = await readchar();
                 g._readingCount = false;
             }
@@ -4514,8 +4515,8 @@ export async function doprev_message(liveTopline) {
             /* topl.c:106-107 redotoplin(gt.toplines): inside hooked_tty_getlin
              * gt.toplines is the live "query buf" line (getline.c:82), not the
              * blank a SUPPRESS_HISTORY line leaves behind. */
-            const text = _blankFirst ? (g._getlin_toplines ?? '')
-                : g._prevmsg_next === -2 ? g._ckptToplSlot : history[g._prevmsg_next];
+            const CHECKPOINT_SLOT = -2; const text = _blankFirst ? (g._getlin_toplines ?? '')
+                : g._prevmsg_next === CHECKPOINT_SLOT ? g._ckptToplSlot : history[g._prevmsg_next];
             /* topl.c:121-142 redotoplin putsyms() hard-wraps at CO-1; only update_topl
              * word-wrapped (with '\n') the lines it stored.  A getlin line (getline.c:97)
              * was never word-wrapped — including the LIVE gt.toplines the getlin
@@ -19424,7 +19425,8 @@ function pooleffects_lava_flag_inventory() {
             }
             continue;
         }
-        const organic = material(obj) <= 8;
+        const WOOD = 8;
+        const organic = material(obj) <= WOOD;
         const fireproof = (MKOBJ_OC_OPROP[obj.otyp | 0] | 0) === FIRE_RES;
         const potion = (obj.oclass | 0) === 8;
         if ((organic || potion) && !obj.oerodeproof && !fireproof

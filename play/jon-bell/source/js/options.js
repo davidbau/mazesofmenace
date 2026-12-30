@@ -1536,8 +1536,10 @@ export function parseNethackrc(rc, only = null) {
                 if (menunegated && menuval) {
                     config_error_add('The perminv_mode option may not both have a value and be negated.');
                 } else if (menuval) {
-                    const modes = perminv_modes.map(mode =>
-                        mode?.[1] && mode.slice(0, 2));
+                    const modes = perminv_modes.map(mode => {
+                        const NAME = 0, ALIAS = 1;
+                        return mode?.[ALIAS] && mode.slice(NAME, ALIAS + 1);
+                    });
                     const op = menuval.toLowerCase();
                     const mode = modes.findIndex((names, i) => names
                         && (names.some(n => n.startsWith(op)) || op[0] === String(i)));
@@ -1734,10 +1736,11 @@ export function parseNethackrc(rc, only = null) {
                         config_error_add("Negated boolean '%s' should not have a parameter", boolDef.name);
                         continue;
                     }
-                    if (!boolDef.valok
-                        && !['true', 'yes', 'false', 'no'].some(word => word.startsWith(answer))
-                        && answer !== 'on' && answer !== 'off'
-                        && number !== 0 && number !== 1) {
+                    const validBoolean = boolDef.valok
+                        || ['true', 'yes', 'false', 'no'].some(word => word.startsWith(answer))
+                        || answer === 'on' || answer === 'off'
+                        || number === 0 || number === 1;
+                    if (!validBoolean) {
                         config_error_add("'%s' is not valid for a boolean", menuopts);
                         continue;
                     }
@@ -2020,7 +2023,8 @@ export function parseNethackrc(rc, only = null) {
                 else if (key === 'msg_window')
                 {
                     /* C options.c:2475-2493: bare => 'f'; else lowc(*op), s/c/f/r only */
-                    const defaultMode = negated ? 's' : 'f';
+                    const SINGLE = 's', FULL = 'f';
+                    const defaultMode = negated ? SINGLE : FULL;
                     const c = val ? val.charAt(0).toLowerCase() : defaultMode;
                     if ('scfr'.includes(c))
                         result.iflags.prevmsg_window = c;
@@ -2870,8 +2874,9 @@ export function optfn_hilite_status_set(op) {
             return null;
         }
         const errors = [];
-        for (let i = 0; i < hlerr.length; i += 2) {
-            errors.push(nh_sprintf(hlerr[i], [hlerr[i + 1]]));
+        for (let formatAt = 0; formatAt < hlerr.length; formatAt += 2) {
+            const argumentAt = formatAt + 1;
+            errors.push(nh_sprintf(hlerr[formatAt], [hlerr[argumentAt]]));
         }
         return errors;
     }
@@ -4645,7 +4650,8 @@ export async function handler_versinfo(preserveStatus = false) {
     const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
     m.add_menu(1, 'n', ATR_NONE, 'version number', false, !!(vi & 1));
     m.add_menu(2, 'g', ATR_NONE, 'game name', false, !!(vi & 2));
-    m.add_menu(4, 'b', ATR_NONE, '(not available)', false, !!(vi & 4));
+    const VI_BRANCH = 4;
+    m.add_menu(VI_BRANCH, 'b', ATR_NONE, '(not available)', false, !!(vi & VI_BRANCH));
     m.end_menu('Select version information flags:');
     const { count, picks } = await m.select_menu(PICK_ANY);
     if (count > 0) {

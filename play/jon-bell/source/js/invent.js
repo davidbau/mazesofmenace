@@ -615,7 +615,9 @@ function count_unidentified(chain) {
 // The caller resolves the glyph first, including any hallucination roll.
 const CORPSTAT_MALE = 2;
 export function menu_symbol(symbol, color) {
-    return color === 7 || color === 8 ? symbol : `\x1b[${Display.ansiColor(color)}m${symbol}\x1b[39m`;
+    const CLR_GRAY = 7, NO_COLOR = 8;
+    return color === CLR_GRAY || color === NO_COLOR
+        ? symbol : `\x1b[${Display.ansiColor(color)}m${symbol}\x1b[39m`;
 }
 
 // List builders use the same naming rules after checking the object chain.

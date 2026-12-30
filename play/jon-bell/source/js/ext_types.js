@@ -126,7 +126,7 @@ const color_of = (name) => colornames.find((entry) => entry.name === name && ent
 function monster_type(spec) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
     if (typeof spec.like !== 'string') invalid('bad like');
-    const like = MONS_PMNAMES.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
+    const like = MONS_PMNAMES.findIndex((names, mndx) => mndx < NATIVE_MONSTER_COUNT && names.includes(spec.like));
     const row = [...(MONS[like] ?? unknownName(spec.like, 'monster'))];
     const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultTypeName(spec.id), row };
     if (row[GENO] & G_UNIQ) invalid(`${spec.id} is like a unique monster`);
@@ -137,13 +137,14 @@ function monster_type(spec) {
     for (const [field, index] of [['level', LEVEL], ['speed', MMOVE], ['alignment', ALIGNMENT]])
         row[index] = spec[field] ?? row[index];
     row[GENO] = (row[GENO] & ~G_GENO) | G_NOGEN;
-    for (const [index, bit, on] of [
+    for (const [columnIndex, bit, enabled] of [
         [GENO, G_NOCORPSE, spec.no_corpse],
         [FLAGS1, M1_FLY, spec.flying],
         [FLAGS1, M1_BREATHLESS, spec.breathless]
     ]) {
-        if (on === undefined) continue;
-        row[index] = (on ? row[index] | bit : row[index] & ~bit) >>> 0;
+        if (enabled === undefined) continue;
+        const updatedFlags = enabled ? row[columnIndex] | bit : row[columnIndex] & ~bit;
+        row[columnIndex] = updatedFlags >>> 0;
     }
     if (spec.diet !== undefined) {
         const otherFlags = row[FLAGS1] & ~M1_DIET;
@@ -153,7 +154,10 @@ function monster_type(spec) {
     if (resistances !== undefined) {
         if (!Array.isArray(resistances) || !distinct(resistances))
             invalid(`${spec.id} repeats a resistance`);
-        row[RESISTS] = resistances.reduce((bits, word) => bits | (1 << named(RESISTANCE, word, 'resistance')), 0);
+        row[RESISTS] = resistances.reduce((mask, resistance) => {
+            const bitIndex = named(RESISTANCE, resistance, 'resistance');
+            return mask | (1 << bitIndex);
+        }, 0);
     }
     // Resolve the sound override once, as object_type does for material.
     if (spec.sound !== undefined) type.sound = named(SOUND, spec.sound, 'sound');
@@ -195,6 +199,7 @@ const RESISTANCE = { fire: 0, cold: 1, sleep: 2, disintegration: 3, shock: 4, po
 const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk: 7, chirp: 8,
     hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
 const NATTK = 6;
+const NATIVE_OBJECT_COUNT = 481, NATIVE_MONSTER_COUNT = 383, NATIVE_ARTIFACT_COUNT = 33, NO_COLOR = 8;
 const isIdSegment = isString(/^[a-z][a-z0-9_]{1,31}$/);
 
 export const monster_named = id => Object.values(types.monsters).find(type => type.id === id);
@@ -227,7 +232,7 @@ export function ext_build_types(loaded) {
             addAll(objects, (id) => types.objects[id], (spec) => {
                 types.objects[spec.id] = {
                     ...object_type(spec),
-                    otyp: NUM_OBJECTS + Object.keys(types.objects).length
+                    otyp: NATIVE_OBJECT_COUNT + Object.keys(types.objects).length
                 };
             });
             addAll(monsters, monster_named, (spec) => {
@@ -254,8 +259,6 @@ export function ext_build_types(loaded) {
     }
 }
 
-const NUM_OBJECTS = 481, NUMMONS = 383, NROFARTIFACTS = 33, NO_COLOR = 8;
-
 // Every per-species parallel table, with the row builder for a module species;
 // `type` is the finished spec and `like` is the native template's mndx.
 // Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
@@ -279,8 +282,8 @@ const MONSTER_COLUMNS = [
 
 // Back to NetHack's own species, for the next game of this process.
 function ext_forget_types() {
-    for (const [table] of MONSTER_COLUMNS) table.length = NUMMONS;
-    while (ARTILIST.length > NROFARTIFACTS) {
+    for (const [table] of MONSTER_COLUMNS) table.length = NATIVE_MONSTER_COUNT;
+    while (ARTILIST.length > NATIVE_ARTIFACT_COUNT) {
         ARTI_NOGEN.delete(ARTILIST.length);
         ARTILIST.pop();
     }

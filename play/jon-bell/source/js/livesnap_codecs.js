@@ -197,6 +197,7 @@ export const maskBit = (bit, bitSet = true) => ({
 });
 
 /** Native UTF-8 byte buffers become Unicode wire strings without normalization. */
+const UTF8_REPLACEMENT_BYTES = '\xef\xbf\xbd', NATIVE_REPLACEMENT_BYTE = '\xbf';
 export const nativeText = {
     enc: value => {
         const bytes = value ?? '', wire = frameTextUtf8(bytes);
@@ -204,7 +205,8 @@ export const nativeText = {
     },
     // U+FFFD usually stood for one invalid byte. Keep its C length with a lone continuation byte.
     dec: wire => wire?.bytes
-        ?? String.fromCharCode(...new TextEncoder().encode(wire ?? '')).replaceAll('\xef\xbf\xbd', '\xbf'),
+        ?? String.fromCharCode(...new TextEncoder().encode(wire ?? ''))
+            .replaceAll(UTF8_REPLACEMENT_BYTES, NATIVE_REPLACEMENT_BYTE),
 };
 /** A null wire value decodes to the native sentinel. Omitting it
 *  leaves the field absent (decode skips undefined). */
@@ -437,11 +439,11 @@ function buildVocabulary() {
 // ── registry and enum codecs ─────────────────────────────────────────────
 /** An inline vocabulary, in the order of its port values. */
 export function choice(keys, values = keys.map((_, i) => i), initial = values[0]) {
-    const cmp = value => typeof value === 'boolean' ? Number(value) : value;
-    const toKey = new Map(values.map((value, i) => [cmp(value), keys[i]]));
+    const normalizeBoolean = value => typeof value === 'boolean' ? Number(value) : value;
+    const toKey = new Map(values.map((value, i) => [normalizeBoolean(value), keys[i]]));
     const toValue = new Map(keys.map((key, i) => [key, values[i]]));
     return {
-        enc: value => toKey.get(cmp(value ?? initial)),
+        enc: value => toKey.get(normalizeBoolean(value ?? initial)),
         dec: wire => {
             if (!toValue.has(wire)) refuse(`unknown enum value "${wire}"`);
             return toValue.get(wire);

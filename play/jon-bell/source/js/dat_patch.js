@@ -118,7 +118,7 @@ const DAT_EDITS = {
     'knox.lua': [[
         'des.region(selection.area(46,13,48,13),"lit")',
         '$&\n' + FORT_LUDIOS_TREASURY_EXCLUSIONS
-            .map(r => `des.exclusion({type="monster-generation",region={${r}}})`).join('\n'),
+            .map(bounds => `des.exclusion({type="monster-generation",region={${bounds}}})`).join('\n'),
     ]],
     'medusa-1.lua': [['"jellyfish",02,02', '"jellyfish",03,02']],
     // the Monk locate level is now a mines-style cave around one of two

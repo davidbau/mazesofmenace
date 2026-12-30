@@ -3176,15 +3176,16 @@ export async function dochugw(mtmp, chug) {
     /* monmove.c:690: an extension module's monster_action listeners surround
      * each turn of one of its own species; false from "before" takes the
      * turn in place of NetHack's AI. */
-    const owned = chug && ext.mon(mtmp.mnum);
-    const replaced = owned && await ext.monster_hook('monster_action', mtmp, { phase: 'before' }) === false;
+    const moduleSpecies = chug && ext.mon(mtmp.mnum);
+    const aiReplaced = moduleSpecies
+        && await ext.monster_hook('monster_action', mtmp, { phase: 'before' }) === false;
     /* a monster its "before" listener let die or leave has had its turn (dochug() returns 1) */
-    const goneBeforeTurn = owned && (mtmp.mhp < 1 || mon_offmap(mtmp));
+    const goneBeforeTurn = moduleSpecies && (mtmp.mhp < 1 || mon_offmap(mtmp));
     const MONSTER_GONE_TURN_DONE = 1;
     let rd = 0;
-    if (chug && !replaced)
+    if (chug && !aiReplaced)
         rd = goneBeforeTurn ? MONSTER_GONE_TURN_DONE : await dochug(mtmp);
-    if (owned && !replaced && mtmp.mhp > 0 && !mon_offmap(mtmp))
+    if (moduleSpecies && !aiReplaced && mtmp.mhp > 0 && !mon_offmap(mtmp))
         await ext.monster_hook('monster_action', mtmp, { phase: 'after' });
 
     /* Check whether hero notices monster and stops current activity.

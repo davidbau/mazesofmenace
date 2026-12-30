@@ -1,52 +1,10 @@
 import { game } from './gstate.js';
 import { captureState, applyState } from './runtime.js';
 
-const undoRedoEnabled = () => game.iflags.undo !== false;
-
-const CANCEL_EXTCMD = Symbol('cancel-extcmd'), CANCEL_EXTCMD_REPEAT = Symbol('cancel-extcmd-repeat');
-export const NO_SEEK = null;
-const RESTORE_CURRENT_POINT = 0;
-let seekRequest = null, seekCount = 1;
-
-export function stripSeekCountOrLeaveUnknown(line) {
-    seekCount = 1;
-    const match = /^(undo|redo) (\d+)$/i.exec(line);
-    const positiveMoveCount = match ? Number(match[2]) : 0;
-    if (!undoRedoEnabled() || positiveMoveCount <= 0) return line;
-    seekCount = positiveMoveCount;
-    return match[1];
-}
-
-export function requestSeek(func) {
-    const moves = undoRedoEnabled() ? seekCount : RESTORE_CURRENT_POINT;
-    seekRequest = func === 'doundo' ? -moves : moves;
-    if (game._cmdRepeatNoKey && seekRequest >= 0)
-        seekRequest = CANCEL_EXTCMD_REPEAT;
-    seekCount = 1;
-}
-
-export function cancelExtcmd() {
-    seekRequest = game._cmdRepeatNoKey ? CANCEL_EXTCMD_REPEAT : CANCEL_EXTCMD;
-}
-
-export const historyRequested = () => seekRequest !== null;
-export const clearHistoryRequest = () => { seekRequest = null; };
-
-export const PHASE_COMMAND = 'command';
-export const inputPhase = () => game.program_state?.command_boundary ? PHASE_COMMAND : 'prompt';
-const undoRedoObservation = (turn, screen) => ({ phase: PHASE_COMMAND, turn, screen, rng: [], animationFrames: [] });
-
 const MIN_HISTORY_LIMIT = 1, DEFAULT_HISTORY_LIMIT = 100, MAX_HISTORY_LIMIT = 250, INITIAL_BOUNDARY_POINT = 1;
 const MID_COMMAND_KEYS_GO_TO_GAME = null, AT_COMMAND_BOUNDARY = '';
-const CTRL_Y_KEY = 0x19, CTRL_Z_KEY = 0x1a;
 const PASS_THROUGH_TO_GAME = undefined, BARE_UNDO_IS_ONE_MOVE = 1;
 const PLAIN_COUNT = /^\d+$/, NUMBER_PAD_COUNT = /^n\d*$/;
-
-function enabledUndoKeyForLayout() {
-    if (!undoRedoEnabled()) return null;
-    const number_padMinusOneSwapsYZ = Boolean(game.Cmd.swap_yz);
-    return number_padMinusOneSwapsYZ ? CTRL_Y_KEY : CTRL_Z_KEY;
-}
 
 export class UndoHistory {
     points = [];
@@ -144,4 +102,46 @@ export class UndoHistory {
         applyState(state);
         return finishImportAtPrompt;
     }
+}
+
+export const historyRequested = () => seekRequest !== null;
+export const clearHistoryRequest = () => { seekRequest = null; };
+
+const CANCEL_EXTCMD = Symbol('cancel-extcmd'), CANCEL_EXTCMD_REPEAT = Symbol('cancel-extcmd-repeat');
+export const NO_SEEK = null;
+const RESTORE_CURRENT_POINT = 0;
+let seekRequest = null, seekCount = 1;
+
+const undoRedoEnabled = () => game.iflags.undo !== false;
+
+const CTRL_Y_KEY = 0x19, CTRL_Z_KEY = 0x1a;
+function enabledUndoKeyForLayout() {
+    if (!undoRedoEnabled()) return null;
+    const number_padMinusOneSwapsYZ = Boolean(game.Cmd.swap_yz);
+    return number_padMinusOneSwapsYZ ? CTRL_Y_KEY : CTRL_Z_KEY;
+}
+
+export const PHASE_COMMAND = 'command';
+export const inputPhase = () => game.program_state?.command_boundary ? PHASE_COMMAND : 'prompt';
+const undoRedoObservation = (turn, screen) => ({ phase: PHASE_COMMAND, turn, screen, rng: [], animationFrames: [] });
+
+export function stripSeekCountOrLeaveUnknown(line) {
+    seekCount = 1;
+    const match = /^(undo|redo) (\d+)$/i.exec(line);
+    const positiveMoveCount = match ? Number(match[2]) : 0;
+    if (!undoRedoEnabled() || positiveMoveCount <= 0) return line;
+    seekCount = positiveMoveCount;
+    return match[1];
+}
+
+export function requestSeek(func) {
+    const moves = undoRedoEnabled() ? seekCount : RESTORE_CURRENT_POINT;
+    seekRequest = func === 'doundo' ? -moves : moves;
+    if (game._cmdRepeatNoKey && seekRequest >= 0)
+        seekRequest = CANCEL_EXTCMD_REPEAT;
+    seekCount = 1;
+}
+
+export function cancelExtcmd() {
+    seekRequest = game._cmdRepeatNoKey ? CANCEL_EXTCMD_REPEAT : CANCEL_EXTCMD;
 }

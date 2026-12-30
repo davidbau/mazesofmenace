@@ -3033,7 +3033,7 @@ export async function doapply() {
                 : 'You have no secondary weapon readied.';
             const _hide1 = wasSwap && msgtype_suppressed(msg1.slice(0, -'--More--'.length));
             const _hide2 = wasSwap && msgtype_suppressed(_msg2Base);
-            if (!_hide1 && !_swapSetDone) message_started(msg1.slice(0, -8));
+            if (!_hide1 && !_swapSetDone) message_started(msg1.slice(0, -'--More--'.length));
             if (wasSwap && !_hide2) message_started(_msg2Base);
             const _showMsg1 = async (m = msg1) => {
                 g._pending_message = m;

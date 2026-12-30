@@ -620,10 +620,11 @@ async function _ynq(query) {
     let key;
     try { key = await nhgetch(); } finally { g._topl_suppress_history = _sh; }
     const ch = (typeof key === 'number') ? String.fromCharCode(key).toLowerCase() : '';
-    const _filed = (a) => {
-        cmdq_answer(g, a);
-        putmsghistory(prompt + ' ' + a);
-        if (topl_park_cursor(null, prompt + ' ')[1])
+    const _filed = (answer) => {
+        cmdq_answer(g, answer);
+        putmsghistory(prompt + ' ' + answer);
+        const promptEndRow = topl_park_cursor(null, prompt + ' ')[1];
+        if (promptEndRow)
             g._topl_sticky = g._topl_sticky_prompt = null;
     };
     /* C topl.c:432-460 — ^P recalls history: the SUPPRESS_HISTORY prompt left

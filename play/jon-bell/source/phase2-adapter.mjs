@@ -41,20 +41,22 @@ function styledCell(ch, color, attr) {
     return Object.freeze({ ch, color, attr });
 }
 
-const SGR_ATTR = { 1: 2, 4: 4, 7: 1 };
+const INVERSE_BIT = 1, BOLD_BIT = 2, UNDERLINE_BIT = 4;
+const SGR_ATTR = { 1: BOLD_BIT, 4: UNDERLINE_BIT, 7: INVERSE_BIT };
 function decodeRow(line, startStyle) {
     if (!line) return { cells: BLANK_ROW, endStyle: startStyle };
     let { color, attr, graphics } = startStyle;
     const text = frameTextUtf8(line);
     const cells = Array(COLS).fill(BLANK_CELL);
+    const DEC_GRAPHICS_ON = 0x0e, DEC_GRAPHICS_OFF = 0x0f, ESC = 0x1b;
     let col = 0;
     for (let i = 0; i < text.length; i++) {
         const codePoint = text.codePointAt(i);
-        if (codePoint === 0x0e || codePoint === 0x0f) {
-            graphics = codePoint === 0x0e;
+        if (codePoint === DEC_GRAPHICS_ON || codePoint === DEC_GRAPHICS_OFF) {
+            graphics = codePoint === DEC_GRAPHICS_ON;
             continue;
         }
-        if (codePoint === 0x1b) {
+        if (codePoint === ESC) {
             CSI.lastIndex = i;
             const match = CSI.exec(text);
             if (match) {
@@ -64,17 +66,22 @@ function decodeRow(line, startStyle) {
                     const end = Math.min(col + advanceCols, COLS);
                     if (end - col >= MIN_FILLED_SKIP_COLS) cells.fill(styledCell(' ', color, attr), col, end);
                     col = end;
-                } else if (final === 'm')
+                } else if (final === 'm') {
+                    const RESET = 0, DEFAULT_FG = 39;
+                    const FG_FIRST = 30, FG_LAST = 37, BRIGHT_FIRST = 90, BRIGHT_LAST = 97;
+                    const BRIGHT_BASE = 8;
                     for (const part of params.split(';')) {
                         const code = Number(part);
-                        if (code === 0) {
+                        if (code === RESET) {
                             color = DEFAULT_COLOR;
                             attr = 0;
-                        } else if (code === 39) color = DEFAULT_COLOR;
-                        else if (code >= 30 && code <= 37) color = code - 30;
-                        else if (code >= 90 && code <= 97) color = code - 82;
+                        } else if (code === DEFAULT_FG) color = DEFAULT_COLOR;
+                        else if (code >= FG_FIRST && code <= FG_LAST) color = code - FG_FIRST;
+                        else if (code >= BRIGHT_FIRST && code <= BRIGHT_LAST)
+                            color = code - (BRIGHT_FIRST - BRIGHT_BASE);
                         else attr |= SGR_ATTR[code] ?? 0;
                     }
+                }
                 i = CSI.lastIndex - 1;
                 continue;
             }
@@ -111,7 +118,8 @@ function decodeScreen(text, cursor) {
         cells[r] = cached.cells;
         rowStyle = cached.endStyle;
     }
-    const row = cursor?.[1] | 0, col = cursor?.[0] | 0;
+    const CURSOR_COL = 0, CURSOR_ROW = 1;
+    const row = cursor?.[CURSOR_ROW] | 0, col = cursor?.[CURSOR_COL] | 0;
     return Object.freeze({
         cells: Object.freeze(cells),
         cursor: Object.freeze({ row, col, visible: true })
@@ -336,7 +344,8 @@ function journalUndoStorage(storage) {
         const current = storage.getItem(key);
         if (previous === null) storage.removeItem(key);
         else storage.setItem(key, previous);
-        entry[1] = current;
+        const VALUE_TO_RESTORE = 1;
+        entry[VALUE_TO_RESTORE] = current;
     };
     return {
         getItem: key => storage.getItem(key),

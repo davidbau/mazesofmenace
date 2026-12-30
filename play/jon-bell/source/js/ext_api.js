@@ -24,6 +24,69 @@ import { find_objtype } from './sp_lev.js';
 import { def_oc_syms_chars } from './drawing.js';
 import { MATERIAL_NAMES } from './ext_types.js';
 
+const { entries } = Object;
+const SOURCE_TOKEN = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;
+const TEMPLATE_TEXT = /[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
+const REGEX_LITERAL = /\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/y;
+const REGEX_KEYWORD = /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/;
+const CONDITION_KEYWORD = /^(if|while|for|with|switch|catch)$/;
+const matchAt = (pattern, source, index) => {
+    pattern.lastIndex = index;
+    return pattern.exec(source)?.[0];
+};
+
+function codeTokens(source) {
+    const tokens = [], templateDepths = [], conditionParens = [];
+    let previous = '', braceDepth = 0, index = 0;
+    while (index < source.length) {
+        let token = matchAt(SOURCE_TOKEN, source, index);
+        const startsRegex = token === '/' && (!/[\w$'")\]]$/.test(previous) || REGEX_KEYWORD.test(previous));
+        const resumesTemplate = token === '}' && templateDepths.at(-1) === braceDepth;
+        if (token === '`' || resumesTemplate) {
+            token = matchAt(TEMPLATE_TEXT, source, index);
+            if (resumesTemplate) templateDepths.pop();
+            if (token.endsWith('${')) templateDepths.push(braceDepth);
+        } else if (startsRegex) token = matchAt(REGEX_LITERAL, source, index) ?? token;
+        index += token.length;
+        if (/^\s|^\/[*/]/.test(token)) continue;
+        if (token.length > 1 && !/^\w|^['"]\w+['"]$/.test(token)) token = token.endsWith('${') ? ';' : '0';
+        if (token === '{') braceDepth++;
+        if (token === '}') braceDepth--;
+        if (token === '(') conditionParens.push(CONDITION_KEYWORD.test(previous));
+        previous = token === ')' && conditionParens.pop() ? ';' : token;
+        tokens.push(token);
+    }
+    return tokens;
+}
+
+function expandSingleHopApiAliases(code) {
+    for (const [, alias, members] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g)) {
+        const plainMentions = code.match(new RegExp(`(?<!\\.)\\b${alias}\\b(?!\\.| [(:])`, 'g'))?.length ?? 0;
+        if (plainMentions === 1) code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
+    }
+    return code;
+}
+
+function expandFlatDestructuring(code) {
+    for (const [, names, members] of code.matchAll(/\{([^{}]*)\}\s*=\s*api((?:\.\w+)*)(?!\w)/g))
+        code += ' ' + names.split(',').map(item => `api${members}.${item.trim().split(/[:=\s]/)[0]}`).join(' ');
+    return code;
+}
+
+export function refuseUnknownApisInSourceBeforeInstall({ id, files }) {
+    const api = ext_api({ id });
+    for (const [path, source] of entries(files)) {
+        if (path === 'module.json' || typeof source !== 'string') continue;
+        const codeWithoutCommentsOrWhitespace = codeTokens(source).join(' ')
+            .replace(/\s*([.\[\]])\s*/g, '$1')
+            .replace(/\[['"](\w+)['"]\]/g, '.$1');
+        if (/(?<!\.)\bimport \(/.test(codeWithoutCommentsOrWhitespace)) ext.invalid(`${path} uses import()`);
+        const code = expandFlatDestructuring(expandSingleHopApiAliases(codeWithoutCommentsOrWhitespace));
+        for (const [, memberPath] of code.matchAll(/(?<!\.)\bapi\.(\w[\w.]*)/g))
+            memberPath.split('.').reduce((member, name) => typeof member === 'function' ? member : member[name], api);
+    }
+}
+
 // JSON state validation uses the value's depth in the Livesnap global part.
 // A Livesnap global state value sits at depth 5:
 // global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
@@ -233,6 +296,7 @@ export function ext_api(mod) {
         const { obj, within } = found;
         const artifact = ext.artifact(obj);
         const W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024;
+        const ALLOWED_WORN_BITS = W_WEP | W_SWAPWEP | W_QUIVER;
         if (within.length) {
             if (obj.quan > 1) {
                 obj.quan -= 1;
@@ -245,7 +309,7 @@ export function ext_api(mod) {
             if (held) Invent.update_inventory();
         } else if (!held) {
             await Invent.useupf(obj, 1);
-        } else if (obj.owornmask & ~(W_WEP | W_SWAPWEP | W_QUIVER)) {
+        } else if (obj.owornmask & ~ALLOWED_WORN_BITS) {
             return false;
         } else {
             await Invent.useup(obj);
@@ -335,12 +399,12 @@ export async function extractObject({ obj, within }) {
     if (within[0]?.where === OBJ_INVENT) Invent.update_inventory();
 }
 
-const { assign, entries, hasOwn } = Object;
+const { assign, hasOwn } = Object;
 
 export function levelNamed(mod, id, branchOnly) {
-    const levels = mod.definition?.levels ?? [], at = levels.findIndex(l => l.id === id);
+    const levels = mod.definition?.levels ?? [], branchIndex = levels.findIndex(level => level.id === id);
     const [, dnum, dlevel] = (!branchOnly && /^dungeon:(\d+):(\d+)$/.exec(id)) || [];
-    const level = at >= 0 ? { dnum: game.sokoban_dnum, dlevel: ext.branchDlevel(levels, at) }
+    const level = branchIndex >= 0 ? { dnum: game.sokoban_dnum, dlevel: ext.branchDlevel(levels, branchIndex) }
         : { dnum: Number(dnum), dlevel: Number(dlevel) };
     assertTypeError(Number.isSafeInteger(level.dnum) && level.dnum >= 0 && level.dnum < (game._n_dgns ?? game.dungeons.length)
         && Number.isSafeInteger(level.dlevel) && level.dlevel >= 1 && level.dlevel <= dunlevs_in_dungeon(level),
@@ -378,61 +442,4 @@ export async function makeObject(spec) {
     if (buc) await BUC[buc](obj);
     obj.owt = Obj.weight(obj);
     return obj;
-}
-
-const SOURCE_TOKEN = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;
-const TEMPLATE_TEXT = /[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
-const REGEX_LITERAL = /\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/y;
-const REGEX_KEYWORD = /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/;
-const CONDITION_KEYWORD = /^(if|while|for|with|switch|catch)$/;
-const matchAt = (pattern, source, index) => ((pattern.lastIndex = index), pattern.exec(source)?.[0]);
-
-function codeTokens(source) {
-    const tokens = [], templateDepths = [], conditionParens = [];
-    let previous = '', braceDepth = 0, index = 0;
-    while (index < source.length) {
-        let token = matchAt(SOURCE_TOKEN, source, index);
-        const startsRegex = token === '/' && (!/[\w$'")\]]$/.test(previous) || REGEX_KEYWORD.test(previous));
-        const resumesTemplate = token === '}' && templateDepths.at(-1) === braceDepth;
-        if (token === '`' || resumesTemplate) {
-            token = matchAt(TEMPLATE_TEXT, source, index);
-            if (resumesTemplate) templateDepths.pop();
-            if (token.endsWith('${')) templateDepths.push(braceDepth);
-        } else if (startsRegex) token = matchAt(REGEX_LITERAL, source, index) ?? token;
-        index += token.length;
-        if (/^\s|^\/[*/]/.test(token)) continue;
-        if (token.length > 1 && !/^\w|^['"]\w+['"]$/.test(token)) token = token.endsWith('${') ? ';' : '0';
-        if (token === '{') braceDepth++;
-        if (token === '}') braceDepth--;
-        if (token === '(') conditionParens.push(CONDITION_KEYWORD.test(previous));
-        previous = token === ')' && conditionParens.pop() ? ';' : token;
-        tokens.push(token);
-    }
-    return tokens;
-}
-
-function expandSingleHopApiAliases(code) {
-    for (const [, alias, members] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g)) {
-        const plainMentions = code.match(new RegExp(`(?<!\\.)\\b${alias}\\b(?!\\.| [(:])`, 'g'))?.length ?? 0;
-        if (plainMentions === 1) code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
-    }
-    return code;
-}
-
-function expandFlatDestructuring(code) {
-    for (const [, names, members] of code.matchAll(/\{([^{}]*)\}\s*=\s*api((?:\.\w+)*)(?!\w)/g))
-        code += ' ' + names.split(',').map(item => `api${members}.${item.trim().split(/[:=\s]/)[0]}`).join(' ');
-    return code;
-}
-
-export function refuseUnknownApisInSourceBeforeInstall({ id, files }) {
-    const api = ext_api({ id });
-    for (const [path, source] of entries(files)) {
-        if (path === 'module.json' || typeof source !== 'string') continue;
-        const codeWithoutCommentsOrWhitespace = codeTokens(source).join(' ').replace(/\s*([.\[\]])\s*/g, '$1').replace(/\[['"](\w+)['"]\]/g, '.$1');
-        if (/(?<!\.)\bimport \(/.test(codeWithoutCommentsOrWhitespace)) ext.invalid(`${path} uses import()`);
-        const code = expandFlatDestructuring(expandSingleHopApiAliases(codeWithoutCommentsOrWhitespace));
-        for (const [, memberPath] of code.matchAll(/(?<!\.)\bapi\.(\w[\w.]*)/g))
-            memberPath.split('.').reduce((member, name) => typeof member === 'function' ? member : member[name], api);
-    }
 }

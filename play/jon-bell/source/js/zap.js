@@ -2542,7 +2542,8 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
             if (type >= 0)
                 mon.mstrategy = (mon.mstrategy | 0) & ~STRAT_WAITMASK;
             g.notonhead = (mon.mx !== g.bhitpos.x || mon.my !== g.bhitpos.y);
-            if (await ext.attack_monster_refused(mon, rayKind, type >= 0)) {
+            const checkHeroAttackHook = type >= 0;
+            if (await ext.attack_monster_refused(mon, rayKind, checkHeroAttackHook)) {
             } else if (!forcemiss && zap_hit(find_mac(mon), spell_type)) {
                 /* C zap.c:4873-4884 — a hit can bounce off the target instead
                  * of damaging it.  This branch was MISSING entirely: every

@@ -196,17 +196,17 @@ export function buildMapApi(api) {
         return view;
     };
     api.des.trap = async function trap(spec, ...xy) {
-        const building = inBuilder();
-        const at = typeof spec === 'string' ? xy.flat() : spec?.coord ?? [spec?.x, spec?.y];
-        const before = !building && !isMapPair(at)
+        const inLevelBuilder = inBuilder();
+        const requestedSquare = typeof spec === 'string' ? xy.flat() : spec?.coord ?? [spec?.x, spec?.y];
+        const previousVlByTrap = !inLevelBuilder && !isMapPair(requestedSquare)
             && new Map(listNodes(game.ftrap, 'ntrap').map(trap => [trap, trap.vl]));
         await designCall('trap', ...(spec === undefined ? [] : [spec, ...xy]));
-        if (building) return;
-        if (!before) {
-            newsym(...at);
+        if (inLevelBuilder) return;
+        if (!previousVlByTrap) {
+            newsym(...requestedSquare);
         } else {
             for (const trap of listNodes(game.ftrap, 'ntrap')) {
-                if (!before.has(trap) || before.get(trap) !== trap.vl)
+                if (!previousVlByTrap.has(trap) || previousVlByTrap.get(trap) !== trap.vl)
                     newsym(trap.tx, trap.ty);
             }
         }
@@ -231,14 +231,47 @@ export function buildMapApi(api) {
     };
 }
 
-let runtimeCoder = null;
-const inBuilder = () => !!game.gc.coder && game.gc.coder !== runtimeCoder;
-
 const withNativeId = (args, name) => {
     if (name === undefined) return args;
     const spec = typeof args[0] === 'string' ? name : { ...args[0], id: name };
     return [spec, ...args.slice(1)];
 };
+
+// Region contents run while their room frame is active, then close it even on error.
+async function designCall(name, ...args) {
+    const restore = beginRuntimeDesign();
+    try {
+        let result = SPLEV[`lspo_${name}`](...args.map(designValue));
+        if (result?.then) result = await result;
+        if (name === 'region' && result?.needsContentsCall) {
+            const room = result.troom;
+            try {
+                await args[0].contents({
+                    width: room.hx - room.lx + 1,
+                    height: room.hy - room.ly + 1,
+                    region: { x1: room.lx, y1: room.ly, x2: room.hx, y2: room.hy },
+                    lit: !!room.rlit,
+                    irregular: !!room.irregular,
+                    needjoining: !!room.needjoining,
+                    type: SPLEV.get_mkroom_name(room.rtype),
+                });
+            } finally { SPLEV.spo_finish_room(); }
+            return 0;
+        }
+        if (name === 'map' && result?.needsContentsCall) {
+            try { await args[0].contents({ width: result.wid, height: result.hei }); }
+            finally { SPLEV.map_contents_done(); }
+            result = result.sel;
+        }
+        if (name === 'map' && result) selections.add(result);
+        return result;
+    } finally { restore?.(); }
+}
+
+const { assign, entries, hasOwn } = Object;
+
+let runtimeCoder = null;
+const inBuilder = () => !!game.gc.coder && game.gc.coder !== runtimeCoder;
 
 function beginRuntimeDesign(createCoder = true) {
     if (inBuilder()) return;
@@ -280,39 +313,6 @@ function designValue(value) {
     for (const [key, member] of entries(value))
         if (member !== undefined) table.set(Array.isArray(value) ? Number(key) + 1 : key, designValue(member));
     return table;
-}
-
-const { assign, entries, hasOwn } = Object;
-
-// Region contents run while their room frame is active, then close it even on error.
-async function designCall(name, ...args) {
-    const restore = beginRuntimeDesign();
-    try {
-        let result = SPLEV[`lspo_${name}`](...args.map(designValue));
-        if (result?.then) result = await result;
-        if (name === 'region' && result?.needsContentsCall) {
-            const room = result.troom;
-            try {
-                await args[0].contents({
-                    width: room.hx - room.lx + 1,
-                    height: room.hy - room.ly + 1,
-                    region: { x1: room.lx, y1: room.ly, x2: room.hx, y2: room.hy },
-                    lit: !!room.rlit,
-                    irregular: !!room.irregular,
-                    needjoining: !!room.needjoining,
-                    type: SPLEV.get_mkroom_name(room.rtype),
-                });
-            } finally { SPLEV.spo_finish_room(); }
-            return 0;
-        }
-        if (name === 'map' && result?.needsContentsCall) {
-            try { await args[0].contents({ width: result.wid, height: result.hei }); }
-            finally { SPLEV.map_contents_done(); }
-            result = result.sel;
-        }
-        if (name === 'map' && result) selections.add(result);
-        return result;
-    } finally { restore?.(); }
 }
 
 // Builder coordinates use the current origin; runtime calls use an isolated coder.

@@ -2305,7 +2305,12 @@ function readobjnam_postparse3(d) {
     if (!d.oclass && d.actualn) {
         const arti = artifact_name(d.actualn, true);
         d.name = arti ? arti.name : undefined;
-        if (arti) { d.typ = arti.otyp; d.mod_id = arti.mod_id; return 2; }
+        if (arti) {
+            const WISH_TYPE_FOUND = 2;
+            d.typ = arti.otyp;
+            d.mod_id = arti.mod_id;
+            return WISH_TYPE_FOUND;
+        }
     }
     if (d.oclass && !d.typ) {
         for (const [sp, canonical] of WISH_SPELLINGS) {
@@ -3804,9 +3809,9 @@ export function obj_is_pname(obj) {
         return false;
     if (!game.program_state.gameover && !game.iflags.override_ID) {
         /* an extension's `identified` artifact needs neither its curse status nor its lock known */
-        const identifiedArtifactNeedsNoCurseOrLock = ext.artifact(obj)?.identified
+        const objectForIdentification = ext.artifact(obj)?.identified
             ? { ...obj, bknown: 1, lknown: ext.Is_box(obj) ? 1 : obj.lknown } : obj;
-        if (not_fully_identified(identifiedArtifactNeedsNoCurseOrLock))
+        if (not_fully_identified(objectForIdentification))
             return false;
     }
     return true;
@@ -4762,8 +4767,11 @@ function _plur(n) { return ((n | 0) === 1) ? '' : 's'; }
  * gp.puzzling_ilets[]; invlet_basic (always zero there) for anything else. */
 export function puzzling_index(invlet) {
     const ilet = typeof invlet === 'string' ? invlet.charCodeAt(0) : invlet | 0;
-    return (ilet >= 65 && ilet <= 90) ? ilet - 65
-        : (ilet >= 97 && ilet <= 122) ? ilet - 97 + 26 : 52;
+    const UPPER_A = 65, UPPER_Z = 90, LOWER_A = 97, LOWER_Z = 122;
+    const LOWER_START = 26, NONLETTER_SLOT = 52;
+    if (ilet >= UPPER_A && ilet <= UPPER_Z) return ilet - UPPER_A;
+    if (ilet >= LOWER_A && ilet <= LOWER_Z) return ilet - LOWER_A + LOWER_START;
+    return NONLETTER_SLOT;
 }
 
 /* C objnam.c:1223 — staticfn char *doname_base(struct obj *, unsigned) */
