@@ -27,13 +27,12 @@ export function branchWaterName(x, y) {
 }
 
 export function branchState(key) {
-    return game.moduleState?.[game.extensions?.branch?.id]?.[key];
+    return key && game.moduleState?.[game.extensions?.branch?.id]?.[key];
 }
 
 // API.md: floatState is the owning module's dry support coordinate on this level.
 export function extension_water_support_at(x, y) {
-    const field = extensionLevel()?.floatState;
-    const pair = field && branchState(field);
+    const pair = branchState(extensionLevel()?.floatState);
     return Array.isArray(pair) && pair.length === 2 && pair[0] === x && pair[1] === y;
 }
 
@@ -57,8 +56,8 @@ function* stashRecords() {
     const levels = game.extensions?.branch?.definition.levels ?? [];
     const dnum = game.sokoban_dnum;
     for (const [i, level] of levels.entries()) {
-        const oid = level.stashState && branchState(level.stashState);
-        if (!Number.isSafeInteger(oid) || oid < 1) continue;
+        const oid = branchState(level.stashState);
+        if (!oid) continue;
         const dlevel = sokobanIndexAndDlevel(levels, i);
         const map = game.u.uz.dnum === dnum && game.u.uz.dlevel === dlevel
             ? game.level : game._level_store?.[`${dnum}:${dlevel}`]?.level;

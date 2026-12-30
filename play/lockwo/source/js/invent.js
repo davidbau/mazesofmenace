@@ -4,7 +4,7 @@
 import { game, register_process_static } from './gstate.js';
 import { time_shown_changed } from './gstate.js';
 import { undo_vars } from './undo.js';
-import { branchWaterName, dungeon_display_name } from './extension-branch.js';
+import { dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
 import { panic } from './panic.js';
 import { ONAME, has_oname, setONAME } from './const.js';
@@ -130,7 +130,7 @@ import { BRK_FROM_INV } from './const.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { base_armcat } from './objarmor_data.js';
 import { find_ac } from './u_init.js';
-import { moveloop_turn, moveloop_input_redraw, youHaveFast, youHaveVeryFast } from './allmain.js';
+import { queued_command_turn, moveloop_input_redraw, youHaveFast, youHaveVeryFast } from './allmain.js';
 import { acurr_eff, acurr_str_encoded, exercise, set_moreluck } from './attrib.js';
 import { onbill, shk_scan, add_to_billobjs, shopper_financial_report, money_cnt_invent, hidden_gold,
          costly_spot, addtobill, stolen_value, unpaid_cost, doinvbill, oid_price_adjustment,
@@ -141,7 +141,7 @@ import { is_drawbridge_wall } from './dbridge.js';
 import { hitval, dbon, weapon_type, weapon_descr, mon_hates_blessings } from './weapon.js';
 import { poly_when_stoned, monstunseesu_prop } from './mondata.js';
 import { W_ART as W_ART_PROP, W_WEP as W_WEP_PROP, W_ARTI as W_ARTI_PROP, I_SPECIAL as I_SPECIAL_PROP,
-         BUFSZ, CORPSTAT_FEMALE, CORPSTAT_MALE,
+         BUFSZ, CORPSTAT_MALE,
          HAND, STOMACH, ONAME_VIA_NAMING, ONAME_KNOW_ARTI, ONAME_SKIP_INVUPD, HMON_APPLIED,
          ALL_FINISHED } from './const.js';
 import {
@@ -490,6 +490,7 @@ export function setuswapwep(obj) { setworn_slot(obj, QW_SWAPWEP, () => game.uswa
 export function setuwep_slot(obj) {
     if (obj === game.uwep) return; /* C: "necessary to not set gu.unweapon" */
     setworn_slot(obj, QW_WEP, () => game.uwep, (o) => { game.uwep = o; });
+    if (game.flags?.weaponstatus) game.botl = true;
     game.unweapon = uwep_unweapon(obj);
 }
 // C ref: wield.c setuwep() tail — the gu.unweapon value for a newly wielded
@@ -1867,23 +1868,18 @@ function reassign_if_nofixinv() {
 }
 
 // invent.c:2706: name the sex of otherwise ambiguous non-merging corpses.
+// C's letter table starts as species 0 of no sex, so a giant ant corpse is
+// ambiguous whenever any letter holds no corpse.
 function check_for_puzzling_nonmerge(list) {
-    let species, sex;
+    const slots = Array.from({ length: invlet_basic }, () => ({ species: 0 }));
+    const slot = (o) => slots[invletter_value(o.invlet) - 2];
     for (const o of list) {
-        if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm)) continue;
-        const index = invletter_value(o.invlet) - 2;
-        if (index < 0 || index >= invlet_basic) continue;
-        species ??= new Int32Array(invlet_basic);
-        sex ??= new Uint8Array(invlet_basic);
-        species[index] = o.corpsenm;
-        sex[index] = (o.spe & CORPSTAT_MALE) ? CORPSTAT_MALE : CORPSTAT_FEMALE;
+        if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm) || !slot(o)) continue;
+        slot(o).species = o.corpsenm;
+        slot(o).sex = (o.spe & CORPSTAT_MALE) ? 'male' : 'female';
     }
-    if (!species) return on_doname_base;
-    const show = new Uint8Array(invlet_basic);
-    for (let i = 0; i < invlet_basic; i++)
-        for (let j = i + 1; j < invlet_basic; j++)
-            if (species[i] === species[j] && sex[i] !== sex[j]) show[i] = show[j] = 1;
-    return (o, price = 0) => on_doname_base(o, price, !!show[invletter_value(o.invlet) - 2]);
+    return (o, price = 0) => on_doname_base(o, price,
+        slots.some((other) => other.species === slot(o)?.species && other.sex !== slot(o).sex));
 }
 
 function inventoryRows(lets = null, ofilter = null, wantReply = false) {
@@ -1991,9 +1987,11 @@ function inuseRows(lets = null, altLabel = null) {
             rows.push(cur);
             prevorderclass = sli.orderclass;
         }
+        // C gives every real object's line its glyph, chosen before the name.
+        (cur.syms ??= [null]).push(obj === fake ? null : menu_glyph_sym(flash_obj_glyph(obj)));
         const text = (obj === fake)
             ? `${game.uarmg ? 'gloved' : 'bare'} ${makeplural(body_part(6 /*HAND*/))} (no weapon)`
-            : (obj_to_glyph(obj), menuName(obj));
+            : menuName(obj);
         cur.push(`${obj.invlet || obj_to_let(obj)} - ${text}`);
     }
     return rows;
@@ -2342,17 +2340,28 @@ export async function menu_page_pending() {
 export function menu_screen_snapshot() {
     return game.nhDisplay.grid.map(row => row.map(cell => ({ ...cell })));
 }
-export function menu_screen_restore(snap, entries, first = 0) {
+export function menu_screen_restore(snap, entries) {
     const display = game.nhDisplay;
     const col = (game._menuOffx ?? 0) + 3;
-    const limit = Math.min(52, display.rows - 1);
     for (let y = 0; y < snap.length; y++) {
         const row = snap[y];
-        if (y < limit && entries?.[first + y]?.item?._changed)
+        if (entries?.[y]?.item?._changed)
             Object.assign(row[col], display.grid[y][col]);
         for (let x = 0; x < row.length; x++)
             display.setCell(x, y, row[x].ch, row[x].color, row[x].attr);
     }
+}
+
+// C ref: windows.c select_menu() holds gb.bot_disabled until the menu is gone, so
+// bot() leaves the status window alone while docrt() repaints the map.
+export async function pick_command_menu(entries, options) {
+    const old_bot_disabled = game.bot_disabled;
+    game.bot_disabled = true;
+    try {
+        const committed = await select_command_menu(entries, options);
+        await dismiss_invent_screen();
+        return committed;
+    } finally { game.bot_disabled = old_bot_disabled; }
 }
 
 export async function select_command_menu(entries, { how = PICK_ANY, blankStatus = false } = {}) {
@@ -2405,12 +2414,12 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
         const lines = pageEntries.map((e) => {
             if (e.item) menu_note_paint(e.item);
             return {
-                text: e.item ? `${e.item.sel} ${e.item._shown} ${e.text}` : e.text,
+                text: e.item && !e.hidden ? `${e.item.sel} ${e.item._shown} ${e.text}` : e.text,
                 attr: e.attr,
                 color: e.color,
                 header: e.header,
                 bodyStyle: e.bodyStyle,
-                selRepaint: !!e.item?._repainted,
+                selRepaint: e.item?._repainted,
             };
         });
         if (npages > 1) {
@@ -2467,8 +2476,7 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                 counting = false;
                 continue;
             }
-            hit.item.selected = counting ? count > 0n : !hit.item.selected;
-            hit.item.count = counting ? Number(count) : -1;
+            toggle_menu_curr(hit.item, counting, Number(count));
             count = 0n;
             counting = false;
             if (how === PICK_ONE) return true;
@@ -2500,16 +2508,11 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
             searchSnap = menu_screen_snapshot();
             if (!reply || reply[0] === '\x1b') continue;
             for (const e of entries) {
-                if (!e.item || !pmatchi(`*${reply}*`, `${e.item.sel} - ${e.text}`)) continue;
+                if (!e.item || e.hidden || !pmatchi(`*${reply}*`, `${e.item.sel} - ${e.text}`)) continue;
                 // C ref: wintty.c toggle_menu_curr(): a counted search takes the count
                 // (a selected item just changes its count, an unselected one is
                 // selected with it; a bare 0 does nothing), an uncounted one flips.
-                const it = e.item;
-                if (it.selected) {
-                    if (useCount && useN > 0) it.count = useN;
-                    else { it.selected = false; it.count = -1; }
-                } else if (useCount && useN > 0) { it.selected = true; it.count = useN; }
-                else if (!useCount) it.selected = true;
+                toggle_menu_curr(e.item, useCount, useN);
                 if (how === PICK_ONE) return true;
             }
             continue;
@@ -2910,7 +2913,15 @@ export async function dismiss_invent_screen(textWindow = false) {
     }
     // The same docorner() replays the glyph buffer, which a held goto_level()
     // frame (hero died on arrival) has not yet flushed to the physical screen.
-    else corner_menu_destroyed();
+    else {
+        // docorner() blanks the message row from its left edge on, too.
+        if (game._pending_message?.length < 80) {
+            const kept = game._pending_message.slice(0, game._menuOffx - 1);
+            if (game._toplinStale === game._pending_message) game._toplinStale = kept;
+            game._pending_message = kept;
+        }
+        corner_menu_destroyed();
+    }
     // docorner() while drag_down()'s cls() left the screen blank (hero died in
     // transit): the glyph buffer is row_refresh()ed over the vacated corner.
     // flush_screen(-1) postponement: a hero who died inside goto_level() (stairs
@@ -3176,18 +3187,16 @@ export function sortloot_cmp(sli1, sli2) {
 // matters: loot_classify observes each object on its first comparison,
 // appending its appearance to the discoveries list.
 export function c_qsort(arr, cmp) {
-    const tmp = new Array(arr.length >> 1);
     const sort = (lo, hi) => {
         if (hi - lo < 2) return;
         const mid = lo + ((hi - lo) >> 1);
         sort(lo, mid);
         sort(mid, hi);
-        const n = mid - lo;
-        for (let i = 0; i < n; i++) tmp[i] = arr[lo + i];
-        let left = 0, right = mid, dst = lo;
-        while (left < n && right < hi)
-            arr[dst++] = cmp(tmp[left], arr[right]) <= 0 ? tmp[left++] : arr[right++];
-        while (left < n) arr[dst++] = tmp[left++];
+        const left = arr.slice(lo, mid);
+        let next = 0, right = mid;
+        while (next < left.length && right < hi)
+            arr[lo++] = cmp(left[next], arr[right]) <= 0 ? left[next++] : arr[right++];
+        while (next < left.length) arr[lo++] = left[next++];
     };
     sort(0, arr.length);
 }
@@ -4026,6 +4035,10 @@ async function topline_query(prompt, addcmdq = false) {
     // tty_clear_nhwindow(WIN_MESSAGE)` -- a prompt that wrapped onto a second
     // row is erased once answered (a one-row prompt stays on screen).
     if (promptRows > 0) {
+        for (let row = 1; row <= promptRows; row++) {
+            disp.clearRow(row);
+            render_map_row_to_grid(row);
+        }
         game._pending_message = '';
         game._toplPromptMsg = null;
     }
@@ -4154,9 +4167,10 @@ async function getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra = f
             // a key outside resp (selectors on this page, " ", digits, ESC/NL/CR,
             // gm.mapped_menu_cmds, default_menu_cmds) before the loop can reset a
             // pending count; a selector beats a mapped menu command.
+            // An object symbol may stand in place of the line's '-'.
             const pmi0 = game._pickinv_menu?.info;
             const isSelector = shownLets.has(ch) && (!pmi0?.multipage
-                || pmi0.lines.some((ln) => !ln.header && ln.text[0] === ch && ln.text.startsWith(`${ch} - `)));
+                || pmi0.lines.some((ln) => !ln.header && ln.text[0] === ch && ln.text[1] === ' '));
             if (!isSelector && !(special && ch === special.ch)
                 && !" 0123456789\x1b\n\r".includes(ch)
                 && !default_menu_cmds.includes(ch) && !mapped_menu_cmds().includes(ch))
@@ -4228,9 +4242,7 @@ async function getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra = f
             // C ref: tty_select_menu() -> destroy_nhwindow() erases the menu
             // (docorner over the map) before getobj() returns the pick, so a
             // following getlin()/prompt frame already shows the restored map.
-            const pmi = game._pickinv_menu?.info;
-            if (shownLets.has(ch) && (!pmi?.multipage
-                || pmi.lines.some((ln) => !ln.header && ln.text[0] === ch && ln.text.startsWith(`${ch} - `)))) {
+            if (isSelector) {
                 if (out_cnt) out_cnt.value = (counting && count > 0) ? count : -1;
                 await dismiss_invent_screen();
                 return ch;
@@ -4269,53 +4281,73 @@ export async function getobj(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
 async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     let forceprompt = (ctrlflags & GETOBJ_PROMPT) !== 0;
     const allowcnt = (ctrlflags & GETOBJ_ALLOWCNT) !== 0;
+
+    // C ref: invent.c getobj() — first ask obj_ok whether "hands"/self ('-') is
+    // a valid target.  SUGGEST puts "- " at the front of the prompt and enables
+    // allownone; DOWNPLAY/EXCLUDE_* only enables allownone (the '-' goes into
+    // altlets, reachable but not advertised in the prompt).
     let bufHands = '';
     let allownone = false;
     const altlets = [];
     let inaccess = 0;
-    let qbufPlain, qbuf, buf, lets, firstCanned;
-    // C ref: invent.c getobj(): a queued answer is resolved before reassign()
-    // can re-letter the pack, so only an interactive pick builds the prompt,
-    // at most once (it sets qbuf).  True when there is nothing to pick.
-    const build_prompt = async () => {
-        // '-' is advertised only when hands are suggested.
-        switch (obj_ok(null)) {
-            case GETOBJ_SUGGEST: allownone = true; bufHands = HANDS_SYM + ' '; break;
-            case GETOBJ_DOWNPLAY:
-            case GETOBJ_EXCLUDE_INACCESS:
-            case GETOBJ_EXCLUDE_SELECTABLE:
-                allownone = true; altlets.push(HANDS_SYM); break;
-            case GETOBJ_EXCLUDE_NONINVENT: forceprompt = false; inaccess++; break;
-            default: break;
-        }
+    // C resolves a queued answer first (invent.c:1779): it neither re-letters
+    // the pack nor calls obj_ok() on other items.  That call has effects:
+    // wear_ok() learns that a welded weapon is cursed.
+    // A count may precede the answer.
+    const queue = _cmdq(game.in_doagain ? CQ_REPEAT : CQ_CANNED);
+    const counted = allowcnt && queue[0]?.typ === CMDQ_INT ? 1 : 0;
+    const queued = queue[counted];
+    const interactive = !queued || queued.typ === CMDQ_USER_INPUT;
+    if (interactive)
+    switch (obj_ok(null)) {
+        case GETOBJ_SUGGEST: allownone = true; bufHands = HANDS_SYM + ' '; break;
+        case GETOBJ_DOWNPLAY:
+        case GETOBJ_EXCLUDE_INACCESS:
+        case GETOBJ_EXCLUDE_SELECTABLE:
+            allownone = true; altlets.push(HANDS_SYM); break;
+        case GETOBJ_EXCLUDE_NONINVENT: forceprompt = false; inaccess++; break;
+        default: break;
+    }
 
-        // Under nofixinv, re-letter before collecting the candidates.
+    // C ref: invent.c getobj():1856 `if (!flags.invlet_constant) reassign();`
+    // — with 'nofixinv' the letters are not bound to objects, so every prompt
+    // re-letters the pack consecutively before collecting candidate letters.
+    if (interactive)
         if (!flags().invlet_constant) reassign();
 
-        lets = '';
-        let suggested = 0;
-        for (const otmp of [...inventoryArray()].sort(compareInvlet)) {
-            const v = obj_ok(otmp);
-            if (v === GETOBJ_EXCLUDE_INACCESS) { inaccess++; continue; }
-            if (v === GETOBJ_EXCLUDE || v === GETOBJ_EXCLUDE_SELECTABLE) continue;
-            if (v === GETOBJ_DOWNPLAY) { altlets.push(otmp.invlet); forceprompt = true; continue; }
-            if (v === GETOBJ_SUGGEST) { lets += otmp.invlet; suggested++; }
-        }
+    let lets = '';
+    let suggested = 0;
+    if (interactive)
+    for (const otmp of [...inventoryArray()].sort(compareInvlet)) {
+        const v = obj_ok(otmp);
+        if (v === GETOBJ_EXCLUDE_INACCESS) { inaccess++; continue; }
+        if (v === GETOBJ_EXCLUDE || v === GETOBJ_EXCLUDE_SELECTABLE) continue;
+        if (v === GETOBJ_DOWNPLAY) { altlets.push(otmp.invlet); forceprompt = true; continue; }
+        if (v === GETOBJ_SUGGEST) { lets += otmp.invlet; suggested++; }
+    }
 
-        buf = bufHands + lets;
-        if (suggested === 0 && buf.endsWith(' ')) buf = buf.slice(0, -1);
-        if (suggested > 5) buf = bufHands + compactify(lets);
+    // The prompt buf is the hands prefix ("- ") then the suggested letters; if
+    // nothing was suggested, drop the trailing space after a lone '-'.
+    let buf = bufHands + lets;
+    if (suggested === 0 && buf.endsWith(' ')) buf = buf.slice(0, -1);
+    if (suggested > 5) buf = bufHands + compactify(lets);
 
-        if (suggested === 0 && !forceprompt && !allownone) {
-            await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
-            return true;
-        }
+    if (interactive)
+    if (suggested === 0 && !forceprompt && !allownone) {
+        queue.splice(0, counted + 1); /* the count and the user-input request, if any */
+        await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
+        return null;
+    }
 
-        qbufPlain = `What do you want to ${word}?`;
-        qbuf = qbufPlain;
-        if (!buf) qbuf += ' [*]';
-        else qbuf += ` [${buf} or ?*]`;
-    };
+    const qbufPlain = `What do you want to ${word}?`;
+    let qbuf = qbufPlain;
+    if (!buf) qbuf += ' [*]';
+    else qbuf += ` [${buf} or ?*]`;
+
+    // C ref: getobj()'s for(;;) loop.  An invalid letter prints "You don't have
+    // that object." and loops back to re-prompt; the next yn_function call first
+    // flushes that message with --More-- (handled by topline_query honouring
+    // _yn_need_more).  A quitchar (space/return/ESC) cancels with "Never mind.".
     let oneloop = false;
     let ilet = '';
     for (;;) {
@@ -4327,13 +4359,11 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
         }
         if (canned && canned.typ === CMDQ_USER_INPUT) {
-            if (qbuf === undefined) firstCanned = canned;
             canned = null; /* pick interactively; the rest stays queued */
         } else if (canned && canned.typ !== CMDQ_KEY) {
             cmdq_clear(CQ_CANNED); /* non-key (or unwanted count): C returns NULL */
             return null;
         }
-        if (!canned && qbuf === undefined && await build_prompt()) return null;
         let key;
         if (!canned && game.in_doagain) {
             // C ref: invent.c getobj() `if (gi.in_doagain) { ilet = readchar();
@@ -4510,9 +4540,9 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
         // which the next flush_screen() publishes (T: included).
         // A key taken from the command queue returns at the top of getobj()
         // (invent.c:1779-1823), before this line, so it leaves botl alone.
-        if (!firstCanned) game.botl = true;
+        if (!queued) game.botl = true;
         // A canned user-input request does not record the prompt's answer.
-        if (otmp && !game.in_doagain && !firstCanned) {
+        if (otmp && !game.in_doagain && !queued) {
             if (cntgiven && cnt > 0) cmdq_add_int(CQ_REPEAT, cnt);
             cmdq_add_key(CQ_REPEAT, pick.charCodeAt(0), true);
         }
@@ -4642,6 +4672,8 @@ export function worn_slot_clear(mask) {
     worn_extrinsics_off(oobj, mask);
     // C ref: worn.c:110 setworn() — `cancel_doff(oobj, wp->w_mask)`.
     if (oobj) cancel_doff(oobj, mask);
+    // C ref: worn.c setworn(): the armorstatus field makes any armor change update the status.
+    if (game.flags?.armorstatus) game.botl = true;
     switch (mask) {
     case WA_ARM:  game.uarm = null; break;
     case WA_ARMC: game.uarmc = null; break;
@@ -4661,6 +4693,7 @@ export function worn_slot_set(obj, mask) {
     worn_extrinsics_on(obj, mask);
     // C ref: worn.c:136-137 setworn() — wearing any armor ends a nudist run.
     if (game.u?.uroleplay) game.u.uroleplay.nudist = false;
+    if (game.flags?.armorstatus) game.botl = true;
     switch (mask) {
     case WA_ARM:  game.uarm = obj; break;
     case WA_ARMC: game.uarmc = obj; break;
@@ -7821,7 +7854,7 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
                     if (((back.owornmask | 0) & QW_QUIVER) !== 0) setuqwep(null);
                     if (cansee(land.x, land.y)) newsym(land.x, land.y);
                 }
-                const arm = tethered_weapon ? body_part(0 /*ARM*/) : null;
+                const arm = body_part(0 /*ARM*/);
                 if (!dmg) {
                     const lev = Levitation_hero() ? 'beneath' : 'at';
                     const foot = makeplural(body_part(5 /*FOOT*/));
@@ -8344,12 +8377,9 @@ function find_launcher(ammo) {
 // inline here, so take that first turn inline too.  Returns true when
 // stop_occupation() cleared the canned queue during it (the retry is dropped).
 async function dofire_first_turn() {
-    game.context.move = 0;
-    game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
-    game._cmdqAbandonRetry = false;
     const moves_before = game.moves;
     const hp_before = game.u.uhp, pw_before = game.u.uen;
-    await moveloop_turn();
+    await queued_command_turn();
     if (game.botl || game.botlx
         || game.u.uhp !== hp_before || game.u.uen !== pw_before
         || time_shown_changed(moves_before))
@@ -8478,12 +8508,7 @@ export async function dofire(getDir) {
             // swap's turn, so getlin() can consume it while a monster acts.
             (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'dofire');
             await record_canned_repeat('doswapweapon');
-            game.context.move = 0;
-            // C ref: cmd.c rhack(). The queued doswapweapon returned
-            // ECMD_TIME and is not dokick, so the kicked location resets.
-            game.kickedloc = { x: 0, y: 0 };
-            game._cmdqAbandonRetry = false;
-            await moveloop_turn();
+            await queued_command_turn();
             // C ref: dothrow.c:523-524 queues doswapweapon + dofire; allmain.c
             // stop_occupation()'s cmdq_clear(CQ_CANNED) drops the queued dofire
             // if anything interrupted the hero during the swap's turn (a monster
@@ -8568,12 +8593,9 @@ export async function dofire(getDir) {
             (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'dofire');
             // C ref: ready_weapon() returns ECMD_TIME — the swap costs a turn even
             // though the subsequent throw may be cancelled.  Take it inline.
-            game.context.move = 0;
-            game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue, as above
-            game._cmdqAbandonRetry = false;
             const moves_before = game.moves;
             const hp_before = game.u.uhp, pw_before = game.u.uen;
-            await moveloop_turn();
+            await queued_command_turn();
             // C ref: the queued dofire runs from rhack()'s canned-command queue,
             // which never reaches parse()'s flush_screen(1).  The only flush
             // after the swap's turn is moveloop_core()'s `bot(); curs_on_u()` /
@@ -8663,10 +8685,7 @@ export async function dofire(getDir) {
                     }
                     await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
                     if ((await doswapweapon()) === ECMD_TIME) {
-                        game.context.move = 0;
-                        game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
-                        game._cmdqAbandonRetry = false;
-                        await moveloop_turn();
+                        await queued_command_turn();
                         // C ref: pline.c vpline() flush_screen() for dowield()'s
                         // next message (and the --More-- it forces) shows the
                         // map as of this swap turn's end.
@@ -8699,12 +8718,9 @@ export async function dofire(getDir) {
                 if (!redrewForDowield) await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
                 const wres = await dowield();
                 if (wres === ECMD_TIME) {
-                    game.context.move = 0;
-                    game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
-                    game._cmdqAbandonRetry = false;
                     const moves_before = game.moves;
                     const hp_before = game.u.uhp, pw_before = game.u.uen;
-                    await moveloop_turn();
+                    await queued_command_turn();
                     // C ref: same flush analysis as the fireassist swap turn
                     // above — a queued command never reaches parse()'s
                     // flush_screen(1); a pline during the turn flushed at
@@ -8950,6 +8966,13 @@ function menu_sel_char(it) {
     return !it.selected ? '-' : (it.count === -1 ? '+' : '#');
 }
 /* it._state/_shown remember what the screen holds for an item between paints. */
+// C ref: wintty.c toggle_menu_curr(). A pending count is never 0 here. set_item_state()
+// draws the mark even when it stays the same.
+function toggle_menu_curr(it, counting, count) {
+    it.selected = counting || !it.selected;
+    it.count = counting ? count : -1;
+    it._state = null;
+}
 function menu_note_paint(it) {
     const state = it.selected ? it.count : 'off';
     if (it._state === undefined) {
@@ -9007,17 +9030,6 @@ async function tty_select_menu(items, plan, how) {
     }
     const selectors = new Set(items.map((it) => it.selector));
 
-    /* wintty.c toggle_menu_curr():1138 */
-    const toggle_menu_curr = (it, counting, count) => {
-        if (it.selected) {
-            if (counting && count > 0) it.count = count;
-            else { it.selected = false; it.count = -1; }
-        } else if (counting && count > 0) {
-            it.count = count; it.selected = true;
-        } else if (!counting) {
-            it.selected = true;
-        }
-    };
     /* wintty.c invert_all_on_page():1265 — acc 0 means "every entry" */
     const invert_all = (acc, count) => {
         for (const it of items) {
@@ -9106,7 +9118,7 @@ async function tty_select_menu(items, plan, how) {
             if (showSyms && p.item.sym && text[2] === '-' && !p.item._repainted)
                 return { text: text.slice(0, 2) + p.item.sym.ch + text.slice(3),
                          attr: p.item.attr || 0, symColor: p.item.sym.color };
-            return { text, attr: p.item.attr || 0, selRepaint: !!p.item._repainted };
+            return { text, attr: p.item.attr || 0, selRepaint: p.item._repainted };
         });
         if (npages > 1) renderPagedMenu(lines, curr_page, npages, lmax);
         else renderMenuLines(lines, null);
@@ -9117,7 +9129,7 @@ async function tty_select_menu(items, plan, how) {
                 for (let x = 0; x < game.nhDisplay.cols; x++)
                     game.nhDisplay.setCell(x, y, ' ', NO_COLOR, 0);
         }
-        if (searchSnap) menu_screen_restore(searchSnap, plan, curr_page * lmax);
+        if (searchSnap) menu_screen_restore(searchSnap, plan.slice(curr_page * lmax, (curr_page + 1) * lmax));
         // wintty.c:1533-1551: xwaitforspace rejects keys outside resp before
         // the loop can reset a pending numeric count.
         let key, ch;
@@ -9280,7 +9292,9 @@ async function tty_select_menu(items, plan, how) {
    menuable (the caller then runs the ordinary tty prompt). */
 export async function yn_function_menu_ask(query, resp, def) {
     if (!game.iflags?.query_menu) return null;
-    const r = String(resp || '').replace(/\x1b.*$/, '');
+    // C ref: cmd.c yn_menuable_resp() compares addresses: a list the caller built
+    // itself, as the vanquished and genocided queries do, has more behind its ESC.
+    const r = String(resp || '').replace(/\x1b$/, '');
     const opts = [];
     const add = (key, text) => opts.push(key, text);
     if (r === 'rl') { add('r', 'Right'); add('l', 'Left'); }
@@ -9315,11 +9329,11 @@ export async function yn_function_menu_ask(query, resp, def) {
     /* C ref: cmd.c yn_function_menu() `pline("%s %s", query, key2txt(*res))` —
        update_topl() remember_topl()s the previous gt.toplines (e.g. a getobj
        menu prompt left there by putmsghistory()) before the answer replaces it.
-       Being a pline, the line keeps the move remember_topl() stamped. */
-    remember_topl();
-    game._toplines = `${query} ${key2txt(res ? res.charCodeAt(0) : 0)}`;
-    game._prevmsg = game._toplines; // pline.c:282
+       Being a pline, it obeys MSGTYPE and flushes a changed status first. */
+    await pline(`${query} ${key2txt(res ? res.charCodeAt(0) : 0)}`);
     game._toplin = 0;
+    game._toplinSoft = null;
+    game._yn_need_more = false;
     game._pending_message = '';
     return res;
 }
@@ -9973,11 +9987,8 @@ export async function dopay(purchase = null) {
             warning = 'You cannot see the shopkeeper to pay.';
         else if (resident.eshk.debit)
             warning = 'You must settle your shop debt first.';
-        if (warning) {
-            await pline(warning);
-            return ECMD_OK;
-        }
-        shkp = resident;
+        if (warning) await pline(warning);
+        else shkp = resident;
     } else if (nxtm && nexttosk === 1) {
         shkp = nxtm;
     } else if ((!sk && (!blind || blind_telepat)) || (!blind && !seensk)) {
@@ -10420,6 +10431,8 @@ export async function dopickup() {
     // which is where the lift/weight, corpse and scare-scroll checks live.
     return await pickup(-count);
 }
+
+export { newsym_force } from './display.js';
 
 // C ref: invent.c canletgo(obj, word) — the four refusals, in C's order: a worn
 // armor piece/accessory, a cursed loadstone, a leash with a monster on it, and
@@ -11512,7 +11525,7 @@ function renderItemActionsMenu(otmp, entries) {
     display.putstr(textx, row, title.slice(0, Math.max(0, 80 - textx)), menuHeadColor(), menuHeadAttr());
     row++;
     display.putstr(textx, row++, '', NO_COLOR, 0); // blank separator row
-    for (const ln of itemLines) display.putstr(textx, row++, ln, NO_COLOR, 0);
+    for (const text of itemLines) paintMenuLine(display, textx, row++, { text }, true); // add_menu() menucolors
     const endRow = row;
     display.putstr(textx, row, '(end)', NO_COLOR, 0);
     // C ref: win/tty/wintty.c erase_menu_or_text — dismissing the full-screen
@@ -11818,7 +11831,7 @@ async function itemactions_run(otmp, act, getDir) {
     case IA_BUY_OBJ:
         await recordRepeat('ia_buy');
         seedInvlet();
-        return (await ia_buy()) === ECMD_TIME ? ECMD_TIME : ECMD_OK;
+        return await ia_buy();
     case IA_QUAFF_OBJ: {
         // C: m-prefix so a fountain/sink here is ignored.
         await recordRepeat('do_reqmenu', 'dodrink');
@@ -11845,6 +11858,7 @@ async function itemactions_run(otmp, act, getDir) {
         return (await ia_dotakeoff()) === ECMD_TIME ? ECMD_TIME : ECMD_OK;
     case IA_TIP_CONTAINER: {
         // C: m-prefix to skip floor containers.
+        await recordRepeat('do_reqmenu', 'dotip');
         seedInvlet();
         const { dotip } = await import('./extcmd-handlers.js');
         const iflags = game.iflags || (game.iflags = {});
@@ -12847,19 +12861,6 @@ export function dfeature_at(x, y, buf = '') {
     return feature;
 }
 
-// C ref: mkmaze.c waterbody_name() — the non-hallucinating name of a body of
-// water at (x,y).  Only the ordinary dungeon variants describe_decor() needs
-// are modelled (special-level "shallow sea"/"swamp"/"pond" and hallucinated
-// liquids are not); a plain POOL is "pool of water", a MOAT is a "moat".
-function decor_waterbody_name(ltyp, x, y) {
-    if (ltyp === MOAT) {
-        const name = branchWaterName(x, y);
-        return name && Hallucination_u() ? 'deep water' : name ?? 'moat';
-    }
-    if (ltyp === WATER) return 'water';
-    return 'pool of water';
-}
-
 // C ref: pickup.c describe_decor() — the 'mention_decor' option.  When the hero
 // walks onto a dungeon feature (door/water/fountain/altar/stairs/&c.) that is
 // not covered by an object, announce it even though nothing was picked up.
@@ -12901,7 +12902,7 @@ export async function describe_decor() {
     if (ltyp === prevDecor && !IS_FURNITURE(ltyp)) {
         res = false; /* same terrain as last mentioned and not furniture */
     } else if (dfeature) {
-        if (waterhere) dfeature = decor_waterbody_name(ltyp, x, y);
+        if (waterhere) dfeature = (await import('./cmd.js')).waterbody_name(x, y);
         // C: an() unless it's "swamp" or the ice descriptions (which self-name).
         if (dfeature !== 'swamp' && ltyp !== ICE) dfeature = an(dfeature);
         // C ref: pickup.c describe_decor() — !verbose drops the frame entirely

@@ -86,8 +86,9 @@ export async function permuteRectangles(rectangles, order, options = {}) {
     }
     await animatePermutation(rectangles, moves, animationOffsets(moves, options));
 
-    Vision.vision_recalc(2);
-    relocateGridsAndEntities(rectangles, level, u, moveByCell, moveOf);
+    const PERMUTATION_VISION_OFF = 2;
+    Vision.vision_recalc(PERMUTATION_VISION_OFF);
+    commitPermutationMoves(rectangles, level, u, moveByCell, moveOf);
     fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
     Display.set_wall_state();
     Vision.vision_reset();
@@ -97,7 +98,7 @@ export async function permuteRectangles(rectangles, order, options = {}) {
     return { ok: true };
 }
 
-function relocateGridsAndEntities(rectangles, level, u, moveByCell, moveOf) {
+function commitPermutationMoves(rectangles, level, u, moveByCell, moveOf) {
     const shift = sq => add_xy(sq, moveOf(sq));
     // Read the entire source grid first. Writing one square at a time
     // would overwrite a later source in the same cycle.

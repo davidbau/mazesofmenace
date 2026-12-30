@@ -19,7 +19,6 @@
 // creates the cached Lua interpreter (nhlib.lua's align shuffle; see
 // com_pager_core below).
 import { nhlib_com_pager_rng } from './nhlib.js';
-import { nhlib_load_toplevel_rng } from './nhlib.js';
 import { pline } from './pline.js'; /* was an undeclared global: every pline() call in this file threw ReferenceError when reached */
 import { game } from './gstate.js';
 import { s_suffix as _s_suffix, upstart } from './hacklib.js';
@@ -187,6 +186,19 @@ function intermed() {
     const r = _roleIdx();
     return r < 0 ? '' : ROLE_INTERMED[r];
 }
+
+const TOURIST_ARTIFACT_PICKUP = `You feel a rich contentment as you pick up %o.
+That'll do nicely!  You'd better return it to %l as soon as possible.`;
+
+const TOURIST_CARD_OFFER = `%lC takes %o and
+flexes it in his hand, then looks up and smiles.
+
+"%pC, while you were away, %d appeared to me, and suggested I
+transfer %o to you.  Carry it with you on
+your quest for the Amulet of Yendor, and you'll travel in good company.
+
+"Remember -- there are some things gold can buy.  For everything else,
+there's %o."`;
 
 const QUESTTEXT = {
     common: {
@@ -3064,8 +3076,7 @@ when you're a %R, and you might stand a chance.
         gotit: {
             output: 'text',
             synopsis: `[You feel contented as you pick up %o.  Now to return it to %l.]`,
-            text: `You feel a rich contentment as you pick up %o.
-That'll do nicely!  You'd better return it to %l as soon as possible.`,
+            text: TOURIST_ARTIFACT_PICKUP,
         },
         /* dat/quest.lua Tou.hasamulet */
         hasamulet: {
@@ -3179,15 +3190,7 @@ swear.  Thief's honor!
         offeredit: {
             output: 'text',
             synopsis: `[Take %o and with %ds guidance, recover the Amulet.]`,
-            text: `%lC takes %o and
-flexes it in his hand, then looks up and smiles.
-
-"%pC, while you were away, %d appeared to me, and suggested I
-transfer %o to you.  Carry it with you on
-your quest for the Amulet of Yendor, and you'll travel in good company.
-
-"Remember -- there are some things gold can buy.  For everything else,
-there's %o."`,
+            text: TOURIST_CARD_OFFER,
         },
         /* dat/quest.lua Tou.offeredit2 */
         offeredit2: {

@@ -65,7 +65,7 @@ export async function makemaz_mon_loca() {
     shuffle(['law', 'neutral', 'chaos']);
     reset_xystart_size();
     await mkmap({ bg: STONE, fg: ROOM, smoothed: true, joined: true, lit: 1, walled: true });
-    g.level.flags.is_maze_lev = true;
+    if (g.level?.flags) g.level.flags.is_maze_lev = true;
 
     const floor = selection_do_grow(selection_match('.'));
     selection_iterate(floor, (x, y) => sel_set_ter(x, y, { ter: ROOM, tlit: 1 }));
@@ -75,7 +75,7 @@ export async function makemaz_mon_loca() {
     quest_region_light(0, 0, 78, 20, true);
     vly_non_diggable(0, 0, 75, 20);
 
-    bigrm_load_map(FORMATIONS[rn2(FORMATIONS.length)].trimStart(), true);
+    bigrm_load_map(FORMATIONS[rn2(FORMATIONS.length)], true);
     reset_xystart_size(); // des.map's empty contents callback restores the whole-level footprint
     if (percent(75)) lspo_replace_terrain({ fromtyp: LAVAPOOL, totyp: POOL });
     wallify_map(1, 0, COLNO - 1, ROWNO - 1);

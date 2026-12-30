@@ -14,7 +14,6 @@ import { sokoName, extension_water_support_at } from './extension-branch.js';
 import { set_uinwater } from './do.js';
 import { cant_squeeze_thru_hero, set_msg_xy } from './hack.js';
 import { s_suffix, upstart } from './hacklib.js';
-import { is_in_usignarr } from './hacklib.js';
 import { rn2, rnl, rn1, rnd, d } from './rng.js';
 import { newsym, pline, m_at, update_topl, urgent_topl, topl_more, impossible, canseemon_shared, Hallucination_u,
          feel_location, feel_newsym, docrt, under_water, You_feel, You_see, You_hear, set_msg_mon, have_warning, update_lastseentyp, hold_botl_hp,
@@ -45,7 +44,6 @@ import { vtense } from './dothrow.js';
 import { get_obj_location, emits_light, del_light_source, LS_MONSTER } from './light.js';
 import { wormgone } from './worm.js';
 import {
-    clear_flags as clear_flags_of,
     HOLE, TRAPDOOR, SQKY_BOARD, is_hole, In_quest,
     RUST_TRAP, BEAR_TRAP, DART_TRAP, MAGIC_TRAP, PIT, SPIKED_PIT,
     TT_BEARTRAP, TT_PIT, TT_LAVA, A_DEX, A_STR, A_CON, A_CHA, A_MAX, FOOT, LEG, HEAD, SPINE, LEFT_SIDE, RIGHT_SIDE, BOTH_SIDES,
@@ -805,9 +803,8 @@ export function maketrap(x, y, typ) {
             }
             // C ref: rm.h — `doormask` and `wall_info` are #defines for `flags`, so
             // C's `lev->flags = 0` also resets the door state (a hole dug into an
-            // open door leaves a D_NODOOR doorway).  This port keeps them as
-            // separate fields, so clear all three.
-            if (clear_flags) clear_flags_of(lev);
+            // open door leaves a D_NODOOR doorway).
+            if (clear_flags) lev.flags = 0;
             recalc_block_point(x, y);
         }
         // C ref: trap.c maketrap():561 — `unearth_objs(x, y)`: whatever was
@@ -903,14 +900,14 @@ async function splash_lit(obj) {
 // C ref: obj.h:337-344 — Is_container / Is_box / Waterproof_container.  otyps
 // from mkobj.js's OBJECT_DATA order (LARGE_BOX 214 .. BAG_OF_TRICKS 220).
 const LARGE_BOX_OTYP = 214, CHEST_OTYP = 215, ICE_BOX_OTYP = 216,
-      OILSKIN_SACK_OTYP = 218,
+      OILSKIN_SACK_OTYP = 218, BAG_OF_TRICKS_OTYP = 220,
       TOWEL_OTYP = 234, CAN_OF_GREASE_OTYP = 240;
 function Is_container_otyp(o) {
     return Is_container(o.otyp);
 }
 function Waterproof_container(o) {
     return o.otyp === OILSKIN_SACK_OTYP || o.otyp === ICE_BOX_OTYP
-        || o.otyp === LARGE_BOX_OTYP || o.otyp === CHEST_OTYP;
+        || Is_box_otyp(o.otyp);
 }
 
 // C ref: trap.c water_damage_chain(obj, here) — walk a container's contents (or
@@ -4615,8 +4612,8 @@ export async function float_down(hmask = 0, emask = 0) {
                                         || is_flyer_fu(u.usteed.data))) {
                     await pline('You settle more firmly in the saddle.');
                 } else if (Hallucination_fu()) {
-                    const splash = !supported && is_pool(u.ux, u.uy);
-                    await pline(`Bummer!  You've ${splash ? 'splashed down' : 'hit the ground'}.`);
+                    await pline(`Bummer!  You've ${!supported && is_pool(u.ux, u.uy) ? 'splashed down'
+                                                     : 'hit the ground'}.`);
                 } else {
                     await pline(`You float gently to the ${supported ? 'ground' : surface(u.ux, u.uy)}.`);
                 }
@@ -5150,7 +5147,7 @@ function lava_burnable(obj) {
 
 async function mark_lava_inventory() {
     const protect_oid = [];
-    for (const obj of inventoryArray()) {
+    for (const obj of [...inventoryArray()]) {
         // C reserves an item already being removed (for example, a stolen
         // amulet) and leaves it available to the caller.
         if (obj.in_use) {
@@ -5205,7 +5202,7 @@ export async function lava_effects() {
     const water_walking = Wwalking_fu();
     // C compares against u.uhp even when polymorphed.
     const usurvive_initial = fire_resistance || (water_walking && dmg < (u.uhp || 0));
-    const protect_oid = !usurvive_initial ? await mark_lava_inventory() : null;
+    const protect_oid = !usurvive_initial ? await mark_lava_inventory() : [];
 
     let burncount = 0, burnmesgcount = 0;
 
@@ -5219,7 +5216,7 @@ export async function lava_effects() {
         game._in_lava_effects = true; // (see below)
         try {
             await Boots_off();
-            if (!is_in_usignarr(armf.o_id, protect_oid)) useup(armf);
+            if (!protect_oid.includes(armf.o_id)) useup(armf);
         } finally {
             if (oldInLava === undefined) delete game._in_lava_effects;
             else game._in_lava_effects = oldInLava;
@@ -5258,7 +5255,7 @@ export async function lava_effects() {
             let list = [...inventoryArray()];
             for (let i = 0; i < list.length; i++) {
                 const obj = list[i];
-                if (is_in_usignarr(obj.o_id, protect_oid)) {
+                if (protect_oid.includes(obj.o_id)) {
                     obj.in_use = 1;
                     continue;
                 }

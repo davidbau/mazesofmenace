@@ -4,7 +4,7 @@ import {
     dungeonName, encode, enums, fields, fieldsOf, highestPriorityFlag, flag, idOrNull, int, int64,
     levelId, linked, listOf, mapEntries, mapSymbol, maskBit, moduleObjectTypeByKey, monsterKey,
     monsterRef, nativeText, objectKey, objectRef, objectSlot, objectType, optionalText, orNull, point,
-    prefixed, record, recordOf, ROOMOFFSET, roomNumber, terrain, text, vocabulary,
+    prefixed, refuse, record, recordOf, ROOMOFFSET, roomNumber, terrain, text, vocabulary,
 } from './livesnap_codecs.js';
 import { remembered_glyph_cell as remember, WALL_NAMES } from './display.js';
 import { bubbles_state } from './mkmaze.js';
@@ -102,6 +102,17 @@ export const mapCell = {
         edge: !!wire.roomEdge,
     }),
 };
+
+// This chain can survive terrain replacement. Store only the local position
+// and the destination level, independent of the map's terrain and flags.
+export const stairwayChain = linked(record(fieldsOf(flag, {
+    id: ["", coordId('stair', 'sx', 'sy')],
+    position: ["", coord('sx', 'sy')],
+    up: true,
+    ladder: "isladder",
+    destinationLevel: ["tolev", levelId],
+    traversedByHero: "u_traversed",
+}), () => ({ tolev: {} })));
 
 // ── remembered and drawn glyphs ────────────────────────────────────────────
 // The port keeps a glyph as a descriptor {cls, cmap | otyp, corpsenm, female,
@@ -281,16 +292,7 @@ export const levelRoom = record({
     fillingMode: ["needfill", { enc: value => value === FILL_LVFLAGS ? 'level flags only' : undefined,
         dec: wire => wire ? FILL_LVFLAGS : undefined }],
 });
-// This chain can survive terrain replacement. Store only the local position
-// and the destination level, independent of the map's terrain and flags.
-export const stairwayChain = linked(record(fieldsOf(flag, {
-    id: ["", coordId('stair', 'sx', 'sy')],
-    position: ["", coord('sx', 'sy')],
-    up: true,
-    ladder: "isladder",
-    destinationLevel: ["tolev", levelId],
-    traversedByHero: "u_traversed",
-}), () => ({ tolev: {} })));
+
 const HERO_TRACK_SLOTS = 100;
 export const HERO_TRACK = fields({
     capacity: ["utrack.length", derived(n => n ?? HERO_TRACK_SLOTS)],
@@ -423,9 +425,9 @@ export const cemetery = linked(record({
     position: ["", coord('frpx', 'frpy')],
     known: ["bonesknown", bool],
 }));
-export const shopDamage = linked(recordOf(int64, {
-    createdMove: "when",
-    repairCost: "cost",
+export const shopDamage = linked(record({
+    createdMove: ["when", int64],
+    repairCost: ["cost", int64],
     position: ["place", point],
     originalTerrain: ["", savedVaultCorridorTerrain('typ')],
 }));
@@ -665,6 +667,14 @@ export const TIMER = fields({
         },
     }]
 });
+
+export function validateLightSourceIds(global) {
+    const nextLight = Number(global.identity?.nextLightSource ?? 0);
+    for (const { $ref } of global.ordering?.lightSources ?? []) {
+        const lightNumber = /\/light:(\d+)$/.exec($ref)?.[1];
+        if (Number(lightNumber) >= nextLight) refuse('nextLightSource not above live light');
+    }
+}
 
 /**
 * 9.4 — the target's kind stands for LS_OBJECT / LS_MONSTER; the hero is monster 1.

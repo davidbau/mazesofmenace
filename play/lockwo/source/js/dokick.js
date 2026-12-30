@@ -39,7 +39,7 @@ import {
     PIT, SPIKED_PIT, WEB, WATER, ZAP_POS, FOOT, VIS_EFFECTS, MAY_HIT,
     OBJ_MINVENT, STATUE_TRAP, Is_airlevel, Is_waterlevel, WT_HUMAN } from './const.js';
 import { KICKING_BOOTS, BOULDER, ROCK, DILITHIUM_CRYSTAL, LUCKSTONE,
-         Is_container as is_container_otyp, is_lockbox_otyp,
+         Is_container, is_lockbox_otyp,
          RING_CLASS, GEM_CLASS, EGG, BAG_OF_HOLDING, BAG_OF_TRICKS,
          COIN_CLASS, CORPSE, LARGE_BOX, CHEST, EXPENSIVE_CAMERA,
          place_object, add_to_migration,
@@ -351,7 +351,8 @@ export async function kick_ouch(x, y, kickobjnam, maploc) {
 // either way exercise(A_STR, TRUE) -> rn2(19).  A shop door never shatters but
 // the rn2(5) is still drawn: C evaluates `!shopdoor` last in that &&-chain.
 export async function kick_door(x, y, avrg_attrib) {
-    const doorLine = extensionDoorLine(x, y, 'kick');
+    let action = 'kicked';
+    const pline = (message) => extensionDoorLine(x, y, 'kick')(action, message);
     const maploc = game.level?.at(x, y);
     const dm = maploc.doormask;
     if (dm === D_ISOPEN || dm === D_BROKEN || dm === D_NODOOR) {
@@ -380,16 +381,18 @@ export async function kick_door(x, y, avrg_attrib) {
         // every door counts as a shop door and never shatters.
         const shopdoor = in_rooms(x, y, SHOPBASE)[0] ? true : false;
         if (dm & D_TRAPPED) {
-            if (game.flags?.verbose !== false) await doorLine('kicked', 'You kick the door.');
+            if (game.flags?.verbose !== false) await pline('You kick the door.');
             await exercise(A_STR, false);
             maploc.doormask = D_NODOOR;
             await b_trapped('door', true, {x, y, command: 'kick'});
         } else if (ACURR(A_STR) > 18 && rn2(5) === 0 && !shopdoor) {
-            await doorLine('shattered', 'As you kick the door, it shatters to pieces!');
+            action = 'shattered';
+            await pline('As you kick the door, it shatters to pieces!');
             await exercise(A_STR, true);
             maploc.doormask = D_NODOOR;
         } else {
-            await doorLine('crashed_open', 'As you kick the door, it crashes open!');
+            action = 'crashed_open';
+            await pline('As you kick the door, it crashes open!');
             await exercise(A_STR, true); // -> rn2(19)
             maploc.doormask = D_BROKEN;
         }
@@ -410,7 +413,8 @@ export async function kick_door(x, y, avrg_attrib) {
         await exercise(A_STR, true);
         // C ref: dokick.c:966 pline("%s!!", (Deaf || !rn2(3)) ? "Thwack" :
         // "Whammm") — Thwack when rn2(3)==0 (or Deaf), else Whammm.
-        await doorLine('resisted', `${(Deaf() || rn2(3) === 0) ? 'Thwack' : 'Whammm'}!!`);
+        action = 'resisted';
+        await pline(`${(Deaf() || rn2(3) === 0) ? 'Thwack' : 'Whammm'}!!`);
         if (in_town(x, y)) await get_iter_mons_xy(watchman_door_damage, x, y);
     }
     // C ref: topl.c — pline() leaves the message unacknowledged
@@ -2034,7 +2038,7 @@ hooks.deliver_obj_to_mon = deliver_obj_to_mon;
 // order, which is why this must not be reordered.
 export async function container_impact_dmg(obj, x, y) {
     /* only consider normal containers */
-    if (!obj || !is_container_otyp(obj.otyp)
+    if (!obj || !Is_container(obj.otyp)
         || !Has_contents(obj)) return;
     if (obj.otyp === BAG_OF_HOLDING || obj.otyp === BAG_OF_TRICKS) return;
 

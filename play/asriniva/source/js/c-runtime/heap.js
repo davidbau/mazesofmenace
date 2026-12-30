@@ -44,7 +44,7 @@ export class CMemory {
         this.generation = 0;
         this.view = new DataView(this.buffer);
         this.HEAPU8 = new Uint8Array(this.buffer);
-        this.HEAPU32 = new Uint32Array(this.buffer);
+        this.HEAPU32 = new Uint32Array(this.buffer, 0, this.buffer.byteLength >>> 2);
     }
     // Match persistent heap views; a replacement buffer retires every cached view.
     get HEAP8() { if(!this._heap8||this._heap8.buffer!==this.buffer)this._heap8=new Int8Array(this.buffer);return this._heap8; }
@@ -69,7 +69,7 @@ export class CMemory {
             this._heap8=undefined;
             this.view = new DataView(this.buffer);
             this.HEAPU8 = new Uint8Array(this.buffer);
-            this.HEAPU32 = new Uint32Array(this.buffer);
+            this.HEAPU32 = new Uint32Array(this.buffer, 0, this.buffer.byteLength >>> 2);
             this.generation++;
         } catch (error) {
             if (error instanceof RangeError) return false;

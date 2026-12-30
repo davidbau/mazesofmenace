@@ -4,14 +4,14 @@ import { game } from './gstate.js';
 import * as C from './const.js';
 import { show_glyph_cell, draw_remembered_cell, glyph_to_cmap, flush_screen,
     remembered_cell, symOverrideChar, nh_delay_output, docrt, display_nhwindow_message } from './display.js';
-import { checkClosedRecord, inRange } from './extension-validate.js';
+import { get_wall_for_db } from './dbridge.js';
+import { checkClosedRecord, inRange, isList } from './extension-validate.js';
 import { S_stone, S_room, S_darkroom, S_corr, S_litcorr } from './symbols.js';
 import { vision_recalc, vision_reset } from './vision.js';
 import { translate_melt_ice_timers } from './timeout.js';
 import { fix_wall_spines, set_wall_state } from './mklev.js';
 
 const zero = { dx: 0, dy: 0 };
-const bridgeWall = { [C.DB_NORTH]: [0,-1], [C.DB_SOUTH]: [0,1], [C.DB_EAST]: [1,0], [C.DB_WEST]: [-1,0] };
 const launchPoints = trap => [trap.launch, trap.launch2, trap.teledest];
 const openGround = new Set([S_stone, S_room, S_darkroom, S_corr, S_litcorr]);
 const index = (x, y) => y * C.COLNO + x;
@@ -41,8 +41,8 @@ export async function permuteRectangles(rectangles, order, options = {}) {
 }
 
 function planSlides(rectangles, order) {
-    if (!Array.isArray(rectangles) || !rectangles.length || !Array.isArray(order)
-        || order.length !== rectangles.length || new Set(order).size !== order.length)
+    if (!isList(rectangles, 1) || !isList(order, rectangles.length, rectangles.length)
+        || new Set(order).size !== order.length)
         invalid('Invalid rectangle permutation');
     for (const n of order) if (!inRange(n, 1, order.length))
         invalid('Invalid permutation destination');
@@ -56,46 +56,36 @@ function planSlides(rectangles, order) {
     const at = new Array(C.COLNO * C.ROWNO), slides = [];
     for (const [i, r] of rectangles.entries()) {
         const target = rectangles[order[i] - 1];
-        const slide = target === r ? zero
-            : { dx: target.x - r.x, dy: target.y - r.y, cells: [], moving: false, hero: false };
+        const slide = { dx: target.x - r.x, dy: target.y - r.y, cells: [], moving: false, hero: false };
         for (let y = r.y; y < r.y + height; y++) for (let x = r.x; x < r.x + width; x++) {
             const k = index(x, y);
             if (at[k]) invalid('Overlapping rectangles');
             at[k] = slide;
-            if (slide === zero) continue;
             const loc = game.level.at(x, y), hero = C.u_at(x, y);
-            slide.moving ||= loc.typ !== C.STONE;
+            slide.moving ||= target !== r && loc.typ !== C.STONE;
             slide.hero ||= hero;
             // shown: the show_glyph_cell() arguments after x, y that draw this
             // square's current image anywhere, keeping its color.
             slide.cells.push({ x, y, loc, open: !hero && displaysOpenGround(loc), shown: [loc.disp_ch ?? ' ',
                 loc.disp_color, loc.disp_decgfx, loc.disp_attr, true, loc.disp_dark, loc.disp_pile] });
         }
-        if (slide !== zero) slides.push(slide);
+        slides.push(slide);
     }
     const delta = (x, y) => (C.isok(x, y) && at[index(x, y)]) || zero;
     return { slides, delta };
 }
 
 function animationTiming(options) {
-    function checkedWeight(n) {
-        if (!inRange(n, 1, 79)) invalid('Invalid animation timing');
-        return n;
-    }
     checkClosedRecord(options, ['animationWeights', 'animationStep'], 'animation', invalid);
-    if (Object.hasOwn(options, 'animationWeights')) {
-        const weights = options.animationWeights;
-        if (Object.hasOwn(options, 'animationStep') || !Array.isArray(weights)
-            || !weights.length || weights.length > 80)
-            invalid('Invalid animation timing');
-        let total = 0;
-        for (const weight of weights) total += checkedWeight(weight);
-        return { weights, total };
-    }
-    return { step: checkedWeight(Object.hasOwn(options, 'animationStep') ? options.animationStep : 1) };
+    const weighted = Object.hasOwn(options, 'animationWeights'), stepped = Object.hasOwn(options, 'animationStep');
+    const weights = weighted ? options.animationWeights : [stepped ? options.animationStep : 1];
+    if ((weighted && stepped) || !isList(weights, 1, 80)) invalid('Invalid animation timing');
+    let total = 0;
+    for (const n of weights) total += inRange(n, 1, 79) ? n : invalid('Invalid animation timing');
+    return weighted ? { weights, total } : { step: total };
 }
 
-function* roomsIn(list, count = list?.length) {
+function* roomsIn(list, count) {
     for (let i = 0; i < count; i++) {
         const room = list[i];
         if (!room || room.hx < 0) continue;
@@ -129,10 +119,9 @@ function splitReason(delta, rooms, arrivals) {
             if ((conjoined & (1 << i)) && !same(d, delta(tx + C.xdir[i], ty + C.ydir[i]))) return 'split_pit';
     }
     for (let x = 1; x < C.COLNO; x++) for (let y = 0; y < C.ROWNO; y++) {
-        const loc = map.at(x, y);
-        if (!C.IS_DRAWBRIDGE(loc.typ)) continue;
-        const [dx, dy] = bridgeWall[loc.drawbridgemask & C.DB_DIR];
-        if (!same(delta(x, y), delta(x + dx, y + dy))) return 'split_drawbridge';
+        if (!C.IS_DRAWBRIDGE(map.at(x, y).typ)) continue;
+        const wall = get_wall_for_db(x, y);
+        if (!same(delta(x, y), delta(wall.x, wall.y))) return 'split_drawbridge';
     }
 }
 
@@ -149,15 +138,14 @@ function clearFrame(previous, delta, landing) {
     const map = game.level;
     for (const k of previous) {
         const x = k % C.COLNO, y = Math.floor(k / C.COLNO);
-        if (delta(x, y).moving) {
-            if (landing[k]) show_glyph_cell(x, y, ...landing[k].shown);
-            else show_glyph_cell(x, y, ' ');
-        } else {
+        // API.md section 5 "blank stone" is show_glyph(S_stone), not an unexplored square.
+        if (delta(x, y).moving) show_glyph_cell(x, y, ...landing[k]?.shown ?? [symOverrideChar('S_stone') || ' ']);
+        else {
             // A slide never queries live objects when restoring the backdrop.
             const loc = map.at(x, y);
             const rg = loc.remembered_glyph ?? remembered_cell(loc.glyph, x, y);
             if (rg) draw_remembered_cell(x, y, rg);
-            else show_glyph_cell(x, y, symOverrideChar('S_unexplored') || ' ');
+            else show_glyph_cell(x, y, null);
         }
     }
     previous.clear();
@@ -180,7 +168,7 @@ async function animateSlides(slides, delta, { weights, total, step }) {
     await display_nhwindow_message();
     foreground.sort((a, b) => a.hero - b.hero);
     function paint(image, dx, dy, pass) {
-        for (const c of image.cells) if (pass === undefined || c.open === pass) {
+        for (const c of image.cells) if (c.open === pass) {
             const x = c.x + dx, y = c.y + dy;
             show_glyph_cell(x, y, ...c.shown);
             previous.add(index(x, y));
@@ -194,8 +182,8 @@ async function animateSlides(slides, delta, { weights, total, step }) {
         progress += weights?.[frame] ?? step;
         clearFrame(previous, delta, landing);
         for (const image of background) {
-            paint(image, 0, 0);
-            paint(image, image.dx, image.dy);
+            paint(image, 0, 0, true);
+            paint(image, image.dx, image.dy, true);
         }
         for (const pass of [true, false]) for (const image of foreground)
             paint(image, offset(image.dx), offset(image.dy), pass);
@@ -208,10 +196,9 @@ async function animateSlides(slides, delta, { weights, total, step }) {
 function moveContents(delta, rooms, arrivals) {
     const map = game.level;
     function point(p, kx = 'x', ky = 'y') {
-        if (!p || !C.isok(p[kx], p[ky])) return;
-        const { dx, dy } = delta(p[kx], p[ky]);
-        p[kx] += dx;
-        p[ky] += dy;
+        const { dx, dy } = p ? delta(p[kx], p[ky]) : zero;
+        if (dx) p[kx] += dx;
+        if (dy) p[ky] += dy;
     }
     function points(list, kx, ky) {
         if (list) for (const p of list) point(p, kx, ky);

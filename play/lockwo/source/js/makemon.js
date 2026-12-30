@@ -3504,15 +3504,15 @@ function is_bat(ptr) {
 // C ref: makemon.c makemon().  The body is makemon_steps(), which yields each
 // group member m_initgrp() makes outside level creation at the point where C
 // runs that member's own makemon() tail (newsym, arrival line, dochugw).
-// makemon() runs straight through and leaves the members on the leader's
-// _grpMembers for a later makemon_appears_msg(); makemon_announced() runs each
-// member's tail as it is made, before the next member and the leader's own
-// inventory draws, then the leader's.
+// m_initgrp() also lists the members in the leader's _grpMembers. makemon()
+// runs straight through and leaves that list for a later makemon_appears_msg().
+// makemon_announced() runs each member's tail as it is made, before the next
+// member and the leader's own inventory draws, drops the list, then runs the
+// leader's tail.
 export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
     const steps = makemon_steps(mdat, x, y, mmflags);
-    let members, r;
-    while (!(r = steps.next()).done) (members ??= []).push(r.value);
-    if (r.value && members) r.value._grpMembers = members;
+    let r;
+    do r = steps.next(); while (!r.done);
     return r.value;
 }
 export async function makemon_announced(mdat, x, y, mmflags = 0) {
@@ -3520,6 +3520,7 @@ export async function makemon_announced(mdat, x, y, mmflags = 0) {
     let r;
     while (!(r = steps.next()).done)
         await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags | MM_NOGRP);
+    delete r.value?._grpMembers;
     if (r.value) await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags);
     return r.value;
 }
@@ -3931,12 +3932,11 @@ function* makemon_steps(mdat, x, y, mmflags) {
     set_malign(mtmp);   // makemon.c:1429 "having finished peaceful changes"
     const grpFirstIdx = game.level?.monsters?.length ?? 0;
     const anymon = (mdat == null);
-    let grouped = 0;
     if (anymon && !(mmflags & MM_NOGRP)) {
         if ((ptr.geno & G_SGROUP) && rn2(2)) {
-            grouped = yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, 3, mmflags);
+            yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, 3, mmflags);
         } else if (ptr.geno & G_LGROUP) {
-            grouped = yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, rn2(3) ? 10 : 3, mmflags);
+            yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, rn2(3) ? 10 : 3, mmflags);
         }
     }
     {
@@ -4023,7 +4023,7 @@ function* makemon_steps(mdat, x, y, mmflags) {
     // makemon_appears_msg() (flush_group_newsyms() is the backstop for callers
     // that never print one).
     if (!game.in_mklev && x > 0) {
-        if (grouped || _mmGroupMember) (game._pendingGrpNewsym ||= []).push(mtmp);
+        if (mtmp._grpMembers?.length || _mmGroupMember) (game._pendingGrpNewsym ||= []).push(mtmp);
         else hooks.newsym?.(mtmp.mx, mtmp.my);
     }
     return mtmp;
@@ -4158,9 +4158,7 @@ function mon_mmove(ptr) {
 // cnt = rnd(n) / (ulevel<3?4 : ulevel<5?2 : 1); at least 1.  Each non-peaceful
 // member is placed via enexto and created by makemon(..., MM_NOGRP); outside
 // level creation each member is yielded for its arrival tail (makemon_steps).
-// Returns the number yielded.
 function* m_initgrp(mtmp, x, y, n, mmflags) {
-    let yielded = 0;
     let cnt = rnd(n);                                  // makemon.c:85
     const ul = game.u?.ulevel || 1;
     cnt = Math.trunc(cnt / (ul < 3 ? 4 : ul < 5 ? 2 : 1));
@@ -4202,14 +4200,14 @@ function* m_initgrp(mtmp, x, y, n, mmflags) {
                     mon._grpNewsymPeaceful = !!mon.mpeaceful;
                     mon.mpeaceful = false;
                     set_malign(mon);
-                    if (!game.in_mklev) { yield mon; yielded++; }
+                    if (!game.in_mklev) (mtmp._grpMembers ||= []).push(mon);
+                    if (!game.in_mklev) yield mon;
                 }
             }
         }
     } finally {
         if (staged) { const i = mons.indexOf(mtmp); if (i >= 0) mons.splice(i, 1); }
     }
-    return yielded;
 }
 
 // C ref: makemon.c peace_minded() — the only RNG-consuming case is a co-aligned

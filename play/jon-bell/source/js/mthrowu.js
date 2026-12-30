@@ -1808,16 +1808,16 @@ async function u_catch_thrown_obj(otmp) {
     const u = game.u || {};
     /* attrib.h A_DEX == 3 (js/const.js:241).  acurr() translates the C
      * constant into the display-ordered u.acurr.a slot itself. */
-    const catch_chance = 100 - (acurr(u, A_DEX) | 0)
-        - ((_Role_if_mu(PM_MONK_MU) || _Role_if_mu(PM_ROGUE_MU)) ? 20 : 0);
+    const dexterity = acurr(u, A_DEX) | 0;
+    const catchDenominator = 100 - dexterity - ((_Role_if_mu(PM_MONK_MU) || _Role_if_mu(PM_ROGUE_MU)) ? 20 : 0);
     const SLT_ENCUMBER = 1; /* hack.h */
 
-    if (!Unaware())
+    if (Unaware()) return false;
     if (!Blind_mu() && !Confusion_mu() && !Stunned_mu() && !Fumbling_mu()
         && (otmp.oclass | 0) !== VENOM_CLASS_MU
         && !nohands_mu(_hero_permonst_mu()) && freehand()
         && calc_capacity(otmp.owt | 0) <= SLT_ENCUMBER
-        && !rn2(catch_chance)) {
+        && !rn2(catchDenominator)) {
         const nm = simpleonames_mu(otmp);
         await hold_another_object(otmp, 'You catch, but drop, the %s.', nm,
                             `You catch the ${nm}!`);

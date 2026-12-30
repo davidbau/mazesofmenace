@@ -8,9 +8,7 @@ import { game, hooks } from './gstate.js';
 import { dungeon_display_name, levelSolved } from './extension-branch.js';
 import { roles, align_gname } from './role.js';
 import { rn2, rn1, rnd } from './rng.js';
-import { nhgetch, xwaitforspace_note } from './input.js';
 import { Blind } from './vision.js';
-import { NO_COLOR } from './terminal.js';
 import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import { status_sweep, update_lastseentyp, map_location, see_nearby_objects } from './display.js';
 // C ref: do_name.c hliquid() — surface() names pools/lava through it, so the
@@ -891,11 +889,12 @@ export function init_dungeons() {
     let cl = 0;
     let i = 0;
     for (const native of DUNGEON_FILE) {
-        const replacement = native.name === 'Sokoban' && game.extensions?.branch?.definition;
-        const dungeon_src = replacement ? {
+        // A module's branch replaces the levels of Sokoban, listed from the top down.
+        const levels = native.name === 'Sokoban' && game.extensions?.branch?.definition.levels;
+        const dungeon_src = levels ? {
             ...native,
-            base: replacement.levels.length,
-            levels: replacement.levels.map((level, n) => ({ name: level.id, base: replacement.levels.length - n })),
+            base: levels.length,
+            levels: levels.map((level, n) => ({ name: level.id, base: levels.length - n })),
         } : native;
         if (init_dungeon_dungeons(dungeon_src, pd, i)) {
             for (; cl < pd.n_levs; cl++)
@@ -922,6 +921,8 @@ function special_display_name(slev) {
 
 // The dungeon model with each dungeon under the name the player sees (a
 // replaced Sokoban's display name), for the level-teleport and overview lists.
+// A special level keeps its proto, which build_levtport_menu() looks levels up
+// by: a module may display a level under a native name such as "dummy".
 function display_model(M) {
     return { ...M, dungeons: M.dungeons.map((d) => d && { ...d, dname: dungeon_display_name(d) }) };
 }
@@ -1132,7 +1133,7 @@ export function print_dungeon_lines() {
             + `hero @ (${game.u?.ux ?? 0},${game.u?.uy ?? 0})`);
     } else {
         const MAGIC_PORTAL = 17;                       // trap.h
-        const trap = (game.level?.traps || []).find((t) => t.ttyp === MAGIC_PORTAL);
+        const trap = game.level.traps.findLast((t) => t.ttyp === MAGIC_PORTAL); // gf.ftrap: newest first
         let buf = '';
         if (trap) {
             buf = `Portal @ (${trap.tx},${trap.ty}), hero @ (${game.u?.ux ?? 0},${game.u?.uy ?? 0})`;
@@ -1190,13 +1191,8 @@ function pd_model() {
     };
 }
 
-// Render one page of the level-teleport menu to the terminal grid and leave it
-// there; the caller reads the selection key (the pre-nhgetch capture hook
-// snapshots this rendered menu as the boundary screen).  Mirrors
-// win/tty/wintty.c process_menu_window layout: title row, items, morestr.
 export async function print_dungeon(bymenu, _rlev, _rdgn) {
     if (!bymenu) return 0;
-
     // Resolve the dungeon model: gameplay sessions stub g.dungeons down to a
     // single dnum-0 level for level generation, but allmain.newgame() stashes
     // the complete model (built by init_dungeons) in g._full_dungeon.  Fall
@@ -1211,149 +1207,19 @@ export async function print_dungeon(bymenu, _rlev, _rdgn) {
         stronghold_level: game.stronghold_level,
     };
 
-    const entries = build_levtport_menu(M);
-    /* tty_display_nhwindow(NHW_MENU): a pending top line is paged first */
-    await (await import('./display.js')).display_nhwindow_message();
-
-    // The menu title occupies the inverse first row; in the tty menu the title
-    // is emitted by end_menu() as the menu's prompt heading.  process_menu_window
-    // renders it as the first line.  Recorded layout shows: title row, blank,
-    // then headings/items, with the morestr on the final row.
-    const lines = [{ title: true, text: 'Level teleport to where:' }, { blank: true }];
-    for (const e of entries) lines.push(e);
-
-    // The exact string tty_add_menu() stored for each row: a selectable entry
-    // gets the "%c - " accelerator prefix, a heading and an unreachable entry
-    // (added with a_int == 0, hence no selector) keep their text verbatim.
-    // Shared by the renderer and the menu-geometry calculation so the two can
-    // never disagree about the window's width.
-    const lineText = (e) => (e.blank ? ''
-        : (e.heading || e.title || !e.reachable) ? e.text
-        : `${e.menuletter} - ${e.text}`);
-
-    const disp = game.nhDisplay;
-    const rows = (disp && disp.rows) || 24;
-    // Each page fills rows-1 lines (the last row holds the morestr).
-    const perPage = Math.max(1, rows - 1);
-    const npages = Math.max(1, Math.ceil(lines.length / perPage));
-
-    // Render helper that treats `lines` (with the title/blank prefixed).
-    const renderPage = (pageNo) => {
-        if (!disp || !disp.setCell) return;
-        const cols = disp.cols || 80;
-        // C ref: wintty.c process_menu_window — a short menu that fits is a
-        // corner window at cw->offx: every row is cl_end()ed from that column
-        // and the text starts one column past it, leaving the map to its left
-        // (and the rows below it) untouched.  Full-screen (offx == 0) pages
-        // clear everything.
-        const offx = wt.wins[win].offx | 0;
-        const start = (pageNo - 1) * perPage;
-        const end = Math.min(start + perPage, lines.length);
-        const clearRow = (r) => { for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0); };
-        let row = 0;
-        for (let i = start; i < end; i++, row++) {
-            const e = lines[i];
-            clearRow(row);
-            if (e.blank) continue;
-            if (e.title) { disp.putstr(offx + 1, row, e.text, menuHeadColor(), menuHeadAttr()); continue; }
-            // C ref: tport_menu — an unreachable level is added with a_int==0
-            // (zeroany), so the tty windowport shows no accelerator; its entry
-            // text already carries the 4-space padding in place of "X - ".
-            disp.putstr(offx + 1, row, lineText(e), e.heading ? menuHeadColor() : NO_COLOR, e.heading ? menuHeadAttr() : 0);
-        }
-        const morestr = npages > 1 ? `(${pageNo} of ${npages})` : '(end) ';
-        clearRow(row);
-        disp.putstr(offx + 1, row, morestr, NO_COLOR, 0);
-        if (offx === 0) for (let r = row + 1; r < rows; r++) clearRow(r);
-        else status_sweep(offx, row);
-        // C dmore parks the cursor just past the morestr (col 1 + its length).
-        disp.setCursor(offx + 1 + morestr.length, row);
-    };
-
-    // C ref: dungeon.c print_dungeon() `win = create_nhwindow(NHW_MENU)` ...
-    // `select_menu(win, PICK_ONE, &selected); destroy_nhwindow(win);`.  The
-    // window is real because tty_select_menu() DISMISSES it before returning,
-    // and for a full-width menu that dismissal runs docrt() — which under
-    // Hallucination re-picks every glyph on the level off the display prng
-    // (seed0383 step 195: 54 draws on the old level before the teleport).
-    const wt = await import('./wintty.js');
-    const win = wt.tty_create_nhwindow(NHW_MENU);
-    Object.assign(wt.wins[win], wt.tty_menu_layout(lines.map(lineText)));
-    wt.wins[win].active = true;
-    // C ref: wintty.c tty_display_nhwindow() NHW_MENU, the `else` of the
-    // full-screen test: a corner menu leaves the map showing and only wipes the
-    // message window (tty_clear_nhwindow(WIN_MESSAGE)), so the pending
-    // "To what level do you want to teleport?" line does not stay behind it.
-    if (wt.wins[win].offx > 0) {
-        const { display_nhwindow_message } = await import('./display.js');
-        await display_nhwindow_message();
-        if (game.nhDisplay?.setCell)
-            for (let c = 0; c < (game.nhDisplay.cols || 80); c++)
-                game.nhDisplay.setCell(c, 0, ' ', NO_COLOR, 0);
-        game._toplin = 0;
-        game._toplinSoft = null;
-        game._pending_message = '';
-    }
-
-    // C ref: windows.c select_menu() holds gb.bot_disabled across the whole
-    // blocking menu, including tty_dismiss_nhwindow()'s erase_menu_or_text()
-    // docrt()+flush_screen(1): that flush prints the map's gnew cells with no
-    // status painted, so the status text written by the later bot() stays over
-    // the map glyphs sharing its row instead of being overdrawn by them.
-    const old_bot_disabled = game.bot_disabled;
-    game.bot_disabled = true;
-    let result = 0;
-    let pageNo = 1;
-    pick: for (;;) {
-        renderPage(pageNo);
-        let key = xwaitforspace_note(await nhgetch());
-        let ch = String.fromCharCode(key);
-
-        // Cancel: ESC.
-        if (key === 27) break pick;
-
-        // C ref: wintty.c process_menu_window(): `resp` holds only the selectors
-        // of the CURRENT page, so a letter on another page is ignored (bell).
-        const pstart = (pageNo - 1) * perPage;
-        const sel = lines.slice(pstart, pstart + perPage).find(
-            (e) => !e.heading && !e.title && !e.blank && e.menuletter === ch);
-        if (sel) {
-            // C ref: dungeon.c:2227 and wintty.c:2614,1753-1759 retain
-            // even an unreachable entry's hidden selector and finish PICK_ONE.
-            // Its zero identifier supplies no teleport destination.
-            if (sel.reachable)
-                result = { playerlev: sel.playerlev, destlev: sel.lev, destdnum: sel.dgn };
-            break pick;
-        }
-
-        // process_menu_window(): a non-selector key goes through map_menu_cmd().
-        ch = (await import('./options.js')).map_menu_cmd(ch);
-        key = ch.charCodeAt(0);
-        // Return/Enter commits (nothing selected => none).
-        if (key === 13 || key === 10) break pick;
-        // ' ' pages forward and finishes the menu on the last page; '>' only pages.
-        if (key === 32 || ch === '>') {
-            if (pageNo < npages) pageNo++;
-            else if (key === 32) break pick;
-            continue;
-        }
-        if (ch === '<') { if (pageNo > 1) pageNo--; continue; }
-        if (ch === '^') { pageNo = 1; continue; }
-        if (ch === '|') { pageNo = npages; continue; }
-        // Any other key: ignore and redraw.
-    }
-
-    // Dismiss while bot is disabled. A full-width menu redraws the map but
-    // leaves status blank. Deliver notices while still on the old level.
-    const { dismiss_invent_screen } = await import('./invent.js');
-    game._modal_screen = 'menu';
-    game._menuOffx = wt.wins[win].offx;
-    await dismiss_invent_screen();
-    if (game._noticeQueue?.length) await hooks.flushNotices();
-    game.bot_disabled = old_bot_disabled;
-    wt.wins[win].active = false;
-    wt.tty_destroy_nhwindow(win);
-    return result;
+    const { pick_command_menu } = await import('./invent.js');
+    // C ref: wintty.c tty_add_menu(): an unreachable level has no identifier, so its
+    // selector is hidden but still ends the menu, with no destination.
+    const entries = [{ text: 'Level teleport to where:', heading: true }, { text: '' },
+                     ...build_levtport_menu(M)].map((e) => ({
+        text: e.text,
+        ...(e.heading && menuHeadStyle()),
+        hidden: !e.reachable,
+        item: e.menuletter && { sel: e.menuletter, value: e },
+    }));
+    await pick_command_menu(entries, { how: PICK_ONE });
+    const e = entries.find(({ item }) => item?.selected)?.item.value;
+    return e?.reachable ? { playerlev: e.playerlev, destlev: e.lev, destdnum: e.dgn } : 0;
 }
 
 // ── #overview command (C ref: dungeon.c dooverview()/show_overview() ──
@@ -1531,7 +1397,9 @@ export async function build_overview_lines(final = 0, how = 0) {
     const uzLedger = u && u.uz ? `${u.uz.dnum}:${u.uz.dlevel}` : null;
 
     const ledgers = new Set(Object.keys(game._visited_levels || {}));
-    if (uzLedger) ledgers.add(uzLedger);
+    // C ref: do.c goto_level() ends a game at dlevel 0 ("heaven") without making a
+    // level, so init_mapseen() never ran for it.
+    if (u?.uz?.dlevel) ledgers.add(uzLedger);
     // C makes a mapseen for EVERY level the hero has been on, including the one
     // chargen built (which do.js deliberately leaves out of _visited_levels).
     // Anything with a stashed map, an annotation or mapseen history has been

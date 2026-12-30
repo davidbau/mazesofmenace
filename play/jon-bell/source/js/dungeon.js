@@ -714,8 +714,9 @@ export function depth(uz) {
     const dungeon = game?.dungeons?.[dnum];
     if (!dungeon)
         return dlevel;
+    const depthStart = dungeon.depth_start;
     // C returns schar, including its signed-byte conversion.
-    return ((dungeon.depth_start + dlevel - 1) << 24) >> 24;
+    return ((depthStart + dlevel - 1) << 24) >> 24;
 }
 
 /* C dungeon.c:1339 deepest_lev_reached. init_dungeon initializes the reach

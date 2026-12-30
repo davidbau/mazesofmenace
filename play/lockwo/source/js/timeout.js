@@ -27,13 +27,13 @@ import { nomul, stop_occupation } from './hack.js';
 import { run_object_timers, attach_egg_hatch_timeout, stop_object_timer, start_object_timer, clear_object_timer,
          obj_timer, obj_timer_list, set_obj_timer_list } from './mkobj.js';
 import { update_topl, urgent_topl, see_monsters, status_hold, You_feel } from './display.js';
-import { Hallucination_u } from './display.js';
+import { Hallucination_u, page_topline_before_window } from './display.js';
 import { phase_of_the_moon, friday_13th, FULL_MOON } from './calendar.js';
 import { Unaware, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_MIGRATING, OBJ_BURIED } from './const.js';
 import { youHaveFast, youHaveVeryFast } from './allmain.js';
 import { t_at, Flying_fu } from './trap.js';
 import { surface } from './dungeon.js';
-import { inv_weight, body_part, shk_your, Yname2, youmonst_data, Breathless_hero } from './invent.js';
+import { encumber_msg, inv_weight, body_part, renderMenuLines, shk_your, Yname2, youmonst_data, Breathless_hero } from './invent.js';
 import { makeplural } from './plural.js';
 import { float_vs_flight } from './polyself.js';
 
@@ -56,7 +56,7 @@ const {
     FIG_TRANSFORM, SHRINK_GLOB, MELT_ICE_AWAY, NUM_TIME_FUNCS,
     NON_PM, G_GENOD, G_EXTINCT, M_AP_MONSTER,
     NECK, A_DEX, A_STR, NO_KILLER_PREFIX, KILLED_BY, KILLED_BY_AN,
-    GENOCIDED, TURNED_SLIME, SICK_NONVOMITABLE, ECMD_OK,
+    GENOCIDED, TURNED_SLIME, SICK_NONVOMITABLE, NHW_MENU, WIN_ERR, ECMD_OK,
     DRAWBRIDGE_DOWN, DB_UNDER, DB_ICE, STONED, SLIMED,
     WT_NOISY_INV, W_SADDLE, DISMOUNT_FELL, FOOT,
 } = C;
@@ -2150,6 +2150,7 @@ let timer_id = 1;           /* C: svt.timer_id */
 register_process_static(() => { timer_base = null; timer_id = 1; });
 undo_vars(() => [timer_base, timer_id], (v) => [timer_base, timer_id] = v);
 
+function _create_nhwindow(type) { return { type, lines: [] }; }
 function _putstr(win, _attr, str) { if (win) win.lines.push(String(str ?? '')); }
 
 // C ref: alloc.c fmt_ptr(ptr) as built for the recorder
@@ -2299,7 +2300,8 @@ export async function print_queue(win, base) {
 // C ref: timeout.c:2040 wiz_timeout_queue() — the wizard-mode #timeout command.
 export async function wiz_timeout_queue() {
     const u = game.u || {};
-    const win = { lines: [] };
+    const win = _create_nhwindow(NHW_MENU);
+    if (win === WIN_ERR) return ECMD_OK;
 
     _putstr(win, 0, `Current time = ${game.moves | 0}.`);
     _putstr(win, 0, '');
@@ -2706,17 +2708,18 @@ hooks.flip_melt_ice_timers = (flp, FlipX, FlipY) => {
     translate_melt_ice_timers(flip_where);
 };
 
-// Both flip_level and api.map.permuteRectangles translate packed coordinates.
-export function translate_melt_ice_timers(translate) {
+// flip_where(where) is the new packed square of an old one: flip_level()'s
+// mirror image, or api.map.permuteRectangles()'s slide.
+export function translate_melt_ice_timers(flip_where) {
     for (let curr = timer_base; curr; curr = curr.next) {
         if (curr.func_index === MELT_ICE_AWAY && curr.arg) {
-            const where = translate(curr.arg.a_long | 0);
+            const where = flip_where(curr.arg.a_long | 0);
             curr.arg.a_long = where;
             curr.arg.a_void = where;
         }
     }
     for (const lt of (game.level?.level_timers || []))
-        lt.where = translate(lt.where | 0);
+        lt.where = flip_where(lt.where | 0);
 }
 
 // C ref: timeout.c:2458 spot_time_left(x, y, func_index).

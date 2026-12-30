@@ -191,8 +191,7 @@ export function selection_getpoint(x, y, sel) {
         return 0;
     if (x < 0 || y < 0 || x >= sel.wid || y >= sel.hei)
         return 0;
-    const decodedPointAfterClear = sel.map[sel.wid * y + x] - POINT_STORED_OFFSET;
-    return decodedPointAfterClear;
+    return sel.map[sel.wid * y + x] - POINT_STORED_OFFSET;
 }
 
 export function selection_recalc_bounds(sel) {

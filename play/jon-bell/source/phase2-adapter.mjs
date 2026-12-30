@@ -226,8 +226,7 @@ class Session {
         });
         display.readFuzzerKey = display.readKey;
         this.display = this.nhGame._pendingDisplay = display;
-        const freshUndoHistoryWithoutPriorPoints = new UndoHistory(config.historyLimit);
-        this.history = freshUndoHistoryWithoutPriorPoints;
+        this.history = new UndoHistory(config.historyLimit);
         this.rngSeen = 0;
         this.ended = false;
     }

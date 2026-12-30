@@ -716,7 +716,7 @@ export function disregard_this_config_statement(statement_idx) {
 }
 
 // C ref: cfgfiles.c:1994..2005.
-function clear_ignore_errors_on_unmatched() {
+export function clear_ignore_errors_on_unmatched() {
     ignore_errors_on_unmatched = false;
 }
 

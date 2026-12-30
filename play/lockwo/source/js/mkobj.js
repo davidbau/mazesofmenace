@@ -2139,9 +2139,8 @@ export function place_object(otmp, x, y) {
     otmp.ocarry = null; otmp.ocontainer = null; /* obj_no_longer_held */
     stamp_fobj(otmp);
     // Restored levels already have their shop residents.
-    if (game.level?.shkready !== false) {
+    if (game.level?.shkready !== false)
         if (otmp.no_charge && hooks.no_charge_off_shop?.(otmp, x, y)) otmp.no_charge = 0;
-    }
     if (otmp.timed) obj_timer_checks(otmp, x, y, 0);
     return otmp;
 }

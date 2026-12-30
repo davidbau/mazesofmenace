@@ -1153,7 +1153,7 @@ export async function ia_buy() {
     return obj?.unpaid ? await dopay(obj) : ECMD_CANCEL;
 }
 
-export async function dopay(purchase = null) {
+export async function dopay(item_to_pay_for = null) {
     const g = game;
     g.multi = 0;
 
@@ -1181,8 +1181,8 @@ export async function dopay(purchase = null) {
             resident = m;
     }
 
-    if (purchase) {
-        if (!resident || !await onbill(purchase, resident, true)) {
+    if (item_to_pay_for) {
+        if (!resident || !await onbill(item_to_pay_for, resident, true)) {
             await pline("This item is not on this shop's bill.");
             return ECMD_OK;
         }
@@ -1390,7 +1390,7 @@ export async function dopay(purchase = null) {
     if (eshkp.billct | 0) {
         const { ibillct, ibill } = await make_itemized_bill(shkp);
         const paidBox = { value: paid };
-        if (!await pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, purchase))
+        if (!await pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, item_to_pay_for))
             pay_done = false; /* skip thank you message */
         paid = paidBox.value;
     }

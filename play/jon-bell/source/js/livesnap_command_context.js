@@ -15,6 +15,7 @@ function alignShiftCacheForThisMove(state) {
     return cachedOnMove === state.moves ? [cachedOnMove, cachedSpecialLevel] : STALE_ALIGN_SHIFT_CACHE;
 }
 const historicalObjectId = C.idOrNull("object");
+const historicalMonsterId = C.idOrNull("monster");
 // Prize fields share a prefix for the identity, native type and optional module id.
 // Castle uses the historical _old spelling for its identity.
 function prizeType(prefix, oid = prefix + '_oid') {
@@ -78,11 +79,36 @@ export const resumableCommandWork = state => state.u.utotype || state.context.re
     || state.context.victual?.piece || state.context.tin?.tin || state.context.spbook?.book
     || state.xlock?.usedtime || state.context.takeoff?.mask
     || (state.context.digging?.effort && state.context.digging.level?.dlevel > 0);
+const COMMAND_CONTEXT_HISTORY = {
+    splitObjects: ["objsplit", C.recordOf(historicalObjectId, {
+        parent: "parent_oid",
+        child: "child_oid",
+    }, '', null)],
+    tribute: C.recordOf(C.flag, {
+        enabled: C.bool,
+        bookStocked: "bookstock",
+        deathNoticed: "Deathnotice",
+    }),
+    novel: C.record({
+        object: ["id", historicalObjectId, null],
+        passageCount: ["count", C.int],
+        passageIndices: ["", C.sliceToCountOnExport('pasg', 'count', C.same), []],
+    }),
+    achievementTracking: ["achieveo", C.recordOf(historicalObjectId, {
+        minesPrize: "mines_prize_oid",
+        sokobanPrize: "soko_prize_oid",
+        castlePrize: "castle_prize_old",
+        minesPrizeType: ["", prizeType('mines_prize'), null],
+        sokobanPrizeType: ["", prizeType('soko_prize'), null],
+        castlePrizeType: ["", prizeType('castle_prize', 'castle_prize_old'), null],
+        minetownReached: ["", C.dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', C.bool), false],
+    }, '', null)],
+};
 export const COMMAND_CONTEXT = [
     ...C.fieldsOf(C.flag, {
         wizardCount: ["no_of_wizards", C.int],
         runMode: ["run", C.vocabulary.commandRunMode, "none"],
-        startingPet: ["startingpet_mid", C.idOrNull("monster"), null],
+        startingPet: ["startingpet_mid", historicalMonsterId, null],
         startingPetSpecies: ["startingpet_typ", C.species, null],
         mysteriousForceCounter: ["mysteryforce", C.int],
         randomizedEscapeIntroducer: ["rndencode", C.int],
@@ -158,29 +184,7 @@ export const COMMAND_CONTEXT = [
                 },
             }, null],
         })],
-        splitObjects: ["objsplit", C.recordOf(historicalObjectId, {
-            parent: "parent_oid",
-            child: "child_oid",
-        }, '', null)],
-        tribute: C.recordOf(C.flag, {
-            enabled: C.bool,
-            bookStocked: "bookstock",
-            deathNoticed: "Deathnotice",
-        }),
-        novel: C.record({
-            object: ["id", historicalObjectId, null],
-            passageCount: ["count", C.int],
-            passageIndices: ["", C.sliceToCountOnExport('pasg', 'count', C.same), []],
-        }),
-        achievementTracking: ["achieveo", C.recordOf(historicalObjectId, {
-            minesPrize: "mines_prize_oid",
-            sokobanPrize: "soko_prize_oid",
-            castlePrize: "castle_prize_old",
-            minesPrizeType: ["", prizeType('mines_prize'), null],
-            sokobanPrizeType: ["", prizeType('soko_prize'), null],
-            castlePrizeType: ["", prizeType('castle_prize', 'castle_prize_old'), null],
-            minetownReached: ["", C.dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', C.bool), false],
-        }, '', null)],
+        ...COMMAND_CONTEXT_HISTORY,
         lifeLists: ["lifelist", C.recordOf(C.int64, {
             seenUpClose: "total_seen_upclose",
             photographed: "total_photographed",

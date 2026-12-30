@@ -33,7 +33,6 @@ export function distmin(x1, y1, x2, y2) {
 export function dist2(x1, y1, x2, y2) {
     return (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2);
 }
-export const is_in_usignarr = (value, arr) => !!arr?.includes(value);
 
 // C ref: hacklib.c letter() -- '@' counts as a letter ('@' through 'Z', a-z).
 export function letter(c) {
@@ -121,7 +120,6 @@ export function depth(uz) {
 // glibc atoi() is (int) strtol(): the 64-bit long saturates at LONG_MAX /
 // LONG_MIN and the cast keeps its low 32 bits, so "1111444444444" is
 // -952085220 (a level teleport to heaven, not to level 50).
-const LONG_MAX = (1n << 63n) - 1n;
 export function atoi(s) {
     s = String(s ?? '');
     let i = 0, n = 0, neg = false;
@@ -131,8 +129,8 @@ export function atoi(s) {
     while (i < s.length && s[i] >= '0' && s[i] <= '9') n = n * 10 + (s.charCodeAt(i++) - 48);
     if (n <= 0x7fffffff)
         return neg ? -n : n;
-    let v = BigInt(s.slice(start, i));
-    if (v > LONG_MAX) v = neg ? LONG_MAX + 1n : LONG_MAX;
+    const v = BigInt(s.slice(start, i));
+    if (v >= 1n << 63n) return neg ? 0 : -1; // (int) LONG_MIN, (int) LONG_MAX
     return Number(BigInt.asIntN(32, neg ? -v : v));
 }
 

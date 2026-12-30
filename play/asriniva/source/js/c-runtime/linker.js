@@ -24,15 +24,11 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
         return result;
     }
     function makeInvoker(entry, module, name) {
-        let direct;
         return (...args) => {
-            if (direct) return checkSyncResult(direct(...args));
             if (entry.status === 'ready') {
                 const callback = entry.namespace[name];
-                if (typeof callback === 'function' && callback.nativeDirect && (!entry.prepareArgs || callback.nativePrepared)) {
-                    direct = callback;
+                if (typeof callback === 'function' && callback.nativeDirect && (!entry.prepareArgs || callback.nativePrepared))
                     return checkSyncResult(callback(...args));
-                }
             }
             return invokeEntry(entry, module, name, args);
         };

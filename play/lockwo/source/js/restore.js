@@ -22,7 +22,7 @@
 import { game } from './gstate.js';
 import { loadExtensions, restoreExtensionReflections } from './extensions.js';
 import { checkExtensionState, isRecord, extensionError, canonicalJSON } from './extension-validate.js';
-import { GameMap } from './game.js';
+import { GameMap, Location } from './game.js';
 import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
 import { monster_by_pmidx, name_to_pmidx, propagate, set_malign, adj_erinys,
@@ -73,6 +73,7 @@ function decodeGameState({ root, nodes, extensionModules, moduleState }) {
         else if (n.$s) built[i] = new Set();
         else if (n.$ta) built[i] = null; // typed array built in pass 2 (has data)
         else if (n.$c) built[i] = Object.create(GameMap.prototype);
+        else if ('seenv' in n.$o) built[i] = Object.create(Location.prototype); // a map square
         else built[i] = {};
     }
 
@@ -423,7 +424,7 @@ export async function loadSavedModules(records = [], state = {}) {
     for (const rec of records) {
         const id = rec?.id;
         const fail = extensionError(id);
-        while (pos < configured.length && configured[pos].id !== id) pos++;
+        while (configured[pos] && configured[pos].id !== id) pos++;
         const choice = configured[pos++];
         if (!choice) fail('not configured in saved module order');
         const entry = state[id];
@@ -497,6 +498,8 @@ export async function dorestore() {
     game.iflags = keepIflags;
     /* restore.c:596-600: an explore rc over a normal save asks after welcome */
     game.iflags.deferred_X = !!fresh.flags?.explore && !fresh.flags.debug && !is_discover();
+    /* restgamestate(): playmode:debug overrides the mode the game was saved in */
+    if (fresh.flags?.debug) Object.assign(game.flags, { debug: true, explore: false });
     // See_invisible is a derived C property, exposed by jsmain as a
     // non-enumerable accessor. Replacing u with its saved graph drops it.
     const { See_invisible_hero } = await import('./youprop.js');
@@ -682,7 +685,6 @@ export async function dorestore() {
        vision_full_recalc = 1) and NO vision_recalc(): the first recompute is
        docrt()'s vision_recalc(2) + vision_recalc(0), so the restore itself
        never newsym()s (draws display rng) a cell. */
-    game.vision_full_recalc = 1;
 
     // C ref: restore.c getlev() -> timeout.c restore_timers(RANGE_LEVEL) — the
     // level's timers come back through insert_timer(), which puts each BEFORE any

@@ -3,7 +3,6 @@
 // shared special-level machinery still lives there and is imported below.
 
 import {
-    clear_flags,
     ARROW_TRAP, CLOUD, COLNO, CROSSWALL, FIRE_TRAP, FOUNTAIN, HOLE, HWALL, ICE,
     IRONBARS, IS_DOOR, IS_FURNITURE, IS_LAVA, IS_ROOM, IS_STWALL, IS_TREE, LAVAPOOL, LAVAWALL,
     LADDER, LEVEL_TELEP, MAGIC_PORTAL, MATCH_WALL, MOAT, NO_TRAP, PIT, POLY_TRAP,
@@ -25,6 +24,7 @@ import {
 } from '../selvar.js';
 import { maketrap, t_at, deltrap } from '../trap.js';
 import {
+    carve_mazewalk,
     SET_LIT_NOCHANGE, bigrm_get_location_dry, bigrm_level_init_solidfill,
     bigrm_load_map, bigrm_wallification, flip_level, gx, gy, percent, reset_xystart_size,
     selection_match, set_levltyp_lit, sel_set_ter, shuffle, splev_map_mark, splev_mkstairs_at,
@@ -155,7 +155,7 @@ function bigrm13_stamp_pillar(ox, oy) {
             if (!isok(x, y)) continue;
             const loc = game.level?.at(x, y);
             if (!loc) continue;
-            clear_flags(loc);
+            loc.flags = 0;
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -378,27 +378,6 @@ const BIGRM3_MONSTERS = [
     [7, 9], [13, 9], [25, 9], [37, 9], [49, 9], [61, 9], [67, 9],
     [1, 16], [13, 16], [25, 16], [37, 16], [49, 16], [61, 16], [73, 16],
 ];
-
-// C ref: sp_lev.c lspo_mazewalk() — step one cell in `dir` and force it to
-// ftyp, nudge the start to odd parity (biased along `dir`), then walkfrom().
-// bigrm-10 passes stocked=0, so fill_empty_maze() does NOT run.  All the RNG
-// is walkfrom's own rn2(q) per carved cell.
-function bigrm_mazewalk(mrx, mry, dir) {
-    let x = bx(mrx), y = by(mry);
-    if (!isok(x, y)) return;
-    // sp_lev.h: W_NORTH 1, W_SOUTH 2, W_EAST 4, W_WEST 8.
-    if (dir === 1) y--; else if (dir === 2) y++;
-    else if (dir === 4) x++; else if (dir === 8) x--;
-    const loc = game.level?.at(x, y);
-    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ROOM; clear_flags(loc); }
-    if (!(x % 2)) {
-        x += (dir === 4) ? 1 : -1;
-        const l2 = game.level?.at(x, y);
-        if (l2) { l2.typ = ROOM; clear_flags(l2); }
-    }
-    if (!(y % 2)) y += (dir === 2) ? 1 : -1;
-    walkfrom(x, y, ROOM);
-}
 
 // Common tail shared by most bigrm variants: stairs, non_diggable, 15 random
 // objects, 6 random traps, 28 random monsters.
@@ -656,7 +635,8 @@ const BIGRM_VARIANTS = {
         for (let i = 0; i < 15; i++) bigrm_object();
         for (let i = 0; i < 6; i++) await bigrm_trap();
         for (let i = 0; i < 28; i++) bigrm_monster();
-        bigrm_mazewalk(4, 2, 2 /* W_SOUTH */);
+        // bigrm-10 passes stocked=0, so fill_empty_maze() does NOT run.
+        carve_mazewalk({ x: bx(4), y: by(2) }, 2 /* W_SOUTH */, ROOM);
         // des.levregion({..., type="stair-up"}) is registration only; the
         // placement happens in fixup_special() after the script finishes.
         bigrm_stair(false);

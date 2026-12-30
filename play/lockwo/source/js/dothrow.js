@@ -1602,8 +1602,9 @@ export async function hurtle_step(arg, x, y) {
             return true;
         } else {
             if (ttmp.tseen)
+                // C ref: hurtle_step(): trapname(ttyp, FALSE) is a random name under hallucination
                 await update_topl(`You pass right over ${
-                    an(trapname_hurtle(tt))}.`);
+                    an(T.trapname(tt))}.`);
         }
     }
     if (--arg.range < 0) /* make sure our range never goes negative */
@@ -1977,15 +1978,3 @@ function place_monster_hurtle(mon, x, y) { if (mon) { mon.mx = x; mon.my = y; } 
 function sgn_hurtle(n) { return n > 0 ? 1 : n < 0 ? -1 : 0; }
 // C ref: mondata.h NODIAG(mndx) — grid bugs only.
 function NODIAG_hurtle(ptr) { return ptr?.name === 'grid bug'; }
-// C ref: trap.c trapname(ttyp, override) — the trap.h order, reduced to the
-// names hurtle_step()'s "You pass right over a <trap>." line can produce.
-const TRAPNAMES_HURTLE = {
-    1: 'arrow trap', 2: 'dart trap', 3: 'falling rock trap', 4: 'squeaky board',
-    5: 'bear trap', 6: 'land mine', 7: 'rolling boulder trap',
-    8: 'sleeping gas trap', 9: 'rust trap', 10: 'fire trap', 11: 'pit',
-    12: 'spiked pit', 13: 'hole', 14: 'trap door', 15: 'teleportation trap',
-    16: 'level teleporter', 17: 'magic portal', 18: 'web',
-    19: 'statue trap', 20: 'magic trap', 21: 'anti-magic field',
-    22: 'polymorph trap', 23: 'vibrating square',
-};
-function trapname_hurtle(ttyp) { return TRAPNAMES_HURTLE[ttyp] || 'trap'; }

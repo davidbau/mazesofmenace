@@ -44,7 +44,7 @@ import { observe_object } from './o_init.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { del_engr_at } from './engrave.js';
 import {
-    mon_offmap, clear_flags,
+    mon_offmap,
     ER_NOTHING, ER_GREASED, ER_DESTROYED, F_LOOTED, F_WARNED, FROMOUTSIDE,
     FOUNTAIN, ROOM, POOL, A_WIS, A_CON, A_DEX, FACE, IS_FOUNTAIN, S_LRING, G_GONE, MM_NOMSG, MM_APPARXY_BYYOU,
     POLY_NOFLAGS, OBJ_FLOOR } from './const.js';
@@ -189,7 +189,7 @@ export async function dipfountain(obj) {
             livelog_printf(LL_ARTIFACT, 'was given Excalibur by the Lady of the Lake');
         }
         const loc0 = game.level?.at(u.ux, u.uy);
-        if (loc0) { loc0.typ = ROOM; clear_flags(loc0); }
+        if (loc0) { loc0.typ = ROOM; loc0.flags = 0; }
         /* C: set_levltyp(u.ux, u.uy, ROOM) recounts every fountain on the level */
         (await import('./mklev.js')).count_level_features();
         newsym(u.ux, u.uy);
@@ -651,7 +651,7 @@ async function gush(x, y, poolcnt) {
         await update_topl('Water gushes forth from the overflowing fountain!');
 
     const loc = game.level?.at(x, y);
-    if (loc) { loc.typ = POOL; clear_flags(loc); }
+    if (loc) { loc.typ = POOL; loc.flags = 0; }
     del_engr_at(x, y);
     // C ref: trap.c water_damage_chain(svl.level.objects[x][y], TRUE) — walks
     // the nexthere chain TOPMOST-FIRST with force=FALSE.  place_object() pushes,
@@ -742,7 +742,7 @@ export async function dryup(x, y, isyou) {
     }
     // replace the fountain with ordinary floor
     loc.typ = ROOM;
-    clear_flags(loc);
+    loc.flags = 0;
     loc.blessedftn = 0;
     /* C: set_levltyp(x, y, ROOM) recounts every fountain on the level */
     (await import('./mklev.js')).count_level_features();

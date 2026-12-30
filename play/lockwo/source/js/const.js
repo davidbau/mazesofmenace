@@ -1341,6 +1341,7 @@ export const MON_BUBBLEMOVE = 0x10;
 export const MON_ENDGAME_FREE = 0x20;
 export const MON_ENDGAME_MIGR = 0x40;
 export const MON_PARKED = 0x200;
+// An imported record can hold bits outside the MON_* set. They do not count.
 export const MON_OFF_MAP_BITS = MON_OFFMAP | MON_DETACH | MON_LIMBO | MON_MIGRATING
     | MON_ENDGAME_FREE | MON_ENDGAME_MIGR | MON_BUBBLEMOVE | MON_PARKED;
 export function mon_offmap(mon) { return (mon.mstate & MON_OFF_MAP_BITS) !== 0; }
@@ -3002,11 +3003,10 @@ export function has_egd(mtmp) { return !!mtmp?.mextra?.egd; }
 export function has_edog(mtmp) { return !!mtmp?.mextra?.edog; }
 export function has_ebones(mtmp) { return !!mtmp?.mextra?.ebones; }
 
-// C ref: rm.h:213-220 — doormask, altarmask, wall_info, ladder, drawbridgemask,
-// looted, icedpool and emptygrave are one `flags` word, which
-// `levl[x][y].flags = 0` clears; this port keeps them as separate members.
+// The members of a square that C's `levl[x][y].flags = 0` clears: they share
+// the rm.flags word.  game.js Location calls this for `loc.flags = 0`.
 export function clear_flags(loc) {
-    loc.flags = loc.doormask = loc.altarmask = loc.wall_info = loc.ladder
+    loc.flagsWord = loc.doormask = loc.altarmask = loc.wall_info = loc.ladder
         = loc.drawbridgemask = loc.looted = loc.icedpool = loc.emptygrave = 0;
 }
 

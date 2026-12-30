@@ -1770,15 +1770,15 @@ export function wizcustom_callback(win, glyphnum, id) {
     if (win != null && id) {
         const cgm = wizcustom_glyphmap(id);
         if (cgm && (cgm.u || cgm.customcolor !== 0)) {
-            const tab = game.iflags?.menu_tab_sep;
-            const separator = tab ? '\t' : ' ';
-            const bufa = `[${String(glyphnum).padStart(4, '0')}]${separator}${tab ? id + separator : padRight(id, 45)}`;
-            const bufb = `'\\${String(cgm.showsym).padStart(3, '0')}'${separator}${
-                String(cgm.color).padStart(2, '0')}${separator}`;
+            const bufa = `[${String(glyphnum).padStart(4, '0')}] ${padRight(id, 44)}`;
+            const bufb = `'\\${String(cgm.showsym).padStart(3, '0')}' ${
+                String(cgm.color).padStart(2, '0')}`;
             const bufc = cgm.customcolor.toString(16).padStart(11, '0');
+            const bufu = '';
+            const text = `${bufa} ${bufb} ${bufc} ${bufu}`; // no column holds a space
             const any = { a_int: glyphnum + 1, a_void: glyphnum + 1 }; /* avoid 0 */
             wizcustom_wt.tty_add_menu(win, wiz_nul_glyphinfo, any, 0, 0, ATR_NONE,
-                                      clr, `${bufa}${bufb}${bufc}${separator}`,
+                                      clr, game.iflags?.menu_tab_sep ? text.replace(/ +/g, '\t') : text,
                                       MENU_ITEMFLAGS_NONE);
         }
     }

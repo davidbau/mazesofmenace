@@ -21,7 +21,7 @@ import { Hallucination_u } from './display.js';
 import { hcolor } from './do_name.js';
 import { rn2, rnd, d, rnz } from './rng.js';
 import { objects, mksobj, weight, base_oc_cost, stamp_fobj, uncurse } from './mkobj.js';
-import { Is_container as is_container_otyp } from './mkobj.js';
+import { Is_container } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { obj_shuffle_range } from './o_init.js';
 import { fuzzymatch, simple_typename, cxname, The, the } from './objnam.js';
@@ -2020,7 +2020,7 @@ export async function invoke_create_portal(obj) {
     let i;
     if (ok_dungeons.length > 1) {
         /* more than one entry; display menu for choices */
-        const { select_command_menu, dismiss_invent_screen } = await import('./invent.js');
+        const { pick_command_menu } = await import('./invent.js');
         const { PICK_ONE } = await import('./const.js');
         const { ATR_INVERSE } = await import('./terminal.js');
         const entries = [
@@ -2028,8 +2028,7 @@ export async function invoke_create_portal(obj) {
             { text: '' },
             ...ok_dungeons.map((dn) => ({ text: dgns[dn].dname, item: { value: dn } })),
         ];
-        const committed = await select_command_menu(entries, { how: PICK_ONE });
-        await dismiss_invent_screen();
+        const committed = await pick_command_menu(entries, { how: PICK_ONE });
         const pick = committed ? entries.find((e) => e.item?.selected) : null;
         if (!pick) { await nothing_special(obj); return ECMD_TIME; }
         i = pick.item.value;
@@ -2607,7 +2606,7 @@ function trap_at(x, y) {
     return null;
 }
 // C ref: obj.h Is_container(o) — otyp between LARGE_BOX and BAG_OF_TRICKS.
-function is_container(o) { return is_container_otyp(o.otyp); }
+function is_container(o) { return Is_container(o.otyp); }
 
 // C ref: artifact.c mkot_trap_warn() — sense adjacent traps while wielding the
 // Master Key bare-handed.

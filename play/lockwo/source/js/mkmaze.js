@@ -11,7 +11,6 @@ import { setONAME } from './const.js';
 import { dist2 } from './hacklib.js';
 import { rn2, rn1, rnd } from './rng.js';
 import {
-    clear_flags,
     COLNO, ROWNO, STONE, ROOM, CORR, HWALL, isok, IS_DOOR, ACCESSIBLE,
     MAGIC_PORTAL, LAVAPOOL, is_pool, WATER, AIR, CLOUD,
     Is_firelevel, Is_waterlevel, Is_airlevel,
@@ -111,7 +110,7 @@ export function walkfrom(x, y, typ) {
     if (loc0 && !IS_DOOR(loc0.typ)) {
         // might still be on edge of MAP, so don't overwrite
         loc0.typ = typ;
-        clear_flags(loc0);
+        loc0.flags = 0;
     }
 
     for (;;) {
@@ -310,10 +309,10 @@ let hero_bubble = null;
 let mb_up = false;
 register_process_static(() => { hero_bubble = null; mb_up = false; });
 undo_roots(wl);
-undo_vars(() => [hero_bubble, mb_up], (v) => [hero_bubble, mb_up] = v);
-// Livesnap (livesnap.js) saves and restores these file statics.
-export const water_statics = { wl, get hero() { return hero_bubble; }, set hero(b) { hero_bubble = b; },
-    get up() { return mb_up; }, set up(v) { mb_up = v; } };
+// Livesnap (livesnap.js) saves and restores these file statics, the last two by name.
+undo_vars(() => [hero_bubble], (v) => [hero_bubble] = v, 'hero_bubble');
+undo_vars(() => [mb_up], (v) => [mb_up] = v, 'mb_up');
+export { wl };
 
 // C ref: mkmaze.c svb.bbubbles (head) / ge.ebubbles (tail).  save_waterlevel()
 // writes the chain into the LEVEL file, so it rides with game.level exactly as
@@ -342,7 +341,7 @@ function set_wportal() {
 function set_bubble_bg(loc, glyph, typ, lit) {
     loc.typ = typ;
     loc.seenv = 0;
-    clear_flags(loc);
+    loc.flags = 0;
     loc.doormask = 0;
     loc.wall_info = 0;
     loc.horizontal = false;

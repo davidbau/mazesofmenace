@@ -155,8 +155,18 @@ export function captureCommand(program) {
         }
         // Each read retains its own prefix. Validate recreated reads before
         // changing the stack, stopping at the first shared node. A copied
-        // state can only be restored, never replayed.
-        if (luaReads.slice(readCount).some(read => !read.restore)) return false;
+        // state can only be restored, never replayed; for each state mutated
+        // since readCount, only its earliest snapshot after readCount is needed.
+        const stateRestores = new Map();
+        for (let i = readCount; i < luaReads.length; i++) {
+            const read = luaReads[i];
+            if (read.record) {
+                if (!stateRestores.has(read.record)) {
+                    if (!read.restore) return false;
+                    stateRestores.set(read.record, read);
+                }
+            } else if (!read.restore) return false;
+        }
         let first = readCount, pending;
         for (let read = lastRead; read && read !== luaReads[first - 1]; read = read.previous) {
             const live = luaReads[--first];
@@ -165,7 +175,10 @@ export function captureCommand(program) {
         }
         if (!restoreStack()) return false;
         if (extra) fs.close(extra[0]);
-        while (luaReads.length > readCount) luaReads.pop().restore();
+        while (luaReads.length > readCount) {
+            const read = luaReads.pop();
+            if (!read.record || stateRestores.get(read.record) === read) read.restore();
+        }
         luaReads.savedStates = undefined;
         while (pending?.length) {
             const read = pending.pop();

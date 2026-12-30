@@ -37,7 +37,7 @@ export async function doextversion() {
             prolog = false;
         }
         if (prolog) continue;
-        if (buf.includes(':')) buf = insert_rtoption(buf);
+        buf = insert_rtoption(buf);
         if (buf) lines.push(buf);
     }
     const { display_text_window } = await import('./pager.js');

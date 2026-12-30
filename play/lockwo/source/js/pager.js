@@ -12,6 +12,7 @@
 //
 // No dungeon RNG is consumed and no game time elapses (dohelp returns ECMD_OK).
 
+import { objectFieldIndex } from './extension-types.js';
 import { coord_desc as gp_coord_desc } from './getpos.js';
 import { Detect_monsters_hero, See_invisible_hero, Invis_hero } from './youprop.js';
 import { Unblind_telepat } from './worn.js';
@@ -553,17 +554,14 @@ async function domenucontrols() {
 }
 
 // Build the visible menu item list for this run (skip the wizard-mode-only
-// entry outside debug mode), assigning a..z accelerators in order.
-function buildHelpItems(notices) {
+// entry outside debug mode).
+function buildHelpItems() {
     const wizard = !!game.flags?.debug;
     const items = [];
     let ch = 'a';
-    const topics = HELP_MENU_ITEMS.flatMap(topic => topic.fn !== dispfile_license ? [topic] : [
-        topic, ...notices.map(({ title, text }) => ({
-            text: title, fn: () => display_file(text.replace(/\n$/, '').split('\n')),
-        })),
-    ]);
-    for (const it of topics) {
+    const notices = (game.extensions?.modules ?? []).flatMap(module => module.notices ?? [])
+        .map(({ title, text }) => ({ text: title, fn: () => display_file(text.replace(/\n$/, '').split('\n')) }));
+    for (const it of HELP_MENU_ITEMS.flatMap(topic => topic.fn === dispfile_license ? [topic, ...notices] : topic)) {
         if (it.wizonly && !wizard) continue;
         const text = it.fn === dispfile_optmenu
             ? it.text.replace('%s', setopt_cmd()) : it.text;
@@ -573,104 +571,19 @@ function buildHelpItems(notices) {
     return items;
 }
 
-// C ref: win/tty/wintty.c tty_end_menu()/tty_display_nhwindow() — a single-page
-// NHW_MENU overlay.  The window width cw->cols = max over items of
-// (strlen(item)+2) [item = "<accel> - <body>"] and of the "(end) " morestr; the
-// overlay starts no farther right than halfway across.  The prompt "Select one
-// item:" is prepended as a blank line + the title (both non-selectable).  Each
-// row is drawn as a leading space at column offx followed by the item text at
-// offx+1; the "(end) " footer sits on the row just past the last item with the
-// cursor parked strlen("(end) ") past its start.  Columns left of offx and rows
-// below the footer keep the underlying map.
+// C ref: pager.c dohelp() — a PICK_ONE menu of the topics; windows.js draws it
+// and takes it down before the chosen handler runs.  Module notices follow the
+// NetHack license (API.md), so the list may grow past a page.
 export async function dohelp() {
     await page_topline_before_window();
-    const notices = game.extensions?.modules.flatMap(module => module.notices || []) ?? [];
-    const items = buildHelpItems(notices);
-    // The license list may grow past a page. Use the tty's ordinary menu
-    // geometry and dismissal before opening the chosen file or topic.
-    if (notices.length) {
-        const win = create_nhwindow(NHW_MENU), picks = [];
-        start_menu(win, 0);
-        for (const topic of items) add_menu(win, null, topic, topic.accel, 0, 0, NO_COLOR, topic.text, 0);
-        end_menu(win, 'Select one item:');
-        await select_menu(win, PICK_ONE, picks);
-        destroy_nhwindow(win);
-        if (picks.length) await picks[0].item.fn();
-        return 0;
-    }
-
-    // Menu line list, in display order: title, blank, then one line per item.
-    // The prompt/title carries iflags.menu_headings (default "no-color&inverse")
-    // via tty_menu_promptstyle, so it renders ATR_INVERSE; the rest are plain.
-    const lines = [];
-    lines.push({ text: 'Select one item:', ...menuHeadStyle() });
-    lines.push({ text: '', attr: 0 });
-    for (const it of items) lines.push({ text: `${it.accel} - ${it.text}`, attr: 0 });
-
-    // Window width and overlay column (see tty_end_menu()).
-    let maxcol = 0;
-    for (const ln of lines) maxcol = Math.max(maxcol, ln.text.length + 2);
-    maxcol = Math.max(maxcol, '(end) '.length);
-    let offx = Math.max(0, Math.min(COLS / 2, COLS - maxcol - 1));
-    // tty_display_nhwindow(): `|| !iflags.menu_overlay` forces full screen.
-    if ((game.flags?.menu_overlay ?? game.iflags?.menu_overlay) === false) offx = 0;
-
-    // C ref: pager.c dohelp() select_menu(PICK_ONE) -> process_menu_window():
-    // accelerators pick, ':' searches ("Search for:"), <esc>/<return>/<space>
-    // leave with no pick, other keys ring the bell.
-    const menuItems = items.map((it) => ({ ch: it.accel, str: `${it.accel} - ${it.text}` }));
-    game._modal_screen = 'menu';
-    const sel = await menu_select_pick_one(menuItems, () => renderHelpMenu(offx, lines));
-    delete game._modal_screen;
-    const picked = sel ? items.findIndex((it) => it.accel === sel) : -1;
-
-    if (picked >= 0 && items[picked].fn) {
-        // C ref: pager.c dohelp() — destroy_nhwindow(tmpwin) runs BEFORE the
-        // chosen handler, and tty_dismiss_nhwindow()'s corner path repaints the
-        // area the menu covered.  Without it the next handler's own overlay
-        // (e.g. hmenu_dowhatis()'s "What do you want to look at:") was drawn on
-        // top of a help menu C had already taken down.
-        // erase_menu_or_text(): a full-screen menu (offx == 0) goes with
-        // docrt(); flush_screen(1), a corner one with docorner(offx, maxrow + 1).
-        if (offx === 0) {
-            await docrt();
-            await flush_screen(1);
-        } else {
-            const d0 = disp();
-            apply_utf8_forget();
-            if (d0?.clearScreen) { d0.clearScreen(); render_map_to_grid(); }
-        }
-        await items[picked].fn();
-    } else if (picked >= 0) {
-        // Chosen topic not yet ported: dismiss the menu overlay back to the map
-        // so the display is left in a consistent state (no window handler ran).
-        game._modal_screen = 'menu';
-        await dismiss_invent_screen();
-    }
+    const win = create_nhwindow(NHW_MENU), picks = [];
+    start_menu(win, 0);
+    for (const topic of buildHelpItems()) add_menu(win, null, topic, topic.accel, 0, 0, NO_COLOR, topic.text, 0);
+    end_menu(win, 'Select one item:');
+    await select_menu(win, PICK_ONE, picks);
+    destroy_nhwindow(win);
+    if (picks.length) await picks[0].item.fn();
     return 0; // ECMD_OK
-}
-
-// Render the single-page help menu as an overlay: rebuild the map underneath
-// (so the columns/rows the menu does not cover show the current level), clear
-// the message line, then paint the menu on columns offx..79.
-function renderHelpMenu(offx, lines) {
-    const d = disp();
-    if (!d?.setCell) return;
-    d.clearScreen();          // blanks the grid incl. the message line (row 0)
-    if (offx > 0) render_map_to_grid();   // map rows 1-21 + status rows 22-23 underneath
-    if (offx > 0) note_corner_window(offx - 1, lines.length + 1);
-
-    for (let r = 0; r < lines.length; r++) {
-        for (let c = offx; c < COLS; c++) d.setCell(c, r, ' ', NO_COLOR, 0);
-        const ln = lines[r];
-        if (ln && ln.text)
-            paintMenuLine(d, offx + 1, r, { ...ln, header: r === 0 }, true);
-    }
-    const footRow = lines.length;
-    for (let c = offx; c < COLS; c++) d.setCell(c, footRow, ' ', NO_COLOR, 0);
-    const morestr = '(end) ';
-    d.putstr(offx + 1, footRow, morestr, NO_COLOR, 0);
-    d.setCursor(offx + 1 + morestr.length, footRow);
 }
 
 // ---------------------------------------------------------------------------
@@ -1107,6 +1020,18 @@ const DEC_REMAPPED = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17,
 const CURSES_REMAPPED = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     17, 18, 19, 22, 23, 24, 39, 42, 43, 74, 75, 91, 92, 99, 101]);
 
+// A look-up line starts with the terrain's own symbol, not a landmark's:
+// encglyph() holds only the glyph, and windows.c decode_mixed() passes it to
+// map_glyphinfo() with no map square.
+function glyph_without_landmark(glyph) {
+    const { x, y } = glyph, loc = game.level.at(x, y);
+    // A gas cloud or the engulfer's inside hides the terrain.
+    if (glyph.kind !== 'cmap' || loc.disp_region || game.u.uswallow || !mapDescAt(x, y)
+        || (loc.glyph !== back_to_glyph(x, y) && !(loc.typ === ROOM && glyph.cmap === S_darkroom)))
+        return glyph;
+    const { ch: sym, dec } = native_terrain_glyph(loc, x, y);
+    return { ...glyph, sym, dec };
+}
 // C ref: display.h glyph_at(x,y).  See the banner: a tagged descriptor, not an
 // int.  `kind` is 'monster' | 'object' | 'trap' | 'invisible' | 'warning' |
 // 'cmap' | 'nothing' | 'unexplored'.
@@ -1114,9 +1039,9 @@ export function pg_glyph_at(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return { kind: 'unexplored', x, y };
     if (loc.disp_reflection != null) {
-        const p = glyph_parts(loc.disp_reflection), sym = loc.disp_ch;
-        if (p.kind === 'monster') return { kind: 'monster', mon: m_at(x, y), sym, x, y };
-        return { kind: 'object', otyp: p.otyp, corpsenm: p.pm, sym, x, y };
+        const p = glyph_parts(loc.disp_reflection);
+        return { kind: p.kind === 'monster' ? p.kind : 'object',
+                 otyp: p.otyp, corpsenm: p.pm, sym: loc.disp_ch, x, y };
     }
     /* display.c:1373 swallowed(): an engulfed hero's adjacent spots show S_sw_tl..S_sw_br */
     const k = game.u?.uswallow ? (y - game.u.uy) * 3 + x - game.u.ux + 4 : 4;
@@ -1255,7 +1180,7 @@ export function pg_glyph_at(x, y) {
 // Returns that ttychar, which windows.c decode_mixed() `*put++ = gs.showsyms[so]`
 // leaves in gt.toplines and so in the ^P ring (a byte-valued code point), or null.
 export function glyph_prefix_is_symset_meta(x, y) {
-    const g = pg_glyph_at(x, y);
+    const g = glyph_without_landmark(pg_glyph_at(x, y));
     const meta = g.kind === 'cmap' && (!!g.dec || cmap_symset_remapped(g.cmap)
         || symsetHighByte(LOADSYMS_PCHAR_NAMES[g.cmap]) != null);
     if (!meta) return null;
@@ -1623,13 +1548,15 @@ function pg_ceiling_hider(data) {
 // fakeobj is TRUE, C's caller has to dealloc obj.
 export function object_from_map(glyph, x, y) {
     let fakeobj = false, mimic_obj = false;
-    const glyphotyp = pg_glyph_is_object(glyph) ? pg_glyph_to_obj(glyph)
+    // API.md: a module type is drawn with its prototype's glyph, so a glyph
+    // names the prototype and the object is found by what it is drawn as.
+    const glyphotyp = pg_glyph_is_object(glyph) ? objectFieldIndex(pg_glyph_to_obj(glyph))
         /* if not an object, probably a detected chest trap */
         : pg_glyph_is_cmap(glyph)
             ? (pg_sobj_at(CHEST, x, y) ? CHEST : LARGE_BOX)
             : STRANGE_OBJECT;
 
-    let otmp = pg_sobj_at(glyphotyp, x, y);
+    let otmp = pg_objs_at(x, y).find(obj => objectFieldIndex(obj.otyp) === glyphotyp);
     if (!otmp)
         for (const o of (game.level?.buriedobjlist || []))
             if (o.ox === x && o.oy === y && o.otyp === glyphotyp) { otmp = o; break; }
@@ -1643,7 +1570,7 @@ export function object_from_map(glyph, x, y) {
         mtmp = null;
     }
 
-    if (!otmp || otmp.otyp !== glyphotyp) {
+    if (!otmp) {
         /* this used to exclude STRANGE_OBJECT; now caller deals with it */
         if (objects[glyphotyp]?.name) {
             /* map shows a regular object, but one that's not actually here */
@@ -2077,17 +2004,13 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
 
     if (looked) {
         glyph = pg_glyph_at(cc.x, cc.y);
-        // API.md §4: the landmark changes lookat's explanation, not the
-        // native symbol or the other things that share it.
-        if (glyph.kind === 'cmap' && mapDescAt(cc.x, cc.y)) {
-            need_to_look = true;
-            const loc = game.level.at(cc.x, cc.y);
-            if (loc.glyph === back_to_glyph(cc.x, cc.y) || (loc.typ === ROOM && glyph.cmap === S_darkroom)) {
-                const native = native_terrain_glyph(loc, cc.x, cc.y);
-                glyph.sym = native.ch;
-                glyph.dec = native.dec;
-            }
-        }
+        // API.md §4 map_description: map_glyphinfo() draws a landmark's symbol,
+        // and that symbol picks the things it can stand for.
+        const landmark = glyph.kind === 'cmap' && mapDescAt(cc.x, cc.y);
+        if (landmark) need_to_look = true;
+        const native = glyph_without_landmark(glyph);
+        if (native !== glyph && landmark.glyph)
+            glyph.cmap = game.extensions.symbols[landmark.glyph];
         sym = glyph.sym;
         /* UTF8 U+ glyph customizations don't change gs.showsyms[]. */
         if (glyph.kind === 'cmap' && is_utf8_marker(sym)) sym = defsyms[glyph.cmap]?.sym ?? sym;
@@ -2098,9 +2021,9 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
             sym = showsym(SYM_OFF_P + glyph.cmap, sym);
         if (glyph.kind === 'cmap') {
             const hb = symsetHighByte(LOADSYMS_PCHAR_NAMES[glyph.cmap]);
-            if (hb != null && (sym === String.fromCharCode(hb & 0x7f)
-                || sym === symOverrideChar(LOADSYMS_PCHAR_NAMES[glyph.cmap], true))) sym = String.fromCharCode(hb);
+            if (hb != null && sym === symOverrideChar(LOADSYMS_PCHAR_NAMES[glyph.cmap], true)) sym = String.fromCharCode(hb);
         }
+        glyph = native;
         prefix = `${encglyph(glyph)}        `;
     } else {
         prefix = `${sym}        `;

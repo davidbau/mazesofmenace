@@ -2442,9 +2442,10 @@ register_process_static(() => {
         c.choice = condtests_initial[k].choice;
     });
 });
+// status_hilite_str is gathered and freed inside one command, so undo never meets it.
 undo_roots(gb, gn, gv, gu, gc, condtests, cache_avail, cache_reslt, tty_hl);
-undo_vars(() => [cache_nomovemsg, cache_multi_reason, _oldrndencode, _oldgoldsym, status_hilite_str, status_hilite_str_id],
-          (v) => [cache_nomovemsg, cache_multi_reason, _oldrndencode, _oldgoldsym, status_hilite_str, status_hilite_str_id] = v);
+undo_vars(() => [cache_nomovemsg, cache_multi_reason, _oldrndencode, _oldgoldsym],
+          (v) => [cache_nomovemsg, cache_multi_reason, _oldrndencode, _oldgoldsym] = v);
 
 /* C ref: botl.c:3417 */
 export function status_hilite_linestr_add(fld, hl, mask, str) {

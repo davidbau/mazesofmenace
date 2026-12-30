@@ -7,8 +7,6 @@
 
 import { makeplural } from './plural.js';
 import { game, hooks } from './gstate.js';
-import { register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
 import { s_suffix, just_an } from './hacklib.js';
 import { nhgetch, xwaitforspace_quit } from './input.js';
 import { NO_COLOR } from './terminal.js';
@@ -16,7 +14,7 @@ import { roles, rank_of, align_gname, align_gtitle, align_str } from './role.js'
 import { A_LAWFUL, A_NEUTRAL, A_CHAOTIC, In_quest } from './const.js';
 import { rn2 } from './rng.js';
 import { docrt, flush_screen, topl_more, update_topl, impossible, display_nhwindow_message, putmsghistory, Deaf_hero, You_hear, yn_cmdq_answer, yn_cmdq_save, textwin_line } from './display.js';
-import { remember_topl, yn_prompt_history, key2txt } from './display.js';
+import { forget_nul_cells } from './display.js';
 import { QUEST_SYNOPSIS } from './quest_synopsis_data.js';
 import { renderWindowScreen } from './invent.js';
 import { Blind } from './vision.js';
@@ -158,6 +156,8 @@ export async function com_pager_legacy() {
         const c = await nhgetch();
         if (xwaitforspace_quit(c)) break;
     }
+    // erase_menu_or_text() calls docorner() over the legend's footprint.
+    if (offx) forget_nul_cells(offx - 1, moreRow);
     // C ref: questpgr.c com_pager_core() — the `synopsis` bypasses delivery and
     // goes to putmsghistory() so ^P can recall it.
     putmsghistory(qt_convert_line(QUEST_SYNOPSIS.common.legacy), false);
@@ -2838,19 +2838,16 @@ function qt_convert_line(line) {
 
 // C ref: questpgr.c:490 caches quest.lua's interpreter for this process.
 // nhlib.lua shuffles align only on the first pager call, including legacy.
-let questlua_loaded = false;
-register_process_static(() => { questlua_loaded = false; });
-undo_vars(() => [questlua_loaded], (v) => [questlua_loaded] = v);
+// game._questlua_loaded says that call has run: FIELDS.md 11.3 ScriptState
+// questTextLoaded (livesnap.js). A native save leaves it out (save.js
+// SAVE_SKIP_KEYS), as the restoring process starts without the interpreter.
 function quest_lua_init() {
-    if (!questlua_loaded) {
+    if (!game._questlua_loaded) {
         rn2(3);
         rn2(2);
-        questlua_loaded = true;
+        game._questlua_loaded = true;
     }
 }
-// FIELDS.md 11.3 ScriptState questTextLoaded: whether that first call has run.
-export const quest_text_loaded = () => questlua_loaded;
-export function set_quest_text_loaded(loaded) { questlua_loaded = loaded; }
 
 // C ref: questpgr.c deliver_by_pline() — one pline() per line of the raw text,
 // each converted separately.  update_topl(), not pline(): C's pline routes
@@ -3040,49 +3037,6 @@ export async function onquest() {
     else if (on_level(g.u.uz, g.nemesis_level)) await on_goal();
 }
 
-// C ref: win/tty/topl.c tty_yn_function() with resp == NULL — the unrestricted
-// path. Three behaviours matter, and all three are load-bearing for boundaries:
-//   1. if the topline is unacknowledged, more() FIRST (its own input boundary);
-//   2. toplin is then set to TOPLINE_SPECIAL_PROMPT, a state update_topl will
-//      not append onto, so the prompt REPLACES the pending line instead of
-//      being concatenated after two spaces (it would otherwise fit, and be);
-//   3. the prompt is the bare query plus one trailing space — a NULL response
-//      set adds no " [yn]" list and no " (y)" default suffix, and brings no
-//      space/return-means-default mapping: the next char is returned verbatim.
-// clean_up then leaves toplin = TOPLINE_NON_EMPTY, i.e. nothing pending, so a
-// window opened straight afterwards must not emit a --More-- of its own.
-async function yn_unrestricted(query) {
-    const g = game;
-    /* C ref: quest.c:167 yn_function("adjust?", 0, 'y', TRUE) -- addcmdq arm first */
-    const queued = await yn_cmdq_answer(null, 'y');
-    if (queued !== null) return queued;
-    if (g._toplin === 1 /* NEED_MORE */) await topl_more();
-    // Write + flush the prompt the way display.js y_n() does rather than via
-    // update_topl: update_topl only mutates state, so without an explicit
-    // flush the boundary captures the PREVIOUS frame (the --More-- we just
-    // acknowledged). y_n also drops the prompt's trailing space for the same
-    // reason C's is invisible — nothing is ever printed at that column.
-    g._toplin = 0;
-    // C ref: topl.c tty_yn_function() — custompline() of the prompt
-    // remember_topl()s the old top line; clean_up rewrites gt.toplines as
-    // prompt + key2txt(answer), the ^P ring's next entry.
-    remember_topl();
-    g._toplines = '';
-    g._pending_message = query;
-    g._prevmsg = query + ' '; // topl.c:431 custompline() -> pline.c:282
-    await flush_screen(1);
-    // C ref: topl.c yn_function() — the cursor parks one column past the prompt
-    // (the trailing space position), clamped to the last screen column.
-    const disp = g.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(Math.min(query.length + 1, 79), 0);
-    const c = await nhgetch();
-    yn_prompt_history(query + ' ', key2txt(c));
-    g._toplin = 0;
-    const ans = String.fromCharCode(c);
-    await yn_cmdq_save(ans);
-    return ans;
-}
-
 // C ref: quest.c not_capable()
 function not_capable() {
     return (game.u?.ulevel ?? 1) < MIN_QUEST_LEVEL;
@@ -3109,7 +3063,8 @@ async function is_pure(talk) {
             await update_topl('You have converted.');
         } else if ((u.ualign?.record ?? 0) < MIN_QUEST_ALIGN) {
             await update_topl(`You are currently ${u.ualign?.record ?? 0} and require ${MIN_QUEST_ALIGN}.`);
-            if (await yn_unrestricted('adjust?') === 'y') u.ualign.record = MIN_QUEST_ALIGN;
+            const { yn_function } = await import('./extcmd-handlers.js');
+            if (await yn_function('adjust?', null, 'y', true) === 'y') u.ualign.record = MIN_QUEST_ALIGN;
         }
     }
     return purity_of();

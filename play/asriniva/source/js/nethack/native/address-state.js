@@ -35,7 +35,7 @@ export function connectNativeAddressState(env, services) {
                 owner.flush();
                 owner.invalidate();
             }
-            const value = target[key];
+            const value = Reflect.get(target, key, receiver);
             if (typeof value !== 'function' || pure.has(key) || transport.has(key))
                 return value;
             return wrap(value.nativeEntry ?? value);

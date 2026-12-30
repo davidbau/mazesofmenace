@@ -398,11 +398,12 @@ export function importPresentation(env, presentation, global, turn) {
     }
     const iflags=globals.iflags;
     globals.gl.last_hider=history.lastHidingMonster?Number(history.lastHidingMonster.slice(8)):0;
-    (displayOptions.warningCodePoints??warningDefaults).forEach((value,index)=>{globals.gw.warnsyms[index]=value;});
+    if (presentation)
+        (displayOptions.warningCodePoints??warningDefaults).forEach((value,index)=>{globals.gw.warnsyms[index]=value;});
     const call=env.invoke;
     const rogue=globals.svd.dungeon_topology.d_rogue_level, uz=globals.u.uz;
     const activeSet=Number(!!(rogue.dnum || rogue.dlevel) && uz.dnum===rogue.dnum && uz.dlevel===rogue.dlevel);
-    if(transferSymbolOptions(env,displayOptions,true) || globals.gc.currentgraphics!==activeSet){
+    if((presentation && transferSymbolOptions(env,displayOptions,true)) || globals.gc.currentgraphics!==activeSet){
         call('assign_graphics',activeSet);
         call('check_gold_symbol');
     }

@@ -6,7 +6,7 @@ import { frameTextUtf8 } from './frame_utf8.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import * as Cmd from './cmd.js';
 import { m_at } from './uhitm.js';
-import { goodpos, rloc_to, teleds } from './teleport.js';
+import { goodpos, rloc_to, teleds as teledsWithSpotEffects } from './teleport.js';
 import { place_monster } from './steed.js';
 import { In_W_tower_wz } from './dochug.js';
 import * as Obj from './mkobj.js';
@@ -146,11 +146,11 @@ export function ext_api(mod) {
         await rloc_to(mon, x, y);
         return true;
     };
-    const DOOR = 23, isAccessibleDoorOrOpen = typ => typ >= DOOR;
+    const DOOR = 23;
     api.moveObject = async function moveObject(oid, x, y) {
         const obj = objChain(game.fobj).find(o => o.o_id === oid);
         if (!obj || obj.where !== OBJ_FLOOR || OC_NAME[obj.otyp] === 'boulder' || obj === game.uball || obj === game.uchain
-            || !isMapPair([x, y]) || !isAccessibleDoorOrOpen(game.level.at(x, y).typ))
+            || !isMapPair([x, y]) || !(game.level.at(x, y).typ >= DOOR))
             return false;
         const old = [obj.ox, obj.oy];
         Obj.obj_extract_self(obj);
@@ -171,10 +171,10 @@ export function ext_api(mod) {
             if (!placed) return false;
         } else {
             const typ = requireMapSquareOrThrowTypeError(x, y).typ;
-            const accessible = isAccessibleDoorOrOpen(typ) || (isWater(typ) && ext.float_at(x, y));
+            const accessible = typ >= DOOR || (isWater(typ) && ext.float_at(x, y));
             if (!accessible || m_at(x, y)) return false;
         }
-        await teleds(x, y, TELEDS_NO_FLAGS);
+        await teledsWithSpotEffects(x, y, TELEDS_NO_FLAGS);
         return true;
     };
     api.transfer = async function transfer(levelId, message, at) {

@@ -729,9 +729,11 @@ export function createLuaAbi(options = {}) {
             const restore = captureObjectGraph(record);
             if (!restore) return false;
             (undo.savedStates ??= new Set()).add(record);
-            // Keep two copies per state. Older checkpoints fall back to replay.
-            let kept = 0;
-            for (let i = undo.length - 1; i >= 0; i--)
+            // Keep the earliest copy (so full rewinds never relaunch) plus the two newest copies per state.
+            let first = -1, kept = 0;
+            for (let i = 0; i < undo.length; i++)
+                if (undo[i].record === record && undo[i].restore) { first = i; break; }
+            for (let i = undo.length - 1; i > first; i--)
                 if (undo[i].record === record && undo[i].restore && ++kept > 1) undo[i].restore = undefined;
             undo.push({previous:undo.at(-1), identity:[restore], record, restore});
             return true;

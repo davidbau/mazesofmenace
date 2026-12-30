@@ -160,7 +160,7 @@ import { Monnam, mon_nam, canspotmon, make_corpse, dmgval,
     setmangry, is_blunt_weapon_uh } from './uhitm.js';
 import { is_flimsy } from './mkobj.js';
 import { NATTK, M_ATTK_MISS, M_ATTK_HIT, M_ATTK_AGR_DIED, M_ATTK_AGR_DONE, M_ATTK_DEF_DIED, M_AP_TYPE, SLT_ENCUMBER, FORCETRAP, FORCEBUNGLE, Unaware,
-    mon_offmap, clear_flags, In_sokoban,
+    mon_offmap, In_sokoban,
     M_POISONGAS_OK, M_POISONGAS_MINOR, M_POISONGAS_BAD, HURTLING } from './const.js';
 import { visible_region_at as visible_region_at_mf, region_is_poisoncloud } from './region.js';
 import { wipe_engr_at, engr_at, sengr_at } from './engrave.js';
@@ -3404,12 +3404,17 @@ function m_easy_escape_pit(mtmp) {
 // opens a door.") or hears it ("You hear a door open."). A D_TRAPPED door
 // runs mb_trapped() instead (rnd(15) damage, can kill the opener -> MMOVE_DIED).
 // UnblockDoor's recalc_block_point() step below is load-bearing — see its comment.
+// A module's wording of the message about what mon does to the door it stands
+// on, or the message itself.
+const monsterDoorText = (mon, action) => (message) =>
+    extensionDoorMessage(mon.mx, mon.my, action, 'monster', message);
+
 // C ref: monmove.c mb_trapped(mtmp, canseeit) — the monster set off a door
 // trap. Returns TRUE when it dies. rnd(15) is drawn unconditionally, so
 // skipping this call shifts every later draw on the level.
 export async function mb_trapped(mtmp, canseeit) {
     if (game.flags?.verbose !== false) {
-        const doorText = message => extensionDoorMessage(mtmp.mx, mtmp.my, 'exploded', 'monster', message);
+        const doorText = monsterDoorText(mtmp, 'exploded');
         if (canseeit && !Unaware()) {
             await emitU(await doorText('KABOOM!!  You see a door explode.'), mtmp);
         } else if (!Deaf_hero()) {
@@ -3463,9 +3468,8 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         vision_recalc(0);
         canseeit = didseeit || cansee(mtmp.mx, mtmp.my);
     };
-    const doorText = (action, message) => extensionDoorMessage(mtmp.mx, mtmp.my, action, 'monster', message);
     const announce = async (action, seen, sound) => {
-        const replace = text => doorText(action, text);
+        const replace = monsterDoorText(mtmp, action);
         if (canseeit && canspotmon(mtmp)) await emitU(await replace(`${Monnam(mtmp)} ${seen}.`), mtmp);
         else if (canseeit) await You_see(sound, replace);
         else if (!Deaf) await You_hear(sound, replace);
@@ -3481,7 +3485,7 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         if (verbose && canseemon_mm(mtmp)) {
             const PM_FOG_CLOUD = 106, S_LIGHT = 25;  // this port's mons[] indices
             const flows = monsndx_of(ptr) === PM_FOG_CLOUD || ptr?.mcls === S_LIGHT;
-            await emitU(await doorText('oozed', `${YMonnam(mtmp)} ${flows ? 'flows' : 'oozes'} under the door.`), mtmp);
+            await emitU(await monsterDoorText(mtmp, 'oozed')(`${YMonnam(mtmp)} ${flows ? 'flows' : 'oozes'} under the door.`), mtmp);
         }
     } else if ((here.doormask & D_LOCKED) !== 0 && can_unlock) {
         UnblockDoor(!btrapped ? D_ISOPEN : D_NODOOR);
@@ -8644,7 +8648,7 @@ const MV_SKELETON_KEY = mv_otyp('skeleton key');
 const MV_LOCK_PICK = mv_otyp('lock pick');
 const MV_TALLOW_CANDLE = mv_otyp('tallow candle');
 const MV_WAX_CANDLE = mv_otyp('wax candle');
-const MV_AMULET_CLASS = 2, MV_RING_CLASS = 4;
+const MV_AMULET_CLASS = 5, MV_RING_CLASS = 4;
 const MV_ARM_GLOVES = 3, MV_ARM_CLOAK = 5, MV_ARM_SHIRT = 6;
 const MV_PM_QUEEN_BEE = 5, MV_PM_FOG_CLOUD = 106;
 
@@ -9009,7 +9013,7 @@ export async function dissolve_bars(x, y) {
     if (!loc) return;
     loc.typ = (loc.edge === 1 || loc.edge === true) ? DOOR
         : (Is_special(game.u?.uz) || in_rooms_shk(x, y, 0)[0]) ? ROOM_TYP : CORR_TYP; /* C: *in_rooms() */
-    clear_flags(loc); /* doormask = D_NODOOR */
+    loc.flags = 0; /* doormask = D_NODOOR */
     loc.doormask = 0;
     newsym(x, y);
     if (u_at(x, y)) {

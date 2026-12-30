@@ -124,9 +124,10 @@ export function snapshotCells(grid) {
         let row = previous;
         for (let x = 0; x < line.length; x++) {
             const cell = recordedCell(line[x]);
-            if (cell === previous[x]) continue;
-            if (row === previous) row = previous.slice();
-            row[x] = cell;
+            if (cell !== previous[x]) {
+                if (row === previous) row = previous.slice();
+                row[x] = cell;
+            }
         }
         return row;
     });

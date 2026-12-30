@@ -1527,24 +1527,75 @@ function redraw_map(cursor_on_u)
  */
 function reglyph_darkroom()
 {
-    let x; let y;
-    for((x=C.i16(1));Number(C.i32(x)<80);((x=C.i16((x+1)))-1)) for((y=C.i16(0));Number(C.i32(y)<21);((y=C.i16((y+1)))-1)) {
-        let lev=((C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl))+Number(x)*(C.sizes["struct rm"]*21))+Number(y)*C.sizes["struct rm"]);
-        if(Number(!(C.display_read_flag_dark_room(C.flags)))) {
-            if(Number(!!(Number(C.display_read_rm_glyph(lev)==(((Number((C.S_corr)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_corr)<=C.S_trwall))?(C.i32((C.i32(((C.S_corr)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_corr)<C.S_altar))?(C.i32(((C.i32(((C.S_corr)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_corr)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_corr)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_corr)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_corr)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_corr)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH))))))))&&C.i32(R125(lev))))) (W119(lev,(Number((C.S_litcorr)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_litcorr)<=C.S_trwall))?(C.i32((C.i32(((C.S_litcorr)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_litcorr)<C.S_altar))?(C.i32(((C.i32(((C.S_litcorr)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_litcorr)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_litcorr)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_litcorr)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_litcorr)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_litcorr)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH)))))));
-        } else {
-            if(Number(!!(Number(C.display_read_rm_glyph(lev)==(((Number((C.S_litcorr)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_litcorr)<=C.S_trwall))?(C.i32((C.i32(((C.S_litcorr)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_litcorr)<C.S_altar))?(C.i32(((C.i32(((C.S_litcorr)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_litcorr)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_litcorr)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_litcorr)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_litcorr)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_litcorr)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH))))))))&&Number(!((Number((C.i32((C.i32(C.readUint8At((C.readPointerAt((C.display_read_instance_globals_v_viz_array(C.gv)+Number(y)*8))+Number(x)*1)))&2)))!=0))))))) (W119(lev,(Number((C.S_corr)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_corr)<=C.S_trwall))?(C.i32((C.i32(((C.S_corr)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_corr)<C.S_altar))?(C.i32(((C.i32(((C.S_corr)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_corr)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_corr)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_corr)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_corr)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_corr)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH)))))));
-        }
-        if(Number(!!(Number(!!(Number(!(C.display_read_flag_dark_room(C.flags)))||Number(!(C.display_read_instance_flags_wc_color(C.iflags)))))||((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))))) {
-            if(Number(C.display_read_rm_glyph(lev)==(((Number((C.S_darkroom)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_darkroom)<=C.S_trwall))?(C.i32((C.i32(((C.S_darkroom)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_darkroom)<C.S_altar))?(C.i32(((C.i32(((C.S_darkroom)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_darkroom)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_darkroom)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_darkroom)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_darkroom)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_darkroom)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH))))))))) (W119(lev,C.i32(R125(lev))?(((Number((C.S_room)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_room)<=C.S_trwall))?(C.i32((C.i32(((C.S_room)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_room)<C.S_altar))?(C.i32(((C.i32(((C.S_room)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_room)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_room)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_room)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_room)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_room)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH))))))):C.GLYPH_NOTHING_OFF));
-        } else {
-            if(Number(!!(Number(!!(Number(!!(Number(C.display_read_rm_glyph(lev)==(((Number((C.S_room)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_room)<=C.S_trwall))?(C.i32((C.i32(((C.S_room)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_room)<C.S_altar))?(C.i32(((C.i32(((C.S_room)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_room)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_room)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_room)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_room)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_room)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH))))))))&&C.i32(C.display_read_rm_seenv(lev))))&&C.i32(R125(lev))))&&Number(!((Number((C.i32((C.i32(C.readUint8At((C.readPointerAt((C.display_read_instance_globals_v_viz_array(C.gv)+Number(y)*8))+Number(x)*1)))&2)))!=0))))))) (W119(lev,(Number((C.S_darkroom)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_darkroom)<=C.S_trwall))?(C.i32((C.i32(((C.S_darkroom)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_darkroom)<C.S_altar))?(C.i32(((C.i32(((C.S_darkroom)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_darkroom)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_darkroom)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_darkroom)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_darkroom)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_darkroom)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH)))))));
- else if(Number(!!(Number(!!(Number(!!(Number(C.display_read_rm_glyph(lev)==C.GLYPH_NOTHING_OFF)&&Number(C.i32(C.display_read_rm_typ(lev))==C.ROOM)))&&C.i32(C.display_read_rm_seenv(lev))))&&Number(!((Number((C.i32((C.i32(C.readUint8At((C.readPointerAt((C.display_read_instance_globals_v_viz_array(C.gv)+Number(y)*8))+Number(x)*1)))&2)))!=0))))))) (W119(lev,(Number((C.S_darkroom)==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.S_darkroom)<=C.S_trwall))?(C.i32((C.i32(((C.S_darkroom)-C.S_vwall))+((C.i32(C.In_mines(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(C.display_address_you_uz(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(C.display_read_d_level_dnum(C.display_address_you_uz(C.u)))==C.i32((C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.S_darkroom)<C.S_altar))?(C.i32(((C.i32(((C.S_darkroom)-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.S_darkroom)==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.S_darkroom)<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.S_darkroom)-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.S_darkroom)<=C.S_goodpos))?(C.i32(((C.i32(((C.S_darkroom)-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH)))))));
+    const darkRoom = C.display_read_flag_dark_room(C.flags);
+    const wcColor = C.display_read_instance_flags_wc_color(C.iflags);
+    const uz = C.display_address_you_uz(C.u);
+    const topo = C.display_address_dgn_topology_d_knox_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd));
+    const rogueLvl = C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd));
+    const onRogue = Number(!!(
+        (C.i32(C.display_read_d_level_dlevel(rogueLvl)) || C.i32(C.display_read_d_level_dnum(rogueLvl)))
+        && C.i32(C.on_level(uz, rogueLvl))
+    ));
+    const wallOff = C.i32(C.In_mines(uz)) ? C.GLYPH_CMAP_MINES_OFF
+        : C.i32(C.In_hell(uz)) ? C.GLYPH_CMAP_GEH_OFF
+        : ((C.i32(C.display_read_d_level_dlevel(topo)) || C.i32(C.display_read_d_level_dnum(topo))) && C.i32(C.on_level(uz, topo))) ? C.GLYPH_CMAP_KNOX_OFF
+        : (C.i32(C.display_read_d_level_dnum(uz)) === C.i32(C.display_read_dgn_topology_d_sokoban_dnum(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))) ? C.GLYPH_CMAP_SOKO_OFF
+        : C.GLYPH_CMAP_MAIN_OFF;
+    const cmapGlyph = (s) => {
+        if (s === C.S_stone) return C.GLYPH_CMAP_STONE_OFF;
+        if (s <= C.S_trwall) return C.i32(C.i32(s - C.S_vwall) + wallOff);
+        if (s < C.S_altar) return C.i32(C.i32(s - C.S_ndoor) + C.GLYPH_CMAP_A_OFF);
+        if (s === C.S_altar) return C.i32(C.GLYPH_ALTAR_OFF + C.altar_neutral);
+        if (s < C.i32(C.S_arrow_trap + C.i32(C.TRAPNUM - 1))) return C.i32(C.i32(s - C.S_grave) + C.GLYPH_CMAP_B_OFF);
+        if (s <= C.S_goodpos) return C.i32(C.i32(s - C.S_digbeam) + C.GLYPH_CMAP_C_OFF);
+        return C.MAX_GLYPH;
+    };
+    const gCorr = cmapGlyph(C.S_corr);
+    const gLitCorr = cmapGlyph(C.S_litcorr);
+    const gDarkRoom = cmapGlyph(C.S_darkroom);
+    const gRoom = cmapGlyph(C.S_room);
+    const gNothing = C.GLYPH_NOTHING_OFF;
+    const roomType = C.ROOM;
+    const rmSize = C.sizes["struct rm"];
+    const colStride = rmSize * 21;
+    const locations = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
+    const vizBase = C.display_read_instance_globals_v_viz_array(C.gv);
+    const clearDark = !darkRoom || !wcColor || onRogue;
+    const vizRows = darkRoom && vizBase ? new Array(21) : null;
+    if (vizRows) {
+        for (let y = 0; y < 21; y++) vizRows[y] = C.readPointerAt(vizBase + y * 8);
+    }
+    for (let x = 1; x < 80; x++) {
+        const colBase = locations + x * colStride;
+        for (let y = 0; y < 21; y++) {
+            const lev = colBase + y * rmSize;
+            let g = C.display_read_rm_glyph(lev);
+            if (!darkRoom) {
+                if (g === gCorr && C.i32(R125(lev))) {
+                    W119(lev, gLitCorr);
+                    g = gLitCorr;
+                }
+            } else {
+                if (g === gLitCorr && ((C.i32(C.readUint8At(vizRows[y] + x)) & 2) === 0)) {
+                    W119(lev, gCorr);
+                    g = gCorr;
+                }
+            }
+            if (clearDark) {
+                if (g === gDarkRoom) W119(lev, C.i32(R125(lev)) ? gRoom : gNothing);
+            } else {
+                if (g === gRoom && C.i32(C.display_read_rm_seenv(lev)) && C.i32(R125(lev)) && ((C.i32(C.readUint8At(vizRows[y] + x)) & 2) === 0)) {
+                    W119(lev, gDarkRoom);
+                } else if (g === gNothing && C.i32(C.display_read_rm_typ(lev)) === roomType && C.i32(C.display_read_rm_seenv(lev)) && ((C.i32(C.readUint8At(vizRows[y] + x)) & 2) === 0)) {
+                    W119(lev, gDarkRoom);
+                }
+            }
         }
     }
 
-    if(Number(!!(C.i32(C.display_read_flag_dark_room(C.flags))&&C.i32(C.display_read_instance_flags_wc_color(C.iflags))))) (C.writeUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.S_darkroom)*1), C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.S_room)*1))));
- else (C.writeUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.S_darkroom)*1), C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.SYM_NOTHING+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6))))))*1))));
+    const showsyms = C.display_address_instance_globals_s_showsyms(C.gs);
+    if (darkRoom && wcColor) C.writeUint8At(showsyms + Number(C.S_darkroom), C.readUint8At(showsyms + Number(C.S_room)));
+    else C.writeUint8At(showsyms + Number(C.S_darkroom), C.readUint8At(showsyms + Number(C.i32(C.SYM_NOTHING + C.MAXPCHARS + C.MAXOCLASSES + C.MAXMCLASSES + 6))));
 }
 
 /* ======================================================================== */
@@ -2407,292 +2458,314 @@ function reset_glyphmap(trigger)
     let glyph;
     let offset;
     let color=8;
+    const curGfx = C.display_read_instance_globals_c_currentgraphics(C.gc);
+    const symsetAddr = C.display_address_instance_globals_s_symset(C.gs) + Number(curGfx) * C.sizes["struct symsetentry"];
     /* condense multiple tests in macro version down to single */
-    let has_rogue_ibm_graphics=C.i8((Number(!!(Number(C.display_read_instance_globals_c_currentgraphics(C.gc)==C.ROGUESET)&&(Number(C.u32(C.display_read_symsetentry_handling(C.display_address_instance_globals_s_symset(C.gs)+Number(C.display_read_instance_globals_c_currentgraphics(C.gc))*C.sizes["struct symsetentry"]))==C.u32((C.H_IBM)))))))); let has_rogue_color=C.i8((Number(!!(C.i32(has_rogue_ibm_graphics)&&Number(C.i32(R136(C.display_address_instance_globals_s_symset(C.gs)+Number(C.display_read_instance_globals_c_currentgraphics(C.gc))*C.sizes["struct symsetentry"]))==0)))));
-    if(Number(C.u32(trigger)==C.u32(C.gm_levelchange))) (W57(C.gg,C.i64(0)));
-    if(Number(!(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg)))) {
-        /*
-         *    GMAP_SET                0x00000001
-         *    GMAP_ROGUELEVEL         0x00000002
-         */
-        (W57(C.gg,C.i64(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg)|C.i64(1))));
-        if(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))) {
-            (W57(C.gg,C.i64(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg)|C.i64(2))));
+    const has_rogue_ibm_graphics = C.i8(Number(!!(curGfx === C.ROGUESET && C.u32(C.display_read_symsetentry_handling(symsetAddr)) === C.u32(C.H_IBM))));
+    const has_rogue_color = C.i8(Number(!!(C.i32(has_rogue_ibm_graphics) && C.i32(R136(symsetAddr)) === 0)));
+    if (C.u32(trigger) === C.u32(C.gm_levelchange)) W57(C.gg, C.i64(0));
+    if (!C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg)) {
+        W57(C.gg, C.i64(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg) | C.i64(1)));
+        const rogueLvl = C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd));
+        if ((C.i32(C.display_read_d_level_dlevel(rogueLvl)) || C.i32(C.display_read_d_level_dnum(rogueLvl)))
+            && C.i32(C.on_level(C.display_address_you_uz(C.u), rogueLvl))) {
+            W57(C.gg, C.i64(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg) | C.i64(2)));
         }
     }
     const colorMask = Object.hasOwn(C, "displayColorMask") ? C.displayColorMask() : null;
-    const colorOption = colorMask === null ? null : C.display_read_instance_flags_wc_color(C.iflags);
-    const levelFlags = colorMask === null ? null : C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg);
-    const accessibility = colorMask === null ? null : C.display_read_sysopt_s_accessibility(C.sysopt);
+    const wcColor = C.i32(C.display_read_instance_flags_wc_color(C.iflags));
+    const levelFlags = C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg);
+    const onRogueLevel = (levelFlags & 2n) !== 0n;
+    const forceNoColor = !wcColor || (onRogueLevel && !has_rogue_color);
+    const accessibility = C.display_read_sysopt_s_accessibility(C.sysopt);
     const glyphMap = C.staticAddress("glyphmap");
     const glyphSize = C.sizes["struct glyph_map_entry"];
-    for (glyph = 0; glyph < C.MAX_GLYPH; glyph++) {
+    const symOff = C.display_address_glyph_map_entry_sym(glyphMap) - glyphMap;
+    const maxGlyph = C.MAX_GLYPH;
+    const monsBase = C.mons;
+    const objsBase = C.objects;
+    const permonstSize = C.sizes["struct permonst"];
+    const objclassSize = C.sizes["struct objclass"];
+    const symdefSize = C.sizes["struct symdef"];
+    const defsymsBase = C.defsyms;
+    const defWarnsymsBase = C.def_warnsyms;
+    const showsymsBase = C.display_address_instance_globals_s_showsyms(C.gs);
+    const explodeColorsBase = C.staticAddress("explodecolors");
+    const zapColorsBase = C.staticAddress("zapcolors");
+    const altarColorsBase = C.staticAddress("altarcolors");
+    const wallColorsBase = C.staticAddress("wallcolors");
+    const symOffO = C.MAXPCHARS;
+    const symOffM = symOffO + C.MAXOCLASSES;
+    const symOffW = symOffM + C.MAXMCLASSES;
+    const symOffX = symOffW + 6;
+    const symNothing = C.i32(C.SYM_NOTHING + symOffX);
+    const symUnexplored = C.i32(C.SYM_UNEXPLORED + symOffX);
+    const symBoulder = C.i32(C.SYM_BOULDER + symOffX);
+    const symInvisible = C.i32(C.SYM_INVISIBLE + symOffX);
+    const symPetOverride = C.i32(C.SYM_PET_OVERRIDE + symOffX);
+    const statueColor = wcColor ? C.i32(C.display_read_objclass_oc_color(objsBase + Number(C.STATUE) * objclassSize)) : 8;
+    const corpseSym = C.i32(C.i32(C.display_read_objclass_oc_class(objsBase + Number(C.CORPSE) * objclassSize)) + symOffO);
+    const BOULDER = C.BOULDER, COIN_CLASS = C.COIN_CLASS, FOOD_CLASS = C.FOOD_CLASS;
+    const S_expl_tl = C.S_expl_tl, S_sw_tl = C.S_sw_tl, S_digbeam = C.S_digbeam, S_vbeam = C.S_vbeam;
+    const S_grave = C.S_grave, S_altar = C.S_altar, S_ndoor = C.S_ndoor, S_vwall = C.S_vwall, S_stone = C.S_stone;
+    const S_lava = C.S_lava, S_lavawall = C.S_lavawall, S_pool = C.S_pool, S_water = C.S_water;
+    const S_ice = C.S_ice, S_room = C.S_room, S_darkroom = C.S_darkroom, S_sink = C.S_sink, S_fountain = C.S_fountain;
+    const S_litcorr = C.S_litcorr, S_corr = C.S_corr, S_engrcorr = C.S_engrcorr;
+    const explFrostyColor = wcColor ? C.readInt32At(explodeColorsBase + Number(C.expl_frosty) * 4) : 8;
+    const explFieryColor = wcColor ? C.readInt32At(explodeColorsBase + Number(C.expl_fiery) * 4) : 8;
+    const explMagicalColor = wcColor ? C.readInt32At(explodeColorsBase + Number(C.expl_magical) * 4) : 8;
+    const explWetColor = wcColor ? C.readInt32At(explodeColorsBase + Number(C.expl_wet) * 4) : 8;
+    const explMuddyColor = wcColor ? C.readInt32At(explodeColorsBase + Number(C.expl_muddy) * 4) : 8;
+    const explNoxiousColor = wcColor ? C.readInt32At(explodeColorsBase + Number(C.expl_noxious) * 4) : 8;
+    const explDarkColor = wcColor ? C.readInt32At(explodeColorsBase + Number(C.expl_dark) * 4) : 8;
+    const sokoWallColor = wcColor ? C.readInt32At(wallColorsBase + Number(C.sokoban_walls) * 4) : 8;
+    const knoxWallColor = wcColor ? C.readInt32At(wallColorsBase + Number(C.knox_walls) * 4) : 8;
+    const gehWallColor = wcColor ? C.readInt32At(wallColorsBase + Number(C.gehennom_walls) * 4) : 8;
+    const minesWallColor = wcColor ? C.readInt32At(wallColorsBase + Number(C.mines_walls) * 4) : 8;
+    const mainWallColor = wcColor ? C.readInt32At(wallColorsBase + Number(C.main_walls) * 4) : 8;
+    const stoneColor = wcColor ? C.i32(C.display_read_symdef_color(defsymsBase + Number(S_stone) * symdefSize)) : 8;
+    const petOverrideChar = accessibility === 1
+        ? C.i32(C.readUint8At(showsymsBase + C.i32(C.readUint8At((onRogueLevel
+            ? C.display_address_instance_globals_o_ov_rogue_syms(C.go)
+            : C.display_address_instance_globals_o_ov_primary_syms(C.go)) + symPetOverride))))
+        : 32;
+    const applyPetOverride = accessibility === 1 && petOverrideChar !== 32;
+
+    const G_NOTHING = C.GLYPH_NOTHING_OFF;
+    const G_UNEXPLORED = C.GLYPH_UNEXPLORED_OFF;
+    const G_STATUE_FEM_PT = C.GLYPH_STATUE_FEM_PILETOP_OFF;
+    const G_STATUE_MALE_PT = C.GLYPH_STATUE_MALE_PILETOP_OFF;
+    const G_BODY_PT = C.GLYPH_BODY_PILETOP_OFF;
+    const G_OBJ_PT = C.GLYPH_OBJ_PILETOP_OFF;
+    const G_STATUE_FEM = C.GLYPH_STATUE_FEM_OFF;
+    const G_STATUE_MALE = C.GLYPH_STATUE_MALE_OFF;
+    const G_WARNING = C.GLYPH_WARNING_OFF;
+    const G_EXPL_FROSTY = C.GLYPH_EXPLODE_FROSTY_OFF;
+    const G_EXPL_FIERY = C.GLYPH_EXPLODE_FIERY_OFF;
+    const G_EXPL_MAGICAL = C.GLYPH_EXPLODE_MAGICAL_OFF;
+    const G_EXPL_WET = C.GLYPH_EXPLODE_WET_OFF;
+    const G_EXPL_MUDDY = C.GLYPH_EXPLODE_MUDDY_OFF;
+    const G_EXPL_NOXIOUS = C.GLYPH_EXPLODE_NOXIOUS_OFF;
+    const G_EXPL_DARK = C.GLYPH_EXPLODE_DARK_OFF;
+    const G_SWALLOW = C.GLYPH_SWALLOW_OFF;
+    const G_CMAP_C = C.GLYPH_CMAP_C_OFF;
+    const G_ZAP = C.GLYPH_ZAP_OFF;
+    const G_CMAP_B = C.GLYPH_CMAP_B_OFF;
+    const G_ALTAR = C.GLYPH_ALTAR_OFF;
+    const G_CMAP_A = C.GLYPH_CMAP_A_OFF;
+    const G_CMAP_SOKO = C.GLYPH_CMAP_SOKO_OFF;
+    const G_CMAP_KNOX = C.GLYPH_CMAP_KNOX_OFF;
+    const G_CMAP_GEH = C.GLYPH_CMAP_GEH_OFF;
+    const G_CMAP_MINES = C.GLYPH_CMAP_MINES_OFF;
+    const G_CMAP_MAIN = C.GLYPH_CMAP_MAIN_OFF;
+    const G_CMAP_STONE = C.GLYPH_CMAP_STONE_OFF;
+    const G_OBJ = C.GLYPH_OBJ_OFF;
+    const G_RIDDEN_FEM = C.GLYPH_RIDDEN_FEM_OFF;
+    const G_RIDDEN_MALE = C.GLYPH_RIDDEN_MALE_OFF;
+    const G_BODY = C.GLYPH_BODY_OFF;
+    const G_DETECT_FEM = C.GLYPH_DETECT_FEM_OFF;
+    const G_DETECT_MALE = C.GLYPH_DETECT_MALE_OFF;
+    const G_INVIS = C.GLYPH_INVIS_OFF;
+    const G_PET_FEM = C.GLYPH_PET_FEM_OFF;
+    const G_PET_MALE = C.GLYPH_PET_MALE_OFF;
+    const G_MON_FEM = C.GLYPH_MON_FEM_OFF;
+    const G_MON_MALE = C.GLYPH_MON_MALE_OFF;
+
+    for (glyph = 0; glyph < maxGlyph; glyph++) {
         const gmap = glyphMap + glyph * glyphSize;
+        const symAddr = gmap + symOff;
         let glyphFlags = 0;
-        /*
-         *  Map the glyph to a character and color.
-         *
-         *  Warning:  For speed, this makes an assumption on the order of
-         *            offsets.  The order is set in display.h.
-         */
-        // Skip the upper ranges together when rebuilding lower glyphs.
-        if (glyph >= C.GLYPH_EXPLODE_DARK_OFF) {
-        if(Number(((offset=(C.i32((glyph-C.GLYPH_NOTHING_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.SYM_NOTHING+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6)))))));
-            (color=8);
-            (glyphFlags=C.u32(glyphFlags|C.u32(1024)));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_UNEXPLORED_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.SYM_UNEXPLORED+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6)))))));
-            (color=8);
-            (glyphFlags=C.u32(glyphFlags|C.u32(2048)));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_STATUE_FEM_PILETOP_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=1);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_objclass_oc_color(C.objects+Number(C.STATUE)*C.sizes["struct objclass"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((C.i32((64|8192))|128))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_STATUE_MALE_PILETOP_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=1);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_objclass_oc_color(C.objects+Number(C.STATUE)*C.sizes["struct objclass"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((C.i32((64|4096))|128))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_BODY_PILETOP_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_objclass_oc_class(C.objects+Number(C.CORPSE)*C.sizes["struct objclass"]))+(C.i32(((0)+C.MAXPCHARS)))))));
-            if(has_rogue_color) (color=1);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((2|128))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_OBJ_PILETOP_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_objclass_oc_class(C.objects+Number(offset)*C.sizes["struct objclass"]))+(C.i32(((0)+C.MAXPCHARS)))))));
-            if(Number(offset==C.BOULDER)) (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.SYM_BOULDER+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6)))))));
-            if(has_rogue_color) {
-                switch(C.i32(C.display_read_objclass_oc_class(C.objects+Number(offset)*C.sizes["struct objclass"]))) {
-                    case (C.COIN_CLASS):
-                        (color=11);
-                    break;
-                    case (C.FOOD_CLASS):
-                        (color=1);
-                    break;
-                    default:
-                        (color=12);
-                    break;
+        if (glyph >= G_EXPL_DARK) {
+            if ((offset = glyph - G_NOTHING) >= 0) {
+                W7(symAddr, symNothing);
+                color = 8;
+                glyphFlags = 1024;
+            } else if ((offset = glyph - G_UNEXPLORED) >= 0) {
+                W7(symAddr, symUnexplored);
+                color = 8;
+                glyphFlags = 2048;
+            } else if ((offset = glyph - G_STATUE_FEM_PT) >= 0) {
+                W7(symAddr, C.i32(C.display_read_permonst_mlet(monsBase + offset * permonstSize)) + symOffM);
+                color = has_rogue_color ? 1 : statueColor;
+                glyphFlags = 64 | 8192 | 128;
+            } else if ((offset = glyph - G_STATUE_MALE_PT) >= 0) {
+                W7(symAddr, C.i32(C.display_read_permonst_mlet(monsBase + offset * permonstSize)) + symOffM);
+                color = has_rogue_color ? 1 : statueColor;
+                glyphFlags = 64 | 4096 | 128;
+            } else if ((offset = glyph - G_BODY_PT) >= 0) {
+                W7(symAddr, corpseSym);
+                color = has_rogue_color ? 1 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monsBase + offset * permonstSize)) : 8);
+                glyphFlags = 2 | 128;
+            } else if ((offset = glyph - G_OBJ_PT) >= 0) {
+                const objPtr = objsBase + offset * objclassSize;
+                const ocClass = C.i32(C.display_read_objclass_oc_class(objPtr));
+                W7(symAddr, offset === BOULDER ? symBoulder : ocClass + symOffO);
+                if (has_rogue_color) {
+                    color = ocClass === COIN_CLASS ? 11 : ocClass === FOOD_CLASS ? 1 : 12;
+                } else {
+                    color = wcColor ? C.i32(C.display_read_objclass_oc_color(objPtr)) : 8;
                 }
-            } else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_objclass_oc_color(C.objects+Number(offset)*C.sizes["struct objclass"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32(128)));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_STATUE_FEM_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=1);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_objclass_oc_color(C.objects+Number(C.STATUE)*C.sizes["struct objclass"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((64|8192))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_STATUE_MALE_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=1);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_objclass_oc_color(C.objects+Number(C.STATUE)*C.sizes["struct objclass"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((64|4096))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_WARNING_OFF)))))>=0)) {
-            /* warn flash */
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((offset+(C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_symdef_color(C.def_warnsyms+Number(offset)*C.sizes["struct symdef"])):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_EXPLODE_FROSTY_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_expl_tl+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("explodecolors")+Number(C.expl_frosty)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_EXPLODE_FIERY_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_expl_tl+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("explodecolors")+Number(C.expl_fiery)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_EXPLODE_MAGICAL_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_expl_tl+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("explodecolors")+Number(C.expl_magical)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_EXPLODE_WET_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_expl_tl+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("explodecolors")+Number(C.expl_wet)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_EXPLODE_MUDDY_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_expl_tl+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("explodecolors")+Number(C.expl_muddy)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_EXPLODE_NOXIOUS_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_expl_tl+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("explodecolors")+Number(C.expl_noxious)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_EXPLODE_DARK_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_expl_tl+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("explodecolors")+Number(C.expl_dark)*4)):8));
-        }
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_SWALLOW_OFF)))))>=0)) {
-            /* see swallow_to_glyph() in display.c */
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32(((C.i32((C.S_sw_tl+(C.i32((offset&7))))))+(0)))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(C.i32((offset>>3)))*C.sizes["struct permonst"])):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_C_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_digbeam+offset))+(0)))));
-            if(has_rogue_color) (color=cmap_to_roguecolor(C.i32((C.S_digbeam+offset))));
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_symdef_color(C.defsyms+Number(C.i32((C.S_digbeam+offset)))*C.sizes["struct symdef"])):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_ZAP_OFF)))))>=0)) {
-            /* see zapdir_to_glyph() in display.c */
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32(((C.i32((C.S_vbeam+(C.i32((offset&3))))))+(0)))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("zapcolors")+Number((C.i32((offset>>2))))*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_B_OFF)))))>=0)) {
-            let cmap=C.i32((C.S_grave+offset));
-            let sym=C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((cmap+(0))))*1)));
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((cmap+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_symdef_color(C.defsyms+Number(cmap)*C.sizes["struct symdef"])):8));
-            if(Number(!((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags))))) {
-                let spec_cmap=C.u32(0);
-                /* try to provide a visible difference between water and lava
-                   if they use the same symbol and color is disabled;
-                   similar for floor and ice, for fountain vs sink, and for
-                   corridor engravings (CMAP_A below) */
-                switch(cmap) {
-                    case (C.S_lava):
-                        case (C.S_lavawall):
-                            if(Number(!!(Number(sym==C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.S_pool+(0))))*1))))||Number(sym==C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.S_water+(0))))*1))))))) (spec_cmap=C.u32(256));
-                    break;
-                    case (C.S_ice):
-                        if(Number(!!(Number(sym==C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.S_room+(0))))*1))))||Number(sym==C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.S_darkroom+(0))))*1))))))) (spec_cmap=C.u32(512));
-                    break;
-                    case (C.S_sink):
-                        if(Number(sym==C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.S_fountain+(0))))*1))))) (spec_cmap=C.u32(512));
-                    break;
-                }
-                (glyphFlags=C.u32(glyphFlags|spec_cmap));
-            } else if(has_rogue_color) {
-                (color=cmap_to_roguecolor(cmap));
-            }
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_ALTAR_OFF)))))>=0)) {
-            /* unaligned, chaotic, neutral, lawful, other altar */
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.S_altar+(0)))));
-            if(has_rogue_color) (color=cmap_to_roguecolor(C.S_altar));
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("altarcolors")+Number(offset)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_A_OFF)))))>=0)) {
-            let sym; let cmap=C.i32((C.S_ndoor+offset));
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((cmap+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_symdef_color(C.defsyms+Number(cmap)*C.sizes["struct symdef"])):8));
-            (sym=C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.display_read_classic_representation_symidx(C.display_address_glyph_map_entry_sym(gmap)))*1))));
-            /*
-             *   Some specialty color mappings not hardcoded in data init
-             */
-            if(has_rogue_color) {
-                (color=cmap_to_roguecolor(cmap));
-                /* provide a visible difference if normal and lit corridor
-               use the same symbol */
-            } else if(Number(!!(Number(cmap==C.S_litcorr)&&Number(sym==C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.S_corr+(0))))*1))))))) {
-                (color=15);
-                /* likewise for corridor and engraving-in-corridor */
-            } else if(Number(!!(Number(cmap==C.S_engrcorr)&&(Number(!!(Number(sym==C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.S_corr+(0))))*1))))||Number(sym==C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(C.i32((C.S_litcorr+(0))))*1)))))))))) {
-                (glyphFlags=C.u32(glyphFlags|C.u32(512)));
-            }
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_SOKO_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_vwall+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("wallcolors")+Number(C.sokoban_walls)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_KNOX_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_vwall+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("wallcolors")+Number(C.knox_walls)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_GEH_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_vwall+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("wallcolors")+Number(C.gehennom_walls)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_MINES_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_vwall+offset))+(0)))));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("wallcolors")+Number(C.mines_walls)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_MAIN_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_vwall+offset))+(0)))));
-            if(has_rogue_color) (color=cmap_to_roguecolor(C.i32((C.S_vwall+offset))));
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("wallcolors")+Number(C.main_walls)*4)):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_CMAP_STONE_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),0));
-            (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_symdef_color(C.defsyms+Number(C.S_stone)*C.sizes["struct symdef"])):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_OBJ_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_objclass_oc_class(C.objects+Number(offset)*C.sizes["struct objclass"]))+(C.i32(((0)+C.MAXPCHARS)))))));
-            if(Number(offset==C.BOULDER)) (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.SYM_BOULDER+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6)))))));
-            if(has_rogue_color) {
-                switch(C.i32(C.display_read_objclass_oc_class(C.objects+Number(offset)*C.sizes["struct objclass"]))) {
-                    case (C.COIN_CLASS):
-                        (color=11);
-                    break;
-                    case (C.FOOD_CLASS):
-                        (color=1);
-                    break;
-                    default:
-                        (color=12);
-                    break;
-                }
-            } else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_objclass_oc_color(C.objects+Number(offset)*C.sizes["struct objclass"])):8));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_RIDDEN_FEM_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
-            /* This currently implies that the hero is here -- monsters */
-            /* don't ride (yet...).  Should we set it to yellow like in */
-            /* the monster case below?  There is no equivalent in rogue.
-                 */
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((32|8192))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_RIDDEN_MALE_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((32|4096))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_BODY_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_objclass_oc_class(C.objects+Number(C.CORPSE)*C.sizes["struct objclass"]))+(C.i32(((0)+C.MAXPCHARS)))))));
-            if(has_rogue_color) (color=1);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32(2)));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_DETECT_FEM_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
-            /* Disabled for now; anyone want to get reverse video to work? */
-            /* is_reverse = TRUE; */
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((8|8192))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_DETECT_MALE_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
-            /* Disabled for now; anyone want to get reverse video to work? */
-            /* is_reverse = TRUE; */
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((8|4096))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_INVIS_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.SYM_INVISIBLE+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6)))))));
-            if(has_rogue_color) (color=8);
- else (color=8);
-            (glyphFlags=C.u32(glyphFlags|C.u32(4)));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_PET_FEM_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((16|8192))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_PET_MALE_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) (color=8);
- else (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
-            (glyphFlags=C.u32(glyphFlags|C.u32((C.i32((16|4096))))));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_MON_FEM_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) {
-                (color=8);
+                glyphFlags = 128;
+            } else if ((offset = glyph - G_STATUE_FEM) >= 0) {
+                W7(symAddr, C.i32(C.display_read_permonst_mlet(monsBase + offset * permonstSize)) + symOffM);
+                color = has_rogue_color ? 1 : statueColor;
+                glyphFlags = 64 | 8192;
+            } else if ((offset = glyph - G_STATUE_MALE) >= 0) {
+                W7(symAddr, C.i32(C.display_read_permonst_mlet(monsBase + offset * permonstSize)) + symOffM);
+                color = has_rogue_color ? 1 : statueColor;
+                glyphFlags = 64 | 4096;
+            } else if ((offset = glyph - G_WARNING) >= 0) {
+                W7(symAddr, offset + symOffW);
+                color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_symdef_color(defWarnsymsBase + offset * symdefSize)) : 8);
+            } else if ((offset = glyph - G_EXPL_FROSTY) >= 0) {
+                W7(symAddr, S_expl_tl + offset);
+                color = explFrostyColor;
+            } else if ((offset = glyph - G_EXPL_FIERY) >= 0) {
+                W7(symAddr, S_expl_tl + offset);
+                color = explFieryColor;
+            } else if ((offset = glyph - G_EXPL_MAGICAL) >= 0) {
+                W7(symAddr, S_expl_tl + offset);
+                color = explMagicalColor;
+            } else if ((offset = glyph - G_EXPL_WET) >= 0) {
+                W7(symAddr, S_expl_tl + offset);
+                color = explWetColor;
+            } else if ((offset = glyph - G_EXPL_MUDDY) >= 0) {
+                W7(symAddr, S_expl_tl + offset);
+                color = explMuddyColor;
+            } else if ((offset = glyph - G_EXPL_NOXIOUS) >= 0) {
+                W7(symAddr, S_expl_tl + offset);
+                color = explNoxiousColor;
             } else {
-                (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
+                offset = glyph - G_EXPL_DARK;
+                W7(symAddr, S_expl_tl + offset);
+                color = explDarkColor;
             }
-            (glyphFlags=C.u32(glyphFlags|C.u32(8192)));
-        } else if(Number(((offset=(C.i32((glyph-C.GLYPH_MON_MALE_OFF)))))>=0)) {
-            (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32(C.display_read_permonst_mlet(C.mons+Number(offset)*C.sizes["struct permonst"]))+(C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))))));
-            if(has_rogue_color) {
-                (color=11);
+        } else if ((offset = glyph - G_SWALLOW) >= 0) {
+            W7(symAddr, S_sw_tl + (offset & 7));
+            color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monsBase + (offset >> 3) * permonstSize)) : 8);
+        } else if ((offset = glyph - G_CMAP_C) >= 0) {
+            const cmap = S_digbeam + offset;
+            W7(symAddr, cmap);
+            color = has_rogue_color ? cmap_to_roguecolor(cmap) : (wcColor ? C.i32(C.display_read_symdef_color(defsymsBase + cmap * symdefSize)) : 8);
+        } else if ((offset = glyph - G_ZAP) >= 0) {
+            W7(symAddr, S_vbeam + (offset & 3));
+            color = has_rogue_color ? 8 : (wcColor ? C.readInt32At(zapColorsBase + (offset >> 2) * 4) : 8);
+        } else if ((offset = glyph - G_CMAP_B) >= 0) {
+            const cmap = S_grave + offset;
+            const sym = C.i32(C.readUint8At(showsymsBase + cmap));
+            W7(symAddr, cmap);
+            color = wcColor ? C.i32(C.display_read_symdef_color(defsymsBase + cmap * symdefSize)) : 8;
+            if (!wcColor) {
+                let spec_cmap = 0;
+                if (cmap === S_lava || cmap === S_lavawall) {
+                    if (sym === C.i32(C.readUint8At(showsymsBase + S_pool)) || sym === C.i32(C.readUint8At(showsymsBase + S_water))) spec_cmap = 256;
+                } else if (cmap === S_ice) {
+                    if (sym === C.i32(C.readUint8At(showsymsBase + S_room)) || sym === C.i32(C.readUint8At(showsymsBase + S_darkroom))) spec_cmap = 512;
+                } else if (cmap === S_sink) {
+                    if (sym === C.i32(C.readUint8At(showsymsBase + S_fountain))) spec_cmap = 512;
+                }
+                glyphFlags = spec_cmap;
+            } else if (has_rogue_color) {
+                color = cmap_to_roguecolor(cmap);
+            }
+        } else if ((offset = glyph - G_ALTAR) >= 0) {
+            W7(symAddr, S_altar);
+            color = has_rogue_color ? cmap_to_roguecolor(S_altar) : (wcColor ? C.readInt32At(altarColorsBase + offset * 4) : 8);
+        } else if ((offset = glyph - G_CMAP_A) >= 0) {
+            const cmap = S_ndoor + offset;
+            W7(symAddr, cmap);
+            color = wcColor ? C.i32(C.display_read_symdef_color(defsymsBase + cmap * symdefSize)) : 8;
+            const sym = C.i32(C.readUint8At(showsymsBase + C.display_read_classic_representation_symidx(symAddr)));
+            if (has_rogue_color) {
+                color = cmap_to_roguecolor(cmap);
+            } else if (cmap === S_litcorr && sym === C.i32(C.readUint8At(showsymsBase + S_corr))) {
+                color = 15;
+            } else if (cmap === S_engrcorr && (sym === C.i32(C.readUint8At(showsymsBase + S_corr)) || sym === C.i32(C.readUint8At(showsymsBase + S_litcorr)))) {
+                glyphFlags = 512;
+            }
+        } else if ((offset = glyph - G_CMAP_SOKO) >= 0) {
+            W7(symAddr, S_vwall + offset);
+            color = sokoWallColor;
+        } else if ((offset = glyph - G_CMAP_KNOX) >= 0) {
+            W7(symAddr, S_vwall + offset);
+            color = knoxWallColor;
+        } else if ((offset = glyph - G_CMAP_GEH) >= 0) {
+            W7(symAddr, S_vwall + offset);
+            color = gehWallColor;
+        } else if ((offset = glyph - G_CMAP_MINES) >= 0) {
+            W7(symAddr, S_vwall + offset);
+            color = minesWallColor;
+        } else if ((offset = glyph - G_CMAP_MAIN) >= 0) {
+            W7(symAddr, S_vwall + offset);
+            color = has_rogue_color ? cmap_to_roguecolor(S_vwall + offset) : mainWallColor;
+        } else if ((offset = glyph - G_CMAP_STONE) >= 0) {
+            W7(symAddr, 0);
+            color = stoneColor;
+        } else if ((offset = glyph - G_OBJ) >= 0) {
+            const objPtr = objsBase + offset * objclassSize;
+            const ocClass = C.i32(C.display_read_objclass_oc_class(objPtr));
+            W7(symAddr, offset === BOULDER ? symBoulder : ocClass + symOffO);
+            if (has_rogue_color) {
+                color = ocClass === COIN_CLASS ? 11 : ocClass === FOOD_CLASS ? 1 : 12;
             } else {
-                (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.i32(C.display_read_permonst_mcolor(C.mons+Number(offset)*C.sizes["struct permonst"])):8));
+                color = wcColor ? C.i32(C.display_read_objclass_oc_color(objPtr)) : 8;
             }
-            (glyphFlags=C.u32(glyphFlags|C.u32(4096)));
+        } else if ((offset = glyph - G_RIDDEN_FEM) >= 0) {
+            const monPtr = monsBase + offset * permonstSize;
+            W7(symAddr, C.i32(C.display_read_permonst_mlet(monPtr)) + symOffM);
+            color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monPtr)) : 8);
+            glyphFlags = 32 | 8192;
+        } else if ((offset = glyph - G_RIDDEN_MALE) >= 0) {
+            const monPtr = monsBase + offset * permonstSize;
+            W7(symAddr, C.i32(C.display_read_permonst_mlet(monPtr)) + symOffM);
+            color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monPtr)) : 8);
+            glyphFlags = 32 | 4096;
+        } else if ((offset = glyph - G_BODY) >= 0) {
+            W7(symAddr, corpseSym);
+            color = has_rogue_color ? 1 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monsBase + offset * permonstSize)) : 8);
+            glyphFlags = 2;
+        } else if ((offset = glyph - G_DETECT_FEM) >= 0) {
+            const monPtr = monsBase + offset * permonstSize;
+            W7(symAddr, C.i32(C.display_read_permonst_mlet(monPtr)) + symOffM);
+            color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monPtr)) : 8);
+            glyphFlags = 8 | 8192;
+        } else if ((offset = glyph - G_DETECT_MALE) >= 0) {
+            const monPtr = monsBase + offset * permonstSize;
+            W7(symAddr, C.i32(C.display_read_permonst_mlet(monPtr)) + symOffM);
+            color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monPtr)) : 8);
+            glyphFlags = 8 | 4096;
+        } else if ((offset = glyph - G_INVIS) >= 0) {
+            W7(symAddr, symInvisible);
+            color = 8;
+            glyphFlags = 4;
+        } else if ((offset = glyph - G_PET_FEM) >= 0) {
+            const monPtr = monsBase + offset * permonstSize;
+            W7(symAddr, C.i32(C.display_read_permonst_mlet(monPtr)) + symOffM);
+            color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monPtr)) : 8);
+            glyphFlags = 16 | 8192;
+        } else if ((offset = glyph - G_PET_MALE) >= 0) {
+            const monPtr = monsBase + offset * permonstSize;
+            W7(symAddr, C.i32(C.display_read_permonst_mlet(monPtr)) + symOffM);
+            color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monPtr)) : 8);
+            glyphFlags = 16 | 4096;
+        } else if ((offset = glyph - G_MON_FEM) >= 0) {
+            const monPtr = monsBase + offset * permonstSize;
+            W7(symAddr, C.i32(C.display_read_permonst_mlet(monPtr)) + symOffM);
+            color = has_rogue_color ? 8 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monPtr)) : 8);
+            glyphFlags = 8192;
+        } else if ((offset = glyph - G_MON_MALE) >= 0) {
+            const monPtr = monsBase + offset * permonstSize;
+            W7(symAddr, C.i32(C.display_read_permonst_mlet(monPtr)) + symOffM);
+            color = has_rogue_color ? 11 : (wcColor ? C.i32(C.display_read_permonst_mcolor(monPtr)) : 8);
+            glyphFlags = 4096;
         }
-        W37(gmap,glyphFlags);
-        /* This was requested by a blind player to enhance screen reader use
-         */
-        if(Number(!!(Number((accessibility ?? C.display_read_sysopt_s_accessibility(C.sysopt))==1)&&Number((C.u32((glyphFlags&C.u32(16))))!=C.u32(0))))) {
-            let pet_override=(((C.i64(((levelFlags ?? C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg))&C.i64(2))))?C.i32(C.readUint8At((C.display_address_instance_globals_o_ov_rogue_syms(C.go)+Number(C.i32((C.SYM_PET_OVERRIDE+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6))))))*1))):C.i32(C.readUint8At((C.display_address_instance_globals_o_ov_primary_syms(C.go)+Number(C.i32((C.SYM_PET_OVERRIDE+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6))))))*1)))));
-            if(Number(C.i32(C.readUint8At((C.display_address_instance_globals_s_showsyms(C.gs)+Number(pet_override)*1)))!=32)) (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.SYM_PET_OVERRIDE+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6)))))));
-        }
-        /* Turn off color if no color defined, or rogue level w/o PC graphics.
-         */
+        W37(gmap, glyphFlags);
+        if (applyPetOverride && (glyphFlags & 16) !== 0) W7(symAddr, symPetOverride);
         const colorSupported = colorMask === null ? C.has_color(color) : color >= 0 && color < 16 && (colorMask & (1 << color));
-        if (!colorSupported || (((levelFlags ?? C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg)) & 2n) && !has_rogue_color)
-            || !(colorOption ?? C.display_read_instance_flags_wc_color(C.iflags))) color = 8;
-        (W6(C.display_address_glyph_map_entry_sym(gmap),color));
+        if (!colorSupported || forceNoColor) color = 8;
+        W6(symAddr, color);
     }
-    (W56(C.gg,C.display_read_instance_globals_saved_m_moves(C.svm)));
+    W56(C.gg, C.display_read_instance_globals_saved_m_moves(C.svm));
 }
 
 /* ------------------------------------------------------------------------ */

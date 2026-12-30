@@ -1,23 +1,22 @@
 import * as C from './livesnap_codecs.js';
 import { HERO } from './livesnap_hero.js';
 import { object } from './livesnap_objects.js';
-import { MONSTER, MONSTER_SHELL, levelAddress, restoreMonster } from './livesnap_monsters.js';
+import {
+    MONSTER, MONSTER_SHELL, levelAddress, restoreMonster, validatePortableWornMasks,
+    W_WEP, W_QUIVER, W_SWAPWEP, I_SPECIAL, MON_DETACH, MON_MIGRATING, MON_LIMBO,
+} from './livesnap_monsters.js';
 import {
     ARTIFACT, BRANCH, DUNGEON, DUNGEON_NUMBERS, ENGRAVING, HERO_TRACK, KILLER, LEVEL_ANCHORS, LEVEL_FLAGS, LEVEL_MEMORY,
     LEVEL_MEMORY_FLAGS, MONSTER_VITALITY, QUEST, SPECIAL_LEVEL, TIMER, TRAP, TRAP_SHELL,
     arrivalAreas, cemetery, delayedKillers, exclusions, fruits, glyph, lightSource, mapCell, objectDirection,
-    objectTypeKnowledge, region, levelRoom, shopDamage, stairwayChain, waterLevel,
+    objectTypeKnowledge, region, levelRoom, validateLightSourceIds, shopDamage, stairwayChain, waterLevel,
 } from './livesnap_map_levels.js';
-import { GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME } from './livesnap_options.js';
+import { GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME, commandByName, validateCommandOverrides } from './livesnap_options.js';
 import { COMMAND_CONTEXT, resumableCommandWork } from './livesnap_command_context.js';
-import { DISPLAY_OPTIONS, MAP_WINDOW, menuColor, menuAttribute, symbolNames } from './livesnap_presentation.js';
-import { MODULES, preservedAllDefaultColumnsFromImport, applySchemaDefaults, columnDefault } from './livesnap_defaults.js';
+import { DISPLAY_OPTIONS, MAP_WINDOW, validateRulesAndSymbols } from './livesnap_presentation.js';
+import { MODULES, preservedAllDefaultColumnsFromImport, applySchemaDefaults, COLUMN_DEFAULTS } from './livesnap_defaults.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
 import * as Tty from './livesnap_tty.js';
-import { spkeys_binds } from './cmd.js';
-import { EXTCMDLIST } from './cmd_extcmd_data.js';
-import { txt2key } from './options.js';
-import { regcomp } from './posixregex.js';
 import { NH, game, listNodes, ext, types, idsOf as ids } from './runtime.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
@@ -41,7 +40,7 @@ import * as Region from './region.js';
 import * as Objects from './o_init.js';
 
 const { keys, values, entries, fromEntries, assign } = Object;
-const { encode, decode, int64, nativeText, mapEntries, idNum } = C;
+const { encode, decode, int64, nativeText, mapEntries, idNum, refuse } = C;
 // A settled command boundary becomes a portable bundle; Undo remains owned by the session.
 const RULESET = C.registry.ruleset;
 const SESSION_FORMAT = 'mazes-phase2-session-3';
@@ -99,7 +98,6 @@ export function exportPortableSave(config, topline) {
 }
 
 const SQUEAKY_BOARD_MAX_NOTE_INDEX = 11;
-const refuse = why => { throw new Error(`livesnap: ${why}`); };
 
 // Preflight runs before the adapter closes the current session.
 export function preflightEnvelopeAndConfigBeforeClose(record, config) {
@@ -116,34 +114,29 @@ export function preflightEnvelopeAndConfigBeforeClose(record, config) {
     if (!levelParts.includes(bundle.manifest.currentLevel)) refuse(`level part ${bundle.manifest.currentLevel} is missing`);
     for (const partId of levelParts) {
         if (!bundle.parts[partId]) refuse(`level part ${partId} is missing`);
-        for (const trap of values(bundle.parts[partId].entities?.traps ?? {}))
-            if (trap.noteIndex !== undefined
-                && (!Number.isInteger(trap.noteIndex) || trap.noteIndex < 0 || trap.noteIndex > SQUEAKY_BOARD_MAX_NOTE_INDEX))
+        for (const { noteIndex } of values(bundle.parts[partId].entities?.traps ?? {}))
+            if (noteIndex !== undefined
+                && (!Number.isInteger(noteIndex) || noteIndex < 0 || noteIndex > SQUEAKY_BOARD_MAX_NOTE_INDEX))
                 refuse(`squeaky board noteIndex out of range 0..${SQUEAKY_BOARD_MAX_NOTE_INDEX}`);
     }
     validatePortableWornMasks(bundle.parts);
     for (const id of global.ordering?.billObjects ?? []) {
-        const shopkeeper = entityAt(bundle.parts, global.entities.objects[id]?.placement.shopkeeper);
+        const shopkeeper = C.entityAt(bundle.parts, global.entities.objects[id]?.placement.shopkeeper);
         if (!shopkeeper?.extra.shopkeeper) refuse(`bill object ${id} has no shopkeeper`);
     }
     if (global.rng?.boundaryReseeding) refuse('boundary reseeding is not supported');
     const flags = global.gameplayFlags;
     validateRulesAndSymbols(flags, presentation?.displayOptions ?? {});
-    validateCommandBindings(flags.commandBindings ?? []);
-    validateCommandAutocompletions(flags.commandAutocompletions ?? []);
-    validateLaunchConfig(record, config);
+    validateCommandOverrides(flags);
+    const launch = withLaunchDefaults(config), saved = withLaunchDefaults(savedConfig);
+    for (const key of MATCHED_CONFIG_KEYS)
+        if (saved[key] !== launch[key]) refuse(`launch setting ${key} differs from the record`);
     validateModules(savedConfig?.jsModules, global.extensions?.[MODULES], config?.jsModules ?? []);
     validateLightSourceIds(global);
 }
 
-function validateLaunchConfig(record, config) {
-    const launchConfig = withLaunchDefaults(config), savedConfig = withLaunchDefaults(record.config);
-    for (const key of MATCHED_CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
-}
-
 function enabledModuleIdentities() {
-    const enabledLoadedModules = ext.loaded();
-    return enabledLoadedModules.map(({ id, version, content }) => ({ id, version, namespace: content?.namespace ?? null }));
+    return ext.loaded().map(({ id, version, content }) => ({ id, version, namespace: content?.namespace ?? null }));
 }
 function modulesExtension() {
     const typeList = (table, like) => values(table).map(t => ({ key: C.moduleKey(t), ...like && { like: like.enc(t.like) } }));
@@ -195,97 +188,11 @@ function validateModules(savedSources, savedState, launchModules) {
     }
 }
 
-const MAX_COMMAND_PARAMETER_LENGTH = 30;
 const PM_MONK = 336, WEAPON_CLASS = 2, OBJ_FREE = 0, OBJ_DELETED = 9, MAX_TYPE = 37;
-const MAX_NUM_WORMS = 32, MON_DETACH = 2, MON_MIGRATING = 4, MON_LIMBO = 8;
+const MAX_NUM_WORMS = 32;
 const nonflyer_vs_liquid = 268435456, candrown_vs_liquid = 536870912, NHCORE_ENTER_TUTORIAL = 5, NHCORE_LEAVE_TUTORIAL = 6;
-const CMD_PARAM = 16384, INTERNALCMD = 64, SUBROOM_BASE = 41, VISITED = 1, LFILE_EXISTS = 4, MV_KNOWS_EGG = 8;
-
-function validateCommandBindings(bindings) {
-    const boundKeys = new Set();
-    for (const { key, command } of bindings) {
-        const code = txt2key(key);
-        if (!/^(?:(?:M-)?(?:[ -~]|\^[!-~])|<(?:space|enter|esc|del)>)$/.test(key)
-            || !code || boundKeys.has(code))
-            refuse('invalid or duplicate command binding key');
-        boundKeys.add(code);
-        if (command === 'nothing' || spkeys_binds.some(binding => binding.name === command)) continue;
-        const [, name, parameter] = /^([^()]+)(?:\((.+)\))?$/.exec(command) ?? [];
-        const entry = EXTCMDLIST.find(e => e.name === name && !(e.flags & INTERNALCMD));
-        if (!entry || (!(entry.flags & CMD_PARAM) && parameter !== undefined) || parameter?.length > MAX_COMMAND_PARAMETER_LENGTH)
-            refuse(`invalid command binding ${command}`);
-    }
-}
-
-function validateCommandAutocompletions(autocompletions) {
-    const commands = new Set();
-    for (const { command } of autocompletions) {
-        if (!EXTCMDLIST.some(e => e.name === command) || commands.has(command)) refuse(`invalid autocomplete ${command}`);
-        commands.add(command);
-    }
-}
-
-function validateRulesAndSymbols(flags, { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] }) {
-    for (const { colorSpec } of menuColorRules ?? []) {
-        const [color, attribute = 'none'] = colorSpec.split(/&(.*)/s);
-        menuColor.dec(color);
-        menuAttribute.dec(attribute);
-    }
-    for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
-        for (const { pattern } of rules ?? []) regcomp(C.nativeText.dec(pattern));
-    for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);
-}
-
-function validateLightSourceIds(global) {
-    const nextLight = Number(global.identity?.nextLightSource ?? 0);
-    for (const { $ref } of global.ordering?.lightSources ?? []) {
-        const lightNumber = /\/light:(\d+)$/.exec($ref)?.[1];
-        if (Number(lightNumber) >= nextLight) refuse('nextLightSource not above live light');
-    }
-}
-
-function entityAt(parts, ref, part = 'global') {
-    const [kind, id] = ref?.$ref.split('/').slice(-2) ?? [];
-    return parts[C.refPart(ref, part)]?.entities[kind]?.[id];
-}
-
-const W_ARM = 1, W_ARMOR = 127, W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024, W_ART = 4096, W_ARTI = 8192;
-const W_AMUL = 65536, W_RINGL = 131072, W_RINGR = 262144, W_TOOL = 524288;
-const W_SADDLE = 1048576, W_BALL = 2097152, W_CHAIN = 4194304, I_SPECIAL = 536870912;
-const OBJECT_WORN_MASK = BigInt(W_ARMOR | W_WEP | W_QUIVER | W_SWAPWEP | W_ART | W_ARTI
-    | W_AMUL | W_RINGL | W_RINGR | W_TOOL | W_SADDLE | W_BALL | W_CHAIN | I_SPECIAL);
-const monsterAggregateFlags = BigInt(W_ARMOR | W_AMUL | W_SADDLE);
-function validatePortableWornMasks(parts) {
-    const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
-    const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
-    const mask = object => BigInt(object?.wornMask ?? 0);
-    const checkSlots = (slots, definitions, inventory, part) => {
-        for (const [slot, names] of entries(definitions)) {
-            const required = bits(names), object = entityAt(parts, slots?.[slot], part);
-            if (slots?.[slot] && (!object || (mask(object) & required) !== required)) refuse(`invalid worn slot ${slot}`);
-            for (const other of inventory) {
-                if (slot === 'armor' && (mask(other) & flags.get('embedded skin'))) continue;
-                if (other !== object && (mask(other) & flags.get(names.at(-1)))) refuse(`competing worn slot ${slot}`);
-            }
-        }
-    };
-    const { global } = parts;
-    for (const hero of [global.hero, global.tutorial?.suspension?.hero].filter(Boolean)) {
-        const inventory = (hero.inventory ?? []).map(id => global.entities.objects[id]);
-        checkSlots(hero.equipment, rules.heroEquipmentSlots, inventory, 'global');
-        checkSlots(hero.punishment, rules.punishmentSlots, inventory, 'global');
-    }
-    for (const [part, body] of entries(parts)) {
-        for (const object of values(body.entities?.objects ?? {}))
-            if (mask(object) & ~OBJECT_WORN_MASK) refuse('unknown worn bit');
-        for (const monster of values(body.entities?.monsters ?? {})) {
-            const inventory = (monster.inventory ?? []).map(id => body.entities.objects[id]);
-            checkSlots({ primaryWeapon: monster.wielded }, { primaryWeapon: ['primary weapon'] }, inventory, part);
-            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & monsterAggregateFlags), 0n))
-                refuse('monster worn aggregate differs');
-        }
-    }
-}
+const SUBROOM_BASE = 41, VISITED = 1, LFILE_EXISTS = 4, MV_KNOWS_EGG = 8;
+const W_ARM = 1;
 
 // Decode over the bootstrap game; finish RNG, recall and tty state at its first prompt.
 export async function importPortableSave(record) {
@@ -507,14 +414,6 @@ export async function importPortableSave(record) {
     }
 }
 
-function exportPortablePrngStreams() {
-    const reseededLuaStream = isaac64_init(littleEndianSeedBytes(game.currentSeed));
-    return {
-        core: isaac64Stream.enc(game.coreCtx), display: isaac64Stream.enc(game.dispCtx),
-        lua: isaac64Stream.enc(reseededLuaStream),
-    };
-}
-
 /** Make newgame() build the record's character without asking anything. */
 export function prepareSavedCharacterWithoutPrompts(record) {
     const { player } = record.game.parts.global;
@@ -524,8 +423,7 @@ export function prepareSavedCharacterWithoutPrompts(record) {
     game.flags.initalign = C.enums.alignment.findIndex(e => e.key === player.alignment);
     game.tutorial_set_in_config = true;
     const savedIds = ids(record.config.jsModules ?? []);
-    const extraStayDisabled = ids(ext.list()).filter(id => savedIds.includes(id));
-    game.ext.enabled = extraStayDisabled;
+    game.ext.enabled = ids(ext.list()).filter(id => savedIds.includes(id));
 }
 
 const pileChain = C.chain('object', 'nexthere');
@@ -550,6 +448,14 @@ const isaac64Stream = C.recordOf(u64Hex, {
 });
 /** The seed as init_isaac64() feeds it: eight little-endian bytes (rnd.c:43). */
 const littleEndianSeedBytes = seed => Array.from({ length: 8 }, (_, i) => Number((BigInt(seed) >> BigInt(8 * i)) & 0xffn));
+
+function exportPortablePrngStreams() {
+    const reseededLuaStream = isaac64_init(littleEndianSeedBytes(game.currentSeed));
+    return {
+        core: isaac64Stream.enc(game.coreCtx), display: isaac64Stream.enc(game.dispCtx),
+        lua: isaac64Stream.enc(reseededLuaStream),
+    };
+}
 
 // A level, in play or stored, as the bundle savelev() files: the current
 // level's pieces are fields of `game`, a stored level's are in game.levelStore.
@@ -584,6 +490,7 @@ function ownedEntities(ctx) {
 const lightSourcesForPart = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
 
 const COLNO = 80, ROWNO = 21, MAP_COLUMN_CELLS = 1680, LEVEL_FIRST_X = 0;
+const { mapColumns, cellMemoryColumns } = COLUMN_DEFAULTS;
 
 // A column covers the entire map (80 × 21 cells), one value per y * width + x.
 // Compress whole columns only. Default cells inside a present column stay.
@@ -597,7 +504,7 @@ function compressMapColumns(level, ctx) {
         const cell = mapCell.enc(loc);
         // Insertion order is the first row-major occurrence of each field.
         for (const f of keys(cell)) {
-            const col = allColumns[f] ??= mapColumn(columnDefault(f));
+            const col = allColumns[f] ??= mapColumn(mapColumns[f]);
             col[cellIndex] = cell[f];
         }
         glyphCtx.loc = loc;
@@ -605,23 +512,42 @@ function compressMapColumns(level, ctx) {
         rememberedGlyph.push(glyph.enc(loc.remembered_glyph, glyphCtx));
         lastSeenTerrain.push(C.terrain.enc(loc.lastseentyp));
     });
-    function hasNonDefaultCell(field, column) {
-        const defaultValue = columnDefault(field);
-        return column.some(value => value !== defaultValue);
-    }
-    const columns = fromEntries(entries(allColumns).filter(([f, col]) => hasNonDefaultCell(f, col)));
+    const differsFrom = initial => value => value !== initial;
+    const columns = fromEntries(entries(allColumns).filter(([f, col]) => col.some(differsFrom(mapColumns[f]))));
     // Export these columns again even while every live cell holds the default.
     const presentInImport = level._livesnapDefaultColumnsPresentInImport;
-    for (const f of presentInImport?.columns ?? []) columns[f] ??= mapColumn(columnDefault(f));
+    for (const f of presentInImport?.columns ?? []) columns[f] ??= mapColumn(mapColumns[f]);
     return {
         width: COLNO, height: ROWNO, cellOrder: 'row-major-yx', columns,
         memory: {
             ...mapEntries((presentInImport?.memory ?? []).filter(f => f !== 'rememberedGlyph'),
-                f => [f, mapColumn(columnDefault(f, 'cellMemoryColumns'))]),
+                f => [f, mapColumn(cellMemoryColumns[f])]),
             ...(rememberedGlyph.some(s => s.kind !== 'unexplored') || presentInImport?.memory.includes('rememberedGlyph')) && { rememberedGlyph },
-            ...hasNonDefaultCell('terrain', lastSeenTerrain) && { lastSeenTerrain },
+            ...lastSeenTerrain.some(differsFrom(cellMemoryColumns.lastSeenTerrain)) && { lastSeenTerrain },
         },
     };
+}
+
+// docrt() looks again at every square in view, which rewrites what the hero
+// remembers there (glyph and terrain) and draws what a fresh look shows.  The
+// record's memory is the exporter's: put it back.  With the exporter's drawnGlyphs the map
+// window becomes the exporter's too: each square shows its entry, or else
+// its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
+// list keeps the redraw.  Also called by `restoreLevelView()` with `x0 = 0, drawnGlyphs = null`.
+function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = Tty.TTY_FIRST_X) {
+    const colEntries = entries(columns);
+    const keepRedraw = drawnGlyphs === null;
+    const overrides = keepRedraw ? null : new Map(drawnGlyphs.map(e => [e.y * COLNO + e.x, e.glyph]));
+    // mapCell.dec consumes these scalars immediately; reuse the row across cells.
+    const cell = { terrain: 'stone' };
+    C.forEachCell(level.locations, startX, (loc, cellIndex, x, y) => {
+        for (const [key, vals] of colEntries) cell[key] = vals[cellIndex];
+        mapCell.dec(cell, ctx, loc);
+        const remembered = memory.rememberedGlyph?.[cellIndex] ?? { kind: 'unexplored' };
+        loc.remembered_glyph = glyph.dec(remembered, ctx);
+        loc.lastseentyp = C.terrain.dec(memory.lastSeenTerrain?.[cellIndex] ?? 'stone');
+        if (!keepRedraw) Tty.drawGlyph(x, y, loc, overrides.get(cellIndex) ?? remembered, ctx);
+    });
 }
 
 /** The level's wall glyph family (display.c back_to_glyph). */
@@ -781,6 +707,17 @@ function exportKnowledgeState(ctx) {
     };
 }
 
+function importKnowledge(ctx) {
+    const { knowledge, progress, staticOverlays } = ctx.global;
+    game._oc_name_known = {}; game._oc_encountered = {}; game._oc_uname = {}; game._oc_price_seen = {};
+    for (const { key, cIndex = key } of [...C.enums.object, ...values(types.objects).map(t => ({ key: C.moduleKey(t) }))]) {
+        if (knowledge.objectTypeKnowledge[key]) objectTypeKnowledge.dec(knowledge.objectTypeKnowledge[key], cIndex);
+    }
+    restoreObjectDefinitionsAndAppearances(staticOverlays);
+    game._disco = discoveries(knowledge.objectDiscoveries);
+    decode(PROGRESS, game, progress, ctx);
+}
+
 // Object classes are nonnegative integer indices, so values() visits
 // them in numeric order even when a higher class was discovered first.
 const discoveryOrder = disco => values(disco ?? {}).flatMap(list => list.filter(Boolean).map(C.objectKey.enc));
@@ -810,35 +747,6 @@ const eggKnowledge = vitals => mapEntries(
     C.monsterKey.all().filter(([, mndx]) => vitals?.[mndx]?.mvflags & MV_KNOWS_EGG),
     ([key]) => [key, true],
 );
-/** The suspended ordinary game shares the active game's entity registry. */
-const suspendedRealGame = () => ({ ...game, u: copy_you(game.gg.gmst_ubak ?? game.u), invent: game.gg.gmst_invent,
-    spl_book: game.gg.gmst_spl_book, context: { travel: false }, unweapon: false, youmonst: { cham: -1 } });
-function exportTutorialState(ctx) {
-    const gg = game.gg;
-    let suspension = null;
-    if (gg.gmst_stored) {
-        const parked = suspendedRealGame(), suspendedFreePlacementInv = listNodes(parked.invent, 'nobj');
-        const isEmbeddedSkin = o => (o.owornmask & (W_ARM | I_SPECIAL)) === (W_ARM | I_SPECIAL);
-        parked.u.uskin = suspendedFreePlacementInv.find(isEmbeddedSkin) ?? null;
-        for (const [mask, slot] of worn)
-            parked.u[slot] = suspendedFreePlacementInv.find(o => (o.owornmask & mask) && !(slot === 'uarm' && isEmbeddedSkin(o))) ?? null;
-        suspension = { moves: int64.enc(gg.gmst_moves), hero: encode(HERO, parked, { ...ctx, game: parked }),
-            objectDiscoveries: discoveryOrder(gg.gmst_disco), monsterVitality: vitality.enc(gg.gmst_mvitals, ctx),
-            eggKnowledge: eggKnowledge(gg.gmst_mvitals) };
-    }
-    return { hungerWarningCompleted: Lua.tutorial_hunger_completed(), suspension };
-}
-function restoreTutorialSuspension(tutorial, ctx) {
-    Lua.tutorial_hunger_completed(tutorial.hungerWarningCompleted);
-    const saved = tutorial.suspension;
-    if (!saved) { game.gg.gmst_stored = false; game.gg.gmst_invent = null; return; }
-    const parked = suspendedRealGame();
-    decode(HERO, parked, saved.hero, { ...ctx, game: parked });
-    assign(game.gg, { gmst_stored: true, gmst_moves: Number(saved.moves), gmst_ubak: copy_you(parked.u),
-        gmst_invent: parked.invent, gmst_spl_book: parked.spl_book, gmst_disco: discoveries(saved.objectDiscoveries),
-        gmst_mvitals: vitality.dec(saved.monsterVitality ?? {}, ctx, saved.eggKnowledge) });
-}
-
 const PROGRESS = C.fields({
     quest: ['quest_status', C.record(QUEST)],
     artifacts: ['_artiexist', artifacts],
@@ -902,6 +810,29 @@ function exportStaticOverlays() {
     };
 }
 
+/** 11.4: the shuffled appearances, materials and probabilities of the object table. */
+function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceDefinitions }) {
+    game._objDirections = {};
+    for (const { key, cIndex } of [...C.enums.object, ...C.enums.objectAppearance]) {
+        const slot = objectDefinitions[key] ?? appearanceDefinitions[key];
+        const shown = slot.descriptionSource ? C.objectSlot.dec(slot.descriptionSource) : cIndex;
+        materials[cIndex] = game._objMaterials[cIndex] = materialKey.dec(slot.material);
+        probabilities[cIndex] = slot.generationProbability ?? 0;
+        game._objDescrIdx[cIndex] = shown;
+        game._objDescriptions[cIndex] = slot.unidentifiedDescription;
+        game._objColors[cIndex] = colorKey.dec(slot.color);
+        game._objTough[cIndex] = slot.tough;
+        if (slot.directionBehavior !== undefined) {
+            const direction = objectDirection.dec(slot.directionBehavior, ZAP_CLASSES.includes(C.objectType(cIndex).class), OC_DIR[cIndex]);
+            if (direction >= 0 && direction !== OC_DIR[cIndex]) game._objDirections[cIndex] = direction;
+        }
+    }
+    classTotals.fill(0);
+    probabilities.forEach((prob, otyp) => { classTotals[MKOBJ_OC_CLASS[otyp]] += prob; });
+    const wandDirection = objectDefinitions['wand of nothing'].directionBehavior;
+    if (wandDirection !== 'none') Objects.setWandDirection(objectDirection.dec(wandDirection, true));
+}
+
 const TUTORIAL_LUA_CALLBACKS = [
     ['commandBefore', 'tutorial command filter', 'tutorial_cmd_before'],
     ['levelEnter', 'tutorial enter', 'tutorial_enter'],
@@ -942,6 +873,55 @@ function exportGlobalDocument(ctx) {
     };
 }
 
+/** The suspended ordinary game shares the active game's entity registry. */
+const suspendedRealGame = () => ({ ...game, u: copy_you(game.gg.gmst_ubak ?? game.u), invent: game.gg.gmst_invent,
+    spl_book: game.gg.gmst_spl_book, context: { travel: false }, unweapon: false, youmonst: { cham: -1 } });
+function exportTutorialState(ctx) {
+    const gg = game.gg;
+    let suspension = null;
+    if (gg.gmst_stored) {
+        const parked = suspendedRealGame(), suspendedFreePlacementInv = listNodes(parked.invent, 'nobj');
+        const isEmbeddedSkin = o => (o.owornmask & (W_ARM | I_SPECIAL)) === (W_ARM | I_SPECIAL);
+        parked.u.uskin = suspendedFreePlacementInv.find(isEmbeddedSkin) ?? null;
+        for (const [mask, slot] of worn)
+            parked.u[slot] = suspendedFreePlacementInv.find(o => (o.owornmask & mask) && !(slot === 'uarm' && isEmbeddedSkin(o))) ?? null;
+        suspension = { moves: int64.enc(gg.gmst_moves), hero: encode(HERO, parked, { ...ctx, game: parked }),
+            objectDiscoveries: discoveryOrder(gg.gmst_disco), monsterVitality: vitality.enc(gg.gmst_mvitals, ctx),
+            eggKnowledge: eggKnowledge(gg.gmst_mvitals) };
+    }
+    return { hungerWarningCompleted: Lua.tutorial_hunger_completed(), suspension };
+}
+function restoreTutorialSuspension(tutorial, ctx) {
+    Lua.tutorial_hunger_completed(tutorial.hungerWarningCompleted);
+    const saved = tutorial.suspension;
+    if (!saved) { game.gg.gmst_stored = false; game.gg.gmst_invent = null; return; }
+    const parked = suspendedRealGame();
+    decode(HERO, parked, saved.hero, { ...ctx, game: parked });
+    assign(game.gg, { gmst_stored: true, gmst_moves: Number(saved.moves), gmst_ubak: copy_you(parked.u),
+        gmst_invent: parked.invent, gmst_spl_book: parked.spl_book, gmst_disco: discoveries(saved.objectDiscoveries),
+        gmst_mvitals: vitality.dec(saved.monsterVitality ?? {}, ctx, saved.eggKnowledge) });
+}
+
+function restoreEntityRecords(part, ctx, parts) {
+    for (const [id, rec] of entries(part.entities.objects)) {
+        // obfree can give a merged floor stack the discarded object's ID.
+        // The pending deletion must not reuse the live stack's shell.
+        const deletedCollidesWithLiveStack = rec.placement.kind === 'deleted'
+            && values(parts).some(p => p !== part && p.entities?.objects[id]);
+        const obj = object.dec(rec, ctx, deletedCollidesWithLiveStack ? newobj(OBJECT_SHELL) : ctx.resolveEntity('object', id));
+        obj.oclass = MKOBJ_OC_CLASS[obj.otyp];
+        ctx.owners.set(obj, part.partId);
+        // Bootstrap drains objs_deleted before input. Keep these objects in
+        // the first undo checkpoint until the prompt installs the queue.
+        if (obj.where === OBJ_DELETED) (game._pendingDeleted ??= []).push(obj);
+        if (obj.where === OBJ_FREE && obj !== game.u.uball && obj !== game.u.uchain
+            && !ctx.global.tutorial.suspension?.hero.inventory.includes(id))
+            (game.looseObjects ??= []).push(obj);
+    }
+    for (const [id, rec] of entries(part.entities.monsters ?? {}))
+        restoreMonster(rec, ctx, ctx.resolveEntity('monster', id));
+}
+
 // Ownership follows the outer chain through nested containers and monster
 // inventories. Inventory, tutorial and transit chains belong to global.
 // Used-up bill objects are also global, but their shopkeepers belong to
@@ -958,12 +938,14 @@ function exportContext(config, current) {
     function own(part, head, next = 'nobj') {
         for (const entity of listNodes(head, next)) {
             owners.set(entity, part);
-            own(part, next === 'nmon' ? entity.minvent : entity.cobj);
+            const contents = next === 'nmon' ? entity.minvent : entity.cobj;
+            own(part, contents);
         }
     }
 
     // During the tutorial gmst_invent orders the suspended real hero's free objects.
-    for (const head of [game.invent, game.gg.gmst_invent, game.migrating_objs]) own('global', head);
+    const suspendedFreeInventory = game.gg.gmst_invent;
+    for (const head of [game.invent, suspendedFreeInventory, game.migrating_objs]) own('global', head);
     for (const head of [game.migrating_mons, game.mydogs]) own('global', head, 'nmon');
     ctx.following = new Set(listNodes(game.mydogs, 'nmon'));
     for (const [ledger, view] of views) {
@@ -1043,7 +1025,7 @@ function importContext(global) {
         resolveEntity(kind, id) {
             return made.get(id) ?? made.set(id, kind === 'object' ? newobj(OBJECT_SHELL) : { ...MONSTER_SHELL }).get(id);
         },
-        command: name => EXTCMDLIST.find(e => e.name === name),
+        command: commandByName,
     };
 }
 
@@ -1087,26 +1069,6 @@ function restoreDungeonMetadata(ctx) {
         game._level_custom[levelKey(C.ledgerLevel(l.address.ledger))] = nativeText.dec(l.annotation);
 }
 
-function restoreEntityRecords(part, ctx, parts) {
-    for (const [id, rec] of entries(part.entities.objects)) {
-        // obfree can give a merged floor stack the discarded object's ID.
-        // The pending deletion must not reuse the live stack's shell.
-        const deletedCollidesWithLiveStack = rec.placement.kind === 'deleted'
-            && values(parts).some(p => p !== part && p.entities?.objects[id]);
-        const obj = object.dec(rec, ctx, deletedCollidesWithLiveStack ? newobj(OBJECT_SHELL) : ctx.resolveEntity('object', id));
-        obj.oclass = MKOBJ_OC_CLASS[obj.otyp];
-        ctx.owners.set(obj, part.partId);
-        // Bootstrap drains objs_deleted before input. Keep these objects in
-        // the first undo checkpoint until the prompt installs the queue.
-        if (obj.where === OBJ_DELETED) (game._pendingDeleted ??= []).push(obj);
-        if (obj.where === OBJ_FREE && obj !== game.u.uball && obj !== game.u.uchain
-            && !ctx.global.tutorial.suspension?.hero.inventory.includes(id))
-            (game.looseObjects ??= []).push(obj);
-    }
-    for (const [id, rec] of entries(part.entities.monsters ?? {}))
-        restoreMonster(rec, ctx, ctx.resolveEntity('monster', id));
-}
-
 // The invisible head helper is the last serialized segment. Reuse the
 // node in the tail chain so movement can extend it through either pointer.
 function importWorms(part) {
@@ -1148,8 +1110,8 @@ function restoreLevelView(part, base) {
     const ctx = { ...base, part: part.partId, room }, level = new GameMap();
     restoreMapMemoryAndDrawnGlyphs(level, part.map, null, ctx, LEVEL_FIRST_X);
     level._livesnapDefaultColumnsPresentInImport = {
-        columns: preservedAllDefaultColumnsFromImport(part.map.columns, 'mapColumns'),
-        memory: preservedAllDefaultColumnsFromImport(part.map.memory, 'cellMemoryColumns'),
+        columns: preservedAllDefaultColumnsFromImport(part.map.columns, mapColumns),
+        memory: preservedAllDefaultColumnsFromImport(part.map.memory, cellMemoryColumns),
     };
     const rooms = part.roomOrder.map(id => assign(
         levelRoom.dec(part.rooms[id], ctx, null, ctx.room(id)), { roomnoidx: idNum(id) }));
@@ -1197,59 +1159,4 @@ function restoreLevelView(part, base) {
         ...arrivalAreas.dec(part.arrival, ctx),
         track: decode(HERO_TRACK.slice(1), {}, part.heroTrack, ctx),
     };
-}
-
-// docrt() looks again at every square in view, which rewrites what the hero
-// remembers there (glyph and terrain) and draws what a fresh look shows.  The
-// record's memory is the exporter's: put it back.  With the exporter's drawnGlyphs the map
-// window becomes the exporter's too: each square shows its entry, or else
-// its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
-// list keeps the redraw.  Also called by `restoreLevelView()` with `x0 = 0, drawnGlyphs = null`.
-function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = Tty.TTY_FIRST_X) {
-    const colEntries = entries(columns);
-    const overrides = drawnGlyphs === null ? null : new Map(drawnGlyphs.map(e => [e.y * COLNO + e.x, e.glyph]));
-    // mapCell.dec consumes these scalars immediately; reuse the row across cells.
-    const cell = { terrain: 'stone' };
-    C.forEachCell(level.locations, startX, (loc, cellIndex, x, y) => {
-        for (const [key, vals] of colEntries) cell[key] = vals[cellIndex];
-        mapCell.dec(cell, ctx, loc);
-        const rem = memory.rememberedGlyph?.[cellIndex] ?? { kind: 'unexplored' };
-        loc.remembered_glyph = glyph.dec(rem, ctx);
-        loc.lastseentyp = C.terrain.dec(memory.lastSeenTerrain?.[cellIndex] ?? 'stone');
-        if (overrides !== null) Tty.drawGlyph(x, y, loc, overrides.get(cellIndex) ?? rem, ctx);
-    });
-}
-
-function importKnowledge(ctx) {
-    const { knowledge, progress, staticOverlays } = ctx.global;
-    game._oc_name_known = {}; game._oc_encountered = {}; game._oc_uname = {}; game._oc_price_seen = {};
-    for (const { key, cIndex = key } of [...C.enums.object, ...values(types.objects).map(t => ({ key: C.moduleKey(t) }))]) {
-        if (knowledge.objectTypeKnowledge[key]) objectTypeKnowledge.dec(knowledge.objectTypeKnowledge[key], cIndex);
-    }
-    restoreObjectDefinitionsAndAppearances(staticOverlays);
-    game._disco = discoveries(knowledge.objectDiscoveries);
-    decode(PROGRESS, game, progress, ctx);
-}
-
-/** 11.4: the shuffled appearances, materials and probabilities of the object table. */
-function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceDefinitions }) {
-    game._objDirections = {};
-    for (const { key, cIndex } of [...C.enums.object, ...C.enums.objectAppearance]) {
-        const slot = objectDefinitions[key] ?? appearanceDefinitions[key];
-        const shown = slot.descriptionSource ? C.objectSlot.dec(slot.descriptionSource) : cIndex;
-        materials[cIndex] = game._objMaterials[cIndex] = materialKey.dec(slot.material);
-        probabilities[cIndex] = slot.generationProbability ?? 0;
-        game._objDescrIdx[cIndex] = shown;
-        game._objDescriptions[cIndex] = slot.unidentifiedDescription;
-        game._objColors[cIndex] = colorKey.dec(slot.color);
-        game._objTough[cIndex] = slot.tough;
-        if (slot.directionBehavior !== undefined) {
-            const direction = objectDirection.dec(slot.directionBehavior, ZAP_CLASSES.includes(C.objectType(cIndex).class), OC_DIR[cIndex]);
-            if (direction >= 0 && direction !== OC_DIR[cIndex]) game._objDirections[cIndex] = direction;
-        }
-    }
-    classTotals.fill(0);
-    probabilities.forEach((prob, otyp) => { classTotals[MKOBJ_OC_CLASS[otyp]] += prob; });
-    const wandDirection = objectDefinitions['wand of nothing'].directionBehavior;
-    if (wandDirection !== 'none') Objects.setWandDirection(objectDirection.dec(wandDirection, true));
 }

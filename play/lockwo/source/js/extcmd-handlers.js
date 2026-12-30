@@ -90,7 +90,11 @@ import { flash_obj_glyph, menu_glyph_sym, engraving_to_glyph, pline as print } f
 import { lock_action } from './lock.js';
 import { lock_door_refusal } from './lock.js';
 import { object_from_map, pg_glyph_at } from './pager.js';
+import { pick_command_menu } from './invent.js';
 import { dodip, dodrink } from './potion.js';
+import { dip_into } from './potion.js';
+import { adjust_split, ia_dotakeoff } from './invent.js';
+import { remarm_swapwep } from './do_wear.js';
 import { dogenocided, do_gamelog, doconduct, dovanquished, doborn } from './insight.js';
 import { isok } from './hacklib.js';
 import { Monnam, canspotmon, mon_nam, oc_wldam, killed, x_monnam } from './uhitm.js';
@@ -117,7 +121,7 @@ import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
 import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
-import { cmd_before, do_repeat, offer_unlock_tool, b_trapped, doherecmdmenu } from './cmd.js';
+import { cmd_before, autocompletes, ecmd_note, do_repeat, offer_unlock_tool, b_trapped, doherecmdmenu } from './cmd.js';
 import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
@@ -329,7 +333,7 @@ function extcmds_match(findstr, ecmflags) {
         const [txt, flags] = EXTCMDLIST[i];
         if (flags & (CMD_NOT_AVAILABLE | INTERNALCMD)) continue;
         if (!isWizard() && (flags & WIZMODECMD)) continue;
-        if (!ignoreac && !(flags & AUTOCOMPLETE)) continue;
+        if (!ignoreac && !autocompletes(txt)) continue;
         if (findstr == null) {
             out.push(i);
         } else if (exactmatch) {
@@ -619,6 +623,9 @@ export async function hooked_tty_getlin(query, hook) {
                     await doprev_message();
                     doprev = false;
                     msghist().maxcol = msghist().maxrow;
+                    // C ref: getline.c hooked_tty_getlin() ends a recall with
+                    // `*bufp = 0`, which drops the completion's guessed tail.
+                    shown = shown.slice(0, typed.length);
                 }
             } finally {
                 game._getlin_inread = false;
@@ -636,6 +643,7 @@ export async function hooked_tty_getlin(query, hook) {
         if (doprev) {
             // Unlike yn_function(), getlin processes the key ending recall.
             doprev = false;
+            shown = shown.slice(0, typed.length);
             msghist().maxcol = msghist().maxrow;
             game._pending_message = '';
             game._toplin = 0;
@@ -791,7 +799,7 @@ async function extcmd_via_menu() {
         for (let i = 0; i < EXTCMDLIST.length; i++) {
             const [txt, flags, desc] = EXTCMDLIST[i];
             if ((flags & (CMD_NOT_AVAILABLE | INTERNALCMD))
-                || !(flags & AUTOCOMPLETE)
+                || !autocompletes(txt)
                 || (!isWizard() && (flags & WIZMODECMD))) continue;
             if (!matchlevel
                 || txt.slice(0, matchlevel) === cbuf.slice(0, matchlevel)) {
@@ -1811,15 +1819,8 @@ export async function docallcmd() {
             item: { value: it.ch, sel: abc ? undefined : it.ch, gsel: groups[it.ch] },
         })),
     ];
-    /* windows.c select_menu() holds gb.bot_disabled across the selection AND the
-       dismissal, so a status window an earlier menu's docrt() blanked stays blank */
-    const old_bot_disabled = game.bot_disabled;
-    game.bot_disabled = true;
-    try {
-        const committed = await select_command_menu(entries, { how: PICK_ONE });
-        ch = committed ? entries.find(entry => entry.item?.selected)?.item.value : 'q';
-        await dismiss_invent_screen();
-    } finally { game.bot_disabled = old_bot_disabled; }
+    ch = await pick_command_menu(entries, { how: PICK_ONE })
+        ? entries.find(entry => entry.item?.selected)?.item.value : 'q';
     }
     switch (ch) {
     case 'q':
@@ -2013,7 +2014,12 @@ export function draw_corner_window(lines, maxcol, morestr, curPad) {
     for (let r = 0; r < lines.length; r++) {
         const ln = lines[r];
         if (!ln || !ln.text) continue;
-        if (ln.symColor !== undefined) paintMenuLine(disp, textCol, r, ln, true);
+        // wintty.c process_menu_window(): these menus have headings, so an unselected
+        // entry shows its object symbol in place of '-' only with menuobjsyms bit 4 off.
+        if (ln.sym && ln.text[2] === '-' && (game.iflags?.use_menu_glyphs ?? true)
+            && !((game.iflags?.menuobjsyms ?? 4) & 4))
+            paintMenuLine(disp, textCol, r,
+                { text: ln.text.replace('-', ln.sym.ch), symColor: ln.sym.color }, true);
         else
             disp.putstr(textCol, r, isMenu ? ln.text : textwin_line(ln.text), ln.color ?? NO_COLOR, ln.attr || 0);
         if (!isMenu && utf8_symhandling()) disp.setCell(textCol, r, ' ', NO_COLOR, 0);
@@ -2146,7 +2152,6 @@ function inv_other_than(box) {
 // or the container's contents (take out).  'm' on the class prompt falls back
 // to menu_loot() via menu_on_request.  Returns true iff something was moved.
 async function traditional_loot(box, put_in) {
-    pickup_state();
     const saved = game._pickup.current_container;
     game._pickup.current_container = box;
     try {
@@ -2406,26 +2411,27 @@ async function use_container(box, more_containers) {
         await dismiss_invent_screen();
         const { stash_ok, in_container } = await import('./pickup.js');
         const { GETOBJ_ALLOWCNT, unsplitobj } = await import('./invent.js');
-        pickup_state();
         const saved = game._pickup.current_container;
         game._pickup.current_container = box;
         // A declined stash pick is not a cancel: use_container() still returns
         // ECMD_OK (pickup.c:3191), so rhack() keeps [apply, <invlet>] queued.
-        const cancelled = game.context?._getobj_cancelled;
+        const cancelled = game.context._getobj_cancelled;
         const obj = await getobj('stash', stash_ok, GETOBJ_PROMPT | GETOBJ_ALLOWCNT);
-        if (!obj && game.context) game.context._getobj_cancelled = cancelled;
+        if (!obj) game.context._getobj_cancelled = cancelled;
         if (obj) {
             if (await in_container(obj)) used = 1;
             else unsplitobj(obj);
         }
         game._pickup.current_container = saved;
     }
-    if (loot_out && loot_in_first) await do_out();
+    const exploded = () => [OBJ_FREE, OBJ_ONBILL, OBJ_DELETED].includes(box.where);
+    if (loot_out && loot_in_first && !exploded()) await do_out();
     // C ref: use_container() `containerdone:` — anything actually done reveals
     // the contents, which is what makes doname() start saying "containing N".
     // C: `if (gc.current_container) cknown = 1` — a magic bag that exploded in in_container() is gone (on the shop
     // bill as a used-up item, or deleted), so it is not marked as having known contents.
-    if (used && box.where !== OBJ_FREE && box.where !== OBJ_ONBILL && box.where !== OBJ_DELETED) box.cknown = 1;
+    if (used && !exploded()) box.cknown = 1;
+    if (exploded() || action === 'q') game._pickup.abort_looting = true; // skips the other containers
     delete game._modal_screen;
     (await import('./shk.js')).sellobj_state(SELL_NORMAL); // in case in_container() set it
     if (used || inspected) await mod_box_looted(box);
@@ -2446,11 +2452,11 @@ function nextMenuCh(ch) {
     return String.fromCharCode(ch.charCodeAt(0) + 1);
 }
 
-// wintty.c process_menu_window(): these menus have headings, so an unselected
-// entry shows its object symbol in place of '-' only with menuobjsyms bit 4 off.
-function corner_menu_sym(sym, selected) {
-    return !selected && (game.iflags?.use_menu_glyphs ?? true)
-        && !((game.iflags?.menuobjsyms ?? 4) & 4) ? sym : null;
+// A PICK_ANY menu item line: "<accel> <sel> <text>", where the selection
+// indicator is '-' (off), '+' (on), or '#' (counted).
+// C ref: wintty.c tty_add_menu "%c - " + set_item_state.
+function menuItemLine(it) {
+    return `${it.letter} ${it.selected ? (it.count > 0 ? '#' : '+') : '-'} ${it.desc}`;
 }
 
 // Shared PICK_ANY selection loop for the loot menus: render selection state,
@@ -2708,7 +2714,6 @@ async function menu_loot_out(box, retry = 0) {
     game._pending_message = '';
     game._toplin = 0;
     game._pickup_encumbrance = 0;
-    pickup_state();
     const saved = game._pickup.current_container;
     game._pickup.current_container = box;
     // C: autopick sums out_container()'s results; the menu path counts picks.
@@ -2790,7 +2795,6 @@ async function menu_loot_in(box, retry = 0) {
     game._pending_message = '';
     game._toplin = 0;
     const { in_container } = await import('./pickup.js');
-    pickup_state();
     const saved = game._pickup.current_container;
     game._pickup.current_container = box;
     // C ref: pickup.c:3265 menu_loot() — the autopick arm sums in_container()'s
@@ -2943,7 +2947,6 @@ async function do_loot_one(box, more_containers, ccount = 1) {
         const tmp = rnd(10);
         await losehp(Maybe_Half_Phys(tmp), 'carnivorous bag', KILLED_BY_AN);
         makeknown(BAG_OF_TRICKS_OTYP);
-        pickup_state();
         game._pickup.abort_looting = true;
         return 1; // ECMD_TIME
     }
@@ -2964,11 +2967,7 @@ async function loot_containers_menu(boxes) {
     }
     const buildLines = () => {
         const lines = [{ text: 'Loot which containers?', ...menuHeadStyle() }, { text: '' }];
-        for (const it of items) {
-            const sym = corner_menu_sym(it.sym, it.selected);
-            const mark = it.selected ? (it.count > 0 ? '#' : '+') : sym?.ch ?? '-';
-            lines.push({ text: `${it.letter} ${mark} ${it.desc}`, symColor: sym?.color });
-        }
+        for (const it of items) lines.push({ text: menuItemLine(it), sym: it.sym });
         return lines;
     };
     return await run_pickany_menu(items, buildLines);
@@ -3045,26 +3044,22 @@ async function doloot_core() {
             }
             if (boxes.length > 1) {
                 const picks = await loot_containers_menu(boxes);
+                await dismiss_invent_screen(); // tty_dismiss_nhwindow()
                 if (picks === null) {
                     // ESC: C's select_menu returns -1 here, which is `!= 0`, so C
                     // still sets c = 'y' and skips the "nothing to loot" fallback.
-                    // tty_dismiss_nhwindow() tears the corner menu down.
-                    await dismiss_invent_screen();
                     c = 'y';
                 } else if (picks.length > 0) {
                     const n = picks.length;
                     for (let i = 0; i < n; i++) {
-                        timepassed |= await do_loot_one(picks[i].obj, i + 1 < n, boxes.length);
+                        timepassed |= await do_loot_one(picks[i].obj, i + 1 < n, n);
                         // chest trap or magic bag explosion or <esc>
                         if (game._pickup?.abort_looting) return timepassed ? 1 : 0;
                     }
                     c = 'y';
-                } else {
-                    // confirmed with nothing picked (picks === []): destroy_nhwindow(win)
-                    // tears the menu down; c stays -1 and C falls through to the
-                    // mon_beside/"nothing to loot" tail below.
-                    await dismiss_invent_screen();
                 }
+                // confirmed with nothing picked (picks === []): c stays -1 and C falls
+                // through to the mon_beside/"nothing to loot" tail below.
             } else {
                 timepassed |= await do_loot_one(boxes[0], false);
                 // chest trap or magic bag explosion or <esc>
@@ -3152,11 +3147,11 @@ async function doloot_core() {
 export async function picklock() {
     const u = game.u;
     const xl = game.xlock;
-    const doorText = (action, message) => xl?.door
+    let action = 'gave_up';
+    const doorText = (message) => xl.door
         ? extensionDoorMessage(u.ux + (u.dx | 0), u.uy + (u.dy | 0), action, 'lock', message)
         : message;
-    let action;
-    const pline = async (message) => print(action ? await doorText(action, message) : message);
+    const pline = async (message) => print(await doorText(message));
     if (!xl || (!xl.box && !xl.door)) {
         game._picklock_box = null;
         game.xlock = null;
@@ -3188,7 +3183,7 @@ export async function picklock() {
     // (every player monster has hands).
     const ydata = u?.Upolyd ? (u.data || null) : null;
     if (xl.usedtime++ >= 50 || (ydata && nohands(ydata))) {
-        await update_topl(await doorText('gave_up',`You give up your attempt at ${lock_action(xl)}.`));
+        await update_topl(await doorText(`You give up your attempt at ${lock_action(xl)}.`));
         exercise(A_DEX, true); // even if you don't succeed
         return stop();
     }
@@ -3741,7 +3736,13 @@ async function docrt_after_text() {
 
 // Map extcmdlist index -> handler.  Unimplemented commands fall through to
 // a no-op (no message), which keeps RNG/state untouched.
+// C ref: cmd.c do_repeat(): ^A runs the queued f_funct of an item action without its item.
+const itemAction = (command) => async () => ecmd_time(await command());
 const HANDLERS = {
+    altadjust: itemAction(adjust_split),
+    altdip: itemAction(dip_into),
+    alttakeoff: itemAction(ia_dotakeoff),
+    altunwield: itemAction(remarm_swapwep),
     // C ref: cmd.c EXTCMDLIST's self-referential `{ '#', "#", ..., doextcmd,
     // ... }` row — typing "#" as the extended-command name recurses into
     // doextcmd() again (a fresh "enter an extended command" prompt) instead
@@ -3797,7 +3798,8 @@ const HANDLERS = {
     wait: dowait_extcmd,
     terrain: doterrain_extcmd,
     wizmap: wiz_map_extcmd,
-    herecmdmenu: doherecmdmenu_extcmd,
+    // The choice is queued on CQ_CANNED; see dotherecmdmenu_extcmd().
+    herecmdmenu: async () => run_canned_menu_choice(await doherecmdmenu()),
     wizwhere: wiz_where,
     wizmondiff: wizmondiff_extcmd,
     wizlevelport: wizlevelport_extcmd,
@@ -4038,8 +4040,7 @@ async function pay_extcmd() {
 // any ECMD_CANCEL/ECMD_FAIL result, as js/cmd.js's ecmd_note() does for the
 // command keys; doextcmd()'s convention is 1 for time used.
 function ecmd_time(res) {
-    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
-    return (res & ECMD_TIME) ? 1 : 0;
+    return (ecmd_note(res) & ECMD_TIME) ? 1 : 0;
 }
 
 // C ref: do_wear.c doputon() — mirrors js/cmd.js's 'P' key translation
@@ -4172,6 +4173,9 @@ async function run_canned_menu_choice(res) {
     const fn = head && head.typ === CMDQ_EXTCMD ? HANDLERS[head.ec_entry?.ef_txt] : null;
     if (!fn) return res;
     cmdq_pop(CQ_CANNED);
+    // C ref: cmd.c rhack() -> reset_cmd_vars() after the menu's ECMD_OK: a
+    // count typed before the menu command does not reach the queued one.
+    game.multi = 0;
     const { moveloop_input_redraw } = await import('./allmain.js');
     await moveloop_input_redraw();
     game._ext_tlist = head.ec_entry.ef_txt;
@@ -4205,7 +4209,7 @@ async function dotoggleoption_extcmd() {
 // moveloop to continue, so honour that and nothing else.
 async function dotravel_extcmd() {
     const res = await dotravel();
-    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
+    ecmd_note(res);
     return ((res & ECMD_TIME) && game.context?.move) ? 1 : 0;
 }
 
@@ -4413,6 +4417,8 @@ async function domove_extcmd(dx, dy) {
     const { domove } = await import('./cmd.js');
     game.context.nopick = game.iflags?.menu_requested ? 1 : 0;
     if (game.iflags) game.iflags.menu_requested = false;
+    // cmd.c rhack(): a counted step goes on in moveloop_core()'s context.mv arm.
+    if (game.multi) game.context.mv = true;
     await domove(dx, dy);
     game.context.forcefight = 0; // cmd.c rhack(), DOMOVE_WALK
     return game.context.move === 1 ? 1 : 0;
@@ -4442,13 +4448,6 @@ async function runrush_extcmd(dx, dy, rush) {
 async function wizmondiff_extcmd() {
     const { wiz_mon_diff } = await import('./wizcmds.js');
     return await wiz_mon_diff();
-}
-
-// C ref: cmd.c:4332 doherecmdmenu() lives in cmd.js with the C-named
-// there_cmd_menu*() functions; see dotherecmdmenu_extcmd() for the CQ_CANNED
-// dispatch.
-async function doherecmdmenu_extcmd() {
-    return await run_canned_menu_choice(await doherecmdmenu());
 }
 
 // C ref: wizcmds.c:176 wiz_map() — mark every trap seen, reveal every
@@ -4686,8 +4685,7 @@ async function wiz_intrinsic_docrt() {
 // plines "Timeout for <prop> set to/increased by N.".
 async function wiz_intrinsic() {
     const entries = wizIntrinsicEntries();
-    const committed = await select_command_menu(entries);
-    await dismiss_invent_screen();
+    const committed = await pick_command_menu(entries);
     if (!committed) {
         // ESC deselects everything and cancels; wiz_intrinsic() still ends
         // with docrt() (no pick, n <= 0).
@@ -4936,9 +4934,8 @@ async function choose_tip_container_menu() {
     let menu_ch = 'a';
     for (const otmp of objects_at(game.u.ux, game.u.uy)) {
         if (!is_container_otyp(otmp.otyp)) continue;
-        const sym = menu_glyph_sym(flash_obj_glyph(otmp));
         entries.push({ sel: menu_ch, text: obj_doname(otmp), value: otmp });
-        entries.at(-1).sym = sym;
+        entries.at(-1).sym = menu_glyph_sym(flash_obj_glyph(otmp));
         menu_ch = nextMenuCh(menu_ch);
     }
     if (inventoryArray().length) {
@@ -4964,8 +4961,8 @@ async function choose_tip_container_menu() {
 
 // C ref: pickup.c:3906 tipcontainer_gettarget() — the carried containers that
 // could take box's contents.  Tipping into one needs free hands; one known to
-// be locked is listed but can't be picked.  Pass 0 counts the targets; with
-// none, the contents go to the floor and pass 1 shows no menu.
+// be locked is listed but can't be picked.  With no target the contents go to
+// the floor and no menu shows.
 async function tipcontainer_gettarget(box, only_count_targets = false) {
     const dummyobj = {};
     /* tip to floor does not require free hands */
@@ -4973,36 +4970,32 @@ async function tipcontainer_gettarget(box, only_count_targets = false) {
                      { sel: null, text: '' }];
     let n_conts = 0, hands_available = true;
     let count = 0;
-    for (let looppass = 0; looppass < 2; looppass++) {
-        if (looppass === 1) {
-            if (only_count_targets || !count) break;
-            // surface() may draw a random liquid name, so only when the menu opens
-            entries[0].text = `on the ${surface(game.u.ux, game.u.uy)}`;
-        }
-        for (const otmp of inventoryArray()) {
-            if (otmp === box) continue;
-            /* bag of tricks passes Is_container(); only include it if it isn't
-               known to be a bag of tricks */
-            if (!is_container_otyp(otmp.otyp)
-                || objects[otmp.otyp].holds === false
-                || (otmp.otyp === BAG_OF_TRICKS_OTYP && otmp.dknown
-                    && objects[otmp.otyp]?.oc_name_known))
-                continue;
-            if (!n_conts++) hands_available = await u_handsy(); /* might issue message */
-            /* container-to-container tip requires free hands; exclude a
-               container known to be locked */
-            const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
-            if (looppass === 0) {
-                if (!exclude_it) count++;
-                continue;
-            }
-            entries.push(exclude_it ? { sel: null, text: `    ${obj_doname(otmp)}` }
-                                    : { sel: otmp.invlet, text: obj_doname(otmp), value: otmp });
-            entries.at(-1).sym = menu_glyph_sym(flash_obj_glyph(otmp));
-        }
+    const targets = [];
+    for (const otmp of inventoryArray()) {
+        if (otmp === box) continue;
+        /* bag of tricks passes Is_container(); only include it if it isn't
+           known to be a bag of tricks */
+        if (!is_container_otyp(otmp.otyp)
+            || objects[otmp.otyp].holds === false
+            || (otmp.otyp === BAG_OF_TRICKS_OTYP && otmp.dknown
+                && objects[otmp.otyp]?.oc_name_known))
+            continue;
+        if (!n_conts++) hands_available = await u_handsy(); /* might issue message */
+        /* container-to-container tip requires free hands; exclude a
+           container known to be locked */
+        const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
+        if (!exclude_it) count++;
+        targets.push({ otmp, exclude_it });
     }
     if (only_count_targets) return count;
     if (!count) return { target: null, cancelled: false };
+    // surface(), the names and the symbols may draw at random, so only when the menu opens
+    entries[0].text = `on the ${surface(game.u.ux, game.u.uy)}`;
+    for (const { otmp, exclude_it } of targets) {
+        entries.push(exclude_it ? { sel: null, text: `    ${obj_doname(otmp)}` }
+                                : { sel: otmp.invlet, text: obj_doname(otmp), value: otmp });
+        entries.at(-1).sym = menu_glyph_sym(flash_obj_glyph(otmp));
+    }
     const picks = await run_pickone_corner_menu(
         `Where to tip the contents of ${obj_doname(box)}`, entries);
     /* PICK_ONE with a preselected item might also return the floor entry */
@@ -5034,11 +5027,8 @@ async function run_pickone_corner_menu(title, entries) {
     let blankTop = false;      // getlin("Search for:") cleared the title row
     for (;;) {
         const lines = [{ text: blankTop ? '' : title, ...menuHeadStyle() }, { text: '' }];
-        for (const e of entries) {
-            const sym = e.sel ? corner_menu_sym(e.sym, e.selected) : null;
-            lines.push({ text: e.sel ? `${e.sel} ${e.selected ? '*' : sym?.ch ?? '-'} ${e.text}` : e.text,
-                         symColor: sym?.color });
-        }
+        for (const e of entries)
+            lines.push({ text: e.sel ? `${e.sel} ${e.selected ? '*' : '-'} ${e.text}` : e.text, sym: e.sym });
         // C ref: tty_end_menu() sized cw->maxcol (and so offx) with the title;
         // a search's erased title row does not resize the window.
         let maxcol = Math.max('(end) '.length, title.length + 2);
@@ -5120,8 +5110,7 @@ export async function dotip() {
             } else {
                 for (const cobj of objects_at(u.ux, u.uy)) {
                     if (!is_container_otyp(cobj.otyp)) continue;
-                    const count = await tipcontainer_gettarget(cobj, true);
-                    const prompt = count ? ' here, tip it?'
+                    const prompt = await tipcontainer_gettarget(cobj, true) ? ' here, tip it?'
                         : ` here, tip it onto the ${surface(cobj.ox, cobj.oy)}?`;
                     const c = await yn_function(
                         safe_qbuf('There is ', prompt, cobj,

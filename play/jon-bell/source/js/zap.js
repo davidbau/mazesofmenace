@@ -1931,8 +1931,7 @@ export async function zapyourself(obj, ordinary) {
             /* C zap.c:2999-3001: impossible */
             break;
     }
-    const identifySurvivingWand = learn_it && !wandUsedUp();
-    if (identifySurvivingWand)
+    if (learn_it && !wandUsedUp())
         learnwand(obj);
     return damage;
 }
@@ -6369,7 +6368,6 @@ stateRoot(wish_history);
 stateRoot(() => wish_history_idx, saved => { wish_history_idx = saved; });
 /* The ring oldest first, for a Livesnap record; given such a list, the ring holds it. */
 export function wish_history_list(saved) {
-    const MAX_WISH_HISTORY = 20;
     if (saved) {
         wish_history.fill(null).splice(0, saved.length, ...saved);
         wish_history_idx = saved.length % MAX_WISH_HISTORY;

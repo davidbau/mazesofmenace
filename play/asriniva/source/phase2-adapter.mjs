@@ -14,26 +14,14 @@ import { attachExtensionSave } from './js/nethack/extension-save.js';
 import { buildExtensionImports, createExtensionCatalogue } from './js/nethack/extensions.js';
 import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.js';
 
-// V8 otherwise grows the young generation to about 128 MiB of resident
-// memory during the first launch. Keeping its initial size leaves that
-// headroom under the judge's process memory limit. A closed game leaves
-// hundreds of MiB of garbage and freed V8 pages resident until a much later
-// collection, and the judge runs sessions one after another in one process,
-// so close collects and returns them.
+// A closed heavy game can leave hundreds of MiB of garbage and freed V8 pages
+// resident until a much later collection, and the judge runs sessions one after
+// another in one process. Collect only when RSS is elevated so light sessions
+// keep V8's full young generation and pay zero close() pause.
 const v8 = globalThis.process?.versions?.node && await import('node:v8');
-v8?.setFlagsFromString('--semi-space-growth-factor=1 --expose-gc');
+v8?.setFlagsFromString('--expose-gc');
 const releaseMemory = v8 && (await import('node:vm')).runInNewContext('globalThis.gc');
-
-// That collection also shrinks the young generation to its minimum, which
-// growth factor 1 never undoes, so every later session would scavenge far
-// more often. One scavenge at a larger factor restores the launch size.
-function regrowYoungGeneration() {
-    v8.setFlagsFromString('--semi-space-growth-factor=8');
-    let survivors = [];
-    for (let i = 0; i < 40000; i++) survivors.push({i, s: 'x' + i});
-    survivors = undefined;
-    v8.setFlagsFromString('--semi-space-growth-factor=1');
-}
+const CLOSE_GC_RSS_BYTES = 420 * 1024 * 1024;
 
 // NetHack's own abort() (NH_abort, e.g. answering y to the wizard-mode
 // "Dump core?") ends the process, like exit(0). A failed assertion still throws.
@@ -69,10 +57,10 @@ function sessionHandle(game) {
             if (!game) return;
             game.close();
             game = undefined;
-            if (releaseMemory) {
+            if (releaseMemory && process.memoryUsage.rss() > CLOSE_GC_RSS_BYTES) {
                 releaseMemory({type: 'major', execution: 'sync', flavor: 'last-resort'});
-                releaseMemory({type: 'major', execution: 'sync', flavor: 'last-resort'});
-                if (v8) regrowYoungGeneration();
+                if (process.memoryUsage.rss() > CLOSE_GC_RSS_BYTES)
+                    releaseMemory({type: 'major', execution: 'sync', flavor: 'last-resort'});
             }
         }
     };
@@ -228,6 +216,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     // Keep the active and parked games until their last possible restore.
     const runtimes = new Set();
     function discardRuntime(keep) {
+        let freed = false;
         for (const game of runtimes) {
             if (!closed && [keep, spareGame?.opened, redoRuntime?.opened, pendingModuleRestore].includes(game)) continue;
             const {memory} = game.program.environment;
@@ -235,8 +224,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             memory.commandPages = memory.allocationLog = undefined;
             memory.live.clear();
             runtimes.delete(game);
+            freed = true;
         }
         opened = keep;
+        if (freed && !closed && releaseMemory && process.memoryUsage.rss() > CLOSE_GC_RSS_BYTES)
+            releaseMemory({type: 'major', execution: 'sync'});
     }
     function invalidateRetry() {
         retry = undefined;

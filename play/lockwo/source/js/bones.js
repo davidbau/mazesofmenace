@@ -41,7 +41,9 @@ import { msound_of, MS_LEADER, MS_NEMESIS, mflags2_of, is_undead_flag,
 import { can_carry, DEADMONSTER } from './mon.js';
 import { is_armed } from './monattk_data.js';
 import { delete_contents } from './shk.js';
-import { fobj, obj_attach_mid } from './mkobj.js';
+import { fobj, obj_attach_mid, NATIVE_OBJECT_COUNT, SLIME_MOLD } from './mkobj.js';
+import { NUMMONS } from './disprng.js';
+import { fruitadd } from './options.js';
 import { rest_engravings_fixup, reset_oattached_mids } from './restore.js';
 
 // ── small accessors that mirror the C globals/macros bones.c relies on ──
@@ -489,6 +491,12 @@ async function bones_getlev(blob) {
     const stamp_obj = (o) => {
         if (!o) return;
         ids.set(o.o_id, o.o_id = next_ident());
+        // C ref: restore.c ghostfruit(): the dead hero's fruit keeps its name under an id of this game
+        if (o.otyp === SLIME_MOLD) {
+            let oldfruit = bundle.ffruit;
+            while (oldfruit && oldfruit.fid !== o.spe) oldfruit = oldfruit.nextf;
+            if (oldfruit) o.spe = fruitadd(oldfruit.fname, null, false);
+        }
         if (Array.isArray(o.cobj)) for (const c of o.cobj) stamp_obj(c);
     };
     // restmonchn() walks the saved fmon chain head (newest) first: the reverse
@@ -579,18 +587,14 @@ async function bones_getlev(blob) {
 // not on the hot path.
 export function can_make_bones() {
     if (!bones_enabled()) return false;       // C: if (!flags.bones) return FALSE;
-    const ext = game.extensions;
-    if (ext?.objects.length || ext?.monsters.length) {
-        const objectTypes = new Set(ext.objects.map(type => type.otyp));
-        const species = new Set(ext.monsters.map(type => type.pmidx));
-        // set_mon_data() keeps mnum equal to data's index, and every list is an array
-        const customItems = items => items?.some(customItem);
-        const customMonster = m => m && (species.has(m.mnum) || species.has(m.cham) || customItems(m.minvent));
-        const customItem = o => o && (objectTypes.has(o.otyp) || species.has(o.corpsenm)
-            || customMonster(o.oextra?.omonst) || customItems(o.cobj));
-        if (customItems(game.invent) || customItems(game.level.objects) || customItems(game.level.buriedobjlist)
-            || game.level.monsters.some(m => !DEADMONSTER(m) && customMonster(m))) return false;
-    }
+    // No bones with a module's types, which are numbered after the native ones.
+    // set_mon_data() keeps mnum equal to data's index, and every list is an array
+    const customItems = items => items?.some(customItem);
+    const customMonster = m => m && (m.mnum >= NUMMONS || m.cham >= NUMMONS || customItems(m.minvent));
+    const customItem = o => o && (o.otyp >= NATIVE_OBJECT_COUNT || o.corpsenm >= NUMMONS
+        || customMonster(o.oextra?.omonst) || customItems(o.cobj));
+    if (customItems(game.invent) || customItems(game.level.objects) || customItems(game.level.buriedobjlist)
+        || game.level.monsters.some(m => !DEADMONSTER(m) && customMonster(m))) return false;
     const uz = game.u?.uz;
 
     // C: if (ledger_no(&u.uz) <= 0 || ledger_no(&u.uz) > maxledgerno())
@@ -1074,6 +1078,7 @@ export async function savebones(how = 0, corpse = null) {
             updest: g.updest, dndest: g.dndest,
             exclusion_zones: g.exclusion_zones, lastseentyp: g.lastseentyp,
             billobjs: g.billobjs, regions: g.regions, regionTimestamp: g.moves ?? 0,
+            ffruit: g.ffruit,
         }));
     } catch { /* bones write is best-effort; never break the death sequence */ }
 }

@@ -45,6 +45,8 @@ export const SAVE_SKIP_KEYS = new Set([
     // termcap.c's raw capture cursor belongs to this process, never its save.
     '_nomux_raw', 'early_raw_messages',
     '_nomux_raw_last',
+    // gq.quest_lua (questpgr.c:490): the quest text interpreter belongs to this process.
+    '_questlua_loaded',
     // gc.cmd_bind points into the current process's command table.
     'cmd_bind',
     // PRNG state — savegamestate() writes no RNG state at all, and the

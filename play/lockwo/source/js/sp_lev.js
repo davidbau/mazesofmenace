@@ -15,7 +15,6 @@ import { depth as depth_of_level, dist2, distmin } from './hacklib.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { somexyspace } from './mkroom.js';
 import {
-    clear_flags,
     COLNO, ROWNO, STONE, ROOM, CORR, HWALL, VWALL, SDOOR, DOOR,
     IRONBARS, POOL, MOAT, WATER, LAVAPOOL, TREE, FOUNTAIN, THRONE,
     ALTAR, ICE, MAX_TYPE, INVALID_TYPE, NO_ROOM, SHARED,
@@ -243,15 +242,11 @@ export function mapfrag_fromstr(str) {
     if (data.startsWith('\n')) data = data.slice(1);
     if (data.endsWith('\n')) data = data.slice(0, -1);
     const lines = data.length ? data.split('\n') : [];
-    const fragment = {
+    return {
         lines,
         wid: lines.reduce((m, line) => Math.max(m, line.length), 0),
         hei: lines.length,
     };
-    // Short map rows are padded with stone (the space terrain symbol).
-    for (let i = 0; i < lines.length; i++)
-        lines[i] = lines[i].padEnd(fragment.wid, ' ');
-    return fragment;
 }
 
 function splev_chr2typ(ch) {
@@ -292,8 +287,8 @@ function splev_chr2typ(ch) {
 
 function mapfrag_get(mf, x, y) {
     if (y < 0 || y >= mf.hei || x < 0 || x >= mf.wid) return INVALID_TYPE;
-    const ch = mf.lines[y]?.[x];
-    if (ch == null) return INVALID_TYPE;
+    // Short map rows are padded with stone (the space terrain symbol).
+    const ch = mf.lines[y][x] ?? ' ';
     return splev_chr2typ(ch);
 }
 
@@ -872,8 +867,10 @@ export function themeroom_fill(croom) {
             splev_finish_object(splev_create_object_id(MEATS[index], croom));
             budget -= index + 1;
         }
-        if (level_difficulty() > 8 && percent(75))
-            splev_create_monster({ name: 'flesh golem', croom, waiting: true });
+        if (diff > 8 && percent(75)) {
+            const golem = splev_create_monster({ name: 'flesh golem', croom });
+            if (golem) golem.mstrategy |= STRAT_WAITFORU;
+        }
     }
 }
 
@@ -1860,12 +1857,12 @@ export function fill_special_room(croom) {
     }
 }
 
-export function lspo_region(spec, fill) {
-    const { region, irregular = false,
-        filled = 0, joined = true, lit = -1,
-        contents } = spec;
+export function lspo_region({ region, type = 'ordinary', irregular = false,
+                              arrival_room = false,
+                              filled = 0, joined = true, lit = -1,
+                              contents = null }, fill) {
     let [dx1, dy1, dx2, dy2] = region;
-    const rtype = get_table_roomtype_opt(spec, 'type', OROOM);
+    const rtype = get_table_roomtype_opt({ type }, 'type', OROOM);
     const rlit = litstate_rnd(lit);
 
     dx1 += gx.xstart;
@@ -1876,7 +1873,7 @@ export function lspo_region(spec, fill) {
     // C ref: sp_lev.c:5651 room_not_needed — a plain rectangular ordinary
     // region only sets lighting (light_region()); no room is created.
     const room_not_needed = rtype === OROOM && !irregular
-        && !spec.arrival_room
+        && !arrival_room
                             && !game.in_mk_themerooms;
     // C: `if (room_not_needed || svn.nroom >= MAXNROFROOMS)` — a full rooms[]
     // array (impossible("Too many rooms on new level!")) also degrades to a
@@ -2206,7 +2203,7 @@ export function lspo_map({ map, x = -1, y = -1, halign = 'none',
             const mptyp = mapfrag_get(mf, xx - gx.xstart, yy - gy.ystart);
             if (mptyp === INVALID_TYPE || mptyp >= MAX_TYPE) continue;
             const loc = game.level.at(xx, yy);
-            clear_flags(loc);
+            loc.flags = 0;
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -2781,7 +2778,7 @@ export function tower1_load_map(mapstr, lit, halignLeft = false) {
             if (mptyp === INVALID_TYPE || mptyp >= MAX_TYPE) continue;
             const loc = game.level?.at(x, y);
             if (!loc) continue;
-            clear_flags(loc);
+            loc.flags = 0;
             loc.roomno = 0;
             loc.edge = false;
             loc.typ = mptyp;
@@ -3099,7 +3096,7 @@ export function bigrm_load_map(mapstr, lit) {
             if (mptyp === INVALID_TYPE || mptyp >= MAX_TYPE) continue;
             const loc = game.level?.at(x, y);
             if (!loc) continue;
-            clear_flags(loc);
+            loc.flags = 0;
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -3446,7 +3443,7 @@ export function flip_level(flp, extras = false) {
     fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
     // C ref: sp_lev.c:933-937 — #wizfliplevel (extras) then resets the wall
     // modes and flips seen vectors and remembered wall glyphs.
-    if (extras && flp) {
+    if (extras) {
         EXT.set_wall_state();
         flip_visuals(flp, minx, miny, maxx, maxy);
     }
@@ -3824,27 +3821,11 @@ export function vly_non_diggable(mx1, my1, mx2, my2) {
 // `oclass` is a des.object("X") class char; `otyp` a des.object("name") id.
 export function vly_object({ otyp = null, oclass = null, montype = null }) {
     const { x, y } = splev_get_location_rnd(LOC_DRY);
-    let otmp;
-    if (otyp != null) {
-        otmp = mksobj_at(otyp, x, y, true, true);
-        splev_table_spe(otmp, { montype });
-    }
-    else if (oclass != null) otmp = mkobj_at(oclass, x, y, true);
-    else otmp = mkobj_at(0 /* RANDOM_CLASS */, x, y, true);
-    if (otmp && montype != null) {
-        const pmidx = name_to_pmidx(canonicalMonsterName(montype));
-        if (pmidx >= 0) set_corpsenm(otmp, pmidx);
-    }
-    return splev_finish_object(otmp);
+    return splev_object_at({ otyp, oclass, montype }, x - gx.xstart, y - gy.ystart);
 }
 
-function montype_gender(obj, name) {
-    const gender = name_gender_hint(name);
-    if (gender === MALE) return CORPSTAT_MALE;
-    if (gender === FEMALE) return CORPSTAT_FEMALE;
-    obj.spe = 0;
-    return 0;
-}
+// The CORPSTAT_* gender of a species name: sp_lev.c:3708-3727, by name_gender_hint().
+const montype_gender = (name) => [CORPSTAT_MALE, CORPSTAT_FEMALE, 0][name_gender_hint(name)];
 
 // C ref: sp_lev.c:3694-3744 lspo_object(): a gendered species name sets
 // corpse/statue/figurine gender, while an unspecified gender keeps mksobj's roll.
@@ -3852,10 +3833,11 @@ export function splev_table_spe(otmp, { historic = 0, male = 0, female = 0, mont
     if (!otmp) return otmp;
     const t = otmp.otyp;
     if (t === STATUE || t === CORPSE || t === otyp_by_name('figurine')) {
-        let lflags = (historic ? CORPSTAT_HISTORIC : 0)
+        const rolled = otmp.spe;
+        otmp.spe = (historic ? CORPSTAT_HISTORIC : 0)
             | (male ? CORPSTAT_MALE : 0) | (female ? CORPSTAT_FEMALE : 0);
-        if (montype?.length > 1) lflags |= montype_gender(otmp, canonicalMonsterName(montype));
-        if (lflags) otmp.spe = lflags;
+        if (montype) otmp.spe |= montype_gender(montype);
+        else otmp.spe ||= rolled;
     }
     else if (t === otyp_by_name('egg')) otmp.spe = laid_by_you ? 1 : 0;
     else if (t === otyp_by_name('tin'))
@@ -4091,7 +4073,7 @@ function splev_your_race(ptr) {
 //   * the In_mines your_race rn2(3) (sp_lev.c:1957).
 //   * the location (explicit: none; random: the get_location loop).
 export function splev_create_monster({ name = null, cls = 0, mx = null, my = null,
-                                waiting = false, female: explicitFemale = null,
+                                female: explicitFemale = null,
                                 givenName = null, keep_default_invent = true,
                                 peaceful = null, croom = null, asleep = null }) {
     let ptr = null;
@@ -4104,8 +4086,8 @@ export function splev_create_monster({ name = null, cls = 0, mx = null, my = nul
         ptr = pmidx >= 0 ? monster_by_pmidx(pmidx) : null;
         if (ptr) female = gender.v;
     }
-    if (explicitFemale != null && !(ptr && (is_female_flag(ptr) || is_male_flag(ptr))))
-        female = explicitFemale;
+    // C's lspo_monster() ignores the key for a one-gender species. No caller names one.
+    if (explicitFemale != null) female = explicitFemale;
     rn2(3);                                           // induced_align dungeon.c:2012
     if (ptr) {
         // C ref: sp_lev.c:1946-1952 create_monster() -- an extinct unique is
@@ -4142,18 +4124,17 @@ export function splev_create_monster({ name = null, cls = 0, mx = null, my = nul
     if (croom && !inside_room(croom, x, y)) return null;
     // C ref: sp_lev.c:1985 `PM_ARCHEOLOGIST <= m->id && m->id <= PM_WIZARD`
     // -> mk_mplayer(pm, x, y, FALSE) (Sam-loca's "samurai", Kni-strt's "knight"...).
-    let mtmp = (ptr && ptr.pmidx >= name_to_pmidx('archeologist')
+    const mtmp = (ptr && ptr.pmidx >= name_to_pmidx('archeologist')
                   && ptr.pmidx <= name_to_pmidx('wizard'))
         ? EXT.mk_mplayer(ptr, x, y, false)
         : makemon(ptr, x, y, 0 /* NO_MM_FLAGS */);
-    if (mtmp && givenName) mtmp = christen_monst(mtmp, givenName);
+    if (mtmp && givenName) christen_monst(mtmp, givenName);
     if (mtmp) mtmp.female = female;
     if (mtmp && peaceful != null) {                    // sp_lev.c:2126-2129
         mtmp.mpeaceful = peaceful ? 1 : 0;
         set_malign(mtmp);
     }
     if (mtmp && asleep != null) mtmp.msleeping = asleep ? 1 : 0;
-    if (mtmp && waiting) mtmp.mstrategy = (mtmp.mstrategy || 0) | STRAT_WAITFORU;
     if (mtmp && !keep_default_invent) quest_drop_default_invent(mtmp);
     return mtmp;
 }
@@ -4197,7 +4178,7 @@ export function splev_object_at({ otyp = null, oclass = null, montype = null,
     if (otmp && otyp != null) splev_table_spe(otmp, { historic, montype });
     else if (otmp && historic) otmp.spe = 4;
     if (otmp && montype != null) {
-        const pmidx = name_to_pmidx(canonicalMonsterName(montype));
+        const pmidx = name_to_pmidx(montype);
         if (pmidx >= 0) set_corpsenm(otmp, pmidx);
     }
     if (otmp) {
@@ -4362,8 +4343,9 @@ const spl = {
 };
 const initialSpl = { ...spl };
 // A new process starts them unset: a special level's des.level_init must
-// not mark the next game's themed-room ice (sel_set_ter, sp_lev.c:4654).
-register_process_static(() => Object.assign(spl, initialSpl, { container_obj: [] }));
+// not mark the next game's themed-room ice (sel_set_ter, sp_lev.c:4654).  container_obj
+// is read only below container_idx, which is 0 again.
+register_process_static(() => Object.assign(spl, initialSpl));
 export function sp_lev_state() { return spl; }
 
 const levl_at = (x, y) => game.level?.at(x, y);
@@ -4536,7 +4518,7 @@ export function lvlfill_solid(filling, lit) {
             if (!set_levltyp_lit(x, y, filling, lit)) continue;
             const loc = levl_at(x, y);
             if (!loc) continue;
-            clear_flags(loc);
+            loc.flags = 0;
             loc.horizontal = 0;
             loc.roomno = 0;
             loc.edge = 0;
@@ -5807,17 +5789,14 @@ export function get_table_monclass(t) {
 // name_to_pmidx() (the index) + name_gender_hint() (the gender the NAME
 // implies); MGEND_MALE/FEMALE/NEUTRAL are C's MALE/FEMALE/NEUTRAL values.
 export function find_montype(s, mgender) {
-    const custom = game.extensions?.monsters?.find(m => m.mod_id === s || m.name === s);
-    if (custom) {
-        if (mgender) mgender.v = is_female_flag(custom) ? FEMALE : is_male_flag(custom) ? MALE : rn2(2);
-        return custom.pmidx;
-    }
     let mgend = NEUTRAL;
 
     const i = name_to_pmidx(s);
     mgend = name_gender_hint(s);
     const ptr = (i >= LOW_PM) ? monster_by_pmidx(i) : null;
     if (ptr) {
+        // An exact extension match skips the gender roll when no output is requested.
+        if (!mgender && ptr.mod_id && (s === ptr.mod_id || s === ptr.name)) return i;
         if (is_male_flag(ptr) || is_female_flag(ptr))
             mgend = is_female_flag(ptr) ? FEMALE : MALE;
         else
@@ -6250,13 +6229,13 @@ export async function lspo_object(...args) {
             } else {
                 const name = canonicalMonsterName(montype);
                 pm = monster_by_pmidx(name_to_pmidx(name));
-                lflags = montype_gender(tmpobj, name);
+                lflags = montype_gender(name);
+                if (!lflags) tmpobj.spe = 0;
             }
             if (pm) tmpobj.corpsenm = pm.pmidx;
             else if (!nonpmobj) nhl_error('Unknown montype');
         }
-        if (tmpobj.id === O_STATUE || tmpobj.id === O_CORPSE
-            || tmpobj.id === O_FIGURINE) {
+        if (tmpobj.id !== O_EGG && tmpobj.id !== O_TIN) {
             if (get_table_boolean_opt(t, 'historic', 0)) lflags |= CORPSTAT_HISTORIC;
             if (get_table_boolean_opt(t, 'male', 0)) lflags |= CORPSTAT_MALE;
             if (get_table_boolean_opt(t, 'female', 0)) lflags |= CORPSTAT_FEMALE;
@@ -6744,6 +6723,7 @@ export function get_traptype_byname(trapname) {
 export async function lspo_trap(...args) {
     const tmptrap = {};
     const xy = { x: -1, y: -1 };
+    const dest = { x: -1, y: -1 };
     const argc = args.length;
 
     create_des_coder();
@@ -6772,12 +6752,8 @@ export async function lspo_trap(...args) {
         tmptrap.seen = get_table_boolean_opt(t, 'seen', false);
         tmptrap.novictim = !get_table_boolean_opt(t, 'victim', true);
 
-        for (const point of [t.launchfrom, t.teledest]) {
-            if (point && typeof point === 'object') {
-                tmptrap.endpoint = { x: -1, y: -1 };
-                get_coord(point, tmptrap.endpoint);
-            }
-        }
+        for (const point of [t.launchfrom, t.teledest])
+            if (point && typeof point === 'object') get_coord(point, dest);
     }
 
     if (tmptrap.type === NO_TRAP) nhl_error('Unknown trap type');
@@ -6788,8 +6764,7 @@ export async function lspo_trap(...args) {
     const trap = await create_trap(tmptrap, spl.coder?.croom);
     if (!trap) return 0;
     if (trap.ttyp === TELEP_TRAP) {
-        const p = tmptrap.endpoint;
-        if (p && isok(p.x, p.y)) trap.teledest = vly_abs(p.x, p.y);
+        if (isok(dest.x, dest.y)) trap.teledest = vly_abs(dest.x, dest.y);
         else delete trap.teledest;
     }
     if (game.extensions?.runtimeDes) newsym(trap.tx, trap.ty);
@@ -6999,7 +6974,7 @@ export function l_table_getset_feature_flag(t, x, y, name, flag) {
         const loc = levl_at(x, y);
         if (!loc) return;
         if (val) loc.flags = (loc.flags || 0) | flag;
-        else loc.flags = (loc.flags || 0) & ~flag;
+        else loc.flagsWord &= ~flag; // only this bit goes, not the rest of the rm.flags word
     }
 }
 
@@ -7428,7 +7403,7 @@ export function levregion_add(lregion) {
         hx: inarea.x2, hy: inarea.y2,
         nlx: delarea.x1, nly: delarea.y1,
         nhx: delarea.x2, nhy: delarea.y2,
-        rtype, padding, rname: rname?.str ?? null,
+        rtype, padding, rname: rname.str,
     });
     game.num_lregions = game.lregions.length;
 }
@@ -7621,6 +7596,13 @@ export function lspo_mazewalk(...args) {
 
     if (dir === W_RANDOM) dir = random_wdir();
 
+    return carve_mazewalk(c, dir, ftyp, fstocked);
+}
+
+// The rest of C's lspo_mazewalk(): step from the absolute square c towards dir
+// (W_NORTH, ...), then dig the maze.  The level builders that fill the maze
+// themselves, or leave it empty, start here.
+export function carve_mazewalk(c, dir, ftyp, fstocked) {
     /* don't use move() -- it doesn't use W_NORTH, etc. */
     switch (dir) {
     case W_NORTH: --c.y; break;
@@ -7633,7 +7615,7 @@ export function lspo_mazewalk(...args) {
     let loc = levl_at(c.x, c.y);
     if (loc && !IS_DOOR(loc.typ)) {
         loc.typ = ftyp;
-        clear_flags(loc);
+        loc.flags = 0;
     }
 
     /*
@@ -7648,7 +7630,7 @@ export function lspo_mazewalk(...args) {
         loc = levl_at(c.x, c.y);
         if (loc) {
             loc.typ = ftyp;
-            clear_flags(loc);
+            loc.flags = 0;
         }
     }
 
@@ -7917,9 +7899,6 @@ export function l_register_des() {
     game.des = des;
     return des;
 }
-
-// C ref: sp_lev.c:3881 -- des.level_init() in a hand-ported script.
-export function splev_init_seen() { spl.splev_init_present = true; }
 
 // C ref: sp_lev.c:6443 -- every lspo_* entry point starts with this.
 export function create_des_coder() {

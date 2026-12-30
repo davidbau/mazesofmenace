@@ -33,24 +33,29 @@ export function luaChunkId(source = '?', size = 60) {
 
 /* Resolve Lua's delta/absolute compressed line info, or an explicitly decoded
  * line table supplied by a bytecode loader. No line is inferred from AST ticks. */
+const decodedLines = new WeakMap();
 export function luaFunctionLine(proto, pc) {
     if (!proto || pc < 0) return -1;
     if (proto.lines) return proto.lines[pc] ?? -1;
     if (!proto.lineinfo || proto.lineinfo.length === 0) return -1;
-    let line = proto.linedefined ?? 0,
-        start = -1;
-    for (const absolute of proto.abslineinfo ?? []) {
-        if (absolute.pc > pc) break;
-        start = absolute.pc;
-        line = absolute.line;
+    let lines = decodedLines.get(proto);
+    if (!lines) {
+        const info = proto.lineinfo, n = info.length, abs = proto.abslineinfo ?? [];
+        lines = new Int32Array(n);
+        let line = proto.linedefined ?? 0, ai = 0, bad = false;
+        for (let i = 0; i < n; i++) {
+            let matched = false;
+            while (ai < abs.length && abs[ai].pc === i) { line = abs[ai++].line; matched = true; }
+            if (matched) { bad = false; lines[i] = line; continue; }
+            let delta = info[i];
+            if (bad || delta === undefined || delta === -128 || delta === 128) { bad = true; lines[i] = -1; continue; }
+            if (delta > 127) delta -= 256;
+            line += delta;
+            lines[i] = line;
+        }
+        decodedLines.set(proto, lines);
     }
-    for (let i = start + 1; i <= pc; i++) {
-        let delta = proto.lineinfo[i];
-        if (delta === undefined || delta === -128 || delta === 128) return -1;
-        if (delta > 127) delta -= 256;
-        line += delta;
-    }
-    return line;
+    return pc < lines.length ? lines[pc] : -1;
 }
 
 export class LuaDebugState {

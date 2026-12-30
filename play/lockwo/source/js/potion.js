@@ -775,6 +775,8 @@ export async function healup(nhp, nxtra, curesick, cureblind) {
 }
 
 import { ECMD_OK, ECMD_TIME, ECMD_CANCEL, LL_CONDUCT, GP_AVOID_MONPOS } from './const.js';
+import { ECMD_FAIL, CQ_CANNED } from './const.js';
+import { impossible } from './display.js';
 import { livelog_printf } from './livelog.js';
 
 // C ref: potion.c drink_ok — getobj callback: only potions are suggested.
@@ -3109,10 +3111,11 @@ async function p_check_unpaid(obj) { await (await import('./shk.js')).check_unpa
 // dodip() and any floor water is ignored.  js/cmd.js:4749 already maps the
 // 'altdip' inventory action to this name.
 export async function dip_into() {
-    /* C opens with `if (!cmdq_peek(CQ_CANNED)) { impossible(...); return
-       ECMD_FAIL; }` — the potion is expected to be queued already.  This port
-       has no CQ_CANNED queue for the inventory item-action path, so the guard
-       has nothing to test; the getobj() below is the same first prompt. */
+    const { cmdq_peek } = await import('./cmd.js');
+    if (!cmdq_peek(CQ_CANNED)) {
+        await impossible('dip_into: where is potion?');
+        return ECMD_FAIL;
+    }
     /* note: the drink_ok() callback for quaffing also validates a potion to
        dip INTO */
     drink_ok_extra_reset();

@@ -26,13 +26,11 @@ export const isString = (pattern) => (value) => typeof value === 'string' && pat
 export const intRange = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
 
 // module.json: every field it may hold, with the test its value must pass.
-const listingText = isString(/^[ -~]{1,60}$/);
 const branchTitle = isString(/^[ -~]{1,40}$/);
 const MODULE_JSON = {
     id: isString(/^[a-z][a-z0-9_-]{1,31}$/),
     version: (value) => Number.isSafeInteger(value) && value > 0,
-    name: listingText,
-    description: isString(/^[ -~]{0,160}$/),
+    name: isString(/^[ -~]{1,60}$/), description: isString(/^[ -~]{0,160}$/),
     defaultEnabled: (value) => typeof value === 'boolean',
     entry: isString(MODULE_PATH),
     // Sokoban is the one branch this host replaces, and it adds none.
@@ -122,7 +120,7 @@ export const monster_hook = (event, mon, extra) =>
     loaded.length ? ext_hook(event, { ...views.monster(mon), ...extra }) : undefined;
 export const object_hook = (event, obj, extra) =>
     loaded.length ? ext_hook(event, { ...views.object(obj), ...extra }) : undefined;
-export const floorPickup = (stack, lifted) => object_hook('pickup', stack, { quantity: lifted || stack.quan });
+export const floorPickup = (mergedStack, lifted) => object_hook('pickup', mergedStack, { quantity: lifted || mergedStack.quan });
 
 // Only module-defined entities trigger these hooks. Dispatch still visits
 // the event's listeners across all loaded modules.
@@ -171,8 +169,9 @@ function checkModuleExports(mod) {
     if (typeof mod.install !== 'function') invalid('no install(api)');
     if (mod.definition) check_definition(mod);
     else if (mod.replaces) invalid('replaces requires definition');
-    for (const [name, build] of entries(mod.levels ?? {}))
-        if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
+    const MAX_LEVEL_KEY_LENGTH = 31;
+    for (const [key, build] of entries(mod.levels ?? {}))
+        if (key.length > MAX_LEVEL_KEY_LENGTH || !/^[\w-]+$/.test(key) || typeof build !== 'function') invalid(`bad level "${key}"`);
 }
 
 export async function load() {
@@ -197,9 +196,9 @@ export async function load() {
 
             if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
             const validTitle = isString(/^[ -~]{1,60}$/);
-            const validText = isString(/^([ -~]{0,79}(\n|$))*$/);
+            const validNoticeTextLines = isString(/^([ -~]{0,79}(\n|$))*$/);
             for (const { title, text } of mod.notices ?? [])
-                if (!validTitle(title) || !validText(text)) invalid(`bad notice "${title}"`);
+                if (!validTitle(title) || !validNoticeTextLines(text)) invalid(`bad notice "${title}"`);
         } catch (error) {
             throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
         }
@@ -395,7 +394,7 @@ const BRANCH_SCHEMA = {
         && levels.every(level => matchesSchema(level, LEVEL_SCHEMA)),
     conducts: conducts => conducts == null || (isArray(conducts) && conducts.length <= 4
         && distinct(conducts.map(conduct => conduct.state))
-        && conducts.every(({ state, text }) => stateKey(state) && listingText(text))),
+        && conducts.every(({ state, text }) => stateKey(state) && isString(/^[ -~]{1,60}$/)(text))),
 };
 
 function check_definition({ definition: branch, replaces }) {
@@ -464,10 +463,8 @@ export const branch_name = (beforeNoun) => (branchMod?.definition.displayName ??
 // module's own conducts that are still kept.
 export const rules_name = () => branchMod?.definition.rulesName;
 export const conducts = () => (branchMod?.definition.conducts ?? [])
-    .filter(({ state: brokenStateKey }) => {
-        const isBroken = branch_state(brokenStateKey) === true;
-        return !isBroken;
-    }).map(({ text }) => text);
+    .filter(({ state: brokenStateKey }) => branch_state(brokenStateKey) !== true)
+    .map(({ text }) => text);
 // Resolve each level's stashState container (API.md Section 2, level.stashState):
 // checks floor (`fobj`) and buried (`buriedobjlist`) on that level (live or in
 // levelStore), plus `migrating_objs` tagged with `(ox=dnum, oy=dlevel)` after

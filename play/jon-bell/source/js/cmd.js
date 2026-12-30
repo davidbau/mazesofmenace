@@ -7030,8 +7030,7 @@ async function readchar_core(cc) {
     g._redrawClean = sym === C('r') && g.program_state.command_boundary && g._redrawClean
         && g._screen_output?.startsWith('\n')
         ? g._screen_output : false;
-    const commandBoundaryAfterKeyOrCountPrefix = false;
-    g.program_state.command_boundary = commandBoundaryAfterKeyOrCountPrefix;
+    g.program_state.command_boundary = false;
     if (sym === -1)
         throw new Error('readchar: end_of_input/hangup is not ported');
     if (sym === 27 && g.iflags?.altmeta && g.program_state.input_state !== 0) {
@@ -9865,8 +9864,7 @@ function _mapseen_feat(dnum, dlevel) {
                 if (Is_knox_level({ dnum: dnum | 0, dlevel: dlevel | 0 })) {
                     const fortLudiosThrone = (tx, ty) => isok(tx, ty) && IS_THRONE(map.at(tx, ty).typ);
                     for (let ty = y - 1; ty <= y + 1; ++ty) {
-                        const overviewRecognizesFlippedFortLudios = fortLudiosThrone(x - 4, ty) || fortLudiosThrone(x + 4, ty);
-                        if (overviewRecognizesFlippedFortLudios) {
+                        if (fortLudiosThrone(x - 4, ty) || fortLudiosThrone(x + 4, ty)) {
                             (g._level_ludios ||= {})[`${dnum | 0}:${dlevel | 0}`] = 1;
                             break;
                         }
@@ -17850,8 +17848,7 @@ async function there_cmd_menu_self(x, y) {
             items.push({ act: 'UNTRAP_HERE', txt: 'Attempt to disarm trap' });
     }
     const JUMPING = 45, jumping = u.uprops?.[JUMPING];
-    const heroCanJump = jumping?.intrinsic || jumping?.extrinsic || u.HJumping;
-    if (heroCanJump)
+    if (jumping?.intrinsic || jumping?.extrinsic || u.HJumping)
         items.push({ command: 'dojump', txt: 'Jump' });
 
     if (Upolyd(u) || !glyph_matches_hero_at(x, y))
@@ -19891,8 +19888,7 @@ export function parseautocomplete(autocomplete, condition) {
     for (const efp of EXTCMDLIST) {
         if (autocomplete === efp.name) {
             // UNDO.md: history commands never participate in autocompletion.
-            const undoRedoNeverAutocomplete = efp.name === 'undo' || efp.name === 'redo';
-            if (undoRedoNeverAutocomplete) condition = false;
+            if (efp.name === 'undo' || efp.name === 'redo') condition = false;
             if (condition === !(efp.flags & AUTOCOMPLETE)) {
                 if (efp.flags & AUTOCOMP_ADJ)
                     efp.flags &= ~AUTOCOMP_ADJ;

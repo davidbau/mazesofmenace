@@ -67,7 +67,8 @@ const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8,
 
 function Role_if_WIZARD() { return game.urole?.mnum === PM_WIZARD; }
 
-const LOCK_DOOR_REFUSALS = {
+// Each state's door_message action (API.md) and #apply's refusal.
+export const LOCK_DOOR_REFUSALS = {
     [D_NODOOR]: ['is_doorway', 'This doorway has no door.'],
     [D_BROKEN]: ['is_broken', 'This door is broken.'],
     [D_ISOPEN]: ['is_open', 'You cannot lock an open door.'],

@@ -314,8 +314,7 @@ async function make_hero_corpse_and_grave(how) {
         // C: Sprintf(pbuf, "%s, ", plname); formatkiller(...); make_grave().
         const loc = game.level.at(x, y), typ = loc.typ;
         const { formatkiller } = await import('./topten.js');
-        const prefix = `${plname}, `;
-        make_grave(x, y, prefix + formatkiller(256 - prefix.length, how, true));
+        make_grave(x, y, `${plname}, ${formatkiller(256 - 2 - plname.length, how, true)}`);
         /* a new grave (make_grave() only ever sets GRAVE): "corpse isn't buried" (end.c:1320) */
         if (loc.typ !== typ) loc.emptygrave = 1;
         return corpse;
@@ -749,6 +748,10 @@ async function done(how) {
                 const { finish_paybill } = await import('./shk.js');
                 await finish_paybill();
             }
+            // C ref: end.c really_done(): the gold is counted before savebones()
+            // can hand it to a monster beside the hero.
+            const estate = game.invent.concat(stashBoxes());
+            game.done_money = money_toplevel(estate) + hidden_gold_inv(estate);
             const corpse = bones_ok ? await make_hero_corpse_and_grave(how) : null;
             // C ref: end.c:1351-1360 — announce arising even without bones.
             if (clean && (game.u?.ugrave_arise ?? NON_PM) >= LOW_PM) {
@@ -908,7 +911,7 @@ function should_query_disclose_option(end_disclose, category) {
 // DISCLOSE_PROMPT_DEFAULT_NO; options.js keeps that array, so read it rather
 // than re-parsing the last value alone.
 function parse_end_disclose() {
-    return game.flags?.end_disclose?.slice();
+    return game.flags.end_disclose;
 }
 
 // C ref: end.c:620 disclose(how, taken) — the six end-of-game disclosure
@@ -977,7 +980,7 @@ async function disclose(how, taken = false) {
             // FALSE)` — one "Contents of the <box>:" window per carried
             // container, recursing into nested ones.
             await container_contents(inv, true, true, false);
-            if (stashes.length) await container_contents(stashes, true, true, false);
+            await container_contents(stashes, true, true, false);
         }
         if (c === 'q') stopprint = true;
     }
@@ -1002,7 +1005,7 @@ async function disclose(how, taken = false) {
         if (ntypes > 0) {
             const q = should_query_disclose_option(end_disclose, 'v');
             let defquery = q.defquery;
-            const resp = (ntypes > 1) ? 'ynaq\x1b' : 'ynq\x1b a';
+            const resp = (ntypes > 1) ? 'ynaq\x1b\x1b' : 'ynq\x1b a';
             if (ntypes <= 1 && defquery === 'a') defquery = 'y';
             const c = q.ask
                 ? await d.y_n('Do you want an account of creatures vanquished?', resp, defquery)
@@ -1076,10 +1079,9 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
             : (game.urole?.name?.m || 'Adventurer');
     const carried = Array.isArray(game.invent) ? game.invent
         : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
-    // Stashes contribute their contents, while loose gold only counts in the pack.
-    const stashes = stashBoxes();
-    const inv = stashes.length ? carried.concat(stashes) : carried;
-    const umoney = money_toplevel(carried) + hidden_gold_inv(inv);
+    // Stash boxes count like carried ones: only their contents hold gold.
+    const inv = carried.concat(stashBoxes());
+    const umoney = game.done_money;
 
     const uz = u?.uz || { dnum: 0, dlevel: 1 };
     const dungeonName = Is_astralevel(uz) ? 'The Astral Plane'
@@ -1094,10 +1096,9 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     if (how < PANICKED) tmp -= Math.trunc(tmp / 10);
     tmp += 50 * (deepest2 - 1);
     if (deepest2 > 20) tmp += 1000 * ((deepest2 > 30) ? 10 : deepest2 - 20);
-    if (how === ASCENDED && u.ualign.type === u.ualignbase[A_ORIGINAL]) {
-        const subtotal = (u.urexp || 0) + tmp;
-        tmp += u.ualignbase[A_CURRENT] === u.ualignbase[A_ORIGINAL] ? subtotal : Math.trunc(subtotal / 2);
-    }
+    // the points double, or grow by half after an alignment conversion
+    if (how === ASCENDED && u.ualign.type === u.ualignbase[A_ORIGINAL])
+        tmp += Math.trunc(((u.urexp || 0) + tmp) / (u.ualignbase[A_CURRENT] === u.ualignbase[A_ORIGINAL] ? 1 : 2));
     // C ref: end.c:1452-1459: score the chain populated by keepdogs(TRUE).
     const pets = (how === ESCAPED || how === ASCENDED)
         ? (game.gm?.mydogs || []) : [];
@@ -1338,9 +1339,9 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     // the raw cursor (termcap.c:876-936, wintty.c:810-844).
     let row = rawPrintBias();
     const printLine = (text, so) => {
-        const attr = so ? ATR_BOLD : 0;
-        if (win) win.push({ text, attr });
-        else raw_putstr(disp, row++, text, NO_COLOR, attr);
+        if (win) win.push({ text, attr: so ? ATR_BOLD : 0 });
+        else
+            raw_putstr(disp, row++, text, NO_COLOR, so ? ATR_BOLD : 0);
     };
     printLine('', false);              // C: HUP topten_print("") before the list
     if (tt.notbeaten) { printLine(tt.notbeaten, false); printLine('', false); }
@@ -1786,7 +1787,7 @@ function Is_container(obj) {
 }
 // C ref: obj.h SchroedingersBox(o) — a large box with spe==1 made by the
 // bones/quantum-mechanic path; mirrors js/pickup.js:154.
-function SchroedingersBox(obj) { return !!obj && obj.otyp === 216 && obj.spe === 1; }
+function SchroedingersBox(obj) { return !!obj && obj.otyp === 214 && obj.spe === 1; }
 
 // C ref: objnam.c the()/upstart()/thesimpleoname() — private in js/pickup.js
 // (189/202) and js/do_name.js:411.

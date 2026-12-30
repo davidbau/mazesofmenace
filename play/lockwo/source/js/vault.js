@@ -22,7 +22,7 @@ import { Deaf_hero, See_invisible_hero } from './youprop.js';
 import { game } from './gstate.js';
 import { rn2, rn1 } from './rng.js';
 import {
-    MON_OFF_MAP_BITS, MON_PARKED, clear_flags,
+    MON_OFF_MAP_BITS, MON_PARKED,
     COLNO, ROWNO, STONE, VWALL, HWALL, TLCORNER, TRCORNER, BLCORNER, BRCORNER,
     CROSSWALL, TUWALL, TDWALL, TLWALL, TRWALL, SDOOR, SCORR, DOOR, CORR, ROOM,
     POOL, DRAWBRIDGE_UP, D_NODOOR, FAINTED,
@@ -367,7 +367,7 @@ export function free_egd(mtmp) {
 // C: lev->flags = fc->flags, after lev->typ = fc->ftyp.  That one word is
 // wall_info on the walls and stone a fake corridor square goes back to.
 function restore_fcorr_flags(lev, fc) {
-    clear_flags(lev);
+    lev.flags = 0;
     lev.wall_info = fc.flags;
 }
 
@@ -1270,7 +1270,7 @@ export async function gd_move(grd) {
                         if (ACCESSIBLE(typ)) { state = 'newpos'; break scan; }
                         crm.typ = (typ === SCORR) ? CORR : DOOR;
                         if (crm.typ === DOOR) crm.doormask = D_NODOOR;
-                        else clear_flags(crm);
+                        else crm.flags = 0;
                         del_engr_at(nx, ny);
                         state = 'proceed';
                         break scan;
@@ -1318,7 +1318,7 @@ export async function gd_move(grd) {
                 }
                 break;
             }
-            if (!jumped) { crm.typ = CORR; clear_flags(crm); }
+            if (!jumped) { crm.typ = CORR; crm.flags = 0; }
             state = 'proceed';
         }
 

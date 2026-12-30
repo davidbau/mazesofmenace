@@ -4083,8 +4083,8 @@ async function gulpmu(mtmp, mattk) {
         } else {
             /* C mhitu.c:1431: finish the pline (including pending
              * show_glyph announcements) before applying digestion damage. */
-            await pline(`${Monnam(mtmp)}${(u.uswldtim | 0) === 2 ? ' thoroughly'
-                   : (u.uswldtim | 0) === 1 ? ' utterly' : ''} digests you!`);
+            await pline(`${Monnam(mtmp)} ${(u.uswldtim | 0) === 2 ? 'thoroughly digests you!'
+                   : (u.uswldtim | 0) === 1 ? 'utterly digests you!' : 'digests you!'}`);
             /* mhitu.c:1432 — a nonfatal digestion exercises Strength. */
             exercise(A_STR_AD, false);
         }

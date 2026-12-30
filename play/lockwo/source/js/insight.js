@@ -3075,12 +3075,11 @@ export function show_conduct(final) {
             presentverb = 'have not violated';
             pastverb = 'did not violate';
             buf = ' any of the special Sokoban rules';
-            if (def?.rulesName) buf = ` any ${def.rulesName} rules`;
         } else {
             buf = ' the special Sokoban rules ';
-            if (def?.rulesName) buf = ` the ${def.rulesName} rules `;
             buf += N_times(uc.sokocheat);
         }
+        if (def?.rulesName) buf = buf.replace(/(of the )?special Sokoban/, () => def.rulesName);
         enl_msg(You_, presentverb, pastverb, buf, '', final);
         for (const conduct of def?.conducts || [])
             if (branchState(conduct.state) !== true)
@@ -3506,7 +3505,7 @@ export async function list_vanquished(defquery, ask, prompted = false) {
             let allow_yn;
 
             if (ntypes > 1) {
-                allow_yn = ynaqchars;
+                allow_yn = ynaqchars + '\x1b\x1b';
             } else {
                 allow_yn = ynqchars; /* don't include 'a', but */
                 allow_yn += '\x1ba';  /* allow user to answer 'a' */
@@ -3691,7 +3690,7 @@ export async function list_genocided(defquery, ask) {
             (nextinct && !ngenocided) ? 'extinct ' : ''}species${
             (ngenocided) ? ' genocided' : ''}${
             (nextinct && ngenocided) ? ' and extinct' : ''}?`;
-        c = ask ? await yn_function(buf, (ngone > 1) ? 'ynaq' : 'ynq\x1ba',
+        c = ask ? await yn_function(buf, (ngone > 1) ? 'ynaq\x1b\x1b' : 'ynq\x1ba',
                                    defquery, true)
                 : defquery;
         if (c === 'q')

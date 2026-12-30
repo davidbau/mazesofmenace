@@ -29,15 +29,15 @@ export const requireMapSquareOrThrowTypeError = (x, y) => {
     assertTypeError(isMapPair([x, y]), `(${x}, ${y}) off map`);
     return game.level.at(x, y);
 };
-const STONE = 0, VWALL = 1, HWALL = 2, DBWALL = 12, TREE = 13, SDOOR = 14, SCORR = 15, POOL = 16, MOAT = 17, WATER = 18, LAVAPOOL = 20, LAVAWALL = 21;
-const IRONBARS = 22, DOOR = 23, CORR = 24, ROOM = 25, STAIRS = 26, LADDER = 27, FOUNTAIN = 28, THRONE = 29, SINK = 30, ALTAR = 32, ICE = 33, AIR = 35, CLOUD = 36;
+const { STONE, VWALL, HWALL, DBWALL, TREE, SDOOR, SCORR, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL } = NH;
+const { IRONBARS, DOOR, CORR, ROOM, STAIRS, LADDER, FOUNTAIN, THRONE, SINK, ALTAR, ICE, AIR, CLOUD } = NH;
 export const isWater = typ => typ === POOL || typ === MOAT;
 const MAPCHR_BY_TYP = { [STONE]: ' ', [VWALL]: '|', [SDOOR]: 'S', [SCORR]: 'H', [POOL]: 'P', [MOAT]: '}', [TREE]: 'T',
     [LAVAPOOL]: 'L', [IRONBARS]: 'F', [DOOR]: '+', [CORR]: '#', [FOUNTAIN]: '{', [ROOM]: '.', [THRONE]: '\\',
     [SINK]: 'K', [AIR]: 'A', [CLOUD]: 'C', [ICE]: 'I', [WATER]: 'W', [LAVAWALL]: 'Z' };
 const UNSUPPORTED_MAPCHR = 'x';
 const mapchr = typ => MAPCHR_BY_TYP[typ] ?? (typ >= HWALL && typ <= DBWALL ? '-' : UNSUPPORTED_MAPCHR);
-const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8, D_TRAPPED = 16;
+const { D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED } = NH;
 const TERRAIN_FLAGS = {
     [DOOR]: { broken: D_BROKEN, isopen: D_ISOPEN, closed: D_CLOSED, locked: D_LOCKED, trapped: D_TRAPPED },
     [ALTAR]: { shrine: 8 }, [THRONE]: { looted: 1 }, [TREE]: { looted: 1, swarm: 2 },

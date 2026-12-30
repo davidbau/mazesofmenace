@@ -1,6 +1,6 @@
 import { pline_more, msgtype_is_stop, ext } from './play.js';
 import { simpleonames } from './objnam.js';
-import { check_caitiff } from './uhitm.js';
+import { check_caitiff as checkDishonorableAttack } from './uhitm.js';
 // dothrow.js — C ref: dothrow.c.
 import { nh_qsort } from './nhsort.js';
 import { stop_occupation } from './allmain.js';
@@ -1761,7 +1761,7 @@ export async function thitmonst(mon, obj) {
     /* C:2147 — THE to-hit roll. */
     dieroll = rnd(20);
 
-    check_caitiff(mon);
+    checkDishonorableAttack(mon);
 
     if ((obj.oclass | 0) === OCLASS_WEAPON || is_weptool(obj)
         || (obj.oclass | 0) === OCLASS_GEM) {

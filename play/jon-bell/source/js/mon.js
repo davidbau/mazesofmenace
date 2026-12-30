@@ -1610,7 +1610,7 @@ export async function meatobj(mtmp) {
         /* lastly, edible items; yum! */
         } else {
             /* devour */
-            const consumedPyroliskEgg = otmp.otyp === EGG && otmp.corpsenm === PM_PYROLISK;
+            const pyroliskEggEndsCubeScan = otmp.otyp === EGG && otmp.corpsenm === PM_PYROLISK;
 
             ++count;
             if (cansee(mtmp.mx, mtmp.my)) {
@@ -1634,8 +1634,7 @@ export async function meatobj(mtmp) {
             if (ptr !== original_mnum)
                 return mtmp.data ? 1 : 2; /* C tests the data pointer, not index 0. */
             /* a pyrolisk egg's explosion can burn up otmp2, so stop */
-            if (consumedPyroliskEgg)
-                otmp2 = null;
+            if (pyroliskEggEndsCubeScan) otmp2 = null;
         }
 
         if (mtmp.minvis)

@@ -22,7 +22,7 @@ import { CLR_WHITE } from './terminal.js';
 import { unblock_point, recalc_block_point, cansee, couldsee, Blind } from './vision.js';
 import { perceives_flag } from './monflags_data.js';
 import {
-    mon_offmap, clear_flags,
+    mon_offmap,
     IS_WALL, IS_TREE, IS_OBSTRUCTED, IS_STWALL, IS_DOOR,
     STONE, CORR, DOOR, ROOM, SCORR, SDOOR,
     D_NODOOR, D_BROKEN, D_CLOSED, D_LOCKED, D_TRAPPED,
@@ -335,7 +335,6 @@ export async function mdig_tunnel(mtmp) {
     } else if (here.typ === SCORR) {
         // C ref: dig.c:1447 — secret corridor becomes an ordinary corridor.
         here.typ = CORR; here.flags = 0;
-        clear_flags(here);
         unblock_point(mtmp.mx, mtmp.my);
         newsym(mtmp.mx, mtmp.my);
         await draft_message(false);
@@ -363,10 +362,8 @@ export async function mdig_tunnel(mtmp) {
         const flags = game.level?.flags || {};
         if (flags.is_maze_lev) {
             here.typ = ROOM; here.flags = 0;
-            clear_flags(here);
         } else if (flags.is_cavernous_lev && !in_town(mtmp.mx, mtmp.my)) {
             here.typ = CORR; here.flags = 0;
-            clear_flags(here);
         } else {
             here.typ = DOOR; here.doormask = D_NODOOR;
         }
@@ -374,14 +371,12 @@ export async function mdig_tunnel(mtmp) {
         // C ref: dig.c:1482 — a felled tree becomes room floor; pile 1..4 drops
         // fruit (rnd_treefruit_at -> rn2(5) + mksobj_at).
         here.typ = ROOM; here.flags = 0;
-        clear_flags(here);
         if (pile && pile < 5)
             rnd_treefruit_at(mtmp.mx, mtmp.my);
     } else {
         // C ref: dig.c:1486 — plain rock becomes a corridor; pile 1..4 drops a
         // boulder (pile==1) or a rock (pile 2..4) as debris.
         here.typ = CORR; here.flags = 0;
-        clear_flags(here);
         if (pile && pile < 5)
             mksobj_at((pile === 1) ? BOULDER : ROCK, mtmp.mx, mtmp.my, true, false);
     }
@@ -566,7 +561,6 @@ export async function zap_dig() {
                         shopwall = true;
                     }
                     room.typ = ROOM; room.flags = 0;
-                    clear_flags(room);
                     unblock_point(zx, zy);
                     newsym(zx, zy);
                 } else if (!Blind()) {
@@ -576,7 +570,6 @@ export async function zap_dig() {
             } else if (IS_TREE(room.typ)) {
                 if (!((room.wall_info || 0) & W_NONDIGGABLE)) {
                     room.typ = ROOM; room.flags = 0;
-                    clear_flags(room);
                     unblock_point(zx, zy);
                     newsym(zx, zy);
                 } else if (!Blind()) {
@@ -586,7 +579,6 @@ export async function zap_dig() {
             } else if (room.typ === STONE || room.typ === SCORR) {
                 if (!((room.wall_info || 0) & W_NONDIGGABLE)) {
                     room.typ = CORR; room.flags = 0;
-                    clear_flags(room);
                     unblock_point(zx, zy);
                     newsym(zx, zy);
                 } else if (!Blind()) {
@@ -607,18 +599,15 @@ export async function zap_dig() {
                 await watch_dig(null, zx, zy, true);
                 if (lvl.flags?.is_cavernous_lev && !in_town(zx, zy)) {
                     room.typ = CORR; room.flags = 0;
-                    clear_flags(room);
                 } else {
                     room.typ = DOOR; room.doormask = D_NODOOR;
                 }
                 digdepth -= 2;
             } else if (IS_TREE(room.typ)) {
                 room.typ = ROOM; room.flags = 0;
-                clear_flags(room);
                 digdepth -= 2;
             } else { /* IS_OBSTRUCTED but not IS_WALL/SDOOR/TREE: plain rock */
                 room.typ = CORR; room.flags = 0;
-                clear_flags(room);
                 digdepth--;
             }
             unblock_point(zx, zy); // vision
@@ -1134,7 +1123,7 @@ export async function mkcavepos(x, y, dist, waslit, rockit) {
        the SAME byte (rm.h union), so both fields are cleared here. */
     lev.seenv = 0;
     lev.doormask = 0;
-    clear_flags(lev);
+    lev.flags = 0;
     if (dist < 3) lev.lit = rockit ? false : true;
     if (waslit) lev.waslit = rockit ? false : true;
     lev.horizontal = false;
@@ -1506,7 +1495,6 @@ export async function dig() {
                 if (digtyp === DIGTYP_TREE) {
                     digtxt = 'You cut down the tree.';
                     lev.typ = ROOM; lev.flags = 0;
-                    clear_flags(lev);
                     if (!rn2(5)) rnd_treefruit_at(dpx, dpy);
                     if (Race_idx_if(RACE_ELF) || Role_idx_if(ROLE_RANGER)) {
                         const { adjalign } = await import('./attrib.js');
@@ -1515,7 +1503,6 @@ export async function dig() {
                 } else {
                     digtxt = 'You succeed in cutting away some rock.';
                     lev.typ = CORR; lev.flags = 0;
-                    clear_flags(lev);
                 }
             } else if (IS_WALL(lev.typ)) {
                 if (shopedge) {
@@ -1525,11 +1512,9 @@ export async function dig() {
                 }
                 if (game.level.flags?.is_maze_lev) {
                     lev.typ = ROOM; lev.flags = 0;
-                    clear_flags(lev);
                 } else if (game.level.flags?.is_cavernous_lev
                            && !in_town(dpx, dpy)) {
                     lev.typ = CORR; lev.flags = 0;
-                    clear_flags(lev);
                 } else {
                     lev.typ = DOOR; lev.doormask = D_NODOOR;
                 }
@@ -2056,7 +2041,7 @@ export async function dighole(pit_only, by_magic, cc) {
     } else {
         const typ = fillholetyp(dig_x, dig_y, false);
 
-        clear_flags(lev);
+        lev.flags = 0;
         if (typ !== ROOM) {
             if (!(await furniture_handled(dig_x, dig_y, true))) {
                 lev.typ = typ;
@@ -2159,7 +2144,7 @@ export async function dig_up_grave(cc) {
     if (lev) {
         lev.typ = ROOM;
         lev.emptygrave = 0;              /* clear 'flags' */
-        clear_flags(lev);
+        lev.flags = 0;
         lev.disturbed = 0;               /* clear 'horizontal' */
         lev.horizontal = false;
     }
@@ -2432,7 +2417,7 @@ export function adj_pit_checks(cc, msg) {
     const room = game.level?.at(cc.x, cc.y);
     if (!room) return false;
     const ltyp = room.typ;
-    clear_flags(room);                      /* C: `ltyp = room->typ, room->flags = 0` */
+    room.flags = 0;                      /* C: `ltyp = room->typ, room->flags = 0` */
 
     if (is_pool(cc.x, cc.y) || is_lava(cc.x, cc.y)) {
         /* this is handled by the caller after we return FALSE */
@@ -2486,7 +2471,7 @@ export async function pit_flow(trap, filltyp) {
     if (trap && filltyp !== ROOM && is_pit(trap.ttyp)) {
         const t = { ...trap };
         const lev = game.level?.at(t.tx, t.ty);
-        if (lev) { lev.typ = filltyp; clear_flags(lev); }
+        if (lev) { lev.typ = filltyp; lev.flags = 0; }
         const at_u = (t.tx === game.u?.ux && t.ty === game.u?.uy);
         await liquid_flow(t.tx, t.ty, filltyp, trap,
                           at_u ? 'Suddenly %s flows in from the adjacent pit!' : null);

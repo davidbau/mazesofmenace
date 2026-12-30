@@ -86,19 +86,25 @@ const FORT_LUDIOS_TREASURY_EXCLUSIONS = [
     [46, 6, 48, 6], [46, 13, 48, 13],
 ];
 
+const TOURIST_UPPER_FILLER_CITIZENS =
+    'des.monster({id="dwarf",peaceful=1})\n'
+    + ['dwarf', 'rock troll'].map(id =>
+        `if percent(50) then des.monster({id="${id}",peaceful=1}) des.monster({id="${id}",peaceful=1}) end;`).join('\n') + '\n';
+
+const TOURIST_HOME_RIVER_APPROACHES = [
+    ['.    ..    .', '.   ....   .'],
+    ['}   ..   }', '}  ....  }'],
+];
+
 const DAT_EDITS = {
     // Tourist quest: Ankh-Morpork citizens on the first filler level
-    'Tou-fila.lua': [[/$/,
-        'des.monster({id="dwarf",peaceful=1})\n'
-        + ['dwarf', 'rock troll'].map(id =>
-            `if percent(50) then des.monster({id="${id}",peaceful=1}) des.monster({id="${id}",peaceful=1}) end;`).join('\n') + '\n']],
+    'Tou-fila.lua': [[/$/, TOURIST_UPPER_FILLER_CITIZENS]],
     // Tourist quest: ten Discworld characters, each on 10% of locate levels
     'Tou-loca.lua': [[/$/, peacefulTouristMonsters(TOURIST_LOCATE_VISITORS, 10) + '\n']],
     // Tourist quest home: a wider Brass Bridge lined with wumpus statues,
     // named watchmen on it and four more Discworld characters
     'Tou-strt.lua': [
-        ['.    ..    .', '.   ....   .'],
-        ['}   ..   }', '}  ....  }'],
+        ...TOURIST_HOME_RIVER_APPROACHES,
         ['"watchman", 35, 08', '{id="watchman",x=35,y=8,name="Sergeant Colon",female=0}'],
         ['"watchman", 36, 08', '{id="watchman",x=36,y=8,name="Corporal Nobbs",female=0}'],
         ['des.monster("kraken", 37, 09)', '$&\n' + peacefulTouristMonsters(TOURIST_HOME_VISITORS)

@@ -10,7 +10,6 @@
 // straight from the C.
 
 import {
-    clear_flags,
     AIR, BR_NO_END1, BR_NO_END2, BR_PORTAL, COLNO, CORR, HWALL, IRONBARS,
     IS_DOOR, IS_STWALL, IS_TREE, LADDER, LA_DOWN, LA_UP, LAVAPOOL,
     LEVEL_TELEP, LR_BRANCH, LR_DOWNSTAIR, LR_DOWNTELE, LR_PORTAL, LR_TELE,
@@ -36,6 +35,7 @@ import {
     l_selection_randline, selection_iterate,
 } from '../selvar.js';
 import {
+    carve_mazewalk,
     SET_LIT_NOCHANGE, bigrm_get_level_extends, level_flip_extents, selection_match,
     sel_set_ter, splev_map_at, splev_stairway_site, splev_map_origin,
     splev_map_reset,
@@ -229,32 +229,10 @@ function wiz_maketrap(x, y, typ) {
 // C ref: sp_lev.c lspo_mazewalk() 3-argument form — an explicit direction (so
 // random_wdir() is not called) and stocked=TRUE.
 export async function wiz_mazewalk(mx, my, dir) {
-    const c = wiz_loc(mx, my);
-    let x = c.x, y = c.y;
-    if (!isok(x, y)) return;
     // C ref: sp_lev.c lspo_mazewalk():779 `coordxy ftyp = ROOM;` — the
     // corrmaze fallback only applies when an explicit `typ` maps below 1, so
     // the 3-argument des.mazewalk() always digs ROOM.
-    const ftyp = ROOM;
-
-    switch (dir) {
-    case W_NORTH: y--; break;
-    case W_SOUTH: y++; break;
-    case W_EAST: x++; break;
-    case W_WEST: x--; break;
-    default: break;
-    }
-    let loc = game.level?.at(x, y);
-    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; clear_flags(loc); }
-    // walkfrom() needs odd parity, biased away from the entry direction.
-    if (!(x % 2)) {
-        x += (dir === W_EAST) ? 1 : -1;
-        loc = game.level?.at(x, y);
-        if (loc) { loc.typ = ftyp; clear_flags(loc); }
-    }
-    if (!(y % 2)) y += (dir === W_SOUTH) ? 1 : -1;
-
-    walkfrom(x, y, ftyp);
+    carve_mazewalk(wiz_loc(mx, my), dir, ROOM);
     await wiz_fill_empty_maze();
 }
 

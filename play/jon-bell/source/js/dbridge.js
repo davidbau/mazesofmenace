@@ -583,19 +583,19 @@ async function db_do_entity(etmp) {
         }
     }
     if (relocates && !db_e_at(newx, newy)) {
-        const isWormTail = etmp.edata.pmidx === PM_LONG_WORM_TAIL;
-        const movingWormHead = !isWormTail && etmp.emon.wormno;
+        const stationaryWormTail = etmp.edata.pmidx === PM_LONG_WORM_TAIL;
+        const drawbridgeMovesWormHead = !stationaryWormTail && etmp.emon.wormno;
         if (db_is_u(etmp)) {
             game.u.ux = newx; game.u.uy = newy;
-        } else if (!isWormTail) {
-            if (movingWormHead) {
+        } else if (!stationaryWormTail) {
+            if (drawbridgeMovesWormHead) {
                 await relocateWormHeadAndTail(etmp.emon, newx, newy);
             } else {
                 place_monster(etmp.emon, newx, newy);
                 update_monster_region(etmp.emon);
             }
         }
-        if (!isWormTail) {
+        if (!stationaryWormTail) {
             etmp.ex = newx; etmp.ey = newy;
         }
         e_inview = db_e_canseemon(etmp);

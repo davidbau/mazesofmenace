@@ -26,13 +26,13 @@ import { Levitation_hero, Fumbling_hero, Passes_walls_hero, Wounded_legs_hero, D
 import { HBlinded_hero, Blinded_hero, Blindfolded_hero } from './youprop.js';
 import { game } from './gstate.js';
 import { time_shown_changed } from './gstate.js';
-import { extensionEvent, extensionObjectEvent } from './extensions.js';
+import { extensionObjectEvent } from './extensions.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Blind as Blind_vision } from './vision.js';
 import { Hallucination_u } from './display.js';
 import { s_suffix, plur, an } from './hacklib.js';
 import { CQ_CANNED, CMDQ_KEY, CMDQ_EXTCMD, NO_KILLER_PREFIX, KILLED_BY, PARANOID_BREAKWAND, COST_SPLAT,
-         clear_flags, SUPPRESS_MAPPEARANCE, PLNMSG_enum,
+         SUPPRESS_MAPPEARANCE, PLNMSG_enum,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, Trap_Killed_Mon } from './const.js';
 import { rn2, rnd, rn1, rnl, d } from './rng.js';
 import { shuffle_int_array } from './rnd.js';
@@ -371,7 +371,7 @@ async function use_stethoscope(obj) {
     }
     if (lev && lev.typ === SCORR) {
         await _display.You_hear('a hollow sound.  This must be a secret passage!');
-        lev.typ = CORR; clear_flags(lev);
+        lev.typ = CORR; lev.flags = 0;
         _vision.unblock_point(rx, ry);
         feel_newsym(rx, ry);
         return res.v;
@@ -1153,7 +1153,7 @@ async function do_break_wand(obj) {
                 }
                 const typ = fillholetyp(x, y, false);
                 if (typ !== ROOM) {
-                    if (loc) { loc.typ = typ; clear_flags(loc); }
+                    if (loc) { loc.typ = typ; loc.flags = 0; }
                     await liquid_flow(x, y, typ, A.trap.t_at(x, y),
                         fillmsg ? null : 'Some holes are quickly filled with %s!');
                     fillmsg = true;
@@ -1650,14 +1650,8 @@ function find_poleable_mon(pos, min_range, max_range) {
 // thing is ONE input boundary for the player.  invent.js dofire() models the
 // same cmdq_add_ec pair this way.
 async function reapply_after_wield(obj, command = doapply) {
-    const { moveloop_turn, moveloop_input_redraw } = await import('./allmain.js');
+    const { queued_command_turn, moveloop_input_redraw } = await import('./allmain.js');
     const extended = !!game.extensions?.modules.length;
-    game.context = game.context || {};
-    game.context.move = extended ? 1 : 0;
-    // C ref: cmd.c rhack(). The wield returned ECMD_TIME from a command
-    // other than dokick, so the kicked location resets before monsters move.
-    game.kickedloc = { x: 0, y: 0 };
-    game._cmdqAbandonRetry = false;
     // C ref: dig.c use_pick_axe() `cmdq_add_ec(CQ_CANNED, doapply);
     // cmdq_add_key(CQ_CANNED, obj->invlet)`: both sit in CQ_CANNED while the
     // wield turn runs, so a getlin() reached in that turn drains them.
@@ -1667,8 +1661,7 @@ async function reapply_after_wield(obj, command = doapply) {
     const moves_before = game.moves;
     // The command that wielded the tool spent time. Finish its pass before
     // monsters move, while the retry and its item letter are still queued.
-    if (extended) await (await import('./allmain.js')).end_turn_callbacks();
-    await moveloop_turn();
+    await queued_command_turn();
     // C ref: allmain.c moveloop_core():473-479 — in the next iteration, AFTER the
     // once-per-input redraw (a hallucinating hero's see_monsters()/see_objects()
     // display-RNG draws), `if (disp.botl || disp.botlx) { bot(); curs_on_u(); }
@@ -1699,9 +1692,6 @@ async function reapply_after_wield(obj, command = doapply) {
     // queued doapply (any non-KEY entry ends its drain) and leaves the invlet
     // KEY behind, which rhack() then runs as a fresh command key ('e' = eat).
     const head = game._cmdq_canned?.[0];
-    // Only a dispatched entry starts another command pass. Otherwise the
-    // wield's callback already finished the last pass for the outer loop.
-    if (extended && head) game._end_turn_cb_ran = false;
     if (!(head && head.typ === CMDQ_EXTCMD && head.ec_entry === CM.ext_func_tab_from_func(command))) {
         const cq = _invent.cmdq_pop(CQ_CANNED);
         if (cq && cq.typ === CMDQ_KEY) {
@@ -1715,15 +1705,11 @@ async function reapply_after_wield(obj, command = doapply) {
         return ECMD_OK;
     }
     _invent.cmdq_pop(CQ_CANNED); /* rhack() pops the queued command */
-    const answer = await extensionEvent('cmd_before', head.ec_entry.ef_txt);
-    if (answer === false) {
-        CM.reset_cmd_vars(true);
-        // The enclosing rhack must not put the vetoed retry back on CQ_REPEAT.
-        game.context._getobj_cancelled = true;
-        return ECMD_OK;
-    }
+    const override = await CM.cmd_before(head.ec_entry.ef_txt, true);
+    // The enclosing rhack must not put the vetoed retry back on CQ_REPEAT.
+    if (override === ECMD_OK) game.context._getobj_cancelled = true;
     // The function wasn't called, so its invlet remains the next canned key.
-    if (answer === 'handled') return ECMD_TIME;
+    if (override !== null) return override;
     // C ref: cmd.c:3731-3735 rhack() records the queued command alone on
     // CQ_REPEAT; getobj()'s cmdq fast path pops this invlet without recording
     // it (invent.c:2050), so only its later prompts' keys follow.

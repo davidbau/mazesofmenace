@@ -296,9 +296,10 @@ async function med_object(o, contained = false) {
     else otmp = mkobj_at(0 /* RANDOM_CLASS */, x, y, !named);
     if (!otmp) return null;
     des_object_defaults(otmp);   // sp_lev.c:2280 no `eroded` key: wipe mksobj's erosion
-    // sp_lev.c:3735-3744: no spe/historic/male/female key leaves spe random
-    // (-127), so a statue keeps mksobj's gender (create_object :2248).
-    if (o.spe != null) otmp.spe = o.spe;
+    // sp_lev.c:3735-3744: a statue's spe is its CORPSTAT_* flags. With no
+    // historic/male/female key (0 here) C leaves spe random (-127), so the
+    // statue keeps mksobj's gender (create_object :2248).
+    if (o.spe != null && (o.spe || o.otyp !== STATUE)) otmp.spe = o.spe;
     switch (o.buc) {
     case 'blessed': otmp.blessed = true; otmp.cursed = false; break;
     case 'uncursed': otmp.blessed = false; otmp.cursed = false; break;
@@ -645,7 +646,7 @@ export async function makemaz_medusa1() {
     vly_non_diggable(30, 6, 46, 13);
 
     await med_perseus_statue({ x: 36, y: 10 }, 75, 25);
-    for (let i = 0; i < 7; i++) await med_object({ otyp: STATUE, contents: 0 });
+    for (let i = 0; i < 7; i++) await med_object({ otyp: STATUE, spe: 0, contents: 0 });
     for (let i = 0; i < 8; i++) await med_object({});
 
     for (let i = 0; i < 5; i++) await med_trap(-1);
@@ -695,7 +696,7 @@ export async function makemaz_medusa2() {
     await med_perseus_statue({ x: 68, y: 10 }, 25, 75);
     for (const [sx, sy] of [[64, 8], [65, 8], [64, 9], [65, 9],
                             [64, 10], [65, 10], [64, 11], [65, 11]])
-        await med_object({ otyp: STATUE, coord: { x: sx, y: sy }, contents: 0 });
+        await med_object({ otyp: STATUE, spe: 0, coord: { x: sx, y: sy }, contents: 0 });
     await med_object({ otyp: BOULDER, coord: { x: 4, y: 4 } });
     await med_object({ oclass: WAND_CLASS, coord: { x: 52, y: 9 } });   // des.object("/")
     await med_object({ otyp: BOULDER, coord: { x: 52, y: 9 } });
@@ -764,8 +765,8 @@ export async function makemaz_medusa3() {
     splev_feature(othloc.x, othloc.y, FOUNTAIN);
 
     await med_perseus_statue(medloc, 75, 25);
-    await med_object({ otyp: STATUE, coord: altloc, contents: 0 });
-    for (let i = 0; i < 6; i++) await med_object({ otyp: STATUE, contents: 0 });
+    await med_object({ otyp: STATUE, spe: 0, coord: altloc, contents: 0 });
+    for (let i = 0; i < 6; i++) await med_object({ otyp: STATUE, spe: 0, contents: 0 });
     for (let i = 0; i < 8; i++) await med_object({});
     await med_object({ otyp: SCR_BLANK_PAPER, coord: { x: 48, y: 18 } });
     await med_object({ otyp: SCR_BLANK_PAPER, coord: { x: 48, y: 18 } });
@@ -821,8 +822,8 @@ export async function makemaz_medusa4() {
 
     await med_object({ otyp: CRYSTAL_BALL, coord: { x: 7, y: 8 } });
     await med_perseus_statue(medloc, 75, 25);
-    await med_object({ otyp: STATUE, coord: altloc, contents: 0 });
-    for (let i = 0; i < 6; i++) await med_object({ otyp: STATUE, contents: 0 });
+    await med_object({ otyp: STATUE, spe: 0, coord: altloc, contents: 0 });
+    for (let i = 0; i < 6; i++) await med_object({ otyp: STATUE, spe: 0, contents: 0 });
     for (let i = 0; i < 8; i++) await med_object({});
 
     for (let i = 0; i < 7; i++) await med_trap(-1);

@@ -8,7 +8,7 @@ import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 export const MODULES = 'ai.mazesofmenace.phase2.modules.v1';
 const schemaDefs = schema.$defs;
 
-const COLUMN_DEFAULTS = {
+export const COLUMN_DEFAULTS = {
     mapColumns: {
         terrain: "stone",
         ...Object.assign(TERRAIN_DEFAULTS, {
@@ -58,6 +58,10 @@ const COLUMN_DEFAULTS = {
     },
 };
 
+// The columns a save spelled out though every cell holds the default. The next export repeats them.
+export const preservedAllDefaultColumnsFromImport = (columns, defaults) => Object.keys(columns).filter(field => field !== 'lastSeenTerrain'
+    && columns[field].every(value => jsonEqual(value, defaults[field])));
+
 // In this schema every reference goes straight to a local definition.
 // Sibling annotations describe defaults and target kinds, never the shape.
 // schemaProperties reads x-livesnap-default from the original property before this lookup.
@@ -82,11 +86,6 @@ export function applySchemaDefaults(bundle, mode) {
     for (const { key, like } of [...objectTypes, ...monsterTypes]) moduleTemplates.set(key, like);
     return portableSaveDefaults(bundle, schemaDefs.bundle, mode === 'restore');
 }
-
-export const columnDefault = (field, group = 'mapColumns') => COLUMN_DEFAULTS[group][field];
-// The columns a save spelled out though every cell holds the default. The next export repeats them.
-export const preservedAllDefaultColumnsFromImport = (columns, group) => Object.keys(columns).filter(field => field !== 'lastSeenTerrain'
-    && columns[field].every(value => jsonEqual(value, columnDefault(field, group))));
 
 /** Whether `value` is in the union arm `node`, judged by its type and tags. */
 function matchesArm(value, node) {

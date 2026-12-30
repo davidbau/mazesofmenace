@@ -940,14 +940,14 @@ export function parseNethackrc(rc, only = null) {
         }
         return allopt.some(r => r.alias && match_optname(opts, r.alias, r.alias.length, true));
     };
-    const compoundDuplicate = (name, duplicateWarningAlias = '') => {
+    const compoundDuplicate = (name, alias = '') => {
         if (lineDupDone) return;
         lineDupDone = true;
         lineIsDup = compoundSeen.has(name);
-        if (!duplicateWarningAlias && optionSpecifiedViaAlias)
-            duplicateWarningAlias = option_state().allopt.find(r => r.name === name)?.alias ?? '(null)';
+        if (!alias && optionSpecifiedViaAlias)
+            alias = option_state().allopt.find(r => r.name === name)?.alias ?? '(null)';
         if (compoundSeen.has(name))
-            config_error_add('compound option specified multiple times: %s%s', name, duplicateWarningAlias ? ` (via alias: ${duplicateWarningAlias})` : '');
+            config_error_add('compound option specified multiple times: %s%s', name, alias ? ` (via alias: ${alias})` : '');
         compoundSeen.add(name);
     };
     const result = {
@@ -4547,8 +4547,7 @@ async function handler_perminv_mode(preserveStatus = false) {
     const menu = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
     perminv_modes.forEach((mode, index) => {
         const [name, alias, description] = mode ?? [];
-        const selectableInMenu = Boolean(alias);
-        if (!selectableInMenu) return;
+        if (!alias) return;
         const label = iflags.menu_tab_sep ? name + '\t' : name.padEnd(11);
         menu.add_menu(index + 1, name[0], ATR_NONE, label + description, false, index === oldMode, String(index));
     });

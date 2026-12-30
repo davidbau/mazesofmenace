@@ -78,7 +78,7 @@ import { inhishop } from './shk.js';
 import { rloc, RLOC_MSG, tele_restrict, noteleport_level, enexto_gpflags, In_W_tower } from './teleport.js';
 import { In_sokoban, In_V_tower, Is_rogue_level, Is_earthlevel, HAND, Trap_Killed_Mon, is_pool, is_lava, is_ice, xdir, ydir, DIR_ERR, MM_NOMSG } from './const.js';
 import { ICE, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
-    clear_flags, PLNMSG_enum,
+    PLNMSG_enum,
     STAIRS, LADDER, SCORR, CORR, PIT, HOLE, TRAPDOOR, TELEP_TRAP, WEB,
     BEAR_TRAP, FIRE_TRAP, POLY_TRAP, W_NONDIGGABLE, D_LOCKED, D_CLOSED, D_BROKEN,
     IS_FURNITURE, IS_DRAWBRIDGE, IS_DOOR, IS_OBSTRUCTED, IS_AIR, ACCESSIBLE,
@@ -993,7 +993,7 @@ function NODIAG(ptr) { return ptr?.name === 'grid bug'; }
 
 function reveal_trap(t, seeit) {
     const lev = levl_at(t.tx, t.ty);
-    if (lev && lev.typ === SCORR) { lev.typ = CORR; clear_flags(lev); }
+    if (lev && lev.typ === SCORR) { lev.typ = CORR; lev.flags = 0; }
     if (seeit) seetrap(t);
 }
 

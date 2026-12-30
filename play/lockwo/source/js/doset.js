@@ -29,17 +29,20 @@ import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import { menu_ctx } from './windows.js';
 import { paintMenuLine } from './invent.js';
+import { reassign, pick_command_menu } from './invent.js';
 import { display_file } from './pager.js';
 import { MENU_TRADITIONAL, MENU_COMBINATION } from './const.js';
 import { Is_rogue_level } from './const.js';
 import { OPTMENUHELP } from './pager_data.js';
-import { attr2attrname, color_attr_to_str } from './coloratt.js';
+import { color_attr_to_str } from './coloratt.js';
+import { attr2attrname } from './coloratt.js';
 import * as OPTS from './options.js';
 import { OPT_MENU_DRIVER, handler_number_pad,
          handler_autounlock, autounlock_val, handler_autopickup_exception,
          handler_menu_colors, handler_statuslines, paranoid_confirmation_val, scores_val } from './options.js';
+import { symOverrideChar } from './display.js';
 import { count_status_hilites, count_cond } from './botl.js';
-import { status_version_str } from './botl.js';
+import { classify_terrain, status_version_str } from './botl.js';
 import { mungspaces } from './hacklib.js';
 import { get_sortdisco } from './o_init.js';
 import { set_vanq_order, vanqorders } from './insight.js';
@@ -621,10 +624,7 @@ const OPT_VALUE = {
     sortloot: () => ({ n: 'none', l: 'loot', f: 'full' }[lowFirst(game.flags?.sortloot, 'l')] || 'loot'),
     // optfn_sortdiscoveries() get_val: get_sortdisco() (o_init.c).
     sortdiscoveries: () => get_sortdisco('', false),
-    sortvanquished: () => {
-        const [key, desc] = vanqorders[game.flags.vanq_sortmode | 0];
-        return `${key}: ${desc}`;
-    },
+    sortvanquished: () => vanqorders[game.flags.vanq_sortmode | 0].slice(0, 2).join(': '),
     // optfn_statushilites() get_val.
     statushilites: () => {
         const d = game.iflags?.hilite_delta | 0;
@@ -658,9 +658,9 @@ const OPT_VALUE = {
     packorder: () => (game.flags?.inv_order || DEF_INV_ORDER_OC)
         .map((oc) => OC_SYMS[oc] || '').join(''),
     // optfn_boulder() get_val: the override symbol, else the ROCK class symbol.
-    boulder: () => flagStr('boulder', '`'),
+    boulder: () => game.symoverride?.S_boulder ?? symOverrideChar('S_rock', true) ?? '`',
     // The "Other settings:" rows all read "(N currently set)".
-    autocompletions: () => currentlySet((game.autocomplete || []).length),
+    autocompletions: () => currentlySet(hooks.count_autocompletions()),
     'autopickup exceptions': () => currentlySet((game.apelist || []).length),
     'bind keys': () => currentlySet(hooks.count_bind_keys()),
     'menu colors': () => currentlySet((game.menucolors || []).length),
@@ -815,56 +815,6 @@ function clearRow(d, from, row) {
     for (let c = from; c < COLS; c++) d.setCell(c, row, ' ', NO_COLOR, 0);
 }
 
-// Render a single full-screen options-menu page (offx == 0).
-// `entries` is the flat menu list; `page` is the 0-based page index;
-// `npages` the page count; `selected` is a Set of entry indices.
-function renderOptionsPage(entries, page, npages, selected, counts = null, plus = null) {
-    const d = disp();
-    if (!d) return { row: 0 };
-    d.clearScreen();
-    const start = page * PER_PAGE;
-    const end = Math.min(start + PER_PAGE, entries.length);
-    let r = 0;
-    for (let i = start; i < end; i++, r++) {
-        clearRow(d, 0, r);
-        const e = entries[i];
-        if (e.t === 'x') {
-            // Verbatim line; headings/title carry ATR_INVERSE on the text only
-            // (the leading space stays plain — C draws the inversion over the
-            // option text via menu_headings = no-color&inverse).
-            const text = e.name ? liveOptValue(e.name, e.text).text : e.text;
-            if (text) {
-                const lead = text.match(/^ */)[0].length;
-                d.putstr(0, r, text.slice(0, lead), NO_COLOR, 0);
-                if (e.inv)
-                    d.putstr(lead, r, text.slice(lead), menuHeadColor(), menuHeadAttr());
-                else
-                    paintMenuLine(d, 1, r, { text: text.slice(1) }, true);
-            }
-        } else {
-            // Selectable: " <accel> <-|+> <body>" at col 0 (leading space + text
-            // at col 1).  '?' help item is never selectable-marked here.
-            // C ref: wintty.c set_item_state() repaints a toggled item '+' (or '#') in
-            // place, but a full page paint (process_menu_window) shows a selected
-            // item as '*' (or '#').
-            const mark = selected.has(i) ? (counts?.has(i) ? '#' : plus?.has(i) ? '+' : '*') : '-';
-            const body = e.kind === 'bool' ? liveOptValue(e.name, e.body).text : e.body;
-            /* wintty.c process_menu_window(): ++curx < cols stops before the last column */
-            d.putstr(0, r, ' ', NO_COLOR, 0);
-            paintMenuLine(d, 1, r,
-                { text: `${e.a} ${mark} ${body}`.slice(0, 78) }, true);
-        }
-    }
-    // Page footer (morestr): "(N of M)" with no trailing space when paged,
-    // "(end) " (trailing space) on a single page.  Cursor is placed one past
-    // the full footer string.  C ref: process_menu_window().
-    clearRow(d, 0, r);
-    const morestr = npages > 1 ? `(${page + 1} of ${npages})` : '(end) ';
-    d.putstr(1, r, morestr, NO_COLOR, 0);
-    d.setCursor(1 + morestr.length, r);
-    return { row: r };
-}
-
 // Build the "Autopickup what?" object-class menu line list, in tty display
 // order (prompt, blank, class rows, blank, "All classes", note, toggle-hint).
 // C ref: windows.c choose_classes_menu() — the trailing hint line depends on
@@ -923,9 +873,12 @@ function renderPickupMenu(selected, preselected, searchBlankTop, blankStatus, co
     for (let r = 0; r < lines.length; r++) {
         clearRow(d, offx, r);
         const l = lines[r];
+        // set_item_state() repaints a toggled mark in the entry's color
+        const first = (counts.firstPaint ??= [])[r] ??= { text: l.text };
+        first.toggled ||= first.text !== l.text;
         if (l.text)
             paintMenuLine(d, offx + 1, r, {
-                text: l.text, header: l.inv,
+                text: l.text, header: l.inv, selRepaint: first.toggled,
                 color: l.inv ? menuHeadColor() : NO_COLOR,
                 attr: l.inv ? menuHeadAttr() : 0,
             }, true);
@@ -1509,31 +1462,7 @@ async function dosetSimpleLoop() {
 // Toggle a boolean tracked in game.flags for the simple menu, using the shared
 // SIMPLE_BOOL_DEFAULT table so display (boolStr) and toggle agree.
 function toggleSimpleBool(name) {
-    game.flags = game.flags || {};
-    if (name === 'autopickup') {
-        // C ref: optlist.h autopickup defaults Off; toggling an unset value on.
-        const cur = game.flags.pickup === undefined ? false : !!game.flags.pickup;
-        game.flags.pickup = !cur;
-        return;
-    }
-    if (name === 'cmdassist') {
-        game.iflags = game.iflags || {};
-        const cur = game.iflags.cmdassist === undefined
-            ? SIMPLE_BOOL_DEFAULT.cmdassist : !!game.iflags.cmdassist;
-        game.iflags.cmdassist = !cur;
-        return;
-    }
-    if (name === 'price_quotes') {   // C: &iflags.pricequotes
-        applyBooleanToggle(name, rawBoolValue(name) !== true);
-        return;
-    }
-    if (name === 'color' || name === 'hitpointbar' || name === 'showexp' || name === 'time') {
-        applyBooleanToggle(name, !(rawBoolValue(name) ?? SIMPLE_BOOL_DEFAULT[name]));
-        return;
-    }
-    const dflt = SIMPLE_BOOL_DEFAULT[name] ?? false;
-    const cur = game.flags[name] === undefined ? dflt : !!game.flags[name];
-    game.flags[name] = !cur;
+    applyBooleanToggle(name, !(rawBoolValue(name) ?? SIMPLE_BOOL_DEFAULT[name]));
 }
 
 // C ref: options.c doset() — the 'O' command.  Runs the full options menu,
@@ -1553,135 +1482,21 @@ async function dosetPass(skiphelp) {
     await (await import('./display.js')).page_topline_before_window();
     const entries = buildFullEntries(skiphelp);
     OPTS.clear_option_visual_flags(false);      // doset(): after end_menu()
-    const npages = Math.ceil(entries.length / PER_PAGE);
-    const selected = new Set(); // entry indices
-    const counts_sel = new Map(); // entry index -> count it was selected with ('#' marker)
-    const plus = new Set(); // entries repainted in place since the page was last painted
-
-    // Map of accelerator char -> entry index for the *current* page only.
-    let page = 0;
-    let cancelled = false;
-    // tty_getlin("Search for:") ends with clear_nhwindow(WIN_MESSAGE), wiping the
-    // menu's own title row; only a page change repaints it.
-    let blankTop = false;
-    let count = 0, counting = false;
-    // C ref: wintty.c toggle_menu_curr() repaints only the item's indicator character (window
-    // column 4) in place.  When the item is the page's first row and the "Search for:" getlin
-    // has blanked that row, the indicator is all that is left of the line.
-    let prev0 = null, prevPage = -1, row0Repaint = null;
-    const mark0 = () => {
-        const e0 = entries[page * PER_PAGE];
-        if (!e0 || e0.t !== 'a') return null;
-        const i0 = page * PER_PAGE;
-        return selected.has(i0) ? (counts_sel.has(i0) ? '#' : '+') : '-';
-    };
-    for (;;) {
-        const m0 = mark0();
-        if (page !== prevPage || !blankTop) row0Repaint = null;
-        else if (prev0 !== null && m0 !== prev0) row0Repaint = m0;
-        prev0 = m0; prevPage = page;
-        renderOptionsPage(entries, page, npages, selected, counts_sel, plus);
-        if (blankTop) {
-            for (let x = 0; x < COLS; x++) disp().setCell(x, 0, ' ', NO_COLOR, 0);
-            if (row0Repaint) disp().putstr(3, 0, row0Repaint, NO_COLOR, 0);
-        }
-        game._modal_screen = 'optmenu';
-        let c = await nhgetch();
-        delete game._modal_screen;
-        let ch = String.fromCharCode(c);
-        // C ref: process_menu_window() count prefix: digits accumulate and ESC
-        // while counting only abandons the count; any other key consumes it.
-        if (ch >= '0' && ch <= '9') { count = count * 10 + (c - 48); if (count) counting = true; continue; }
-        if (c === 27) game._dismissMore = 1;      // xwaitforspace(): ESC leaves dismiss_more == 1
-        if (c === 27 && counting) { count = 0; counting = false; continue; }
-        // xwaitforspace(resp) bells on anything outside the page selectors and
-        // menu commands without returning, so a pending count survives it.
-        const isSelector = entries.slice(page * PER_PAGE, (page + 1) * PER_PAGE).some(e => e.t === 'a' && e.a === ch);
-        if (!isSelector && !' \r\n\x1b'.includes(ch) && !OPTS.default_menu_cmds.includes(ch)
-            && !OPTS.mapped_menu_cmds().includes(ch)) continue;
-        if (!isSelector) {   /* a selector outranks a mapped menu command */
-            ch = OPTS.map_menu_cmd(ch);
-            c = ch.charCodeAt(0);
-        }
-        const useCount = counting, useN = count;
-        counting = false; count = 0;
-        if (c === 27) { cancelled = true; break; }    // ESC: cancel whole menu
-        if (c === 13 || c === 10) break;               // confirm
-        // C ref: wintty.c process_menu_window() case ' '/MENU_NEXT_PAGE —
-        // both advance a page, but only ' ' finishes the menu once there is
-        // no next page ("' ' finishes menus here, but stop '>' doing the
-        // same"), so '>' on the last page is a no-op.
-        if (ch === ' ' || ch === '>') {
-            if (page < npages - 1) { page++; blankTop = false; plus.clear(); continue; }
-            if (ch === ' ') break;
-            continue;
-        }
-        if (ch === '<') { if (page > 0) { page--; blankTop = false; plus.clear(); } continue; }
-        if (ch === '^') { if (page !== 0) { page = 0; blankTop = false; plus.clear(); } continue; }
-        if (ch === '|') { if (page !== npages - 1) { page = npages - 1; blankTop = false; plus.clear(); } continue; }
-        // C ref: wintty.c process_menu_window() MENU_SELECT_PAGE ',',
-        // MENU_UNSELECT_PAGE '\\', MENU_INVERT_PAGE '~', MENU_SELECT_ALL '.',
-        // MENU_UNSELECT_ALL '-', MENU_INVERT_ALL '@'.  Every options.c entry is
-        // MENU_ITEMFLAGS_SKIPINVERT and menuinvertmode defaults to 1
-        // (windows.c menuitem_invert_test): bulk select never turns an entry On,
-        // while invert/deselect may only turn a selected entry Off.
-        if (',\\~.-@'.includes(ch)) {
-            if (ch === ',' || ch === '.') continue;
-            const pageOnly = ch === '\\' || ch === '~';
-            const from = pageOnly ? page * PER_PAGE : 0;
-            const to = pageOnly ? Math.min(from + PER_PAGE, entries.length) : entries.length;
-            for (let i = from; i < to; i++) { selected.delete(i); counts_sel.delete(i); }
-            continue;
-        }
-        // C ref: process_menu_window() MENU_SEARCH — getlin "Search for:", then
-        // toggle every selectable entry whose "<sel> - <text>" matches "*pat*".
-        if (ch === ':') {
-            const { hooked_tty_getlin, pmatchi } = await import('./extcmd-handlers.js');
-            const reply = await hooked_tty_getlin('Search for:', null);
-            blankTop = true;
-            if (!reply || reply[0] === '\x1b') continue;
-            // (searches every page, not just the displayed one)
-            for (let i = 0; i < entries.length; i++) {
-                const e = entries[i];
-                if (e.t !== 'a') continue;
-                const body = e.kind === 'bool' ? liveOptValue(e.name, e.body).text : e.body;
-                if (!pmatchi(`*${reply}*`, `${e.a} - ${body}`)) continue;
-                if (selected.has(i)) { selected.delete(i); counts_sel.delete(i); } else selected.add(i);
-                if (i >= page * PER_PAGE && i < (page + 1) * PER_PAGE) plus.add(i);
-            }
-            continue;
-        }
-        // Toggle the entry on this page whose accelerator matches.
-        const start = page * PER_PAGE;
-        const end = Math.min(start + PER_PAGE, entries.length);
-        for (let i = start; i < end; i++) {
-            const e = entries[i];
-            if (e.t === 'a' && e.a === ch) {
-                // C ref: wintty.c toggle_menu_curr(): a selected item with a
-                // positive count just takes the new count; a selected item
-                // otherwise deselects; an unselected one selects (with its
-                // count under a positive count; counting a bare 0 does nothing).
-                if (selected.has(i)) {
-                    if (useCount && useN > 0) counts_sel.set(i, useN);
-                    else { selected.delete(i); counts_sel.delete(i); }
-                } else if (!useCount) selected.add(i);
-                else if (useN > 0) { selected.add(i); counts_sel.set(i, useN); }
-                plus.add(i);
-                break;
-            }
-        }
-    }
-
-    // C ref: tty_dismiss_nhwindow() -> erase_menu_or_text(): the full-screen
-    // (offx == 0) menu is torn down with docrt(), which runs vision_recalc(2)
-    // then (0), so spot_monsters re-announces what the hero can see.
-    await dismissOptionsMenu();
+    const menu = entries.map((e) => {
+        const baked = e.body ?? e.text.slice(1); // the menu adds the leading space
+        return {
+            text: !e.kind || e.kind === 'bool' ? liveOptValue(e.name, baked).text : baked,
+            ...(e.inv && menuHeadStyle()),
+            item: e.a && { sel: e.a, skipinvert: true, value: e },
+        };
+    });
+    const cancelled = !await pick_command_menu(menu);
     game._optStatusPainted = false;
     if (game._noticeQueue?.length) await hooks.flushNotices();
     if (cancelled) return 0;
 
     // Apply picks in menu order (select_menu returns picks in menu order).
-    const picks = [...selected].sort((a, b) => a - b).map(i => entries[i]);
+    const picks = menu.filter(e => e.item?.selected).map(e => e.item.value);
     let gavehelp = false;
     for (const e of picks) {
         if (e.kind === 'help') {
@@ -1785,11 +1600,11 @@ export function applyBooleanToggle(name, turnOn) {
     // land under a different field than game.flags[name] when set from an
     // rc line; the interactive menu must write the same place.
     case 'fixinv': game.flags.invlet_constant = turnOn; break;
-    case 'undo':
     case 'perm_invent':
-        (game.iflags ||= {})[name] = turnOn;
-        if (name === 'perm_invent' && turnOn && !game.iflags.perminv_mode)
-            game.iflags.perminv_mode = 1;
+        if (turnOn) game.iflags.perminv_mode ||= 1;
+        // falls through
+    case 'undo':
+        game.iflags[name] = turnOn;
         break;
     case 'altmeta': (game.iflags = game.iflags || {}).altmeta = turnOn; break;
     // C: optlist.h NHOPTB bp column (same storage as options.js set_boolean()).
@@ -1818,17 +1633,13 @@ export function applyBooleanToggle(name, turnOn) {
     case 'showscore':
     case 'showexp':
     case 'showvers':
+    case 'hitpointbar': // its opt_need_redraw comes from REDRAW_ON_TOGGLE
     case 'time':
         game.flags[name] = turnOn;
         // options.c optfn_boolean: status_initialize(REASSESS_ONLY), then botl.
         game._engineUpdateAll = true;
         game.botl = game.botlx = game._statusUpdateAll = true;
         game._ttyPolyFields = !!game.u?.Upolyd;
-        break;
-    case 'hitpointbar':
-        // options.c: status_initialize(REASSESS_ONLY) and opt_need_redraw.
-        game.flags[name] = turnOn;
-        game.botlx = game._statusUpdateAll = game._engineUpdateAll = game._optNeedRedraw = true;
         break;
     case 'verbose':    game.flags.verbose = turnOn; break;
     case 'hilite_pet':
@@ -1854,4 +1665,11 @@ export function applyBooleanToggle(name, turnOn) {
         if (WIZ_IFLAGS_FIELD[name]) (game.iflags = game.iflags || {})[WIZ_IFLAGS_FIELD[name]] = turnOn;
         break;
     }
+    // C ref: options.c optfn_boolean() "only do processing below if setting with doset()"
+    if (name === 'terrainstatus') classify_terrain();
+    if (name === 'mention_decor') game.iflags.prev_decor = 0;
+    if (name === 'accessiblemsg' && game.a11y) game.a11y.msg_loc = { x: 0, y: 0 };
+    if (['fixinv', 'price_quotes', 'sortpack', 'implicit_uncursed', 'wizweight'].includes(name)
+        && game.flags.invlet_constant === false)
+        reassign();
 }

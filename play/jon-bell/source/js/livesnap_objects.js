@@ -6,10 +6,10 @@ import { levelAt, arrival, MONSTER, restoreMonster } from './livesnap_monsters.j
 import { ext } from './runtime.js';
 
 const GENERIC_WEAPON = 2, ARROW = 18, BEC_DE_CORBIN = 70;
+const isPoisonableWeapon = otyp => otyp === GENERIC_WEAPON || (otyp >= ARROW && otyp <= BEC_DE_CORBIN);
 const LARGE_BOX = 214, CHEST = 215, UNICORN_HORN = 261, CORPSE = 265, BOULDER = 475;
 const supportsLock = otyp => otyp === LARGE_BOX || otyp === CHEST;
 const canBeBroken = otyp => supportsLock(otyp) || otyp === UNICORN_HORN;
-const isPoisonableWeapon = otyp => otyp === GENERIC_WEAPON || (otyp >= ARROW && otyp <= BEC_DE_CORBIN);
 const canHaveHazard = otyp => isPoisonableWeapon(otyp) || supportsLock(otyp) || otyp === BOULDER;
 
 function conditionWhen(appliesToOtyp, codec) {
@@ -125,45 +125,6 @@ export const OBJECT = C.fieldsOf(C.flag, {
     type: ["", C.derived(obj => C.moduleKey(ext.obj(obj)) ?? C.objectKey.enc(obj.otyp))],
 });
 
-// Type fields come last on the wire. On import, type and placement run first
-// so wornMask, condition and type-specific fields see obj.otyp and obj.where.
-export const object = {
-    enc: (obj, ctx) => {
-        const record = C.encode(OBJECT, obj, ctx);
-        const { stateKind } = C.objectType(obj.otyp);
-        const typed = migratingToSpecies(obj) ? { ...obj, corpsenm: -1 } : obj;
-        const typedFields = stateKind === 'tin' ? tin.enc(typed) : C.encode(OBJECT_SPECIAL_FIELDS[stateKind], typed, ctx);
-        Object.assign(record, typedFields);
-        record.unmodeledState = preserveUnmodeledRawFields(obj, typedFields, record.condition, ctx);
-        return record;
-    },
-    dec: (wire, ctx, obj) => {
-        const moduleType = C.moduleObjectTypeByKey(wire.type);
-        obj.otyp = moduleType ? moduleType.like : C.objectKey.dec(wire.type);
-        if (moduleType) obj.mod_id = moduleType.id;
-        decodeObjectPlacement(wire.placement, ctx, obj);
-        C.decode(OBJECT, obj, wire, ctx);
-        decodeTypeFields(wire, ctx, obj);
-        const carrier = wire.extensions[SADDLE_HISTORY]?.formerCarrier;
-        if (carrier) obj.corpsenm = C.idNum(carrier);
-        return Object.assign(obj, wire.unmodeledState);
-    },
-};
-
-function preserveUnmodeledRawFields(obj, typedFields, condition, ctx) {
-    const projected = { otyp: obj.otyp, usecount: 0 };
-    decodeTypeFields(typedFields, ctx, projected);
-    const raw = {};
-    const fields = ['spe', 'usecount'];
-    if (typedFields.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
-    for (const field of fields)
-        if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
-    for (const [field, modeled] of [['otrapped', 'hazardActive'], ['obroken', 'broken'], ['olocked', 'locked']])
-        if (obj[field] && !condition[modeled]) raw[field] = 1;
-    if (obj.bypass) raw.bypass = 1;
-    return raw;
-}
-
 const PLACEMENT_KINDS = ['free', 'floor', 'contained', 'hero-inventory', 'monster-inventory', 'migrating',
     'buried', 'shop-bill', 'free', 'deleted'];
 const MIGR_NOBREAK = 1024, MIGR_NOSCATTER = 2048, MIGR_TO_SPECIES = 4096, MIGR_LEFTOVERS = 8192;
@@ -176,6 +137,40 @@ const migrationLevels = [
     ['destination', '', levelAt('ox', 'oy')],
     ['migrationOrigin', '', levelAt('omigr_from_dnum', 'omigr_from_dlevel')],
 ];
+
+const onMap = obj => obj.where === OBJ_FLOOR || obj.where === OBJ_BURIED;
+
+/** Where an object is: obj.where plus whichever owner pointer goes with it. */
+function encodeObjectPlacement(obj, ctx) {
+    const kind = PLACEMENT_KINDS[obj.where];
+    switch (kind) {
+        case 'floor':
+        case 'buried': return { kind, level: ctx.part };
+        case 'contained': return { kind, container: C.objectRef.enc(obj.ocontainer, ctx) };
+        case 'monster-inventory': return { kind, monster: C.monsterRef.enc(obj.ocarry, ctx) };
+        case 'shop-bill': return { kind, shopkeeper: C.monsterRef.enc(ctx.billOwner(obj), ctx) };
+        case 'migrating':
+            // The native mask holds arrival flags here. The wire wornMask is zero.
+            return {
+                kind,
+                ...C.encode(migrationLevels, obj, ctx),
+                arrival: arrival.enc(obj.owornmask & (MIGR_NOBREAK - 1)), ...migrationFlags.enc(obj.owornmask),
+                migrationTraits: obj.owornmask & MIGR_TO_SPECIES ? migrationTraits.enc(obj.corpsenm) : [],
+            };
+        default: return { kind };
+    }
+}
+
+function decodeObjectPlacement(wire, ctx, obj) {
+    obj.where = PLACEMENT_KINDS.indexOf(wire.kind);
+    if (wire.container) obj.ocontainer = C.objectRef.dec(wire.container, ctx);
+    if (wire.monster) obj.ocarry = C.monsterRef.dec(wire.monster, ctx);
+    if (wire.kind !== 'migrating') return;
+    C.decode(migrationLevels, obj, wire, ctx);
+    obj.owornmask = arrival.dec(wire.arrival) | migrationFlags.dec(wire);
+    if (wire.toSpecies) obj.corpsenm = migrationTraits.dec(wire.migrationTraits);
+}
+
 // Type-conditioned state: the registry's stateKind names the rows that read
 // spe, corpsenm and usecount for that object type.
 const CORPSTAT_RANDOM = 0, CORPSTAT_FEMALE = 1, CORPSTAT_MALE = 2, CORPSTAT_NEUTER = 3;
@@ -256,6 +251,45 @@ const OBJECT_SPECIAL_FIELDS = {
     }, false]],
 };
 
+// Type fields come last on the wire. On import, type and placement run first
+// so wornMask, condition and type-specific fields see obj.otyp and obj.where.
+export const object = {
+    enc: (obj, ctx) => {
+        const record = C.encode(OBJECT, obj, ctx);
+        const { stateKind } = C.objectType(obj.otyp);
+        const typed = migratingToSpecies(obj) ? { ...obj, corpsenm: -1 } : obj;
+        const typedFields = stateKind === 'tin' ? tin.enc(typed) : C.encode(OBJECT_SPECIAL_FIELDS[stateKind], typed, ctx);
+        return Object.assign(record, typedFields, {
+            unmodeledState: preserveUnmodeledRawFields(obj, typedFields, record.condition, ctx),
+        });
+    },
+    dec: (wire, ctx, obj) => {
+        const moduleType = C.moduleObjectTypeByKey(wire.type);
+        obj.otyp = moduleType ? moduleType.like : C.objectKey.dec(wire.type);
+        if (moduleType) obj.mod_id = moduleType.id;
+        decodeObjectPlacement(wire.placement, ctx, obj);
+        C.decode(OBJECT, obj, wire, ctx);
+        decodeTypeFields(wire, ctx, obj);
+        const carrier = wire.extensions[SADDLE_HISTORY]?.formerCarrier;
+        if (carrier) obj.corpsenm = C.idNum(carrier);
+        return Object.assign(obj, wire.unmodeledState);
+    },
+};
+
+function preserveUnmodeledRawFields(obj, typedFields, condition, ctx) {
+    const projected = { otyp: obj.otyp, usecount: 0 };
+    decodeTypeFields(typedFields, ctx, projected);
+    const raw = {};
+    const fields = ['spe', 'usecount'];
+    if (typedFields.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
+    for (const field of fields)
+        if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
+    for (const [field, modeled] of [['otrapped', 'hazardActive'], ['obroken', 'broken'], ['olocked', 'locked']])
+        if (obj[field] && !condition[modeled]) raw[field] = 1;
+    if (obj.bypass) raw.bypass = 1;
+    return raw;
+}
+
 const migratingToSpecies = obj => obj.where === OBJ_MIGRATING && (obj.owornmask & MIGR_TO_SPECIES);
 function decodeTypeFields(wire, ctx, obj) {
     const { stateKind, key } = C.objectType(obj.otyp);
@@ -270,36 +304,3 @@ function decodeTypeFields(wire, ctx, obj) {
     else C.decode(OBJECT_SPECIAL_FIELDS[stateKind], obj, wire, ctx);
     if (traits !== null) obj.corpsenm = traits;
 }
-const onMap = obj => obj.where === OBJ_FLOOR || obj.where === OBJ_BURIED;
-
-/** Where an object is: obj.where plus whichever owner pointer goes with it. */
-function encodeObjectPlacement(obj, ctx) {
-    const kind = PLACEMENT_KINDS[obj.where];
-    switch (kind) {
-        case 'floor':
-        case 'buried': return { kind, level: ctx.part };
-        case 'contained': return { kind, container: C.objectRef.enc(obj.ocontainer, ctx) };
-        case 'monster-inventory': return { kind, monster: C.monsterRef.enc(obj.ocarry, ctx) };
-        case 'shop-bill': return { kind, shopkeeper: C.monsterRef.enc(ctx.billOwner(obj), ctx) };
-        case 'migrating':
-            // The native mask holds arrival flags here. The wire wornMask is zero.
-            return {
-                kind,
-                ...C.encode(migrationLevels, obj, ctx),
-                arrival: arrival.enc(obj.owornmask & (MIGR_NOBREAK - 1)), ...migrationFlags.enc(obj.owornmask),
-                migrationTraits: obj.owornmask & MIGR_TO_SPECIES ? migrationTraits.enc(obj.corpsenm) : [],
-            };
-        default: return { kind };
-    }
-}
-
-function decodeObjectPlacement(wire, ctx, obj) {
-    obj.where = PLACEMENT_KINDS.indexOf(wire.kind);
-    if (wire.container) obj.ocontainer = C.objectRef.dec(wire.container, ctx);
-    if (wire.monster) obj.ocarry = C.monsterRef.dec(wire.monster, ctx);
-    if (wire.kind !== 'migrating') return;
-    C.decode(migrationLevels, obj, wire, ctx);
-    obj.owornmask = arrival.dec(wire.arrival) | migrationFlags.dec(wire);
-    if (wire.toSpecies) obj.corpsenm = migrationTraits.dec(wire.migrationTraits);
-}
-

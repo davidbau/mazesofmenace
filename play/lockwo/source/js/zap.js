@@ -12,7 +12,7 @@ import { get_obj_location } from './light.js';
 import { hard_helmet } from './do_wear.js';
 import { rn2, rn1, rnd, rnl, d } from './rng.js';
 import { pline, newsym, m_at, show_glyph_cell, update_topl, urgent_topl, topl_more, y_n,
-         symOverrideChar, newsym_force,
+         symOverrideChar, update_topl as show_topl,
          bot, flush_screen, canseemon_shared, map_invisible, unmap_object, shieldeff,
          impossible, display_nhwindow_message, useDECgraphics, You_hear, You_feel, Deaf_hero,
          Hallucination_u as Hallucination, nh_delay_output } from './display.js';
@@ -20,7 +20,7 @@ import { getobj, makeknown, useupall, useup, delobj, GETOBJ_SUGGEST, GETOBJ_EXCL
          GETOBJ_NOFLAGS, xname, near_capacity, check_capacity, splitobj, delobj_core, obfree,
          obj_extract_self, sobj_at, encumber_msg, is_weptool, update_inventory,
          display_minventory, worn_extrinsic, worn_blocked, yname, Ring_gone, setnotworn, body_part, distant_name_pub, display_cinventory,
-         set_cknown_lknown, display_binventory, stackobj, useupf, shk_your, Tobjnam, adj_abon_attrib } from './invent.js';
+         set_cknown_lknown, newsym_force, display_binventory, stackobj, useupf, shk_your, Tobjnam, adj_abon_attrib } from './invent.js';
 import { makeplural } from './plural.js';
 import { simpleonames } from './objnam.js';
 import { mon_mr } from './monmr_data.js';
@@ -50,7 +50,7 @@ import { WAND_CLASS, GEM_CLASS, TOOL_CLASS, POTION_CLASS, SCROLL_CLASS, WEAPON_C
          has_omonst, get_mtraits, has_omid, OMID, free_omid, free_omonst,
          obj_ice_effects, dealloc_obj, eaten_stat, weight, age_is_relative } from './mkobj.js';
 import { A_WIS, A_STR, A_INT, A_CON, A_DEX, A_CHA, ROWNO, COLNO, ZAP_POS, IS_DOOR, IS_ROOM, IS_WALL, isok, ROOM, STONE,
-         clear_flags, has_mgivenname, MGIVENNAME,
+         has_mgivenname, MGIVENNAME,
          D_CLOSED, D_LOCKED, CORPSTAT_INIT, EXT_ENCUMBER, HEADSTONE, ENGRAVE, TELEDS_TELEPORT,
          DUST, MM_NOMSG, In_mines, W_ARM, W_ARMC, W_ARMH, W_ARMS, W_ARMG,
          W_ARMF, W_ARMU, POOL, IS_FOUNTAIN, Is_waterlevel,
@@ -92,7 +92,7 @@ export function show_beam_cell(x, y, dx, dy, beamtype) {
     const ch = dx === dy ? '\\' : (dx && dy) ? '/' : dx ? '-' : '|';
     const dec = useDECgraphics() && (ch === '-' || ch === '|');
     /* any other symset or SYMBOLS= entry: IBMgraphics' S_vbeam shows as '3' */
-    const ov = !dec && symOverrideChar(ch === '\\' ? 'S_lslant' : ch === '/' ? 'S_rslant' : ch === '-' ? 'S_hbeam' : 'S_vbeam');
+    const ov = !dec && symOverrideChar({ '\\': 'S_lslant', '/': 'S_rslant', '-': 'S_hbeam', '|': 'S_vbeam' }[ch]);
     show_glyph_cell(x, y, dec ? (ch === '-' ? 'q' : 'x') : (ov || ch),
                     ZAPCOLORS[beamtype] ?? CLR_ORANGE, dec);
 }
@@ -2887,7 +2887,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
                     msgtxt = 'Some water evaporates.';
             } else {
                 rangemod -= 3;
-                lev.typ = ROOM; clear_flags(lev);
+                lev.typ = ROOM; lev.flags = 0;
                 t = trapmod.maketrap(x, y, PIT);
                 if (see_it)
                     msgtxt = 'The water evaporates.';
@@ -3070,6 +3070,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
     if (lev && (lev.typ === SDOOR || closed_door_at(x, y))) {
         let action = 'revealed';
         const doorText = message => extensionDoorMessage(x, y, action, 'magic', message);
+        const update_topl = async message => show_topl(await doorText(message));
         const yourzap = type >= 0 && !exploding_wand_typ;
         const fltyp = zaptype(type);
         const zapverb = exploding_wand_typ || fltyp >= 20 ? 'blast'
@@ -3083,7 +3084,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
             recalc_block_point(x, y);
             newsym(x, y);
             if (see_it)
-                await update_topl(await doorText(`${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`));
+                await update_topl(`${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`);
             else if (Is_rogue_level(game.u?.uz)) {
                 const { draft_message } = await import('./dig.js');
                 await draft_message(false);
@@ -3128,9 +3129,9 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
                 lev.doormask = newmask;
                 recalc_block_point(x, y);
                 if (see_it) {
-                    await update_topl(await doorText(see_txt));
+                    await update_topl(see_txt);
                     newsym(x, y);
-                } else if (sense_txt) await update_topl(await doorText(sense_txt));
+                } else if (sense_txt) await update_topl(sense_txt);
                 else if (hear_txt) await You_hear(hear_txt, doorText);
                 const { picking_at, reset_pick } = await import('./lock.js');
                 if (picking_at(x, y)) {
@@ -3138,8 +3139,8 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
                     reset_pick();
                 }
             } else if (see_it) {
-                await update_topl(await doorText(exploding_wand_typ ? 'The door remains intact.'
-                    : `The door absorbs ${yourzap ? 'your' : 'the'} ${zapverb}!`));
+                await update_topl(exploding_wand_typ ? 'The door remains intact.'
+                    : `The door absorbs ${yourzap ? 'your' : 'the'} ${zapverb}!`);
             } else await You_feel('vibrations.', doorText);
         }
     }

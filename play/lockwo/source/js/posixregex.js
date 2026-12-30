@@ -16,10 +16,9 @@ const bracketError = 'Unmatched [, [^, [:, [., or [=';
 const badRepeat = 'Invalid preceding regular expression';
 const badRange = 'Invalid range end';
 const repeatOperators = '*+?{';
-class EREError extends Error {}
-const fail = message => { throw new EREError(message); };
+const fail = message => { throw new Error(message); };
 
-const cstring = (s) => { const i = s.indexOf('\0'); return i < 0 ? s : s.slice(0, i); };
+const cstring = (s) => s.split('\0', 1)[0];
 
 export function ere_compile(pattern) {
     const src = cstring(pattern);
@@ -29,24 +28,23 @@ export function ere_compile(pattern) {
     // POSIX brackets: backslash is ordinary, ']' can be the first member,
     // and only a single-byte collating symbol can be a range endpoint.
     function bracket() {
-        const negated = src[i] === '^';
-        if (negated) i++;
+        let body = '[', pending = '', range = false;
+        if (src[i] === '^') {
+            body = '[^\\x00';
+            i++;
+        }
         if (i === src.length) fail('Invalid regular expression');
         const first = i;
-        let body = '', pending = '', range = false;
-        for (; i < src.length; i++) {
+        for (; i === first || src[i] !== ']'; i++) {
+            if (i === src.length) fail(bracketError);
             let ch = src[i];
-            if (ch === ']' && i !== first) {
-                i++;
-                return '[' + (negated ? '^\\x00' : '') + body + ']';
-            }
             if (ch === '-' && i !== first && !range && src[i + 1] !== ']') {
                 if (!pending) fail(badRange);
                 range = true;
                 continue;
             }
             const kind = src[i + 1];
-            if (ch === '[' && (kind === ':' || kind === '.' || kind === '=')) {
+            if (ch === '[' && ':.='.includes(kind)) {
                 const end = src.indexOf(kind + ']', i + 2);
                 if (end < 0) fail(bracketError);
                 if (range && kind !== '.') fail(badRange);
@@ -72,15 +70,15 @@ export function ere_compile(pattern) {
             pending = range ? '' : ch;
             range = false;
         }
-        fail(bracketError);
+        i++;
+        return body + ']';
     }
     // glibc posix/regcomp.c: parse_reg_exp, parse_sub_exp, parse_dup_op.
     const expression = (nested) => {
         const incoming = closed;
         let alternatives = 0, source = '';
-        while (i < src.length) {
+        while (i < src.length && (!nested || src[i] !== ')')) {
             const ch = src[i++];
-            if (nested && ch === ')') { closed |= alternatives; return source; }
             if (ch === '|') {
                 alternatives |= closed;
                 closed = incoming;
@@ -98,33 +96,33 @@ export function ere_compile(pattern) {
                 if (i === src.length) fail('Trailing backslash');
                 const e = src[i++];
                 if (e >= '1' && e <= '9') {
-                    if (!(closed & (1 << Number(e)))) fail('Invalid back reference');
-                    refs.add(Number(e));
+                    if (!(closed & (1 << e))) fail('Invalid back reference');
+                    refs.add(e);
                     atom = `(?=[^\\x00]*\\k<p${e}>(?![\\s\\S]))\\k<g${e}>`;
                 } else if (Object.hasOwn(wordOps, e)) {
                     anchor = !'wWsS'.includes(e);
                     atom = wordOps[e];
                 } else atom = byte(e);
             } else if (repeatOperators.includes(ch)) fail(badRepeat);
-            else if (ch === '^' || ch === '$') {
-                anchor = true;
-                atom = ch === '^' ? '^' : endOfString;
-            } else atom = ch === '.' ? '[^\\x00]' : byte(ch);
+            else {
+                anchor = '^$'.includes(ch);
+                atom = { '^': '^', $: endOfString, '.': '[^\\x00]' }[ch] ?? byte(ch);
+            }
             while (i < src.length && repeatOperators.includes(src[i])) {
                 if (anchor) fail(badRepeat);
                 let op = src[i++];
                 if (op === '{') {
                     const end = src.indexOf('}', i);
                     if (end < 0) fail('Unmatched \\{');
-                    const m = /^(\d*)(?:,(\d*))?$/.exec(src.slice(i, end));
+                    // An interval of nothing at all, {}, is bad too.
+                    const m = /^(\d*)(,(\d*))?$/.exec(src.slice(i, end));
                     const badInterval = 'Invalid content of \\{\\}';
-                    if (!m || (!m[1] && m[2] === undefined)) fail(badInterval);
-                    const lo = Number(m[1]);
-                    const hi = m[2] === undefined ? lo : m[2] ? Number(m[2]) : Infinity;
+                    if (!m?.[0]) fail(badInterval);
+                    const lo = Number(m[1]), hi = m[2] ? Number(m[3] || Infinity) : lo;
                     // The C parser treats all oversized bounds as equal.
                     if (hi <= 32767 && hi < lo) fail(badInterval);
-                    if (lo > 32767 || (m[2] && hi > 32767)) fail('Regular expression too big');
-                    op = `{${lo}${lo === hi ? '' : ',' + (hi === Infinity ? '' : hi)}}`;
+                    if (lo > 32767 || (m[3] && hi > 32767)) fail('Regular expression too big');
+                    op = `{${lo}${m[2] ?? ''}}`;
                     i = end + 1;
                 }
                 // GNU ERE repetition operators compose, rather than denoting
@@ -134,21 +132,23 @@ export function ere_compile(pattern) {
             source += atom;
         }
         closed |= alternatives;
-        if (nested) fail('Unmatched ( or \\(');
+        if (nested) {
+            if (i === src.length) fail('Unmatched ( or \\(');
+            i++; // ')'
+        }
         return source;
     };
     let source;
     try {
         source = expression(false);
     } catch (error) {
-        if (!(error instanceof EREError)) throw error;
         return { error: error.message };
     }
     if (refs.size) {
         // JS matches a backreference to a nonparticipating group as empty.
         // Mark participation by capturing the C string's terminator inside
         // the referenced group. The lookahead at the reference checks it.
-        source = source.replace(/\(\?<g(\d+)>/g, (s, n) => refs.has(+n)
+        source = source.replace(/\(\?<g(\d+)>/g, (s, n) => refs.has(n)
             ? s + `(?=[^\\x00]*(?<p${n}>\\x00))` : s);
         source = '^[^\\x00]*?(?:' + source + ')';
     }

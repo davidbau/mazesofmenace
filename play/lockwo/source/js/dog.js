@@ -945,9 +945,8 @@ export async function mon_arrive(mtmp, when) {
             break;
         }
         /* find the arrival portal.  C walks gf.ftrap through ->ntrap; this
-           port keeps the level's traps in a flat array (js/trap.js:236), so
-           the equivalent walk is in insertion order. */
-        t = (game.level?.traps ?? []).find((tr) => tr.ttyp === MAGIC_PORTAL)
+           port keeps the level's traps in a flat array, oldest first. */
+        t = (game.level?.traps ?? []).findLast((tr) => tr.ttyp === MAGIC_PORTAL)
             || null;
         if (t) {
             xlocale = t.tx; ylocale = t.ty;

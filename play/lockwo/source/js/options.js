@@ -1,7 +1,7 @@
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
 
-import { game, register_process_static } from './gstate.js';
+import { game, hooks, register_process_static } from './gstate.js';
 import { applyModsOption } from './extensions.js';
 import { panic } from './panic.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, putstr } from './windows.js';
@@ -1078,7 +1078,7 @@ function parseautocomplete(autocomplete, condition, result) {
     }
     for (const e of EXTCMD_TABLE) {
         if (autocomplete === e.txt) {
-            result.autocomplete[e.txt] = condition;
+            hooks.parse_autocomplete(e.txt, condition);
             return;
         }
     }
@@ -1414,7 +1414,6 @@ function determine_ambiguities() {
     }
 }
 determine_ambiguities();
-const opt_mention_decor = ALLOPT.find(o => o.name === 'mention_decor');
 
 // C ref: options.c string_for_opt() — everything past the first ':' or '='.
 // Leading spaces are NOT stripped; each optfn decides what to do with them.
@@ -4027,8 +4026,8 @@ function parseoptions(optstr, tinitial, result) {
         negated = !negated;
     }
 
-    if (result.reread !== undefined
-        && result.reread !== match_optname(opts, opt_mention_decor.name, opt_mention_decor.minmatch, true))
+    // `mention_d` is the shortest prefix no other option shares
+    if (result.reread !== undefined && result.reread !== match_optname(opts, 'mention_decor', 9, true))
         return retval;
 
     if (tinitial && /^mods(?:\s*[:=]|$)/i.test(opts)) {
@@ -4132,7 +4131,7 @@ function parseoptions(optstr, tinitial, result) {
 
 // C ref: options.c complain_about_duplicate().
 function complain_about_duplicate(o) {
-    const via = using_alias ? ` (via alias: ${o.alias})` : '';
+    const via = using_alias ? ` (via alias: ${o.alias ?? '(null)'})` : '';
     config_error_add(`${o.typ === 'C' ? 'compound' : 'boolean'}`
                      + ` option specified multiple times: ${o.name}${via}`);
 }
@@ -4387,7 +4386,7 @@ export function utf8_byte_string(s) {
 
 let playerRc;
 export async function parseNethackrc(rc, reread = false) {
-    if (!reread) playerRc = rc;
+    playerRc = rc;
     ({ conditions, condition_aliases } = await import('./botl.js'));
     const result = {
         reread,
@@ -4485,7 +4484,6 @@ export async function parseNethackrc(rc, reread = false) {
     result.name = u_name;
     if (raw_stream.length) result.config_error_raw = raw_stream;
     raw_stream = null;
-    if (reread) return result;
     // C ref: options.c gp.plinemsg_types / gm.menu_colorings / gr.rfilter are
     // GLOBALS that parseoptions() fills in as the file is read, and the topline
     // writer, the menu renderer and js/role.js read them from there rather than
@@ -4502,10 +4500,10 @@ export async function parseNethackrc(rc, reread = false) {
     return result;
 }
 
-export async function rcfile_mention_decor() {
+export async function rcfile_mention_decor(in_lua) {
     const { flags, config_error_raw } = await parseNethackrc(playerRc, true);
-    if (flags.mention_decor !== undefined) game.flags.mention_decor = flags.mention_decor;
-    for (const text of config_error_raw || []) {
+    Object.assign(game.flags, flags);
+    if (!in_lua) for (const text of config_error_raw || []) {
         if (typeof text === 'string') await pline(text);
         else await flush_screen(0);
     }
@@ -4526,6 +4524,8 @@ export {
     // The coloratt.c helpers that landed here first, for js/coloratt.js (which
     // continues that file's port and must not grow a second copy).
     match_str2clr, match_str2attr, add_menu_coloring_parsed,
+    // the 'O' menu's perminv_mode texts, for js/doset.js
+    PERMINV_MODE_DESCR,
 };
 
 // ===========================================================================
@@ -6179,13 +6179,11 @@ export async function handler_msgtype() {
     return OPTN_OK;
 }
 
-// C ref: options.c handler_versinfo().  nomakedefs.git_branch is empty in a
-// released build, so the third entry reads "(not applicable)"
-// (NH_DEVEL_STATUS == NH_STATUS_RELEASED).
+// C ref: options.c handler_versinfo().  The build has no git branch, so the
+// third entry reads "(not available)" (NH_DEVEL_STATUS is NH_STATUS_WIP).
 export async function handler_versinfo() {
     let tmpwin, n;
     const vi_pick = [];
-    const have_branch = false;
     game.flags = game.flags || {};
     const vi = game.flags.versinfo | 0;
 
@@ -6203,7 +6201,7 @@ export async function handler_versinfo() {
     n = VI_BRANCH; /* 4 */
     add_menu(tmpwin, null, { a_int: n }, 'b', String.fromCharCode(n + 48),
              ATR_NONE, NO_COLOR,
-             have_branch ? 'development branch' : '(not applicable)',
+             '(not available)',
              (vi & n) ? MENU_ITEMFLAGS_SELECTED : MENU_ITEMFLAGS_NONE);
 
     end_menu(tmpwin, 'Select version information flags:');
@@ -6586,11 +6584,6 @@ export async function toggle_bool_option(p) {
                 continue;
             }
             applyBooleanToggle(name, turnOn);
-            if (name === 'terrainstatus')
-                (await import('./botl.js')).classify_terrain();
-            if (['fixinv', 'price_quotes', 'sortpack', 'implicit_uncursed'].includes(name)
-                && game.flags.invlet_constant === false)
-                (await import('./invent.js')).reassign();
             switch (name) {
             case 'color': case 'showrace': case 'use_inverse': case 'hilite_pile':
             case 'perm_invent': case 'ascii_map': case 'tiled_map':
@@ -6606,10 +6599,6 @@ export async function toggle_bool_option(p) {
             case 'customcolors': opt_reset_customcolors = true; break;
             case 'customsymbols': opt_reset_customsymbols = true; break;
             case 'menucolors': case 'guicolor': opt_need_promptstyle = true; break;
-            case 'mention_decor': game.iflags.prev_decor = 0; break;
-            case 'accessiblemsg':
-                if (game.a11y) game.a11y.msg_loc = { x: 0, y: 0 };
-                break;
             }
             opt_need_redraw ||= !!game._optNeedRedraw;
             game._optNeedRedraw = false;
@@ -7208,8 +7197,8 @@ export function set_pl_fruit(op) {
     game.svp = game.svp || {};
     // C ref: options.c optfn_fruit(): a new name replaces the current fruit
     // rather than adding one while no fruit object has been made.
-    const forig = !fruit_from_name(mungspaces(String(op ?? '')), false, null)
-        && !game.flags?.made_fruit ? fruit_from_name(game.svp.pl_fruit, false, null) : null;
+    const forig = !fruit_from_name(mungspaces(op), false) && !game.flags?.made_fruit
+        && fruit_from_name(game.svp.pl_fruit, false);
     game.svp.pl_fruit = name;
     fruitadd(name, forig);
     return name;
@@ -7217,13 +7206,12 @@ export function set_pl_fruit(op) {
 
 // C ref: options.c fruitadd().  `str === game.svp.pl_fruit` is C's
 // `user_specified` test: the option's own buffer, not a copy.
-export function fruitadd(str, replace_fruit) {
+export function fruitadd(str, replace_fruit, user_specified = str === game.svp?.pl_fruit) {
     let i, f;
     let highest_fruit_id = 0, globpfx;
     let buf, altname = '';
     game.svp = game.svp || {};
     game.flags = game.flags || {};
-    const user_specified = (str === game.svp.pl_fruit);
     /* if not user-specified, then it's a fruit name for a fruit on
      * a bones level or from orctown raider's loot...
      */
@@ -7250,8 +7238,9 @@ export function fruitadd(str, replace_fruit) {
                   : 0;
         for (i = svb_bases_food(); objects[i]
                                    && objects[i].oc_class === FOOD_CLASS; i++) {
-            if (objects[i].name === pf()
-                || (globpfx > 0 && objects[i].name === pf().slice(globpfx))) {
+            // initoptions_finish() renames obj_descr[SLIME_MOLD] once the default is registered
+            const food = objects[i].name === 'slime mold' ? 'fruit' : objects[i].name;
+            if (food === pf() || (globpfx > 0 && food === pf().slice(globpfx))) {
                 found = true;
                 break;
             }
@@ -7521,4 +7510,3 @@ export function initoptions() {
     /* gd.deferred_showpaths: -showpaths is never passed by the harness */
     initoptions_finish();
 }
-export { PERMINV_MODE_DESCR };

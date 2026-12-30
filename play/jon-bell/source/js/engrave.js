@@ -659,9 +659,9 @@ export async function doengrave() {
     }
     if (de.teleengr) {
         const moved = rloc_engr(de.oep, u.ux, u.uy);
-        const o = moved || de.oep;
-        o.eread = 0;
-        o.erevealed = 0;
+        const engraving = moved || de.oep;
+        engraving.eread = 0;
+        engraving.erevealed = 0;
         de.disprefresh = true;
         de.oep = null;
     }
@@ -672,8 +672,8 @@ export async function doengrave() {
     }
     // A grave can cancel either effect after the wand's message.
     // Clear the old indicator now only for a visible disappearance.
-    if (de.hero_told_it_vanished && (de.teleengr || de.dengr))
-        newsym(u.ux, u.uy);
+    const sawEngravingVanish = de.hero_told_it_vanished && (de.teleengr || de.dengr);
+    if (sawEngravingVanish) newsym(u.ux, u.uy);
     if (de.buf) {
         make_engr_at(u.ux, u.uy, de.buf, de.ebuf, game.moves | 0, de.type);
         const tmp_ep = engr_at(u.ux, u.uy);

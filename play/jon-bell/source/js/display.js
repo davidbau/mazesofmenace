@@ -15654,8 +15654,8 @@ async function _pline_body_now(msg, alreadyFlushed, putmesg = null, ...args) {
     const previousLoneFrame = game._lonePlineFrame;
     /* show_topl() leaves text on screen without putting it in gt.toplines.
      * Queued Lua input, like the fuzzer, can leave it awaiting acknowledgement. */
-    const previousMessageHasNoHistory = prev && game._topl_show_only === prev;
-    if (previousMessageHasNoHistory) {
+    const unremembered_topline_needs_more = prev && game._topl_show_only === prev;
+    if (unremembered_topline_needs_more) {
         if (!game.iflags?.debug_fuzzer)
             await force_more(prev, undefined, true);
         game._topl_show_only = null;
@@ -18382,7 +18382,7 @@ export function glyphid_table(defaultColors = false) {
     };
     bodies('body_');
     monsterSet('ridden_male_'); monsterSet('ridden_female_');
-    const objects = prefix => {
+    const objects = piletopPrefix => {
         for (let i = 0; i < no; i++) {
             let name = OC_NAME[i] ?? OC_DESCR[i];
             /* C parse_id skips the unused scroll and wand descriptions. */
@@ -18403,7 +18403,7 @@ export function glyphid_table(defaultColors = false) {
             const customidx = i < 17 ? SYM_OFFSETS.O + i + 1 : null;
             const u = customidx !== null ? primary_unicode_symbol(customidx) : 0;
             const color = defaultColors ? MKOBJ_OC_COLOR[i] : game._objColors?.[i] ?? MKOBJ_OC_COLOR[i];
-            add(prefix + name, symidx, color, u, customidx);
+            add(piletopPrefix + name, symidx, color, u, customidx);
             if (skip || name == null) glyphs[glyphs.length - 1].id = null;
         }
     };

@@ -134,7 +134,7 @@ export function restoreVisionPointerState({ left, right }) {
 // Blocking changes outside the visible area need not dirty the current view.
 // Compare its geometry with a fresh cast without changing the live cast globals.
 function staleSightGeometry() {
-    const COLNO = 80, ROWNO = 21, COULD_SEE = 1, u = game.u;
+    const COLNO = 80, ROWNO = 21, u = game.u;
     if (Blind() || u.uswallow || u.uinwater || Is_rogue_level(u.uz)
         || (u.utrap && u.utraptype === TT_PIT)) return false;
     const rows = Array.from({ length: ROWNO }, () => new Uint8Array(COLNO));

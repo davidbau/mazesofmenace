@@ -60,13 +60,23 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const parts = ownedLevels ? game.parts : structuredClone(game.parts);
     check(object(parts), 'parts');
     check(object(manifest) && object(manifest.global) && Array.isArray(manifest.levels), 'manifest');
+    function checkRuleset(rs, label) {
+        check(closed(rs, ['name', 'version', 'variant'], ['revision', 'dataRevision', 'tableDigests']) &&
+            rs.name === 'NetHack' && rs.version === '5.0.0' && rs.variant === 'upstream', label);
+    }
+    checkRuleset(manifest.ruleset, 'unsupported ruleset');
     function part(ref, id, kind = id) {
         const value = parts[id], format = 'nethack-livesnap-' + kind + '-1';
         check(object(ref) && ref.partId === id && ref.format === format && object(value) && value.partId === id && value.format === format, 'part ' + id);
         return value;
     }
     const global = part(manifest.global, 'global');
-    const levels = manifest.levels.map(({ levelId, part: ref }) => part(ref, levelId, 'level'));
+    checkRuleset(global.ruleset, 'unsupported global ruleset');
+    const levels = manifest.levels.map(({ levelId, part: ref }) => {
+        const lv = part(ref, levelId, 'level');
+        checkRuleset(lv.ruleset, 'unsupported level ruleset ' + levelId);
+        return lv;
+    });
     const presentation = own(manifest, 'presentation') ? part(manifest.presentation, 'presentation') : undefined;
     // Other ports' extensions are opaque unless the manifest requires them (FIELDS.md 4.1.1).
     check(!own(manifest, 'requirements') || Array.isArray(manifest.requirements), 'manifest requirements');
@@ -283,7 +293,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const command=writeOptions(env,gameplayFlags);
     const flags=globals.iflags;
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
-    transferDisplayFlags(env,flags,presentation,true);
+    if (presentation) transferDisplayFlags(env,flags,presentation,true);
     const {toggles,messages,parsed,display}=menuToggles(env,global);
     const visual=presentation?.extensions ?? {};
     const map=visual[snap.mapOptions];

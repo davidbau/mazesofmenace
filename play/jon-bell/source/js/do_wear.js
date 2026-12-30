@@ -2092,10 +2092,10 @@ export function bimanual(otmp) {
 }
 /* C ref: obj.h:418-420 is_flimsy(otmp) — oc_material <= LEATHER(7) ||
  * otyp == RUBBER_HOSE. */
-const MAT_LEATHER = 7;
+const LEATHER_MAT_DW = 7;
 export function is_flimsy(otmp) {
     if (!otmp) return false;
-    return (ext.material(otmp) <= MAT_LEATHER)
+    return (ext.material(otmp) <= LEATHER_MAT_DW)
         || (otmp.otyp | 0) === RUBBER_HOSE_DW;
 }
 /* C ref: youprop.h:112 Glib — u.uprops[GLIB].intrinsic. */

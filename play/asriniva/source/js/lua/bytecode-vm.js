@@ -88,12 +88,10 @@ export class LuaBytecodeVM extends LuaVM {
     writeStackSlots(base, values, thread = this.currentThread) {
         let stack = this.bytecodeStacks.get(thread);
         if (!stack) {
-            stack = new Map();
+            stack = [];
             this.bytecodeStacks.set(thread, stack);
         }
-        for (let n = 0; n < values.length; n++) stack.set(base + n, {
-            value: values[n] ?? null
-        });
+        for (let n = 0; n < values.length; n++) stack[base + n] = values[n] ?? null;
     }
     setHostStackTop(count) {
         const values = super.setHostStackTop(count),
@@ -379,41 +377,58 @@ export class LuaBytecodeVM extends LuaVM {
                     // can collect before it overwrites a temporary left by an earlier call.
                     let physical = this.bytecodeStacks.get(thread);
                     if (!physical) {
-                        physical = new Map();
+                        physical = [];
                         this.bytecodeStacks.set(thread, physical);
                     }
-                    physical.set(func, { value: fn });
-                    for (let n = 0; n < Math.max(args.length, p.numparams); n++) physical.set(func + 1 +
-                        n, {
-                            value: args[n] ?? null
-                        });
-                    const heap = this.heap,
-                        index = key => typeof key === 'string' && /^(0|[1-9][0-9]*)$/.test(key) ? Number(
-                            key) : null;
+                    physical[func] = fn;
+                    const initCount = Math.max(args.length, p.numparams);
+                    for (let n = 0; n < initCount; n++) physical[func + 1 + n] = args[n] ?? null;
+                    const heap = this.heap;
+                    const parseIndex = key => {
+                        if (typeof key !== 'string' || !key.length) return null;
+                        const c0 = key.charCodeAt(0);
+                        if (c0 < 48 || c0 > 57) return null;
+                        if (key.length === 1) return c0 - 48;
+                        if (c0 === 48) return null;
+                        let n = c0 - 48;
+                        for (let j = 1; j < key.length; j++) {
+                            const c = key.charCodeAt(j);
+                            if (c < 48 || c > 57) return null;
+                            n = n * 10 + (c - 48);
+                        }
+                        return n;
+                    };
+                    const reg = n => {
+                        const value = physical[native.base + n] ?? null;
+                        if (value === null || typeof value === 'number' || typeof value === 'bigint' || typeof value === 'boolean')
+                            return value;
+                        if (value.luaFreed || (heap && !heap.records.has(value) && (heap.collectable(value) || isLuaString(value))))
+                            return null;
+                        return value;
+                    };
+                    const setReg = (n, value) => {
+                        physical[native.base + n] = value;
+                    };
+                    const sliceRegs = (start = 0, end = p.maxstacksize) => {
+                        const values = luaValues(), length = p.maxstacksize;
+                        start = start < 0 ? Math.max(0, length + start) : Math.min(start, length);
+                        end = end < 0 ? Math.max(0, length + end) : Math.min(end, length);
+                        for (let n = start; n < end; n++) values.push(reg(n));
+                        return values;
+                    };
                     const R = new Proxy(Array(p.maxstacksize).fill(null), {
                         get(target, key, receiver) {
-                            if (key === 'slice') return (start = 0, end = target.length) => {
-                                const values = luaValues(),
-                                    length = target.length;
-                                start = start < 0 ? Math.max(0, length + start) : Math
-                                    .min(start, length);
-                                end = end < 0 ? Math.max(0, length + end) : Math.min(
-                                    end, length);
-                                for (let n = start; n < end; n++) values.push(
-                                    receiver[n]);
-                                return values;
-                            };
-                            const n = index(key);
+                            if (key === 'slice') return sliceRegs;
+                            const n = parseIndex(key);
                             if (n === null) return Reflect.get(target, key, receiver);
-                            const value = physical.get(native.base + n)?.value ?? null;
-                            if (value?.luaFreed || heap?.collectable(value) && !heap.records
-                                .has(value) || isLuaString(value) && !heap.records.has(value))
-                                return null;
-                            return value;
+                            return reg(n);
                         },
                         set(target, key, value, receiver) {
-                            const n = index(key);
-                            if (n !== null) physical.set(native.base + n, { value });
+                            const n = parseIndex(key);
+                            if (n !== null) {
+                                physical[native.base + n] = value;
+                                return true;
+                            }
                             return Reflect.set(target, key, value, receiver === R ? target : receiver);
                         }
                     });
@@ -448,8 +463,8 @@ export class LuaBytecodeVM extends LuaVM {
                         debug.callHook(thread, tail);
                     }
                     let pc = 0;
-                    const reg = n => R[n] ?? null,
-                        constant = n => {
+                    const debugThread = debug.thread(thread);
+                    const constant = n => {
                             if (n >= p.constants.length) throw new LuaError(
                                 'invalid bytecode constant index');
                             return p.constants[n];
@@ -463,10 +478,10 @@ export class LuaBytecodeVM extends LuaVM {
                     const condition = (value, k) => {
                         if (Number(Boolean(value)) !== k) pc++;
                         else {
-                            const jump = decodeLuaInstruction(p.code[pc++]);
-                            if (jump.op !== O.JMP) throw new LuaError(
+                            const jumpWord = p.code[pc++];
+                            if ((jumpWord & 127) !== O.JMP) throw new LuaError(
                                 'missing bytecode conditional jump');
-                            pc += jump.sJ;
+                            pc += (jumpWord >>> 7) - 16777215;
                         }
                     };
                     const tbc = index => {
@@ -482,39 +497,49 @@ export class LuaBytecodeVM extends LuaVM {
                         if (pc < 0) throw new LuaError('invalid bytecode jump');
                         const at = pc,
                             word = p.code[pc++],
-                            i = decodeLuaInstruction(word),
-                            { op, A, B, C, k, Bx, sBx, sB, sC } = i;
+                            op = word & 127,
+                            A = (word >>> 7) & 255,
+                            k = (word >>> 15) & 1,
+                            B = (word >>> 16) & 255,
+                            C = word >>> 24,
+                            Bx = word >>> 15,
+                            sBx = Bx - 65535,
+                            sB = B - 127,
+                            sC = C - 127;
                         debugFrame.pc = at;
-                        debugFrame.currentline = luaFunctionLine(p, at);
+                        const line = luaFunctionLine(p, at);
+                        debugFrame.currentline = line;
                         // Native Lua does not trace the initial VARARGPREP; hooks become active
                         // after it adjusts the frame and emits the deferred call event.
                         if (op !== O.VARARGPREP) {
-                            debug.opcode(thread, at);
+                            if (debugThread.mask & 12) debug.opcode(thread, at, line);
+                            else debugThread.instructions++;
                             if (++this.bytecodeInstructions > this.bytecodeInstructionLimit)
                             throw new LuaError('instruction limit exceeded');
                         }
-                        if (op === O.MOVE) R[A] = reg(B);
-                        else if (op === O.LOADI) R[A] = BigInt(sBx);
-                        else if (op === O.LOADF) R[A] = sBx;
-                        else if (op === O.LOADK) R[A] = constant(Bx);
-                        else if (op === O.LOADKX) R[A] = constant(extra());
-                        else if (op === O.LOADFALSE) R[A] = false;
+                        if (op === O.MOVE) setReg(A, reg(B));
+                        else if (op === O.LOADI) setReg(A, BigInt(sBx));
+                        else if (op === O.LOADF) setReg(A, sBx);
+                        else if (op === O.LOADK) setReg(A, constant(Bx));
+                        else if (op === O.LOADKX) setReg(A, constant(extra()));
+                        else if (op === O.LOADFALSE) setReg(A, false);
                         else if (op === O.LFALSESKIP) {
-                            R[A] = false;
+                            setReg(A, false);
                             pc++;
-                        } else if (op === O.LOADTRUE) R[A] = true;
+                        } else if (op === O.LOADTRUE) setReg(A, true);
                         else if (op === O.LOADNIL)
-                            for (let n = A; n <= A + B; n++) R[n] = null;
-                        else if (op === O.GETUPVAL) R[A] = fn.upvalues[B]?.value ?? null;
+                            for (let n = A; n <= A + B; n++) setReg(n, null);
+                        else if (op === O.GETUPVAL) setReg(A, fn.upvalues[B]?.value ?? null);
                         else if (op === O.SETUPVAL) {
                             if (!fn.upvalues[B]) throw new LuaError('invalid bytecode upvalue');
-                            fn.upvalues[B].value = reg(A);
-                            this.heap?.barrierForward(fn.upvalues[B], reg(A));
-                        } else if (op === O.GETTABUP) R[A] = (yield* this.getG(fn.upvalues[B]?.value ??
-                            null, constant(C)));
-                        else if (op === O.GETTABLE) R[A] = (yield* this.getG(reg(B), reg(C)));
-                        else if (op === O.GETI) R[A] = (yield* this.getG(reg(B), BigInt(C)));
-                        else if (op === O.GETFIELD) R[A] = (yield* this.getG(reg(B), constant(C)));
+                            const v = reg(A);
+                            fn.upvalues[B].value = v;
+                            heap?.barrierForward(fn.upvalues[B], v);
+                        } else if (op === O.GETTABUP) setReg(A, (yield* this.getG(fn.upvalues[B]?.value ??
+                            null, constant(C))));
+                        else if (op === O.GETTABLE) setReg(A, (yield* this.getG(reg(B), reg(C))));
+                        else if (op === O.GETI) setReg(A, (yield* this.getG(reg(B), BigInt(C))));
+                        else if (op === O.GETFIELD) setReg(A, (yield* this.getG(reg(B), constant(C))));
                         else if (op === O.SETTABUP)(yield* this.setG(fn.upvalues[A]?.value ?? null,
                             constant(B), k ? constant(C) : reg(C)));
                         else if (op === O.SETTABLE)(yield* this.setG(reg(A), reg(B), k ? constant(C) :
@@ -529,16 +554,18 @@ export class LuaBytecodeVM extends LuaVM {
                                 hashSize = B ? 2 ** (B - 1) : 0;
                             state.gcLimit = A + 1;
                             try {
-                                this.heap.withStackTop(state.native.base + A + 1, () => {
-                                    R[A] = new LuaTable();
-                                    if (arraySize || hashSize) R[A].resize(arraySize, hashSize);
+                                heap.withStackTop(state.native.base + A + 1, () => {
+                                    const table = new LuaTable();
+                                    setReg(A, table);
+                                    if (arraySize || hashSize) table.resize(arraySize, hashSize);
                                 }, thread);
                             } finally {
                                 delete state.gcLimit;
                             }
                         } else if (op === O.SELF) {
-                            R[A + 1] = reg(B);
-                            R[A] = (yield* this.getG(reg(B), k ? constant(C) : reg(C)));
+                            const obj = reg(B);
+                            setReg(A + 1, obj);
+                            setReg(A, (yield* this.getG(obj, k ? constant(C) : reg(C))));
                         } else if (op >= O.ADDI && op <= O.SHR) {
                             let left = reg(B),
                                 right, operation;
@@ -559,28 +586,28 @@ export class LuaBytecodeVM extends LuaVM {
                                 right = reg(C);
                                 operation = arithNames[op - O.ADD];
                             }
-                            const bit = ['&', '|', '~', '<<', '>>'].includes(operation),
+                            const bit = operation === '&' || operation === '|' || operation === '~' || operation === '<<' || operation === '>>',
                                 valid = numeric(left) && numeric(right) && (!bit || (toInteger(left) !==
                                     null && toInteger(right) !== null));
                             if (valid) {
-                                R[A] = arithmetic(operation, left, right);
+                                setReg(A, arithmetic(operation, left, right));
                                 pc++;
                             }
                         } else if (op === O.MMBIN || op === O.MMBINI || op === O.MMBINK) {
-                            const previous = decodeLuaInstruction(p.code[at - 1]);
+                            const prevA = (p.code[at - 1] >>> 7) & 255;
                             let left = reg(A),
                                 right = op === O.MMBIN ? reg(B) : op === O.MMBINI ? BigInt(sB) : constant(
                                     B);
                             if (k && op !== O.MMBIN)[left, right] = [right, left];
                             const operation = tmops[C];
                             if (!operation) throw new LuaError('invalid bytecode arithmetic metamethod');
-                            R[previous.A] = (yield* this.binaryG(operation, left, right));
-                        } else if (op === O.UNM) R[A] = (yield* this.unaryG('-', reg(B)));
-                        else if (op === O.BNOT) R[A] = (yield* this.unaryG('~', reg(B)));
-                        else if (op === O.NOT) R[A] = !truth(reg(B));
-                        else if (op === O.LEN) R[A] = (yield* this.lengthG(reg(B)));
+                            setReg(prevA, (yield* this.binaryG(operation, left, right)));
+                        } else if (op === O.UNM) setReg(A, (yield* this.unaryG('-', reg(B))));
+                        else if (op === O.BNOT) setReg(A, (yield* this.unaryG('~', reg(B))));
+                        else if (op === O.NOT) setReg(A, !truth(reg(B)));
+                        else if (op === O.LEN) setReg(A, (yield* this.lengthG(reg(B))));
                         else if (op === O.CONCAT) {
-                            const info = this.heap.objects.get(thread),
+                            const info = heap.objects.get(thread),
                                 previousTop = info.gcTop,
                                 previousFrame = info.gcTopFrame;
                             let top = A + B,
@@ -593,7 +620,7 @@ export class LuaBytecodeVM extends LuaVM {
                                     const value = reg(index);
                                     if (isLuaString(value)) return true;
                                     if (numeric(value)) {
-                                        R[index] = this.heap.adopt(numberToString(value));
+                                        setReg(index, heap.adopt(numberToString(value)));
                                         return true;
                                     }
                                     return false;
@@ -601,27 +628,27 @@ export class LuaBytecodeVM extends LuaVM {
                                 while (total > 1) {
                                     let count = 2;
                                     const left = reg(top - 2);
-                                    if (!(isLuaString(left) || numeric(left)) || !convert(top - 1)) R[
-                                        top - 2] = this.heap.adopt((yield* this.binaryG('..', left,
-                                        reg(top - 1))));
+                                    if (!(isLuaString(left) || numeric(left)) || !convert(top - 1)) setReg(
+                                        top - 2, heap.adopt((yield* this.binaryG('..', left,
+                                        reg(top - 1)))));
                                     else if (reg(top - 1).length === 0) {
                                         convert(top - 2);
-                                    } else if (isLuaString(left) && left.length === 0) R[top - 2] = reg(
-                                        top - 1);
+                                    } else if (isLuaString(left) && left.length === 0) setReg(top - 2, reg(
+                                        top - 1));
                                     else {
                                         convert(top - 2);
                                         while (count < total && convert(top - count - 1)) count++;
                                         const parts = [];
                                         for (let n = top - count; n < top; n++) parts.push(luaStringBytes(
                                             reg(n)));
-                                        R[top - count] = this.heap.adopt(parts.join(''));
+                                        setReg(top - count, heap.adopt(parts.join('')));
                                     }
                                     top -= count - 1;
                                     total -= count - 1;
                                     info.gcTop = state.native.base + top;
                                     state.gcLimit = top;
                                 }
-                                R[A] = reg(A);
+                                setReg(A, reg(A));
                                 state.top = A + 1;
                             } finally {
                                 info.gcTop = previousTop;
@@ -630,7 +657,7 @@ export class LuaBytecodeVM extends LuaVM {
                             }
                         } else if (op === O.CLOSE)(yield* this.closeBytecodeG(state, A));
                         else if (op === O.TBC) tbc(A);
-                        else if (op === O.JMP) pc += i.sJ;
+                        else if (op === O.JMP) pc += (word >>> 7) - 16777215;
                         else if (op === O.EQ || op === O.LT || op === O.LE) condition((yield* this
                             .binaryG(op === O.EQ ? '==' : op === O.LT ? '<' : '<=', reg(A),
                                 reg(B))), k);
@@ -640,15 +667,16 @@ export class LuaBytecodeVM extends LuaVM {
                             condition((yield* this.binaryG(operation, reg(A), C ? sB : BigInt(sB))), k);
                         } else if (op === O.TEST) condition(truth(reg(A)), k);
                         else if (op === O.TESTSET) {
-                            if (Number(!truth(reg(B))) === k) pc++;
+                            const bv = reg(B);
+                            if (Number(!truth(bv)) === k) pc++;
                             else {
-                                R[A] = reg(B);
-                                const jump = decodeLuaInstruction(p.code[pc++]);
-                                pc += jump.sJ;
+                                setReg(A, bv);
+                                const jumpWord = p.code[pc++];
+                                pc += (jumpWord >>> 7) - 16777215;
                             }
                         } else if (op === O.CALL) {
                             debugFrame.callBase = A;
-                            const callArgs = R.slice(A + 1, B ? A + B : state.top),
+                            const callArgs = sliceRegs(A + 1, B ? A + B : state.top),
                                 func = state.native.base + A;
                             const values = (yield* this.callG(reg(A), callArgs, {
                                 func,
@@ -656,15 +684,15 @@ export class LuaBytecodeVM extends LuaVM {
                             }));
                             delete debugFrame.callBase;
                             const count = C ? C - 1 : values.length;
-                            for (let n = 0; n < count; n++) R[A + n] = values[n] ?? null;
+                            for (let n = 0; n < count; n++) setReg(A + n, values[n] ?? null);
                             state.top = C ? p.maxstacksize : A + count;
                         } else if (op === O.TAILCALL) {
                             const next = reg(A),
-                                nextArgs = R.slice(A + 1, B ? A + B : state.top);
+                                nextArgs = sliceRegs(A + 1, B ? A + B : state.top);
                             yield* this.closeBytecodeG(state, 0);
                             if (next?.luaBytecode) {
                                 frames.pop();
-                                this.heap?.leaveFrame(thread, state);
+                                heap?.leaveFrame(thread, state);
                                 const previous = state.native;
                                 state = null;
                                 fn = next;
@@ -694,7 +722,7 @@ export class LuaBytecodeVM extends LuaVM {
                                 step = generator.next(resume);
                             }
                             if (suspended || (!thread.main && serial !== this.bytecodeErrorSerial)) {
-                                for (let n = 0; n < step.value.length; n++) R[A + n] = step.value[n];
+                                for (let n = 0; n < step.value.length; n++) setReg(A + n, step.value[n]);
                                 state.top = A + step.value.length;
                                 continue;
                             }
@@ -703,7 +731,7 @@ export class LuaBytecodeVM extends LuaVM {
                             return result;
                         } else if (op === O.RETURN || op === O.RETURN0 || op === O.RETURN1) {
                             result = op === O.RETURN0 ? luaValues() : op === O.RETURN1 ? luaValues(reg(
-                                A)) : R.slice(A, B ? A + B - 1 : state.top);
+                                A)) : sliceRegs(A, B ? A + B - 1 : state.top);
                             yield* this.closeBytecodeG(state, 0);
                             error = false;
                             return result;
@@ -727,13 +755,13 @@ export class LuaBytecodeVM extends LuaVM {
                                     limit = rounded >= 2 ** 63 ? MAXINTEGER : rounded < -(2 ** 63) ?
                                         MININTEGER : BigInt(rounded);
                                 }
-                                R[A + 3] = start;
+                                setReg(A + 3, start);
                                 if (step > 0n ? start > limit : start < limit) {
                                     pc += Bx + 1;
                                     continue;
                                 }
-                                R[A + 1] = BigInt.asIntN(64, step > 0n ? (limit - start) / step : (start -
-                                    limit) / (-step));
+                                setReg(A + 1, BigInt.asIntN(64, step > 0n ? (limit - start) / step : (start -
+                                    limit) / (-step)));
                             } else {
                                 const lim = toNumber(limit),
                                     inc = toNumber(step),
@@ -748,37 +776,39 @@ export class LuaBytecodeVM extends LuaVM {
                                     pc += Bx + 1;
                                     continue;
                                 }
-                                R[A] = start;
-                                R[A + 1] = limit;
-                                R[A + 2] = step;
-                                R[A + 3] = start;
+                                setReg(A, start);
+                                setReg(A + 1, limit);
+                                setReg(A + 2, step);
+                                setReg(A + 3, start);
                             }
                         } else if (op === O.FORLOOP) {
                             const step = reg(A + 2);
                             if (typeof step === 'bigint') {
                                 const count = BigInt.asUintN(64, reg(A + 1));
                                 if (count > 0n) {
-                                    R[A + 1] = BigInt.asIntN(64, count - 1n);
-                                    R[A] = BigInt.asIntN(64, reg(A) + step);
-                                    R[A + 3] = reg(A);
+                                    setReg(A + 1, BigInt.asIntN(64, count - 1n));
+                                    const nextVal = BigInt.asIntN(64, reg(A) + step);
+                                    setReg(A, nextVal);
+                                    setReg(A + 3, nextVal);
                                     pc -= Bx;
                                 }
                             } else {
                                 const next = reg(A) + step;
                                 if (step > 0 ? next <= reg(A + 1) : reg(A + 1) <= next) {
-                                    R[A] = next;
-                                    R[A + 3] = next;
+                                    setReg(A, next);
+                                    setReg(A + 3, next);
                                     pc -= Bx;
                                 }
                             }
                         } else if (op === O.TFORPREP || op === O.TFORCALL) {
-                            let call = i;
+                            let callC = C;
                             if (op === O.TFORPREP) {
                                 tbc(A + 3);
                                 pc += Bx;
-                                call = decodeLuaInstruction(p.code[pc++]);
-                                if (call.op !== O.TFORCALL) throw new LuaError(
+                                const callWord = p.code[pc++];
+                                if ((callWord & 127) !== O.TFORCALL) throw new LuaError(
                                 'invalid generic for call');
+                                callC = callWord >>> 24;
                             }
                             debugFrame.pc = pc - 1;
                             debugFrame.currentline = luaFunctionLine(p, pc - 1);
@@ -788,16 +818,18 @@ export class LuaBytecodeVM extends LuaVM {
                                 checkTop: state.native.base + A + 7
                             }));
                             delete debugFrame.callBase;
-                            for (let n = 0; n < call.C; n++) R[A + 4 + n] = values[n] ?? null;
-                            const loop = decodeLuaInstruction(p.code[pc++]);
-                            if (loop.op !== O.TFORLOOP) throw new LuaError('invalid generic for loop');
-                            if (reg(A + 4) !== null) {
-                                R[A + 2] = reg(A + 4);
-                                pc -= loop.Bx;
+                            for (let n = 0; n < callC; n++) setReg(A + 4 + n, values[n] ?? null);
+                            const loopWord = p.code[pc++];
+                            if ((loopWord & 127) !== O.TFORLOOP) throw new LuaError('invalid generic for loop');
+                            const iterVal = reg(A + 4);
+                            if (iterVal !== null) {
+                                setReg(A + 2, iterVal);
+                                pc -= loopWord >>> 15;
                             }
                         } else if (op === O.TFORLOOP) {
-                            if (reg(A + 4) !== null) {
-                                R[A + 2] = reg(A + 4);
+                            const iterVal = reg(A + 4);
+                            if (iterVal !== null) {
+                                setReg(A + 2, iterVal);
                                 pc -= Bx;
                             }
                         } else if (op === O.SETLIST) {
@@ -815,36 +847,42 @@ export class LuaBytecodeVM extends LuaVM {
                             const captures = child.upvalues.map(u => {
                                 if (!u.instack) return fn.upvalues[u.idx];
                                 if (!state.open.has(u.idx)) state.open.set(u.idx, upvalue(R, u
-                                    .idx, this.heap));
+                                    .idx, heap));
                                 return state.open.get(u.idx);
                             });
-                            R[A] = this.closure(child, captures);
+                            setReg(A, this.closure(child, captures));
                         } else if (op === O.VARARG) {
                             const count = C ? C - 1 : state.varargs.length;
-                            if (!C) this.heap?.checkStack(thread, state.native.top, count);
-                            for (let n = 0; n < count; n++) R[A + n] = state.varargs[n] ?? null;
+                            if (!C) heap?.checkStack(thread, state.native.top, count);
+                            for (let n = 0; n < count; n++) setReg(A + n, state.varargs[n] ?? null);
                             if (!C) state.top = A + count;
                         } else if (op === O.VARARGPREP) {
-                            this.heap?.checkStack(thread, state.native.argumentTop, p.maxstacksize + 1, {
+                            heap?.checkStack(thread, state.native.argumentTop, p.maxstacksize + 1, {
                                 gc: false
                             });
                             const delta = state.native.actualArgs + 1,
-                                fixed = R.slice(0, p.numparams);
-                            for (let n = 0; n < p.numparams; n++) R[n] = null;
+                                fixed = sliceRegs(0, p.numparams);
+                            for (let n = 0; n < p.numparams; n++) setReg(n, null);
                             state.native.func += delta;
                             state.native.base += delta;
                             state.native.top += delta;
-                            physical.set(state.native.func, { value: fn });
-                            for (let n = 0; n < fixed.length; n++) R[n] = fixed[n];
+                            physical[state.native.func] = fn;
+                            for (let n = 0; n < fixed.length; n++) setReg(n, fixed[n]);
                             debugFrame.pc = at;
                             debugFrame.currentline = luaFunctionLine(p, at);
                             debug.callHook(thread, tail);
                         } else throw new LuaError(`invalid or unexpected Lua opcode ${op}`);
-                        R[A] = this.heap?.adopt(R[A]) ?? R[A];
+                        if (heap) {
+                            const cur = reg(A);
+                            if (cur !== null && typeof cur !== 'number' && typeof cur !== 'bigint' && typeof cur !== 'boolean') {
+                                const adopted = heap.adopt(cur);
+                                if (adopted !== cur) setReg(A, adopted);
+                            }
+                        }
                         if (op === O.NEWTABLE || op === O.CONCAT || op === O.CLOSURE) {
                             state.gcLimit = A + 1;
                             try {
-                                this.heap?.withStackTop(state.native.base + A + 1, () => this.heap
+                                heap?.withStackTop(state.native.base + A + 1, () => heap
                                     .checkpoint(), thread);
                             } finally {
                                 delete state.gcLimit;

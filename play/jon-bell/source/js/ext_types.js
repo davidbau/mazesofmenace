@@ -62,31 +62,8 @@ const MAX_TYPE_NAME_LEN = 40;
 const isTypeName = value => typeof value === 'string' && value.length >= 1 && value.length <= MAX_TYPE_NAME_LEN
     && /^[ -9;-~]+$/.test(value);
 const isIdSegment = isString(/^[a-z][a-z0-9_]{1,31}$/);
-const REFUSED_OBJECT_CLASSES = [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS];
-
 const inSpecLimits = (spec, limits) => Object.entries(limits).every(([field, [low, high]]) =>
     spec[field] === undefined || intRange(spec[field], low, high));
-
-const OBJECT_LIMITS = { weight: [0, 30000], cost: [0, 30000] };
-function object_type(spec) {
-    const like = find_objtype(spec.like, 0) || unknownName(spec.like, 'object');
-    const oclass = MKOBJ_OC_CLASS[like];
-    const defaultName = spec.id.slice(spec.id.indexOf(':') + 1).replaceAll('_', ' ');
-    const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultName };
-    const refusedSpellbookLike = oclass === SPBOOK_CLASS && spec.like !== 'novel';
-    if (refusedSpellbookLike || REFUSED_OBJECT_CLASSES.includes(oclass))
-        invalid(`${spec.id} may not be like ${spec.like}`);
-    type.isBoxContainer = ['large box', 'chest'].includes(spec.like);
-    const duplicateObjectName = OC_NAME.includes(type.name)
-        || Object.values(types.objects).some((other) => other.name === type.name);
-    if (!inSpecLimits(spec, OBJECT_LIMITS) || !isTypeName(type.name)
-        || duplicateObjectName
-        || (spec.holds === false && !type.isBoxContainer)
-        || (spec.fixed !== undefined && !isString(/^[ -~]{1,80}$/)(spec.fixed)))
-        type_error(spec.id);
-    if (spec.material !== undefined) type.material = named(MATERIAL, spec.material, 'material');
-    return type;
-}
 
 // Every per-species parallel table, with the row builder for a module species;
 // `type` is the finished spec and `like` is the native template's mndx.
@@ -135,16 +112,40 @@ const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk
     hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
 const NATTK = 6;
 
+const REFUSED_OBJECT_CLASSES = [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS];
+
+const defaultTypeName = id => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
+const OBJECT_LIMITS = { weight: [0, 30000], cost: [0, 30000] };
+function object_type(spec) {
+    const validPickupRefusal = isString(/^[ -~]{1,80}$/);
+    const like = find_objtype(spec.like, 0) || unknownName(spec.like, 'object');
+    const oclass = MKOBJ_OC_CLASS[like];
+    const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultTypeName(spec.id) };
+    const refusedSpellbookLike = oclass === SPBOOK_CLASS && spec.like !== 'novel';
+    if (refusedSpellbookLike || REFUSED_OBJECT_CLASSES.includes(oclass))
+        invalid(`${spec.id} may not be like ${spec.like}`);
+    type.isBoxContainer = ['large box', 'chest'].includes(spec.like);
+    const duplicateObjectName = OC_NAME.includes(type.name)
+        || Object.values(types.objects).some((other) => other.name === type.name);
+    if (!inSpecLimits(spec, OBJECT_LIMITS) || !isTypeName(type.name)
+        || duplicateObjectName
+        || (spec.holds === false && !type.isBoxContainer)
+        || (spec.fixed !== undefined && !validPickupRefusal(spec.fixed)))
+        type_error(spec.id);
+    if (spec.material !== undefined) type.material = named(MATERIAL, spec.material, 'material');
+    return type;
+}
+
+const MAX_MMOVE = 60;
 const MONSTER_LIMITS = {
-    level: [0, 49], speed: [0, 60], ac: [-40, 10], magic_resistance: [0, 100],
+    level: [0, 49], speed: [0, MAX_MMOVE], ac: [-40, 10], magic_resistance: [0, 100],
     alignment: [-20, 20], weight: [0, 30000], nutrition: [0, 30000],
 };
 function monster_type(spec) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
     const like = MONS_PMNAMES.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
     const row = [...(MONS[like] ?? unknownName(spec.like, 'monster'))];
-    const defaultName = spec.id.slice(spec.id.indexOf(':') + 1).replaceAll('_', ' ');
-    const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultName, row };
+    const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultTypeName(spec.id), row };
     if (row[GENO] & G_UNIQ) invalid(`${spec.id} is like a unique monster`);
     if (!inSpecLimits(spec, MONSTER_LIMITS)
         || !isTypeName(type.name) || (spec.killer !== undefined && !isTypeName(spec.killer))

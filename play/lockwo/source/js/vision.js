@@ -231,6 +231,9 @@ export function vision_reset() {
     }
     game._viz_rmin = null;
     game._viz_rmax = null;
+    // vision.c vision_reset(): request fresh sight even when docrt_flags()
+    // takes the underwater shortcut and skips its usual vision_recalc().
+    game.vision_full_recalc = 1;
 }
 
 // C ref: vision.c dig_point(row, col) — incrementally make a single point

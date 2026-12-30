@@ -1062,6 +1062,8 @@ export class NethackGame {
             if (!this._renameBase) { this._renameBase = disp.grid[row].map((cell) => ({ ...cell })); this._renameMax = 0; }
             this._renameMax = Math.max(this._renameMax, (name || '').length);
             this._renameBase.forEach((cell, c) => Object.assign(disp.grid[row][c], cell));
+            // C ref: wintty.c tty_askname(): a new try erases the previous prompt with cl_end().
+            if (this._asknameRetry) disp.clearRow(row);
             if (this._asknameRetry && row > 0)
                 disp.putstr(0, row - 1, 'Enter a name for your character...', NO_COLOR);
             disp.putstr(0, row, 'Who are you? ', NO_COLOR);

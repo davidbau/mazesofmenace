@@ -20,7 +20,7 @@ import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, updat
 import { disp_cell_color } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
-import { init_objects } from './o_init.js';
+import { init_objects, setgemprobs } from './o_init.js';
 import { init_dungeons } from './dungeon.js';
 import { mark_level_saved, recalc_mapseen } from './dungeon.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
@@ -61,7 +61,7 @@ import { runtime_info_init } from './mdlib.js';
 import { map_menu_cmd, mapped_menu_cmds, default_menu_cmds } from './options.js';
 import { rcfile_mention_decor } from './options.js';
 import { save_currentstate, run_deferred_lvltport, deferred_goto } from './do.js';
-import { runmode_delay_output } from './hack.js';
+import { runmode_delay_output, stop_occupation } from './hack.js';
 
 // C ref: allmain.c mvl_change is process-local, not part of saved context.
 let mvl_change = 0;
@@ -467,9 +467,13 @@ async function newgame_real() {
     // wasn't disabled in the rc, a menu asking "Do you want a tutorial?" is
     // displayed; showing that menu flushes the pending top-line message,
     // which forces its "--More--" first (if not already acknowledged).
-    if (!(await maybe_do_tutorial(preambleShownMore)) && find_level('tut-1'))
-        await rcfile_mention_decor(); // allmain.c:588
-    await rcfile_mention_decor(); // allmain.c:601
+    const tutorial = await maybe_do_tutorial(preambleShownMore);
+    // C ref: nhlua.c nhl_init() sets iflags.in_lua. com_pager("legacy") keeps its Lua state
+    // open, so config_erradd() stays silent unless loading the tutorial level cleared the flag.
+    const in_lua = game.flags.legacy !== false && !tutorial;
+    if (!tutorial && find_level('tut-1'))
+        await rcfile_mention_decor(in_lua); // allmain.c:588
+    await rcfile_mention_decor(in_lua); // allmain.c:601
 }
 
 // C ref: allmain.c moveloop_preamble() — the new-game moon-phase /
@@ -596,9 +600,8 @@ async function enter_tutorial_level() {
     const dest = g._tutorial_dest || { dnum: g.tutorial_dnum, dlevel: 1 };
     g.u.uz = { dnum: dest.dnum, dlevel: dest.dlevel };
     // C ref: do.c:1697 goto_level() — the deepest level reached in this dungeon.
-    const dng = g.dungeons?.[dest.dnum];
-    if (dng && dest.dlevel > (dng.dunlev_ureached | 0))
-        dng.dunlev_ureached = dest.dlevel;
+    // The tutorial is entered once, on its first level.
+    g.dungeons[dest.dnum].dunlev_ureached ||= dest.dlevel;
 
     // C ref: do.c goto_level() `if (new)` — describe_level(dloc, 2) logs
     // "entered level 1, the Tutorial" (LL_DEBUG, still listed by #chronicle).
@@ -634,7 +637,6 @@ async function enter_tutorial_level() {
 
     // Reset vision for the new level and redraw.  C ref: goto_level() ->
     // vision_reset(); docrt(); flush_screen(-1).
-    g.vision_full_recalc = 0;
     vision_reset();
     vision_recalc(0);
     await docrt();
@@ -875,6 +877,7 @@ async function do_tutorial_goto() {
     // level's file before mklev()'s init_mapseen() wipes the live array; keep
     // the departing level's array for enter_tutorial_level()'s stash.
     g._tutorial_prev_lastseentyp = g.lastseentyp;
+    setgemprobs(g.u.uz); // C ref: mklev.c makelevel() -> oinit()
     genTutorialLevel();
 
     // Restore u.uz to the PREVIOUS level so the step-13 screen (rendered while
@@ -2002,6 +2005,19 @@ export async function end_turn_callbacks() {
     }
 }
 
+// C ref: cmd.c rhack(): a queued command that took time ends its own
+// moveloop_core() pass, then monsters answer it. The next queued command, if
+// nothing dropped it, has its own pass to end.
+export async function queued_command_turn() {
+    const extended = !!game.extensions?.modules.length;
+    game.context.move = extended ? 1 : 0;
+    game.kickedloc = { x: 0, y: 0 }; // the command was not dokick
+    game._cmdqAbandonRetry = false;
+    if (extended) await end_turn_callbacks();
+    await moveloop_turn();
+    if (game._cmdq_canned?.length) game._end_turn_cb_ran = false;
+}
+
 // C ref: end.c done() -> really_done() -> nh_terminate(): once the hero has
 // really died the process exits, so nothing after the fatal call runs.  done()
 // throws NetHackGameOver after the endgame display; the outermost
@@ -2128,7 +2144,9 @@ async function moveloop_core_body() {
     if (!((g.multi ?? 0) > 0 && !g.context?.run)
         && (g.multi ?? 0) >= 0
         && !(await import('./hack.js')).occupation_active())
-        await flush_screen(1);
+        // rhack() flushes again as parse() does, and a reflection's
+        // hallucinated image is rolled once per C flush.
+        await flush_screen(1, false);
 
     // C ref: allmain.c moveloop_core():513 — `u.umoved = FALSE;` is set BEFORE
     // rhack() dispatches the command, so any command that does not relocate the
@@ -2139,303 +2157,229 @@ async function moveloop_core_body() {
     // an extra rn2(NORMAL_SPEED) that C does not (seed0103 divergence @ #2533).
     if (g.u) g.u.umoved = false;
 
-    // C ref: allmain.c moveloop_core():485 — `if (gm.multi >= 0 && go.occupation)
-    // { (*go.occupation)(); ...; return; }`.  When an occupation (e.g. #force's
-    // forcelock) is active, the move loop RUNS THE OCCUPATION instead of reading
-    // a command; the spaces in the recorded input then acknowledge the
-    // occupation's --More-- prompts rather than being parsed as commands.  The
-    // occupation returns 0 when finished (clear it) or 1 to continue next turn.
-    if ((g.multi ?? 0) >= 0 && g._force_box) {
-        const { forcelock } = await import('./extcmd-handlers.js');
-        const busy = await forcelock();
-        // The forcelock turn consumed game time; schedule next turn's per-turn
-        // work (monsters move, etc.).
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._force_box = null;
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
+    const helpless = (g.multi ?? 0) < 0;
+    // Runs the active occupation for one turn (C's go.occupation, one flag per
+    // activity here).  True when there was none, so a command can be read.
+    const run_occupation = async () => {
+        // C ref: allmain.c moveloop_core():485 — `if (gm.multi >= 0 && go.occupation)
+        // { (*go.occupation)(); ...; return; }`.  When an occupation (e.g. #force's
+        // forcelock) is active, the move loop RUNS THE OCCUPATION instead of reading
+        // a command; the spaces in the recorded input then acknowledge the
+        // occupation's --More-- prompts rather than being parsed as commands.  The
+        // occupation returns 0 when finished (clear it) or 1 to continue next turn.
+        if ((g.multi ?? 0) >= 0 && g._force_box) {
+            const { forcelock } = await import('./extcmd-handlers.js');
+            const busy = await forcelock();
+            // The forcelock turn consumed game time; schedule next turn's per-turn
+            // work (monsters move, etc.).
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._force_box = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core():485 — the picklock occupation (set by
-    // lock.c pick_lock() from #loot's autounlock).  Like #force above, the move
-    // loop RUNS THE OCCUPATION instead of reading a command: each turn advances
-    // usedtime and rolls rn2(100) >= chance ("still busy"), until the lock is
-    // picked ("You succeed in picking the lock." + exercise) or the attempt is
-    // abandoned.  The monster moves for the turn already ran above (moveloop_turn
-    // via _pendingTurn), matching C's context.move -> movemon -> occupation order.
-    if ((g.multi ?? 0) >= 0 && g._picklock_box) {
-        const { picklock } = await import('./extcmd-handlers.js');
-        const busy = await picklock();
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._picklock_box = null;
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
+        // C ref: allmain.c moveloop_core():485 — the picklock occupation (set by
+        // lock.c pick_lock() from #loot's autounlock).  Like #force above, the move
+        // loop RUNS THE OCCUPATION instead of reading a command: each turn advances
+        // usedtime and rolls rn2(100) >= chance ("still busy"), until the lock is
+        // picked ("You succeed in picking the lock." + exercise) or the attempt is
+        // abandoned.  The monster moves for the turn already ran above (moveloop_turn
+        // via _pendingTurn), matching C's context.move -> movemon -> occupation order.
+        if ((g.multi ?? 0) >= 0 && g._picklock_box) {
+            const { picklock } = await import('./extcmd-handlers.js');
+            const busy = await picklock();
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._picklock_box = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core() — when the hero is helpless / busy with a
-    // multi-turn action (gm.multi < 0, e.g. "jumping around" after #jump), no
-    // command is read; instead game time keeps passing (context.move stays 1)
-    // and the per-turn work runs until the multi countdown frees the hero.
-    if ((g.multi ?? 0) < 0) {
-        g.context = g.context || {};
-        g.context.move = 1;
-        if (g.extensions?.listeners.has('end_turn')) await end_turn_callbacks();
-        g._pendingTurn = true;
-        return;
-    }
-
-    // C ref: do_wear.c:2900 / allmain.c:485 — remove selected slots in native
-    // order, spending each slot's delay before continuing to the next one.
-    if (g._takeoff_occupation) {
-        const { take_off } = await import('./do_wear.js');
-        const busy = await take_off();
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._takeoff_occupation = null;
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
+        // C ref: allmain.c moveloop_core() — when the hero is helpless / busy with a
+        // multi-turn action (gm.multi < 0, e.g. "jumping around" after #jump), no
+        // command is read; instead game time keeps passing (context.move stays 1)
+        // and the per-turn work runs until the multi countdown frees the hero.
+        if ((g.multi ?? 0) < 0) {
+            g.context = g.context || {};
+            g.context.move = 1;
+            if (g.extensions?.listeners.has('end_turn')) await end_turn_callbacks();
+            g._pendingTurn = true;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core():485 — the set_trap() occupation (apply.c
-    // use_trap() arming a bear trap / land mine): one step per turn until the
-    // time_needed countdown finishes, interrupted by an adjacent monster.
-    if (g._trap_occupation) {
-        const { set_trap } = await import('./apply.js');
-        const busy = await set_trap();
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._trap_occupation = null;
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
+        // C ref: do_wear.c:2900 / allmain.c:485 — remove selected slots in native
+        // order, spending each slot's delay before continuing to the next one.
+        if (g._takeoff_occupation) {
+            const { take_off } = await import('./do_wear.js');
+            const busy = await take_off();
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._takeoff_occupation = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core():309 — the wipeoff occupation (set by
-    // #wipe / dowipe).  Runs AFTER the command turn's monster moves and consumes
-    // another game turn, so the hero regains sight only between the command turn
-    // and the following turn.
-    if (g._wipe_occupation) {
-        const { wipeoff } = await import('./apply.js');
-        const busy = await wipeoff();
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._wipe_occupation = null;
-        // C ref: allmain.c:501-508 — monster_nearby() interrupts the occupation.
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
+        // C ref: allmain.c moveloop_core():485 — the set_trap() occupation (apply.c
+        // use_trap() arming a bear trap / land mine): one step per turn until the
+        // time_needed countdown finishes, interrupted by an adjacent monster.
+        if (g._trap_occupation) {
+            const { set_trap } = await import('./apply.js');
+            const busy = await set_trap();
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._trap_occupation = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core():485 — the eatfood() occupation (set by
-    // eat.c start_eating()).  Like #wipe/#force, the move loop runs the
-    // occupation step instead of reading a command: each turn advances usedtime
-    // and elapses a game turn (monsters move), with no nhgetch in between, so the
-    // whole multi-turn meal produces a single captured screen (the one read at
-    // the next command boundary, showing "You finish eating <corpse>.").
-    if (g._eat_occupation) {
-        const { eatfood_step } = await import('./eat.js');
-        /* C ref: allmain.c:483 — `svc.context.move = 1;` precedes the occupation
-           call, so end.c savelife() (a lifesaved choke / polyself system shock
-           inside the meal) leaves context.move = 0 and the monsters' phase of
-           this iteration is skipped. */
-        g.context = g.context || {};
-        g.context.move = 1;
-        const busy = await eatfood_step();
-        g._pendingTurn = !!g.context.move;
-        if (!busy) g._eat_occupation = null;
-        // C ref: allmain.c:501-508 — after one eatfood() occupation step,
-        // monster_nearby() interrupts the meal when a hostile is adjacent.
-        // This is a general occupation rule; the same path is used by every
-        // role and food type.
-        if (monster_nearby()) {
-            // The monster turn has already put its message on the topline;
-            // C's You("stop eating ...") appends to it rather than replacing it.
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
-            g._eat_occupation = null;
-            g._pendingTurn = !!g.context.move;   // stop_occupation() may finish the meal (savelife)
+        // C ref: allmain.c moveloop_core():309 — the wipeoff occupation (set by
+        // #wipe / dowipe).  Runs AFTER the command turn's monster moves and consumes
+        // another game turn, so the hero regains sight only between the command turn
+        // and the following turn.
+        if (g._wipe_occupation) {
+            const { wipeoff } = await import('./apply.js');
+            const busy = await wipeoff();
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._wipe_occupation = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core():485 — the engrave() occupation (set by
-    // engrave.c doengrave()'s set_occupation(engrave, "engraving", 0)).  One
-    // action per turn; a carving stylus manages only ONE character per action
-    // (rate 1), so an eight-character engraving is eight turns with no command
-    // read in between.
-    if (g._engrave_occupation) {
-        const { engrave_step } = await import('./engrave.js');
-        const busy = await engrave_step();
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._engrave_occupation = null;
-        // C ref: allmain.c:501-508 — monster_nearby() interrupts the engraving
-        // occupation ("You stop engraving.") like any other.
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
-            g._engrave_occupation = null;
+        // C ref: allmain.c moveloop_core():485 — the eatfood() occupation (set by
+        // eat.c start_eating()).  Like #wipe/#force, the move loop runs the
+        // occupation step instead of reading a command: each turn advances usedtime
+        // and elapses a game turn (monsters move), with no nhgetch in between, so the
+        // whole multi-turn meal produces a single captured screen (the one read at
+        // the next command boundary, showing "You finish eating <corpse>.").
+        if (g._eat_occupation) {
+            const { eatfood_step } = await import('./eat.js');
+            /* C ref: allmain.c:483 — `svc.context.move = 1;` precedes the occupation
+               call, so end.c savelife() (a lifesaved choke / polyself system shock
+               inside the meal) leaves context.move = 0 and the monsters' phase of
+               this iteration is skipped. */
+            g.context = g.context || {};
+            g.context.move = 1;
+            const busy = await eatfood_step();
+            g._pendingTurn = !!g.context.move;
+            if (!busy) g._eat_occupation = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core():485 — the opentin() occupation (set by
-    // eat.c start_tin()/doeat()'s TIN branch and apply.c's tin-opener use).
-    // Each turn advances usedtime and elapses a game turn, with no nhgetch in
-    // between, until opentin() returns 0 (opened, given up, or interrupted).
-    if (g._tin_occupation) {
-        const { opentin } = await import('./eat.js');
-        const busy = await opentin();
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._tin_occupation = null;
-        // C ref: allmain.c:501-508 — monster_nearby() interrupts ANY active
-        // occupation, tin-opening included; see the _eat_occupation arm above.
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
-            g._tin_occupation = null;
+        // C ref: allmain.c moveloop_core():485 — the engrave() occupation (set by
+        // engrave.c doengrave()'s set_occupation(engrave, "engraving", 0)).  One
+        // action per turn; a carving stylus manages only ONE character per action
+        // (rate 1), so an eight-character engraving is eight turns with no command
+        // read in between.
+        if (g._engrave_occupation) {
+            const { engrave_step } = await import('./engrave.js');
+            const busy = await engrave_step();
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._engrave_occupation = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core():485 — the dig() occupation (set by
-    // dig.c use_pick_axe2()'s set_occupation(dig, verbing, 0)).  Like #wipe/
-    // #force, the move loop runs the occupation step instead of reading a
-    // command: each turn rolls the effort increment (dig.c:1298) and elapses a
-    // game turn (monsters move), with no nhgetch in between, until dig()
-    // returns 0 (finished, wall broken through / hole dug / interrupted).
-    if (g._dig_occupation) {
-        const { dig } = await import('./dig.js');
-        const busy = await dig();
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._dig_occupation = null;
-        // C ref: allmain.c:501-508 — a now-adjacent hostile monster interrupts
-        // the dig occupation early ("You stop digging.").  This mirrors the
-        // _eat_occupation/_tin_occupation arms above; without it a wandering
-        // monster's approach was silently ignored and dig() kept being called
-        // turn after turn with no interruption message or occupation-clear,
-        // desyncing every RNG draw and screen from the point of contact on.
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
-            g._dig_occupation = null;
+        // C ref: allmain.c moveloop_core():485 — the opentin() occupation (set by
+        // eat.c start_tin()/doeat()'s TIN branch and apply.c's tin-opener use).
+        // Each turn advances usedtime and elapses a game turn, with no nhgetch in
+        // between, until opentin() returns 0 (opened, given up, or interrupted).
+        if (g._tin_occupation) {
+            const { opentin } = await import('./eat.js');
+            const busy = await opentin();
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._tin_occupation = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: allmain.c moveloop_core():485 — the learn() occupation (set by
-    // spell.c study_book()).  An UNTIMED occupation: learn() counts
-    // context.spbook.delay up toward zero itself, one turn per call, so the move
-    // loop runs a game turn per step with no nhgetch between them and the whole
-    // multi-turn study yields a single captured frame.
-    if (g._study_occupation) {
-        const { learn_step } = await import('./spell.js');
-        const busy = await learn_step();
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        if (!busy) g._study_occupation = null;
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation(true);
-            reset_eat();
+        // C ref: allmain.c moveloop_core():485 — the dig() occupation (set by
+        // dig.c use_pick_axe2()'s set_occupation(dig, verbing, 0)).  Like #wipe/
+        // #force, the move loop runs the occupation step instead of reading a
+        // command: each turn rolls the effort increment (dig.c:1298) and elapses a
+        // game turn (monsters move), with no nhgetch in between, until dig()
+        // returns 0 (finished, wall broken through / hole dug / interrupted).
+        if (g._dig_occupation) {
+            const { dig } = await import('./dig.js');
+            const busy = await dig();
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._dig_occupation = null;
+            return;
         }
-        await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
-        return;
-    }
 
-    // C ref: cmd.c set_occupation(dosearch, "searching", gm.multi) +
-    // allmain.c moveloop_core():485 `(*go.occupation)()` — a counted search
-    // ("20s") arms a timed occupation so the move loop re-runs dosearch each
-    // turn (decrementing gm.multi) WITHOUT reading another command key, exactly
-    // like #eat/#force above.  No nhgetch fires between occupation turns, so the
-    // whole run produces a single captured frame (read at the next command
-    // boundary) — unless a monster-combat message overflows the top line, whose
-    // blocking --More-- inside the turn's movemon() captures its own frames.
-    if (g._search_occupation) {
-        // C: timed_occ_fn is dosearch() itself, so once nomul(0) has zeroed
-        // gm.multi its cmd_safety_prevention() refuses next to a hostile (no
-        // search, "You already found a monster.") yet the turn still elapses.
-        await dosearch();
-        // C timed_occupation(): `if (gm.multi > 0) gm.multi--; return multi>0`.
-        if ((g.multi ?? 0) > 0) g.multi -= 1;
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        // still counting down => go.occupation stays armed for next turn (C:
-        // `(*go.occupation)() == 0` false).  If dosearch0 already found
-        // something this turn (nomul(0)), multi is 0 here and occupation ends
-        // silently, same as C's `go.occupation = 0` happening before the
-        // monster_nearby() check below.
-        const stillOccupied = (g.multi ?? 0) > 0;
-        if (!stillOccupied) g._search_occupation = null;
-        // C ref: allmain.c moveloop_core():501-508 — after running the
-        // occupation for the turn, a now-adjacent hostile monster stops the
-        // occupation early (stop_occupation(): "You stop searching." + nomul(0)).
-        // stop_occupation() only prints when go.occupation was still set, i.e.
-        // the repeat hadn't already ended this same turn.
-        if (monster_nearby()) {
-            // C: stop_occupation() — prints only while go.occupation is still
-            // set, and ALWAYS ends in nomul(0) -> end_running(), which clears
-            // the run == 8 a finished travel leaves behind (a later F-prefix
-            // attack otherwise stops for the visible monster).
-            await (await import('./hack.js')).stop_occupation();
-            reset_eat(); /* allmain.c:508: an interrupted meal is flagged for reset */
+        // C ref: allmain.c moveloop_core():485 — the learn() occupation (set by
+        // spell.c study_book()).  An UNTIMED occupation: learn() counts
+        // context.spbook.delay up toward zero itself, one turn per call, so the move
+        // loop runs a game turn per step with no nhgetch between them and the whole
+        // multi-turn study yields a single captured frame.
+        if (g._study_occupation) {
+            const { learn_step } = await import('./spell.js');
+            const busy = await learn_step();
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            if (!busy) g._study_occupation = null;
+            return;
         }
-        // C ref: allmain.c:510 — interruption clears multi before the delay.
-        await runmode_delay_output();
-        return;
-    }
 
-    // C ref: cmd.c:1931 set_occupation(donull, "waiting", gm.multi) — a counted
-    // wait ("20.") is a timed occupation, exactly like the counted search above,
-    // so an interruption prints "You stop waiting." and a hostile that steps
-    // next to the hero ends the rest early.  donull() itself does nothing.
-    if (g._wait_occupation) {
-        await donull(); // timed_occ_fn == donull: safe_wait guard once multi == 0
-        if ((g.multi ?? 0) > 0) g.multi -= 1;
-        g.context = g.context || {};
-        g.context.move = 1;
-        g._pendingTurn = true;
-        const stillOccupied = (g.multi ?? 0) > 0;
-        if (!stillOccupied) g._wait_occupation = null;
-        if (monster_nearby()) {
-            await (await import('./hack.js')).stop_occupation();
-            reset_eat();
+        // C ref: cmd.c set_occupation(dosearch, "searching", gm.multi) +
+        // allmain.c moveloop_core():485 `(*go.occupation)()` — a counted search
+        // ("20s") arms a timed occupation so the move loop re-runs dosearch each
+        // turn (decrementing gm.multi) WITHOUT reading another command key, exactly
+        // like #eat/#force above.  No nhgetch fires between occupation turns, so the
+        // whole run produces a single captured frame (read at the next command
+        // boundary) — unless a monster-combat message overflows the top line, whose
+        // blocking --More-- inside the turn's movemon() captures its own frames.
+        if (g._search_occupation) {
+            // C: timed_occ_fn is dosearch() itself, so once nomul(0) has zeroed
+            // gm.multi its cmd_safety_prevention() refuses next to a hostile (no
+            // search, "You already found a monster.") yet the turn still elapses.
+            await dosearch();
+            // C timed_occupation(): `if (gm.multi > 0) gm.multi--; return multi>0`.
+            if ((g.multi ?? 0) > 0) g.multi -= 1;
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            // still counting down => go.occupation stays armed for next turn (C:
+            // `(*go.occupation)() == 0` false).  If dosearch0 already found
+            // something this turn (nomul(0)), multi is 0 here and occupation ends
+            // silently, same as C's `go.occupation = 0` happening before the
+            // monster_nearby() check below.
+            const stillOccupied = (g.multi ?? 0) > 0;
+            if (!stillOccupied) g._search_occupation = null;
+            return;
         }
-        await runmode_delay_output();
+
+        // C ref: cmd.c:1931 set_occupation(donull, "waiting", gm.multi) — a counted
+        // wait ("20.") is a timed occupation, exactly like the counted search above,
+        // so an interruption prints "You stop waiting." and a hostile that steps
+        // next to the hero ends the rest early.  donull() itself does nothing.
+        if (g._wait_occupation) {
+            await donull(); // timed_occ_fn == donull: safe_wait guard once multi == 0
+            if ((g.multi ?? 0) > 0) g.multi -= 1;
+            g.context = g.context || {};
+            g.context.move = 1;
+            g._pendingTurn = true;
+            const stillOccupied = (g.multi ?? 0) > 0;
+            if (!stillOccupied) g._wait_occupation = null;
+            return;
+        }
+        return true;
+    };
+    if (!await run_occupation()) {
+        if (helpless) return;
+        // C ref: allmain.c:501-508: an adjacent hostile interrupts any occupation
+        // ("You stop eating ..." appends to the monster turn's message).
+        if (monster_nearby()) {
+            await stop_occupation(true);
+            reset_eat(); /* an interrupted meal is flagged for reset */
+            g._pendingTurn = !!g.context.move; // stopping may finish the meal (savelife)
+        }
+        await runmode_delay_output(); /* allmain.c:509 */
         return;
     }
 
@@ -2482,12 +2426,10 @@ async function moveloop_core_body() {
     // dolook's "You see no objects here." survives onto the captured screen.
     g._end_turn_cb_ran = false;
     if (countedWalk) await domove(g.u.dx, g.u.dy, false);
-    else {
-        await rhack(cmd_key);
-        // cmd.c:3762-3773: an accepted menu prefix reads the next key in
-        // this pass, before deferred travel, redraws or end_turn callbacks.
-        while (g.context._m_seen) await rhack(0);
-    }
+    else await rhack(cmd_key);
+    // cmd.c:3762-3773: an accepted menu prefix reads the next key in
+    // this pass, before deferred travel, redraws or end_turn callbacks.
+    while (g.context._m_seen) await rhack(0);
 
     // History navigation and a cancelled # prompt aren't moves. In particular
     // they must not run a deferred transfer or ask for input from end_turn.

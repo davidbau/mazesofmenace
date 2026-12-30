@@ -21,7 +21,6 @@ import { maketrap, Can_fall_thru } from './trap.js';
 import { make_grave, del_engr_at } from './engrave.js';
 import { recalc_block_point } from './vision.js';
 import {
-    clear_flags,
     NO_TRAP, TRAPNUM, ROCKTRAP, MAGIC_PORTAL, HOLE, TRAPDOOR,
     FOUNTAIN, THRONE, SINK, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, ICE, ALTAR,
     GRAVE, TREE, IRONBARS, CLOUD, DOOR, SDOOR, CORR, SCORR, ROOM, VWALL, HWALL,
@@ -197,7 +196,7 @@ export function wizterrainwish(d, out) {
         const ltyp = sfx(bp, 'pool') ? POOL : sfx(bp, 'moat') ? MOAT : WATER;
         if (!is_dbridge) {
             lev.typ = ltyp;
-            clear_flags(lev);
+            lev.flags = 0;
         } else {
             lev.drawbridgemask = ((lev.drawbridgemask | 0) & ~DB_UNDER) | DB_MOAT;
         }
@@ -217,7 +216,7 @@ export function wizterrainwish(d, out) {
         const ltyp = sfx(bp, 'wall of lava') ? LAVAWALL : LAVAPOOL;
         if (!is_dbridge) {
             lev.typ = ltyp;
-            clear_flags(lev);
+            lev.flags = 0;
         } else {
             lev.drawbridgemask = ((lev.drawbridgemask | 0) & ~DB_UNDER) | DB_LAVA;
         }
@@ -292,13 +291,13 @@ export function wizterrainwish(d, out) {
         madeterrain = true;
     } else if (sfx(bp, 'bars')) {
         lev.typ = IRONBARS;
-        clear_flags(lev);
+        lev.flags = 0;
         set_wallprop_from_str(bp, lev);
         out.push('Iron bars.');
         madeterrain = true;
     } else if (sfx(bp, 'cloud')) {
         lev.typ = CLOUD;
-        clear_flags(lev);
+        lev.flags = 0;
         out.push('A cloud.');
         del_engr_at(x, y);
         madeterrain = true;
@@ -349,7 +348,7 @@ export function wizterrainwish(d, out) {
             wall = VWALL;
         madeterrain = true;
         lev.typ = wall;
-        clear_flags(lev);
+        lev.flags = 0;
         set_wallprop_from_str(bp, lev);
         // C ref: objnam.c:3833 — re-derive the neighbours' wall corner/T modes.
         fix_wall_spines(Math.max(0, x - 1), Math.max(0, y - 1),

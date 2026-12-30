@@ -76,9 +76,9 @@ export function createNativeMonmoveState(services,layout){
  const monsBase=global(15),pmStride=layout.pmSize;
  for(const[n,keys]of Object.entries({is_watch:['PM_WATCHMAN','PM_WATCH_CAPTAIN'],is_rider:['PM_DEATH','PM_FAMINE','PM_PESTILENCE'],telepathic:['PM_FLOATING_EYE','PM_MIND_FLAYER','PM_MASTER_MIND_FLAYER'],is_mind_flayer:['PM_MIND_FLAYER','PM_MASTER_MIND_FLAYER'],touch_petrifies:['PM_COCKATRICE','PM_CHICKATRICE'],webmaker:['PM_CAVE_SPIDER','PM_GIANT_SPIDER'],corpse_eater:['PM_PURPLE_WORM','PM_BABY_PURPLE_WORM','PM_GHOUL','PM_PIRANHA']})){
   const addrs=keys.map(k=>monsBase+layout[k]*pmStride);
-  if(addrs.length===2){const[a0,a1]=addrs;env[n]=p=>{const a=p?.address??p;return a===a0||a===a1;};}
-  else if(addrs.length===3){const[a0,a1,a2]=addrs;env[n]=p=>{const a=p?.address??p;return a===a0||a===a1||a===a2;};}
-  else env[n]=p=>addrs.includes(p?.address??p);
+  if(addrs.length===2){const[a0,a1]=addrs;env[n]=p=>{const a=typeof p==='bigint'?Number(p):p?.address??p;return a===a0||a===a1;};}
+  else if(addrs.length===3){const[a0,a1,a2]=addrs;env[n]=p=>{const a=typeof p==='bigint'?Number(p):p?.address??p;return a===a0||a===a1||a===a2;};}
+  else env[n]=p=>addrs.includes(typeof p==='bigint'?Number(p):p?.address??p);
  }
  env.bury_an_obj=(...args)=>record(services.bury_an_obj(...args),"obj");
  env.findgold=(...args)=>record(services.findgold(...args),"obj");

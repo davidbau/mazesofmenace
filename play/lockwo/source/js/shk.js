@@ -3391,7 +3391,7 @@ export async function repair_damage(shkp, tmp_dam, catchup) {
        (here the members of its copy of the square) */
     if (loc) {
         loc.typ = tmp_dam.typ;
-        clear_flags(loc);
+        loc.flags = 0;
         if (IS_DOOR(tmp_dam.typ)) loc.doormask = D_CLOSED; /* arbitrary */
         else for (const k in FLAG_MEMBERS) loc[k] = tmp_dam.old[k] ?? 0;
     }

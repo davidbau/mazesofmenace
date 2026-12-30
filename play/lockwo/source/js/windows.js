@@ -46,7 +46,8 @@ export function add_menu_heading(win, str) {
     win.items.push({ any: null, str, heading: true, selectable: false });
 }
 export function end_menu(win, query) { win.query = query; }
-export function putstr(win, _attr, str) { win.lines.push(str); }
+// C ref: wintty.c tty_putstr() stores the attribute in front of a text line.
+export function putstr(win, attr, str) { win.lines.push({ text: str, attr }); }
 
 // C ref: windows.c select_menu() holds gb.bot_disabled across the selection AND
 // the dismissal's docrt()+flush_screen(1).  Returns the pick count (-1 on ESC);

@@ -70,8 +70,7 @@ import { TRICKED } from './const.js'; // relocate-fns
 const M1_CONCEAL = 0x00000080; /* C monflag.h:101 */
 
 function restoreHidingUnderObjects(monster) {
-    const canHideUnderObjects = hides_under(monster.data);
-    if (canHideUnderObjects && monster.mundetected)
+    if (hides_under(monster.data) && monster.mundetected)
         hideunder(monster);
 }
 

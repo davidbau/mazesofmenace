@@ -24,7 +24,7 @@ import { make_confused, make_sick, make_stoned, make_slimed } from './potion.js'
 import { summon_furies } from './makemon.js';
 import { retouch_equipment, confers_luck } from './artifact.js';
 import { A_WIS, A_STR, A_CON, A_MAX, A_NONE, A_CHAOTIC, A_NEUTRAL, A_LAWFUL, A_CURRENT,
-    clear_flags, Sokoban, PLNMSG_OBJ_GLOWS,
+    Sokoban, PLNMSG_OBJ_GLOWS,
     A_ORIGINAL, AM_SHRINE, AM_SANCTUM, AM_CHAOTIC, AM_MASK, Amask2align,
     Align2amask, ALTAR, ROOM, TT_LAVA, LUCKMAX, MM_NOMSG,
     IS_OBSTRUCTED, SDOOR, SCORR, INTRINSIC, TIMEOUT, ACH_TUNE, HALF_SPDAM } from './const.js';
@@ -1778,7 +1778,7 @@ async function sacrifice_your_race(otmp, highaltar, altaralign) {
             const loc = game.level?.at(u.ux, u.uy);
             loc.typ = ROOM;
             loc.altarmask = 0;
-            clear_flags(loc);
+            loc.flags = 0;
             newsym(u.ux, u.uy);
             await angry_priest();
             demonless_msg = 'cloud dissipates';

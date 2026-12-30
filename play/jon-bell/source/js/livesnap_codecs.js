@@ -19,6 +19,7 @@ import { MATERIAL_NAMES } from './ext_types.js';
 
 export { registry };
 export const enums = registry.enums;
+export const refuse = why => { throw new Error(`livesnap: ${why}`); };
 
 /** Native UTF-8 byte buffers become Unicode wire strings without normalization. */
 export const nativeText = {
@@ -227,7 +228,7 @@ export function choice(keys, values = keys.map((_, i) => i), initial = values[0]
     return {
         enc: value => toKey.get(cmp(value ?? initial)),
         dec: wire => {
-            if (!toValue.has(wire)) throw new Error(`livesnap: unknown enum value "${wire}"`);
+            if (!toValue.has(wire)) refuse(`unknown enum value "${wire}"`);
             return toValue.get(wire);
         },
         keys, toKey, toValue,
@@ -237,7 +238,6 @@ export const choicePairs = (pairs, initial = pairs[0][1]) =>
     choice(pairs.map(([key]) => key), pairs.map(([, value]) => value), initial);
 const enumChoice = (entries, initial = 0) =>
     choice(entries.map(entry => entry.key), entries.map((entry, index) => entry.cValue ?? entry.cIndex ?? index), initial);
-const registryChoice = (name, enumName = name) => enumChoice(enums[enumName]);
 export const vocabulary = buildVocabulary();
 vocabulary.pantheon = vocabulary.role;
 
@@ -314,6 +314,12 @@ const entityRef = kind => ({
 });
 export const objectRef = entityRef('object'), monsterRef = entityRef('monster');
 export const entityId = (kind, e) => `${kind}:${kind === 'object' ? e.o_id : e.m_id}`;
+
+export function entityAt(parts, ref, part = 'global') {
+    const [kind, id] = ref?.$ref.split('/').slice(-2) ?? [];
+    return parts[refPart(ref, part)]?.entities[kind]?.[id];
+}
+
 /** Link an array of nodes in place via `next` and return its head (or null if empty). */
 export function linkList(nodes, next = 'next') {
     nodes.forEach((n, i) => { n[next] = nodes[i + 1] ?? null; });
@@ -341,8 +347,9 @@ export const roomString = {
 
 // ── static wire vocabularies ─────────────────────────────────────────────
 function buildVocabulary() {
+    const gameLogAttributes = "wish|achievement|unique monster|divine gift|life saving|conduct|artifact|genocide|killed pet|alignment|ascension dump|game dump|minor achievement|spoiler|dump only|debug".split("|");
     return {
-        mapSymbol: registryChoice('mapSymbol'),
+        mapSymbol: enumChoice(enums.mapSymbol),
         terrain: choice([
             'stone', 'vertical wall', 'horizontal wall', 'top-left corner wall', 'top-right corner wall',
             'bottom-left corner wall', 'bottom-right corner wall', 'cross wall', 'tee-up wall', 'tee-down wall',
@@ -435,12 +442,7 @@ function buildVocabulary() {
             "rot organic", "rot corpse", "revive monster", "zombify monster", "burn object", "hatch egg",
             "transform figurine", "shrink glob", "melt ice",
         ]),
-        gameLogAttribute: choicePairs([
-            ["wish", 1], ["achievement", 2], ["unique monster", 4], ["divine gift", 8],
-            ["life saving", 16], ["conduct", 32], ["artifact", 64], ["genocide", 128],
-            ["killed pet", 256], ["alignment", 512], ["ascension dump", 1024], ["game dump", 2048],
-            ["minor achievement", 4096], ["spoiler", 8192], ["dump only", 16384], ["debug", 32768],
-        ], 0),
+        gameLogAttribute: choice(gameLogAttributes, gameLogAttributes.map((_, i) => 1 << i), 0),
         tinPreparation: choicePairs([
             ["rotten", 0], ["homemade", 1], ["soup", 2], ["french fried", 3], ["pickled", 4], ["boiled", 5], ["smoked", 6],
             ["dried", 7], ["deep fried", 8], ["szechuan", 9], ["broiled", 10], ["stir fried", 11], ["sauteed", 12], ["candied", 13], ["pureed", 14],

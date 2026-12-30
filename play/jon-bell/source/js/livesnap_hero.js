@@ -10,8 +10,9 @@ const STATUS_ATTR_INDEX = { strength: 0, dexterity: 1, constitution: 2, intellig
 const C_ATTR_INDEX = { strength: 0, intelligence: 1, wisdom: 2, dexterity: 3, constitution: 4, charisma: 5 };
 const STATUS_ORDER = Object.keys(STATUS_ATTR_INDEX);
 const C_ORDER = Object.keys(C_ATTR_INDEX);
+const baseAttributeBeforeBonusAndTemporary = ['current', 'acurr', STATUS_ATTR_INDEX];
 const STORED_ATTRIBUTES = [
-    ['current', 'acurr', STATUS_ATTR_INDEX], ['maximum', 'amax', STATUS_ATTR_INDEX], ['bonus', 'abon', STATUS_ATTR_INDEX],
+    baseAttributeBeforeBonusAndTemporary, ['maximum', 'amax', STATUS_ATTR_INDEX], ['bonus', 'abon', STATUS_ATTR_INDEX],
     ['exercise', 'aexe', C_ATTR_INDEX], ['temporary', 'atemp', STATUS_ATTR_INDEX], ['temporaryTimeout', 'atime', STATUS_ATTR_INDEX],
 ];
 const attributes = {
@@ -66,24 +67,23 @@ const levelTransition = {
 const HERO_TRAP_KINDS = C.choice(["none", "bear trap", "pit", "web",
     "lava", "embedded in floor", "buried ball"]);
 const heroTrap = {
-    enc: u => ({ kind: u.utrap ? HERO_TRAP_KINDS.enc(u.utraptype | 0) : 'none', remainingTurns: u.utrap ?? 0 }),
+    enc: u => !u.utrap ? { kind: 'none', remainingTurns: u.utrap ?? 0 }
+        : { kind: HERO_TRAP_KINDS.enc(u.utraptype | 0), remainingTurns: u.utrap },
     dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = HERO_TRAP_KINDS.toValue.get(wire.kind) ?? 0; },
 };
 export const HUNGER = C.choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"]);
-const skill = C.choice([
-    'no skill', 'dagger', 'knife', 'axe', 'pick-axe',
-    'short sword', 'broadsword', 'long sword', 'two-handed sword', 'saber',
-    'club', 'mace', 'morning star', 'flail', 'hammer',
-    'quarterstaff', 'polearms', 'spear', 'trident', 'lance',
-    'bow', 'sling', 'crossbow', 'dart', 'shuriken',
-    'boomerang', 'whip', 'unicorn horn', 'attack spells', 'healing spells',
+const SKILL_NAMES = [
+    'no skill', 'dagger', 'knife', 'axe', 'pick-axe', 'short sword', 'broadsword', 'long sword', 'two-handed sword', 'saber',
+    'club', 'mace', 'morning star', 'flail', 'hammer', 'quarterstaff', 'polearms', 'spear', 'trident', 'lance',
+    'bow', 'sling', 'crossbow', 'dart', 'shuriken', 'boomerang', 'whip', 'unicorn horn', 'attack spells', 'healing spells',
     'divination spells', 'enchantment spells', 'clerical spells', 'escape spells', 'matter spells',
     'bare handed combat', 'two weapon combat', 'riding',
-]);
+];
+const skill = C.choice(SKILL_NAMES);
 const SKILL = C.fieldsOf(C.int, { current: "skill", maximum: "max_skill", advance: C.int });
 const skillMap = {
-    enc: (skills, ctx) => C.mapEntries(skill.keys, (key, index) => [key, C.encode(SKILL, skills?.[index] ?? {}, ctx)]),
-    dec: (wire, ctx) => skill.keys.map(key => readSlot(SKILL, wire?.[key], ctx)),
+    enc: (skills, ctx) => C.mapEntries(SKILL_NAMES, (key, index) => [key, C.encode(SKILL, skills?.[index] ?? {}, ctx)]),
+    dec: (wire, ctx) => SKILL_NAMES.map(key => readSlot(SKILL, wire?.[key], ctx)),
 };
 // Save occupied slots in order. Knowledge is remaining retention time
 // in turns. Only the menu converts it to a percentage. Rebuild the full
@@ -167,8 +167,7 @@ export const HERO = [
             highestLevelEver: "ulevelpeak",
             experiencePoints: ["uexp", experience],
             scoreExperience: ["urexp", experience],
-            levelHpGains: ["uhpinc", levelGains],
-            levelEnergyGains: ["ueninc", levelGains],
+            levelHpGains: ["uhpinc", levelGains], levelEnergyGains: ["ueninc", levelGains],
         })],
         health: ["u", C.recordOf(C.int, { current: "uhp", maximum: "uhpmax", peakMaximum: "uhppeak" })],
         energy: ["u", C.recordOf(C.int, { current: "uen", maximum: "uenmax", peakMaximum: "uenpeak" })],
