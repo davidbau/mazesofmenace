@@ -111,7 +111,8 @@ function initializeRuntime(env, saved) {
         // The tty windows and level glyph map initialize before presentation restore.
         const flags=globals.iflags;
         flags.msg_history=messageHistoryLimit;
-        const statusLines=displayOptions?.statusLines==='three'?3:2;
+        // Without a presentation part, the launch options still apply.
+        const statusLines=!saved.presentation ? flags.wc2_statuslines : displayOptions?.statusLines==='three'?3:2;
         // Selecting three lines during play clips the 80x24 tty to 20 map rows.
         // cliparound(hero) fixes the origin at either edge. Between them, a
         // stock record cannot distinguish prior scrolling from the initial origin.
@@ -120,7 +121,7 @@ function initializeRuntime(env, saved) {
             && env.implicitOverlapRow && !extensions?.[snap.ttyMap];
         if (env.implicitThreeLineClip) saved.mapClip=initialThreeLineClip(saved.global.hero.position[1]);
         flags.wc2_statuslines=statusLines;
-        flags.wc_color=Number(displayOptions?.useColor??true);
+        if (saved.presentation) flags.wc_color=Number(displayOptions?.useColor??true);
         env.invoke('tty_init_nhwindows', argc,argv);
     });
     env.invoke('vision_init');
@@ -138,6 +139,10 @@ function importLevel(env, wire, actors) {
         if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
     }
 }
+
+// The nhl_sandbox_info that mklev.c passes for themed rooms: NHL_SB_SAFE,
+// a memory limit in bytes, no total step limit, and a step limit per call.
+const themedRoomSandbox=[0x80000000,1024*1024,0,1024*1024];
 
 function installScripts(env, {global,levels,dungeonKeys}) {
     const {services,transport,globals}=env;
@@ -159,7 +164,7 @@ function installScripts(env, {global,levels,dungeonKeys}) {
             if (!dungeon.themedRoomsAlignmentOrder) return;
             transport.scoped(()=>{
                 const sbi=transport.stackAlloc(16);
-                for (const [index,value] of [0x80000000,1048576,0,1048576].entries())
+                for (const [index,value] of themedRoomSandbox.entries())
                     env.memory.view.setUint32(sbi+index*4,value,true);
                 const lua=env.invoke('nhl_init', sbi);
                 check(lua && env.invoke('nhl_loadlua', lua,services.literal(dungeon.themedRooms)),'themed rooms '+dungeon.themedRooms);
@@ -271,11 +276,12 @@ function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     // Rebuild the last view, then install later blockers without redrawing it.
     env.invoke('vision_reset');
     // Derive line of sight without revealing terrain, actors or engravings.
-    const notices=globals.a11y;
+    const notices=globals.a11y, {u}=globals, {uswallow}=u;
     state.restoring=1;
     notices.mon_notices_blocked++;
+    if (saved.presentation?.extensions?.[snap.engulfedSight]) u.uswallow=0;
     try { env.invoke('vision_recalc', 0); }
-    finally { notices.mon_notices_blocked--; state.restoring=0; }
+    finally { notices.mon_notices_blocked--; state.restoring=0; u.uswallow=uswallow; }
     transferMap(env,currentLevel.map);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;

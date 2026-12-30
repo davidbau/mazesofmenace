@@ -14,19 +14,27 @@ function transferDisclosure(bytes,policy,importing) {
         else policy[key]=policies[i];
     });
 }
-const keypadDirections=[49,50,51,52,54,55,56,57];
-const northwestKeys=[25,89,121];
-export const zKeys=[26,90,122];
+// func_tab.h: the command takes the text in parentheses after its name.
+const CMD_PARAM=0x4000;
+// global.h: size of the buffer that key2txt fills.
+const QBUFSZ=128;
+const code=ch=>ch.charCodeAt(0);
+const ctrl=ch=>code(ch)&31;
+const meta=ch=>code(ch)|128;
+const space=code(' ');
+const keypadDirections=[...'12346789'].map(code);
+const northwestKeys=[ctrl('y'),code('Y'),code('y')];
+export const zKeys=[ctrl('z'),code('Z'),code('z')];
 export const yzKeys=[...northwestKeys,...zKeys];
 export const layoutKeys=[...yzKeys,...keypadDirections];
 // Retain empty nodes that can be reused by a later rebind or layout swap.
-const emptyDirection=(directions,byte)=>byte!==32 && backupKey(byte) && !directions.includes(byte);
-export const viDirections=[...'bhjklnu'].flatMap(ch=>[ch.charCodeAt(0),ch.toUpperCase().charCodeAt(0),ch.charCodeAt(0)&31]);
+const emptyDirection=(directions,byte)=>byte!==space && backupKey(byte) && !directions.includes(byte);
+export const viDirections=[...'bhjklnu'].flatMap(ch=>[code(ch),code(ch.toUpperCase()),ctrl(ch)]);
 // Only keypad directions have Meta backups. PC Meta-0 can be moved but
 // never has a direction backup, and Space has its own backup slot.
-const backupKey=byte=>byte===32 || viDirections.includes(byte) || yzKeys.includes(byte) || keypadDirections.includes(byte&127);
-export const directionBinding=byte=>byte===176 || byte!==32 && backupKey(byte);
-const orderedKey=(keys,key,cmd)=>cmd || key===32 || emptyDirection(keys,key);
+const backupKey=byte=>byte===space || viDirections.includes(byte) || yzKeys.includes(byte) || keypadDirections.includes(byte&127);
+export const directionBinding=byte=>byte===meta('0') || byte!==space && backupKey(byte);
+const orderedKey=(keys,key,cmd)=>cmd || key===space || emptyDirection(keys,key);
 const choices=defs.gameplayFlags.properties;
 const [vi,swappedVi,...layouts]=choices.directionKeyLayout.enum;
 
@@ -187,13 +195,14 @@ function pairedLayoutKey(byte, before, after) {
     const swaps=mode=>before===undefined || (before===mode)!==(after===mode);
     if(yzKeys.includes(ascii) && swaps('vi swapped y/z'))return byte+(zKeys.includes(ascii)?-1:1);
     if(!swaps('phone digit'))return 0;
-    return ascii>=49 && ascii<=51 ? byte+6 : ascii>=55 && ascii<=57 ? byte-6 : 0;
+    const digit=String.fromCharCode(ascii);
+    return '123'.includes(digit) ? byte+6 : '789'.includes(digit) ? byte-6 : 0;
 }
 
 // Keypad run and rush share a byte. On release, the first backup determines
 // whether the second empty backup removes a node or inserts an empty one.
 export function coveredSlot(env, byte, allowShared=false) {
-    if (byte === 32) return env.requireGlobal('cmd.update_rest_on_space.unrestonspace');
+    if (byte === space) return env.requireGlobal('cmd.update_rest_on_space.unrestonspace');
     const keys = movementKeys(env), slot = keys.indexOf(byte);
     return slot < 0 || !allowShared && keys.lastIndexOf(byte)!==slot ? 0 : env.requireGlobal('cmd.reset_commands.back_dir_cmd') + 8 * slot;
 }
@@ -215,7 +224,7 @@ export function readOptions(env) {
     transferRules(env,globals,out);
     const {alternateCommandBindings:alternates,commandBindingChanges:edits,commandBindingLayout:layoutFor}=env;
     if(alternates?.size || edits?.size || env.invoke('count_bind_keys'))env.transport.scoped(()=>{
-        const buf=env.transport.stackAlloc(128);
+        const buf=env.transport.stackAlloc(QBUFSZ);
         const {pointer}=env.transport;
         const nameOf=cmd=>cmd ? commandName(env,cmd) : 'nothing';
         // Keep the first visible command for each byte in native traversal order.
@@ -228,10 +237,10 @@ export function readOptions(env) {
         for(const {key:byte,cmd,userbind,param} of bindingNodes(env)){
             present[byte]=1;
             if(!orderedKey(directions,byte,cmd))continue;
-            if(!cmd && (byte===32 || byte>127))continue;
+            if(!cmd && (byte===space || byte>127))continue;
             const command=cmd?.address??0, alias=cmd && cmd.key!==byte;
             const assigned=userbind && command;
-            const argument=cmd?.flags&16384 ? param ? env.memory.readString(param) : null : undefined;
+            const argument=cmd?.flags&CMD_PARAM ? param ? env.memory.readString(param) : null : undefined;
             if(assigned && alias)bindings.set(byte,text(command,argument));
             active.set(byte,{command,assigned,alias,argument});
         }
@@ -242,7 +251,7 @@ export function readOptions(env) {
         const changes=sorted(edits??[]);
         const tracked=new Map(changes);
         // Space already has its live binding and rest_on_space backup. Only explicit removal needs tracking.
-        if(tracked.get(32)?.command)tracked.delete(32);
+        if(tracked.get(space)?.command)tracked.delete(space);
         const coveredKeys=new Set();
         for(const [byte,change] of tracked){
             let coveredByte=byte, slot=coveredSlot(env,byte);
@@ -256,12 +265,12 @@ export function readOptions(env) {
             const node=active.get(coveredByte);
             // A swapped direction can hide the explicit removal of its original command.
             if(slot && pointer(slot)===change.command && node
-                && (change.command || byte===32 || alternates?.has(coveredByte)
+                && (change.command || byte===space || alternates?.has(coveredByte)
                     || (iflags.num_pad && change.original && keypadDirections.includes(byte))
                     || (!iflags.num_pad && change.original && (paired || viDirections.includes(byte) && change.layout==='keypad'
                         && node.command!==change.original)))
                 && (node.command!==change.command || change.layout!==layout)
-                && (byte!==32 || flags.rest_on_space))
+                && (byte!==space || flags.rest_on_space))
                 coveredKeys.add(coveredByte);
         }
         // Rebinding a movement key changes its visible command, leaving its backup intact.
@@ -269,7 +278,7 @@ export function readOptions(env) {
             const alternate=alternates?.get(byte);
             return alternate ? cmd!==alternate : cmd && commandAt(env,cmd).key!==byte;
         };
-        for(const byte of [32,...inactive]){
+        for(const byte of [space,...inactive]){
             const {command:cmd,assigned}=active.get(byte)??{};
             if(cmd && nonDefault(byte,cmd) && !assigned
                 && (tracked.get(byte)?.command!==cmd || tracked.get(byte)?.original===cmd))
@@ -287,8 +296,8 @@ export function readOptions(env) {
             if(bindings.has(byte))continue;
             const {command:cmd,assigned,argument}=active.get(byte)??{};
             if(!cmd){
-                if(zKeys.includes(byte) || alternates?.has(byte) || byte===32 && flags.rest_on_space
-                    || directions.includes(byte) || byte===176 && iflags.num_pad && (iflags.num_pad_mode&1))
+                if(zKeys.includes(byte) || alternates?.has(byte) || byte===space && flags.rest_on_space
+                    || directions.includes(byte) || byte===meta('0') && iflags.num_pad && (iflags.num_pad_mode&1))
                     bindings.set(byte,'nothing');
                 continue;
             }
@@ -424,14 +433,14 @@ export function writeOptions(env,saved) {
         for(let index=bindings.length-1;index>=0;index--){
             const {key,command}=bindings[index];
             // txt2key trims trailing spaces, so Space and Meta-Space are spelled out.
-            const byte=key===' ' ? 32 : key==='M- ' ? 160 : call('txt2key',literal(key));
+            const byte=key===' ' ? space : key==='M- ' ? meta(' ') : call('txt2key',literal(key));
             call('bind_key',byte,literal(encodeNativeText(command)),1);
             bytes.set(byte,command);
         }
         // A layout reset puts the empty Space slot or the option's Wait before new aliases.
-        const head=globals.gc.Cmd.cmdbinds, space=boundCommand(env,32);
-        if(!bytes.has(32) && space===(flags.rest_on_space?'wait':null) && head.key!==32){
-            call('cmdbind_add',32,0,0);
+        const head=globals.gc.Cmd.cmdbinds, spaceCommand=boundCommand(env,space);
+        if(!bytes.has(space) && spaceCommand===(flags.rest_on_space?'wait':null) && head.key!==space){
+            call('cmdbind_add',space,0,0);
             call('update_rest_on_space');
         }
         restoreBindingOrder(env,bytes);

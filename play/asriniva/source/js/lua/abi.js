@@ -63,6 +63,17 @@ export function createLuaAbi(options = {}) {
         transportBytes: 0
     };
     let services;
+    // Checkpoints share one description of each state's current contents. The first later change copies
+    // the state's JS objects into it, so a command without Lua work costs nothing. An unfinished
+    // collection keeps its work lists in closures and cannot be copied.
+    let contents = new Map();
+
+    function keepContents(record) {
+        const content = contents.get(record);
+        contents.delete(record);
+        if (record.state.vm.heap.scheduler.state === GC.PAUSE) content.restore ??= captureObjectGraph(record);
+        return !!content.restore;
+    }
 
     function view() {
         return new DataView(services.heap().buffer);
@@ -715,146 +726,31 @@ export function createLuaAbi(options = {}) {
             const globals = get(handle).state.vm.globals;
             if (!globals.metatable) return globals.values.get(name);
         },
-        // Any other call can run Lua. Copy the state's JS objects once per
-        // command so its checkpoint stays restorable, unless an unfinished
-        // collection keeps work lists in closures. Later calls in the same
-        // command need no undo records of their own.
-        saveState(undo, handle, operation, a, b) {
-            // A checkpoint cannot reopen a closed state.
-            if (operation === 'lua_close') return false;
-            const record = states.get(Number(handle));
-            if (record && undo.savedStates?.has(record)) return true;
-            if (this.saveLookup(undo, handle, operation, a, b)) return true;
-            if (!record || undo.length >= 1024 || record.state.closed || record.state.vm.heap.scheduler.state !== GC.PAUSE) return false;
-            const restore = captureObjectGraph(record);
-            if (!restore) return false;
-            (undo.savedStates ??= new Set()).add(record);
-            // Keep the earliest copy (so full rewinds never relaunch) plus the two newest copies per state.
-            let first = -1, kept = 0;
-            for (let i = 0; i < undo.length; i++)
-                if (undo[i].record === record && undo[i].restore) { first = i; break; }
-            for (let i = undo.length - 1; i > first; i--)
-                if (undo[i].record === record && undo[i].restore && ++kept > 1) undo[i].restore = undefined;
-            undo.push({previous:undo.at(-1), identity:[restore], record, restore});
-            return true;
-        },
-        // A raw table read can push a value and intern one short key. Defer to
-        // normal rollback invalidation if it could run Lua or grow the stack.
-        saveLookup(undo, handle, operation, a, b, tip) {
-            if (tip?.finish) return tip.handle === handle;
-            if (operation === 'lua_type' || operation === 'lua_gettop') return true;
-            if (operation === 'lua_gc' && (typeof a === 'number' || typeof a === 'bigint')) {
-                const control = i32(a);
-                return control === LUA_GCCOUNT || control === LUA_GCCOUNTB;
-            }
-            if (!undo || undo.length >= 1024) return false;
-            const record = states.get(Number(handle)), state = record?.state;
-            if (!state || state.closed) return false;
-            const vm = state.vm, heap = vm.heap, tracker = heap.memoryTracker;
-            const thread = heap.objects.get(vm.currentThread);
-            if (tip && operation === 'lua_pushcclosure') {
-                if (!thread?.callinfo || !record.nativeFunctions.has(address(a))
-                    || state.value(-1) !== vm.globals.rawget(tip.saving?'get_variables_string':'show_getpos_tip')) return false;
-                const cycle = heap.cycle, start = vm.bytecodeInstructions;
-                // nh.text can grow the Lua call stack and allocate an ABI string.
-                // Native mirrors live in the ordinary command pages.
-                const head=heap.lists.allgc, added=[], tableSize=heap.stringTableSize;
-                if(tip.saving && heap.scheduler.state!==GC.PAUSE)return false;
-                function snapshot(redo=false) {
-                    const strings = new Map(record.strings), blocks = new Map(thread.blocks);
-                    const arrays = [state.stack, record.owned, thread.callinfo,
-                        ...Array.from(record.debugTokens.values(), frame => frame.registers).filter(Array.isArray)]
-                        .map(array => [array, array.slice()]);
-                    const fields = [record, vm, tracker, heap.scheduler, thread].map(obj => [obj, {...obj}]);
-                    return () => {
-                        for (const [obj, values] of fields) Object.assign(obj, values);
-                        record.strings = new Map(strings);
-                        // Reattach to the live list, since earlier key reads can
-                        // have created fresh intern records during Redo.
-                        if(added.length){
-                            const tail=added.at(-1);
-                            if(redo)tail.next=heap.lists.allgc;
-                            heap.lists.allgc=redo?added[0]:tail.next;
-                            const update=(map,key,value)=>redo?map.set(key,value):map.delete(key);
-                            for(const obj of added){
-                                const {value,kind,blocks}=obj;
-                                const string=kind==='shortstring';
-                                const {pointer,size}=blocks.get(string?'string':'header');
-                                update(heap.records,value,obj);
-                                update(tracker.blocks,pointer,size);
-                                if(string){
-                                    update(heap.strings,value,blocks);
-                                    if(redo)tracker.logicalBlocks.add(pointer);
-                                    else tracker.logicalBlocks.delete(pointer);
-                                }else{
-                                    update(heap.objects,value,obj);
-                                    update(record.allocations,pointer,size);
-                                }
-                            }
-                        }
-                        // Redo can re-intern earlier keys with fresh allocation identities.
-                        // The tip only resizes this thread's stack and call frames.
-                        for (const map of [record.allocations, tracker.blocks]) {
-                            for (const {pointer} of thread.blocks.values()) map.delete(pointer);
-                            for (const {pointer,size} of blocks.values()) map.set(pointer,size);
-                        }
-                        thread.blocks.clear();
-                        for (const [key,block] of blocks) thread.blocks.set(key,block);
-                        for (const [array,values] of arrays) array.splice(0,array.length,...values);
-                    };
-                }
-                const restore = snapshot();
-                tip.handle = handle;
-                tip.finish = () => {
-                    // Only the empty variables table follows this path in nhcore.lua.
-                    if (heap.cycle!==cycle || vm.bytecodeInstructions-start!==(tip.saving?29:5))return false;
-                    if(tip.saving){
-                        // The first serialization can intern its short result strings.
-                        // A resized directory or physical allocation still requires replay.
-                        if(heap.scheduler.state!==GC.PAUSE || heap.stringTableSize!==tableSize)return false;
-                        let node=heap.lists.allgc;
-                        while(node?.kind==='shortstring'){
-                            if(!tracker.logicalBlocks.has(node.blocks.get('string')?.pointer))return false;
-                            added.push(node);
-                            node=node.next;
-                        }
-                        for(const kind of ['closure','table']){
-                            if(node?.kind!==kind || node.blocks.size!==1 || !node.blocks.has('header'))return false;
-                            added.push(node);
-                            node=node.next;
-                        }
-                        if(node!==head)return false;
-                    }
-                    undo.push({previous:undo.at(-1), restore, redo:snapshot(true), identity:[restore]});
-                    return true;
-                };
-                return true;
-            }
-            const global = operation === 'lua_getglobal';
-            if (!global && operation !== 'lua_getfield') return false;
-            const index = global ? null : i32(a);
-            const table = global ? vm.globals : state.value(index);
-            const key = cstring(global ? a : b);
-            const top = state.stack.length;
-            if (!(table instanceof LuaTable) || table.metatable || !key || key.length > 40
-                || top + 1 >= (thread?.stackSlots ?? 0) - 5) return false;
-            const value = table.rawget(key);
-            // Scalar values need no allocation. Short strings have a record
-            // in the intern table but aren't keys in heap.objects.
-            if ((isLuaString(value) || heap.collectable(value)) && !heap.records.has(value)) return false;
-            const interned = heap.strings.has(key);
-            if (!interned && (heap.strings.size >= heap.stringTableSize
-                || typeof heap.nativeStringStorage !== 'function' || !heap.nativeStringStorage(tracker.bytes)
-                || (tracker.memlimit && tracker.bytes > tracker.memlimit))) return false;
-            undo.push({
-                previous:undo.at(-1), identity:[state, table, key, top, value, interned, index],
-                restore() {
-                    state.stack.length = top;
-                    if (!interned) heap.freeRecord(heap.records.get(key));
-                },
-                redo:global ? () => state.lua_getglobal(key) : () => state.lua_getfield(index, key)
+        captureStates() {
+            const saved = Array.from(states, ([handle, record]) => {
+                if (!contents.has(record)) contents.set(record, {});
+                return [handle, record, contents.get(record)];
             });
-            return true;
+            // Prepare first. A state that cannot be copied has not changed anything yet.
+            return () => {
+                const kept = new Map(saved.map(([, record, content]) => [record, content]));
+                for (const [record, content] of contents)
+                    if (kept.get(record) !== content && !keepContents(record)) return;
+                for (const [record, content] of kept)
+                    if (contents.get(record) !== content && !content.restore) return;
+                return () => {
+                    states.clear();
+                    for (const [handle, record] of saved) states.set(handle, record);
+                    for (const [record, content] of kept) if (contents.get(record) !== content) content.restore();
+                    contents = kept;
+                };
+            };
+        },
+        prepareChange(handle, operation, argument) {
+            if (!contents.size || operation === 'lua_type' || operation === 'lua_gettop' || operation === 'lua_gc'
+                && [LUA_GCCOUNT, LUA_GCCOUNTB].includes(argument)) return true;
+            const record = states.get(Number(handle));
+            return !contents.has(record) || keepContents(record);
         },
         dispatch(hostServices, handle, operationPointer, a = 0n, b = 0n, c = 0n, d = 0n, e = 0n) {
             if (services && services !== hostServices) throw new Error(

@@ -1,4 +1,3 @@
-import { defsyms } from '../ported/drawing.js';
 import { nativeStateFor, messageTimers } from './native/state-bridge.js';
 import { record } from './livesnap-codec.js';
 import {
@@ -12,10 +11,7 @@ import { transferSymbolOptions } from './livesnap-symbol-options.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { DEC_TO_UNICODE } from '../dec-graphics.js';
 
-const {botl,wintty,pager}=layouts;
-// add_cmap_descr shortens liquid names and distinguishes pools from water walls.
-const liquids=new Map([['pool',pager.S_pool],['pool of water',pager.S_pool],['lava',pager.S_lava],
-    ['wall of water',pager.S_water],['limitless water',pager.S_water]]);
+const {botl,wintty}=layouts;
 const decBytes=new Map(Object.entries(DEC_TO_UNICODE).map(([byte,glyph])=>[glyph,byte]));
 const decRuns=new RegExp('(['+[...decBytes.keys()].join('')+']+)','u');
 // The schema defaults color, inverse, custom colors and symbols, and menu overlay to true.
@@ -80,12 +76,16 @@ const messageWindowOf=ttyState=>ttyState.windowAt(ttyState.WIN_MESSAGE);
 const rowText=row=>row.map(cell=>cell.ch).join('').replace(/ +$/,'');
 
 const clipBounds = ['clipx','clipy','clipxmax','clipymax'];
+// A message row and three status rows leave 20 of the terminal's 24 rows for the
+// 21-row map. The view moves down once the hero reaches its last visible row.
+const clippedMapRows=20;
 export function initialThreeLineClip(heroY) {
-    const clipy=Number(heroY>=19);
-    return {clipx:0,clipy,clipxmax:80,clipymax:clipy+20};
+    const clipy=Number(heroY>=clippedMapRows-1);
+    return {clipx:0,clipy,clipxmax:80,clipymax:clipy+clippedMapRows};
 }
 
-const overlapOffset=21*80*4;
+const ttyRowBytes=80*4;
+const overlapOffset=21*ttyRowBytes;
 
 // Empty cells and plain spaces with a default foreground leave no visible mark.
 function blankCell(ch,fg,attr) {
@@ -135,29 +135,16 @@ function restoreStatusHighlights(env,globals,saved) {
     update(botl.BL_FLUSH,0,0,0,0,0);
 }
 
+// Farlook starts with the map symbol's single native byte and eight spaces. That byte is
+// written as the Latin-1 character with the same code. All other native text is UTF-8.
+const farlookSymbol=/((?:^|  )[\x80-\xff](?= {8}))/;
+const convertMessage=(text,convert)=>text.split(farlookSymbol)
+    .map((part,i)=>i%2 ? part : convert(part)).join('');
+const decodeMessage=bytes=>convertMessage(bytes,decodeNativeText);
+
 // allmain copies the byte-limited plname into the greeting and first log entry.
-function historySpelling(env,globals,text,line) {
-    const bytes=encodeNativeText(text);
-    if(!text.includes('\uFFFD'))return bytes;
-    // Farlook prefixes its description with a single tty byte and eight spaces.
-    if(text.startsWith('\uFFFD        ')){
-        const shown=line?.slice(1)===text.slice(1) ? decBytes.get(line[0]) : undefined;
-        let symbol=shown && (shown.charCodeAt(0)|128);
-        if(!symbol){
-            // pager.c lists the monster interior first when a map glyph doubles as a swallow symbol.
-            const body=text.slice(9), terrain=body.replace(/^the interior of a monster or /,'');
-            const first=terrain.split(/ or | \(|\n/,1)[0].replace(/^(?:an?|the) /,'');
-            const symbols=globals.gs.showsyms, liquid=liquids.get(first);
-            const interior=body!==terrain && Array.from(symbols).slice(pager.S_sw_tl,pager.S_sw_br+1);
-            for(const [i,row] of defsyms.entries())if(first && (i===liquid || first===row.explanation)){
-                const ch=symbols[i];
-                if(interior && !interior.includes(ch))continue;
-                if(symbol!=null && symbol!==ch)return bytes;
-                symbol=ch;
-            }
-        }
-        if(symbol>=128 && symbol<=255)return String.fromCharCode(symbol)+encodeNativeText(text.slice(1));
-    }
+function encodeMessage(env,globals,text) {
+    const bytes=convertMessage(text,encodeNativeText);
     const raw=env.memory.readString(globals.svp.plname.address), name=decodeNativeText(raw);
     if(name.endsWith('\uFFFD') && (text.includes(' '+name+', welcome to NetHack!')
         || (text.startsWith(name+' the ') && text.endsWith(' entered the dungeon'))))
@@ -195,7 +182,7 @@ export function readHistory(env, turn = {mvl_change:0}) {
     for(let i=0;i<capacity;i++) {
         const slot=(cursor+i)%capacity, addr=env.transport.pointer(data+8*slot);
         if(!addr) continue;
-        const move=moves[slot], text=decodeNativeText(env.memory.readString(addr));
+        const move=moves[slot], text=decodeMessage(env.memory.readString(addr));
         oldest??=slot;
         messages.push({text,...move!=null&&{move}});
     }
@@ -212,10 +199,10 @@ export function readHistory(env, turn = {mvl_change:0}) {
     const recall=Number(window.maxcol), offset=recall<0 ? -recall : (cursor-recall+capacity)%capacity;
     if(offset)out.messageRecallOffset=Math.min(offset,messages.length);
     const text=env.memory.readString(globals.gt.toplines.address), {pending}=owner.toplHistory;
-    if(text)out.pendingMessage={text:decodeNativeText(text),...pending?.move!=null&&{move:pending.move}};
+    if(text)out.pendingMessage={text:decodeMessage(text),...pending?.move!=null&&{move:pending.move}};
     else if(pending?.text==='')out.pendingMessage=pending;
     const prev=env.memory.readString(globals.gp.prevmsg.address);
-    if(prev)out.repeatSuppressionMessage=decodeNativeText(prev);
+    if(prev)out.repeatSuppressionMessage=decodeMessage(prev);
     if(globals.gl.last_hider)out.lastHidingMonster='monster:'+globals.gl.last_hider;
     return out;
 }
@@ -312,7 +299,7 @@ export function exportPresentation(env,history,screen) {
     const power=status[botl.BL_ENE].rawval.a_int;
     const mapTty=captureMapTty(env,globals,display,window,first,stride);
     if (!display.toplin) {
-        const at=env.requireGlobal('nomux_buf'), bytes=env.memory.HEAPU8.subarray(at,at+80*4);
+        const at=env.requireGlobal('nomux_buf'), bytes=env.memory.HEAPU8.subarray(at,at+ttyRowBytes);
         // A tty menu can leave part of row zero visible after the logical message was cleared.
         let end=bytes.length;
         while(end && blankCell(bytes[end-4],bytes[end-3],bytes[end-2]))end-=4;
@@ -322,7 +309,7 @@ export function exportPresentation(env,history,screen) {
     if (iflags.wc2_statuslines===3 && !ttyState.clipping
         && !(env.implicitOverlapRow && env.positionInputOffset?.()===0)) {
         const at=env.requireGlobal('nomux_buf')+overlapOffset;
-        extensions[snap.overlapRow]={bytes:Array.from(env.memory.HEAPU8.subarray(at,at+320))};
+        extensions[snap.overlapRow]={bytes:Array.from(env.memory.HEAPU8.subarray(at,at+ttyRowBytes))};
     }
     if (mapTty) extensions[snap.ttyMap]=mapTty;
     if(displayOptions.statusHighlightTurns && displayOptions.statusHighlightRules)captureStatusHighlights(globals.gb,extensions);
@@ -374,7 +361,7 @@ export function importPresentation(env, presentation, global, turn) {
     if (Object.hasOwn(extra,snap.moreKey)) display.dismiss_more=extra[snap.moreKey].key;
     const lines=messageWindow.currentMessages??[];
     const visible=lines.join('\n').replace(/ +(?=\n|$)/g,'');
-    const historyBytes=(text,key)=>historySpelling(env,globals,text,key==='pendingMessage'?visible:null);
+    const historyBytes=text=>encodeMessage(env,globals,text);
     writeWishHistory(env,(history.wishHistory??[]).map(encodeNativeText));
     transferHistoryFields(env,globals,history,true,turn);
     memory.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')]=Number(history.whatDoesIntroShown ?? false);
@@ -412,7 +399,7 @@ export function importPresentation(env, presentation, global, turn) {
     symbols[S_darkroom]=symbols[global.gameplayFlags.darkRoom && iflags.wc_color ? S_room : SYM_OFF_X+SYM_NOTHING];
     for(const [i,entry] of ring.entries()){
         const slot=history.oldestAtNextWrite&&i===0?cursor:(cursor+cap-ring.length+i)%cap;
-        const text=historyBytes(entry.text,'messages:'+i), bytes=text.length+1, addr=storage.slot(slot,bytes);
+        const text=historyBytes(entry.text), bytes=text.length+1, addr=storage.slot(slot,bytes);
         memory.writeString(addr,text);
         env.transport.storePointer(data+8*slot,addr);
         memory.view.setInt16(lengths+2*slot,bytes,true);
@@ -423,14 +410,14 @@ export function importPresentation(env, presentation, global, turn) {
     window.maxcol=BigInt(history.oldestAtNextWrite && recall===ring.length ? -recall : (cursor-recall+cap)%cap);
     for(const [buffer,key,text] of [[globals.gt.toplines,'pendingMessage',history.pendingMessage?.text],
         [globals.gp.prevmsg,'repeatSuppressionMessage',history.repeatSuppressionMessage]]){
-        writeCString(memory,buffer,historyBytes(text??'',key),key);
+        writeCString(memory,buffer,historyBytes(text??''),key);
     }
     storage.pending=history.pendingMessage;
     if(history.versionInformationInitialized)env.invoke('get_lua_version');
     owner.chronicle.length=0;
-    for(const [i,entry] of (history.gameLog??[]).entries()){
+    for(const entry of history.gameLog??[]){
         const flags=BigInt(enumMask('gameLogAttribute',entry.attributes));
-        owner.chronicle.push({turn:BigInt(entry.move),text:historyBytes(entry.text,'gameLog:'+i),flags});
+        owner.chronicle.push({turn:BigInt(entry.move),text:historyBytes(entry.text),flags});
     }
     if(global.gameplayFlags.terrainStatus)call('classify_terrain');
     call('status_initialize',1); // Reassess fields after restoring options and polymorph.

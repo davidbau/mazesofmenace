@@ -143,6 +143,7 @@ const MONSTER_LIMITS = {
 };
 function monster_type(spec) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
+    if (typeof spec.like !== 'string') invalid('bad like');
     const like = MONS_PMNAMES.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
     const row = [...(MONS[like] ?? unknownName(spec.like, 'monster'))];
     const type = { ...spec, like, likeName: spec.like, name: spec.name ?? defaultTypeName(spec.id), row };
@@ -171,10 +172,13 @@ function monster_type(spec) {
     if (attacks !== undefined && (!Array.isArray(attacks) || attacks.length > NATTK))
         invalid(`${spec.id} has too many attacks`);
     type.mattk = !attacks ? MONS_MATTK[like] : Array.from({ length: NATTK }, (unused, slot) => {
+        if (slot >= attacks.length) return none;
         const attack = attacks[slot];
-        if (attack && (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100)))
+        if (!Object.hasOwn(attacks, slot) || !attack || ![Object.prototype, null].includes(Object.getPrototypeOf(attack)))
+            invalid('bad attack');
+        if (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100))
             invalid(`${spec.id} has an attack out of range`);
-        return !attack ? none : { aatyp: named(ATTACK_TYPE, attack.type, 'attack type'),
+        return { aatyp: named(ATTACK_TYPE, attack.type, 'attack type'),
             adtyp: named(ATTACK_DAMAGE_TYPE, attack.damage ?? DEFAULT_ATTACK_DAMAGE_TYPE, 'damage type'), damn: attack.dice, damd: attack.sides };
     });
     return type;

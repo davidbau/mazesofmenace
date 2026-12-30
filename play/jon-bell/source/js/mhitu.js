@@ -285,7 +285,6 @@ import { can_blnd as can_blnd_mu, mon_hates_silver as mon_hates_silver_mu } from
 import { setmangry as setmangry_mu } from './mon.js';
 import { nonliving as nonliving_mu, monPmname as monPmname_mu } from './makemon.js';
 import { hates_silver as hates_silver_mu } from './mondata.js';
-import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 
 /* thrwmu/monshoot/m_throw dependencies (C mthrowu.c). */
 import { autoreturn_weapon, setmnotwielded } from './weapon.js';
@@ -1579,7 +1578,7 @@ async function mhitm_knockback_u(mtmp, mattk, hitflags) {
     if (wep) {
         const wo = wep.otyp | 0;
         const blunt = (wo >= 69 && wo <= 81 && wo !== 72) || wo === 259 || wo === 260;
-        if ((MKOBJ_OC_MATERIAL[wo] | 0) <= 7 /* LEATHER */ || wo === 78 /* RUBBER_HOSE */ || !blunt)
+        if (ext.material(wep) <= 7 /* LEATHER */ || wo === 78 /* RUBBER_HOSE */ || !blunt)
             return false;
     }
 
@@ -3568,9 +3567,9 @@ export async function hit_bars_mu(otmp, objx, objy, barsx, barsy) {
         }
         return true;
     }
-    const flimsy = (MKOBJ_OC_MATERIAL[t] | 0) <= 7 /* LEATHER */ || t === 78 /* RUBBER_HOSE */;
+    const mat = ext.material(otmp);
+    const flimsy = mat <= 7 /* LEATHER */ || t === 78 /* RUBBER_HOSE */;
     const harmless = harmless_missile_mu(otmp);
-    const mat = MKOBJ_OC_MATERIAL[t] | 0;
     if (!Deaf_mu()) {
         const sfx = ['', 'Whang', 'Whap', 'Flapp', 'Clink', 'Clonk'];
         const se = [0, se_whang, se_whap, se_flapp, se_clink, se_clonk];

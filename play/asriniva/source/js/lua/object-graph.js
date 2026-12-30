@@ -7,6 +7,8 @@ import { types } from 'node:util';
 const { isProxy } = types;
 const unchanged = Symbol('unchanged');
 const denseArrayTag = Symbol('denseArray');
+// Snapshots of one state share the copy of every object that did not change between them.
+const latestCopies = new WeakMap();
 const maybeAccessorKey = new Set(['bytes', 'value', 'args', 'work', 'linenumber']);
 
 function isDensePlainArray(arr) {
@@ -83,6 +85,13 @@ function copyObject(object, seen, pending) {
     return Array.isArray(object) ? { length: object.length, fields } : fields;
 }
 
+function shareCopy(object, copy) {
+    const prior = latestCopies.get(object), before = prior?.items ?? prior, after = copy.items ?? copy;
+    if (before?.length === after.length && Array.isArray(after) && after.every((value, i) => Object.is(value, before[i]))) return prior;
+    latestCopies.set(object, copy);
+    return copy;
+}
+
 function restoreObject(object, copy) {
     if (object instanceof Map) {
         object.clear();
@@ -154,7 +163,7 @@ export function captureObjectGraph(root) {
                 }
             } else {
                 objects.push(object);
-                copies.push(copyObject(object, seen, pending));
+                copies.push(shareCopy(object, copyObject(object, seen, pending)));
             }
         }
         found = false;

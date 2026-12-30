@@ -4,7 +4,7 @@ import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
 import { record, coord, bits, store } from './livesnap-codec.js';
 import {
     refId, entityLink, snap, nativeSpelling, decodeNativeText, entityNumber, enums,
-    enumMask, maskKeys, objectTypes, enumIndex, enumKey, nativeLevel, transferLevel, invalid
+    enumMask, maskKeys, objectTypes, enumIndex, enumKey, nativeLevel, transferLevel, invalid, invalidState
 } from './livesnap-state.js';
 
 // mextra records. Each also names its owner in parentMonster.
@@ -176,6 +176,7 @@ function importObjectIdentity(env, obj, row, def) {
     obj.oclass = enumIndex('objectClass', def.class);
     obj.where = where.indexOf(row.placement.kind);
     obj.o_id = entityNumber(row.id, 'object');
+    if (!losses.includes(row.lossReason)) invalidState('lossReason ' + row.lossReason);
     obj.how_lost = losses.indexOf(row.lossReason);
     obj.invlet = row.inventoryLetter.charCodeAt(0) || 0;
     obj.oartifact = row.artifact ? typeIndex(env, 'artifact', row.artifact) : 0;
@@ -697,11 +698,15 @@ export function writeEntities(env, saved, levelPart) {
         }
     }
     // Link wire ids head first. Piles use a second, independent link.
-    const link = (ids, registry, assign) => ids?.reduceRight((next, id) => {
-        const node = registry.get(id);
-        assign(node, next, id);
-        return node;
-    }, 0) ?? 0;
+    const link = (ids = [], registry, assign) => {
+        // A repeated id would make the native list a cycle.
+        if (new Set(ids).size !== ids.length) invalidState('repeated list entry');
+        return ids.reduceRight((next, id) => {
+            const node = registry.get(id);
+            assign(node, next, id);
+            return node;
+        }, 0);
+    };
     const chainObjects = (ids, field, parent) => link(ids, objects, (obj, next) => {
         obj.nobj = next;
         if (field) obj.v[field] = parent;

@@ -74,7 +74,8 @@ function rng_log_init()
 function rng_log_enabled()
 {
     const state = C.rndState;
-    return state.rng_logfile ? 1 : 0;
+    // observeDraw replaces the annotated log, so callers need not be recorded.
+    return state.rng_logfile && !state.observeDraw ? 1 : 0;
 }
 
 function rng_log_set_caller(file, line, func)
@@ -242,7 +243,8 @@ function rn2(x)
         }
     }
     result = RND(x);
-    if (state.rng_logfile) {
+    if (state.observeDraw) rng_log_write("rn2", x, result);
+    else if (state.rng_logfile) {
         const buf = new Uint8Array(32);
         C.snprintf(buf, buf.length, "%d", x);
         rng_log_write("rn2", buf, result);

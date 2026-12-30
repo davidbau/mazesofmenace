@@ -84,7 +84,7 @@ import { Can_fall_thru, In_hell, level_difficulty, u_on_newpos, u_on_rndspot } f
 import { stairway_at, stairway_find_from, u_on_dnstairs, u_on_sstairs, u_on_upstairs } from './stairs.js';
 import { fumaroles, movebubbles } from './mkmaze.js';
 import { dmonsfree } from './mon.js';
-import { MKOBJ_OC_MATERIAL, MKOBJ_OC_OPROP, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js';
+import { MKOBJ_OC_OPROP, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js';
 import { healmon, iter_mons as iter_mons_real, kill_genocided_monsters, newcham, set_ustuck } from './mon.js';
 import { NHCB_LVL_LEAVE, nh_callback_run, tutorial } from './nhlua.js';
 import { oinit } from './o_init.js';
@@ -281,7 +281,7 @@ async function flooreffects_lava_damage(obj, x, y) {
        and books--let fire damage deal with them), cloth, leather, wood, bone
        unless it's inherently or explicitly fireproof or contains something;
        note: potions are glass so fall through to fire_damage() and boil */
-    if ((MKOBJ_OC_MATERIAL[otyp] | 0) < _LD_DRAGON_HIDE
+    if (ext.material(obj) < _LD_DRAGON_HIDE
         && ocls !== _LD_SCROLL_CLASS && ocls !== _LD_SPBOOK_CLASS
         && (MKOBJ_OC_OPROP[otyp] | 0) !== _LD_FIRE_RES
         && otyp !== _LD_WAN_FIRE && otyp !== _LD_FIRE_HORN

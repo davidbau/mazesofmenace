@@ -199,7 +199,7 @@ export function createMonEnvironment(services,layout,state={itermonarr:0,itermon
  env.has_eshk=(mon)=>(((mon).mextra && env.ESHK(mon)));
  env.has_head=(ptr)=>((((ptr).mflags1 & env.M1_NOHEAD) == 0n));
  env.has_mcorpsenm=(mon)=>(((mon).mextra && env.MCORPSENM(mon) != env.NON_PM));
- env.has_mgivenname=(mon)=>(((mon).mextra && env.MGIVENNAME(mon)));
+ env.has_mgivenname=mon=>Number(Boolean(mon.mextra && env.MGIVENNAME(mon)));
  env.hides_under=(ptr)=>((((ptr).mflags1 & env.M1_CONCEAL) != 0n));
  env.humanoid=(ptr)=>((((ptr).mflags1 & env.M1_HUMANOID) != 0n));
  env.immune_poisongas=(ptr)=>(((ptr) == env.mons[env.PM_HEZROU] || (ptr) == env.mons[env.PM_VROCK]));

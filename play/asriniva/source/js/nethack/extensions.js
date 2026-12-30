@@ -184,21 +184,19 @@ export function createExtensionCatalogue(modules = []) {
     select(defaults);
     return {
         choices,
-        install(namespaces, environment, scope) {
-            if (environment.memory) game = extensionGame(environment,scope);
+        install(namespaces, environment, scope = {}) {
             const modules = activeModules();
-            if (!scope) installed = installExtensions(modules,namespaces,game && ((id,namespace) => {
-                const api = game.apiFor(id,namespace);
-                return routeMethods(api,()=>api,{},id);
-            }),game?.recordStateWrite);
-            else {
-                scope.recordStateWrite = game.recordStateWrite;
-                scope.hosts = new Map(modules.map(({id}) => [id,game.apiFor(id,namespaces.get(id).content?.namespace ?? null)]));
-                if (scope.installed) {
-                    scope.reset();
-                    installed = scope.installed;
-                } else installed = installSessionScope(scope,modules,namespaces);
+            if (!environment.memory) {
+                installed = installExtensions(modules, namespaces);
+                return installed;
             }
+            game = extensionGame(environment, scope);
+            scope.recordStateWrite = game.recordStateWrite;
+            scope.hosts = new Map(modules.map(({id}) => [id, game.apiFor(id)]));
+            if (scope.installed) {
+                scope.reset();
+                installed = scope.installed;
+            } else installed = installSessionScope(scope, modules, namespaces);
             return installed;
         },
         async reconstruct(scope, namespaces, entries, initial) {

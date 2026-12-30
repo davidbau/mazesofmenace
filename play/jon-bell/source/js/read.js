@@ -1117,7 +1117,7 @@ export async function doread() {
      * 0 is the empty string and assign_candy_wrapper (already ported at the top
      * of this file) skips it, so the `!*wrapper` arm is C's own bullet-proofing
      * for a candy bar that never got one. */
-    if (scroll && (scroll.otyp | 0) === CANDY_BAR) {
+    if (scroll && !scroll.mod_id && (scroll.otyp | 0) === CANDY_BAR) {
         const wrapper = candy_wrappers[(scroll.spe | 0) % candy_wrappers.length];
         if (_Blind()) {
             await You_cant(FIND_ANY_BRAILLE);

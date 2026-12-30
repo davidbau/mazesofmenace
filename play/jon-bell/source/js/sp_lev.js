@@ -2244,7 +2244,7 @@ export async function lspo_trap(...args) {
             const c = get_coord(teledest);
             /* C aliases teledest and launch in trap.h; the later field wins
              * when both are supplied, matching the source assignment order. */
-            gl.launchplace = { x: c.x, y: c.y };
+            gl.launchplace = { ...c, teledest: true };
         }
     }
 

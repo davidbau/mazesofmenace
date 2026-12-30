@@ -2,6 +2,8 @@
 // The tty presentation extensions live only in parts.presentation, which
 // FIELDS.md compares on reload rather than on export.
 export const snap = Object.freeze({
+    alignmentCache: 'org.nethack.suspended-alignment-cache',
+    engulfedSight: 'org.nethack.engulfed-line-of-sight',
     displayedBurden: 'org.nethack.tty-displayed-burden',
     displayedGold: 'org.nethack.tty-displayed-gold',
     displayedPower: 'org.nethack.tty-displayed-power',
@@ -11,6 +13,7 @@ export const snap = Object.freeze({
     recall: 'org.nethack.tty-combination-recall',
     statusHighlights: 'org.nethack.tty-status-highlights',
     statusLiterals: 'org.nethack.status-literals',
+    travelCursor: 'org.nethack.travel-cursor',
     ttyMap: 'org.nethack.tty-map',
     ttyOptions: 'org.nethack.tty-options',
     mapOptions: 'org.nethack.map-options',

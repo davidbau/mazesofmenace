@@ -43,7 +43,7 @@ export function buildMonsterApi(api, mod) {
         assertTypeError(Array.isArray(inventory), 'bad monster inventory');
         for (const spec of inventory) checkObjectSpec(spec);
         if (!goodpos(x, y, { data: Makemon.permonstTemplate(customMonsterMndx), mnum: customMonsterMndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
-            GP_AVOID_MONPOS)) return null;
+            GP_AVOID_MONPOS, true)) return null;
         const mon = await Makemon.makemon(customMonsterMndx, x, y, NO_MINVENT | MM_NOMSG | (peaceful === false ? MM_ANGRY : 0));
         if (!mon) return null;
         if (tame === true) {

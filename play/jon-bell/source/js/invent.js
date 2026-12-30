@@ -3532,7 +3532,7 @@ export function freeinv_core(obj) {
         g._botlGoldStale = undefined;
         SET_BOTL();
         return;
-    } else if (obj.otyp === AMULET_OF_YENDOR) {
+    } else if (!obj.mod_id && obj.otyp === AMULET_OF_YENDOR) {
         if (!uh.amulet)
             pending = real_impossible("don't have amulet?");
         uh.amulet = 0;
@@ -4365,7 +4365,7 @@ export function addinv_core1(obj) {
     const uh = _ensure_uhave(u);
     if ((obj.oclass | 0) === _ADDINV_COIN_CLASS) {
         SET_BOTL();
-    } else if ((obj.otyp | 0) === _ADDINV_AMULET_OF_YENDOR) {
+    } else if (!obj.mod_id && (obj.otyp | 0) === _ADDINV_AMULET_OF_YENDOR) {
         if (uh.amulet)
             pending = real_impossible("already have amulet?");
         uh.amulet = 1;

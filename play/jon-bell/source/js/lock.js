@@ -110,7 +110,7 @@ import { potionbreathe, make_stunned } from './potion.js';
 import { chest_trap } from './trap.js';
 import { FINGER } from './const.js';
 import { obj_resists } from './dogmove.js';
-import { MKOBJ_OC_MATERIAL, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js';
+import { MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js';
 import { SHOPBASE, SDOOR, DOOR, D_CLOSED, D_ISOPEN, D_TRAPPED, D_NODOOR, D_BROKEN, D_LOCKED, A_STR, A_WIS, A_DEX, A_CON, ECMD_TIME, ECMD_OK, ECMD_CANCEL,
          P_DAGGER, P_SABER, P_PICK_AXE, P_FLAIL, P_LANCE, PASSES_WALLS, BLINDED, CXN_NORMAL, MV_ANY } from './const.js';
 /* C mons[] rows (permonst) — row[6] = mflags1; makemon_msize.json carries
@@ -143,10 +143,6 @@ const P_SABER_SK = P_SABER;
 const P_PICK_AXE_SK = P_PICK_AXE;
 const P_FLAIL_SK = P_FLAIL;
 const P_LANCE_SK = P_LANCE;
-/* C ref: objclass.h oc_material via objects[otyp].oc_material. */
-function oc_material(otyp) {
-    return (otyp >= 0 && otyp < MKOBJ_OC_MATERIAL.length) ? (MKOBJ_OC_MATERIAL[otyp] | 0) : 0;
-}
 /* C ref: objnam.c the(str) — definite article. */
 function _the(str) { return 'the ' + str; }
 
@@ -1033,7 +1029,7 @@ async function chest_shatter_msg(otmp) {
     const thing = await singular(otmp, xname);
     if (bl) { bl.intrinsic = save_HBlinded; bl.blocked = save_BBlinded; }
     /* C lock.c:1290-1320 — material-based "<thing> <disposition>!" (RNG-free). */
-    const mat = oc_material(otmp.otyp | 0);
+    const mat = ext.material(otmp);
     let disposition;
     /* objclass.h:12-35 enum obj_material_types — WAX=2, VEGGY=3, FLESH=4,
      * PAPER=5, GLASS=19, WOOD=8.  This switch previously sat on a stale

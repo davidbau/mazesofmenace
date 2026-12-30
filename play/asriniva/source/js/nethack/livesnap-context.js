@@ -6,6 +6,7 @@ import {
 } from './livesnap-state.js';
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
+import { snap } from './livesnap-extensions.js';
 
 const commandRecords = [
     ['digging', 'digging', {numbers: {effort:'effort'},
@@ -23,20 +24,28 @@ const commandRecords = [
     ['lifeLists', 'lifelist', {int64: {seenUpClose:'total_seen_upclose', photographed:'total_photographed'}}]
 ];
 
+const travelQuestion='Where do you want to travel to?', travelAnswer='You are already here.';
+// Whether the saved fields hold any trace of a travel command.
+export function recallsTravel({repeatCommand}, {messages=[], pendingMessage}) {
+    return repeatCommand?.[0]?.command==='travel' || [...messages, pendingMessage].some(message =>
+        message?.text.startsWith(travelQuestion) || message?.text===travelAnswer);
+}
+
+// An earlier travel prompt can leave later prompts marking unreachable squares.
+// No standard field records that, so infer it for saves that lack our extension.
 function travelCursorFromHistory(context, history, env, move, presentation) {
     if (context.travel || context.rememberedTravelTarget || context.runMode==='automatic travel') return false;
     const repeat=context.repeatCommand, messages=history.messages??[];
     if (repeat?.[0]?.command==='reqmenu' && repeat[1]?.command==='travel') return false;
     // Esc clears repeat. Hiding both messages leaves the prior line pending.
     const pending=history.pendingMessage, travel=repeat?.[0]?.command==='travel';
-    const question='Where do you want to travel to?', answer='You are already here.';
     const hidden=text=>env.invoke('msgtype_type', env.services.literal(text),0)===2;
     const globals=env.globals, u=globals.u;
     const line=presentation?.messageWindow.currentMessages?.at(-1)?.trimEnd();
     const sameSquare=()=>u.ux===u.ux0 && u.uy===u.uy0;
     // A blocked step can reset the previous position but retains a direction.
     const stationary=()=>!u.dx && !u.dy && sameSquare();
-    if (travel && hidden(answer) && hidden(question)) {
+    if (travel && hidden(travelAnswer) && hidden(travelQuestion)) {
         // Moving the cursor replaces the top line even if an earlier trip cleared the pending message.
         if (globals.iflags.autodescribe) {
             if (!presentation) return !!pending;
@@ -58,14 +67,14 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
     }
     // Ctrl-A restores the travel command on Escape. The prompt clears even
     // when a hidden question leaves the previous confirmation in history.
-    if (travel && presentation && !line && (globals.iflags.autodescribe || !hidden(answer))) return false;
+    if (travel && presentation && !line && (globals.iflags.autodescribe || !hidden(travelAnswer))) return false;
     let confirmation;
     for (let i=messages.length; i>=0; --i) {
         const message=i===messages.length ? pending : messages[i];
         // Choosing the current square costs no turn. Older lines predate a completed trip.
         if (travel && message?.move!=null && message.move!==String(move)) break;
-        if (message?.text.startsWith(question)) {
-            if (!confirmation && repeat?.length && hidden(answer)) {
+        if (message?.text.startsWith(travelQuestion)) {
+            if (!confirmation && repeat?.length && hidden(travelAnswer)) {
                 // A later command can replace travel in the repeat queue. settrack
                 // records the destination before the move counter advances.
                 const age=Number(BigInt(move)-BigInt(message.move??move));
@@ -80,9 +89,9 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
             }
             return !!confirmation && (message.move==null || confirmation.move==null || message.move===confirmation.move);
         }
-        if (message?.text===answer) {
+        if (message?.text===travelAnswer) {
             // MSGTYPE can suppress the question without suppressing its answer.
-            if ((message===pending && travel) || (repeat?.length && hidden(question))) return true;
+            if ((message===pending && travel) || (repeat?.length && hidden(travelQuestion))) return true;
             confirmation=message;
         }
     }
@@ -244,6 +253,12 @@ function transferTargets(env,globals,context,wire,level,entities,importing) {
     }
 }
 
+// align_shift() keeps the special level it last looked up and the move it did so.
+export function alignmentCache(env) {
+    const {oldmoves, lev}=env.start('monster-selection').environment;
+    return {move:String(oldmoves), level:lev ? levelId(env,lev.dlevel) : null};
+}
+
 export function readContext(env, globalEntities) {
     const globals=env.globals;
     const context=globals.svc.context, text=pointer=>env.memory.readString(Number(pointer.address??pointer));
@@ -260,11 +275,10 @@ export function readContext(env, globalEntities) {
     transferContextFields(env,globals,context,out,false);
     const iFlags=globals.iflags;
     if(iFlags.travelcc.x)coord(false,iFlags.travelcc,out,'rememberedTravelTarget');
-    const selection=env.start('monster-selection').environment;
-    const cached=selection.oldmoves;
-    if(cached>0n && cached===globals.svm.moves){
-        out.monsterAlignmentCacheMove=String(cached);
-        if(selection.lev)out.monsterAlignmentCacheSpecialLevel=levelId(env,selection.lev.dlevel);
+    const {move,level}=alignmentCache(env);
+    if(move===String(globals.svm.moves)){
+        out.monsterAlignmentCacheMove=move;
+        if(level)out.monsterAlignmentCacheSpecialLevel=level;
     }
     if(env.savedMealHunger!==null)out.savedMealHungerCategory=hungerCategories[env.savedMealHunger];
     if(context.current_fruit)out.currentFruit='fruit:'+context.current_fruit;
@@ -292,12 +306,13 @@ export function writeContext(env, global, entities, presentation, command) {
     transferContextFields(env,globals,context,wire,true);
     env.savedMealHunger=wire.savedMealHungerCategory==null?null:hungerCategories.indexOf(wire.savedMealHungerCategory);
     const selection=env.start('monster-selection').environment;
-    const cachedMove=BigInt(wire.monsterAlignmentCacheMove??0);
-    selection.oldmoves=cachedMove===globals.svm.moves ? cachedMove : 0n;
+    const cached=presentation?.extensions?.[snap.alignmentCache]
+        ?? {move:wire.monsterAlignmentCacheMove??0, level:wire.monsterAlignmentCacheSpecialLevel};
+    selection.oldmoves=BigInt(cached.move);
     selection.lev=0;
-    if(selection.oldmoves && wire.monsterAlignmentCacheSpecialLevel){
+    if(cached.level){
         let level=globals.svs.sp_levchn;
-        while(level && levelId(env,level.dlevel)!==wire.monsterAlignmentCacheSpecialLevel)level=level.next;
+        while(level && levelId(env,level.dlevel)!==cached.level)level=level.next;
         selection.lev=level;
     }
     transferTargets(env,globals,context,wire,global.hero.level,entities,true);
@@ -322,7 +337,9 @@ export function writeContext(env, global, entities, presentation, command) {
     globals.gl.lastinvnr=wire.inventoryLetterCursor??51;
     const iFlags=globals.iflags;
     writeTerrain(env,globals,global.dungeon,global.hero.level);
-    iFlags.getloc_travelmode=Number(travelCursorFromHistory(wire,history,env,global.time.moves,presentation));
+    const travelCursor=presentation?.extensions?.[snap.travelCursor]?.active
+        ?? travelCursorFromHistory(wire,history,env,global.time.moves,presentation);
+    iFlags.getloc_travelmode=Number(travelCursor);
     [iFlags.travelcc.x,iFlags.travelcc.y]=wire.rememberedTravelTarget??[0,0];
     // Pets avoid the last kicked square until a later command takes time,
     // and every such command replaces the kick in the repeat queue.

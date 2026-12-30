@@ -97,9 +97,7 @@ export function captureCommand(program) {
     const statics = memory.commandStatics ??= [];
     memory.rememberCommandStatic ??= (at, size) => statics.push([at, memory.HEAPU8.slice(at, at + size)]);
     const staticCount = statics.length;
-    const luaReads = env.luaLookupUndo ??= [];
-    const readCount = luaReads.length, lastRead = luaReads.at(-1);
-    luaReads.savedStates = undefined;
+    const restoreLua = env.captureLuaStates?.();
     const restoreExtension = env.extensions?.captureCommand?.();
     const owner = nativeStateFor(env), wishes = wishState(env), cursor = wishes.wish_history_idx;
     const timers = messageTimers(env);
@@ -116,7 +114,7 @@ export function captureCommand(program) {
         field(timers.siege, 'value'),
         field(timers.cannibal, 'value'),
         field(env.libc, 'errno'),
-        ...['engravingStylusAllocation', 'savedMealHunger', 'customGlyphPreferences', 'finalStashAddresses'].map(key => field(env, key)),
+        ...['engravingStylusAllocation', 'savedMealHunger', 'customGlyphPreferences', 'finalStashAddresses', 'questLua'].map(key => field(env, key)),
         env.captureRegexHandles(), env.captureGetpos(), env.captureHiliteMenu(),
         restoreExtension && captureMapDescriptions(env), restoreExtension
     );
@@ -153,38 +151,10 @@ export function captureCommand(program) {
             extra = descriptors.entries().find(([fd]) => !streams.some(([key]) => key === fd));
             if (extra[1].node.type !== 'file' || (extra[1].flags & 3)) return false;
         }
-        // Each read retains its own prefix. Validate recreated reads before
-        // changing the stack, stopping at the first shared node. A copied
-        // state can only be restored, never replayed; for each state mutated
-        // since readCount, only its earliest snapshot after readCount is needed.
-        const stateRestores = new Map();
-        for (let i = readCount; i < luaReads.length; i++) {
-            const read = luaReads[i];
-            if (read.record) {
-                if (!stateRestores.has(read.record)) {
-                    if (!read.restore) return false;
-                    stateRestores.set(read.record, read);
-                }
-            } else if (!read.restore) return false;
-        }
-        let first = readCount, pending;
-        for (let read = lastRead; read && read !== luaReads[first - 1]; read = read.previous) {
-            const live = luaReads[--first];
-            if (live ? live.identity.some((field,j) => field !== read.identity[j]) : !read.redo) return false;
-            (pending ??= []).push(read);
-        }
-        if (!restoreStack()) return false;
+        const applyLua = restoreLua?.();
+        if ((restoreLua && !applyLua) || !restoreStack()) return false;
+        applyLua?.();
         if (extra) fs.close(extra[0]);
-        while (luaReads.length > readCount) {
-            const read = luaReads.pop();
-            if (!read.record || stateRestores.get(read.record) === read) read.restore();
-        }
-        luaReads.savedStates = undefined;
-        while (pending?.length) {
-            const read = pending.pop();
-            if (first === luaReads.length) read.redo();
-            luaReads[first++] = read;
-        }
         const heap = memory.HEAPU8;
         // Leave the fixed literal arena between the two ranges intact.
         let at = 0;

@@ -15,14 +15,18 @@ for(const {range,idx,name} of loadsyms){
 }
 
 const symbolSets=['primarySymbolSet','rogueSymbolSet'];
-function desiredOverrides(display,slot){
-    const desired=new Uint8Array(layout.SYM_MAX);
-    if(display.boulderCodePoint!=null && display.boulderCodePoint!==96)desired[boulder]=display.boulderCodePoint;
-    for(const {symbol,codePoint} of display[overrideFields[slot]]??[])desired[symbolNames.indexOf(symbol)]=codePoint;
+function desiredOverrides(display,slot,launched){
+    const saved=display[overrideFields[slot]];
+    // Nothing during play removes a SYMBOLS option, so a save without the array keeps the launch overrides.
+    const desired=Uint8Array.from({length:layout.SYM_MAX},(_,sym)=>saved?0:launched[sym]);
+    const {boulderCodePoint=96}=display;
+    desired[boulder]=boulderCodePoint===96?0:boulderCodePoint;
+    for(const {symbol,codePoint} of saved??[])desired[symbolNames.indexOf(symbol)]=codePoint;
     return desired;
 }
 export function transferSymbolOptions(env,display,importing){
     const globals=env.globals, slots=[globals.go.ov_primary_syms,globals.go.ov_rogue_syms];
+    const overrides=importing && slots.map((launched,slot)=>desiredOverrides(display,slot,launched));
     let changed=false;
     for(const [slot,key] of symbolSets.entries()){
         const namePointer=globals.gs.symset[slot].name,current=namePointer?env.memory.readString(namePointer):null;
@@ -33,7 +37,7 @@ export function transferSymbolOptions(env,display,importing){
         // init_*_symbols uses get_othersym() for these six slots. Clear the prior
         // set's fallback bytes and overrides before it builds the new named base.
         // The base is already right when the set and these slots' overrides match.
-        const name=display[key],over=slots[slot],desired=desiredOverrides(display,slot);
+        const name=display[key],over=slots[slot],desired=overrides[slot];
         let reload=current!==(name??null);
         for(let sym=layout.SYM_OFF_X;sym<layout.SYM_MAX;sym++)if(over[sym]!==desired[sym])reload=true;
         if(!reload)continue;
@@ -51,7 +55,7 @@ export function transferSymbolOptions(env,display,importing){
     for(const [slot,table] of slots.entries()){
         const field=overrideFields[slot];
         if(importing){
-            const desired=desiredOverrides(display,slot);
+            const desired=overrides[slot];
             for(let sym=0;sym<layout.SYM_MAX;sym++)if(table[sym]!==desired[sym]){
                 table[sym]=desired[sym];
                 changed=true;

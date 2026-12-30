@@ -16,12 +16,22 @@ import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.
 
 // A closed heavy game can leave hundreds of MiB of garbage and freed V8 pages
 // resident until a much later collection, and the judge runs sessions one after
-// another in one process. Collect only when RSS is elevated so light sessions
-// keep V8's full young generation and pay zero close() pause.
+// another in one process. Collect only when RSS is elevated.
 const v8 = globalThis.process?.versions?.node && await import('node:v8');
 v8?.setFlagsFromString('--expose-gc');
+// By default V8 keeps the hidden classes of a finished or relaunched game for two
+// more major collections, and their prototypes keep that whole game reachable.
+v8?.setFlagsFromString('--retain-maps-for-n-gc=0');
+// A larger young generation adds over 100 MiB to the peak and no measured speed.
+v8?.setFlagsFromString('--semi-space-growth-factor=1');
 const releaseMemory = v8 && (await import('node:vm')).runInNewContext('globalThis.gc');
-const CLOSE_GC_RSS_BYTES = 420 * 1024 * 1024;
+const CLOSE_GC_RSS_BYTES = 280 * 1024 * 1024;
+
+function collectGarbage() {
+    const rss = releaseMemory ? process.memoryUsage.rss() : 0;
+    if (rss > CLOSE_GC_RSS_BYTES)
+        releaseMemory({type: 'major', execution: 'sync', flavor: rss > 2 * CLOSE_GC_RSS_BYTES ? 'last-resort' : 'regular'});
+}
 
 // NetHack's own abort() (NH_abort, e.g. answering y to the wizard-mode
 // "Dump core?") ends the process, like exit(0). A failed assertion still throws.
@@ -57,11 +67,7 @@ function sessionHandle(game) {
             if (!game) return;
             game.close();
             game = undefined;
-            if (releaseMemory && process.memoryUsage.rss() > CLOSE_GC_RSS_BYTES) {
-                releaseMemory({type: 'major', execution: 'sync', flavor: 'last-resort'});
-                if (process.memoryUsage.rss() > CLOSE_GC_RSS_BYTES)
-                    releaseMemory({type: 'major', execution: 'sync', flavor: 'last-resort'});
-            }
+            collectGarbage();
         }
     };
 }
@@ -227,12 +233,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             freed = true;
         }
         opened = keep;
-        if (freed && !closed && releaseMemory && process.memoryUsage.rss() > CLOSE_GC_RSS_BYTES)
-            releaseMemory({type: 'major', execution: 'sync'});
+        if (freed && !closed) collectGarbage();
     }
     function invalidateRetry() {
         retry = undefined;
-        if (opened) activeEnv().luaLookupUndo = undefined;
         checkpoints.clear();
     }
     function rememberCommand(point, command) {
@@ -572,7 +576,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         // Repeat and extended commands use the same single-page inventory window.
         const inventory = retry && env.pickWindow !== undefined
             && env.pickWindow === env.globals.gc.cached_pickinv_win;
-        if ((!retry || env.luaTip || env.filePagerDepth || wait === decline || wait.page || inventory || (wait.message && base))
+        if ((!retry || env.filePagerDepth || wait === decline || wait.page || inventory || (wait.message && base))
             && pendingSpaces.length < (wait.page?.file ? 16
                 : wait === disclosureAnswer || pendingSpaces.some(p => p.wait === disclosureAnswer) ? 24 : 8)
             // A module waiting on its own prompt still needs the player's actual response.
@@ -709,7 +713,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         // A session needs canonical draws. Standalone recorders keep the annotated file.
         env.rngCalls = [];
         env.state('rnd').observeDraw = (name, args, result) => {
-            if (!env.replayingPastFrame()) env.rngCalls.push(name + '(' + rngArgument(args) + ')=' + (result | 0));
+            if (!env.replayingPastFrame()) env.rngCalls.push(name + '(' + (typeof args === 'number' ? args : rngArgument(args)) + ')=' + (result | 0));
         };
         env.positionInputOffset = () => nextKey;
         env.onHistoryCommand = onHistoryCommand;

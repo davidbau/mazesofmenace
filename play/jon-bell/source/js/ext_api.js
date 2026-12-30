@@ -118,7 +118,7 @@ export function ext_api(mod) {
         return view;
     };
     api.monsters = () => liveMonsters().filter(canspotmon).map(monsterView);
-    api.monsterAt = (x, y) => { const mon = NH.isok(x, y) && m_at(x, y); return mon ? monsterView(mon) : null; };
+    api.monsterAt = (x, y) => { const mon = NH.isok(x, y) && m_at(x, y); return mon?.mhp > 0 ? monsterView(mon) : null; };
     api.objects_at = (x, y) => objChain(game.fobj).filter(obj => obj.ox === x && obj.oy === y).reverse().map(objectView);
     api.step = async function step(mid, x, y) {
         const mon = liveMonster(mid);
@@ -127,7 +127,7 @@ export function ext_api(mod) {
         const isAnyDoorSquare = (px, py) => NH.IS_DOOR(game.level.at(px, py).typ);
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
             const nx = mon.mx + dx, ny = mon.my + dy;
-            if (!NH.isok(nx, ny) || !goodpos(nx, ny, mon, 0)) continue;
+            if (!NH.isok(nx, ny) || !goodpos(nx, ny, mon, 0, true)) continue;
             if (dx !== 0 && dy !== 0 && (isAnyDoorSquare(mon.mx, mon.my) || isAnyDoorSquare(nx, ny))) continue;
             const d = dist2(nx, ny, x, y);
             if (d < bestDist) { best = [nx, ny]; bestDist = d; }
@@ -141,7 +141,7 @@ export function ext_api(mod) {
     };
     api.shove = async function shove(mid, x, y) {
         const mon = liveMonster(mid);
-        if (!canMoveMonster(mon) || NH.u_at(x, y) || (x === mon.mx && y === mon.my) || !isMapPair([x, y]) || !goodpos(x, y, mon, 0))
+        if (!canMoveMonster(mon) || NH.u_at(x, y) || (x === mon.mx && y === mon.my) || !isMapPair([x, y]) || !goodpos(x, y, mon, 0, true))
             return false;
         await rloc_to(mon, x, y);
         return true;
@@ -149,7 +149,7 @@ export function ext_api(mod) {
     const DOOR = 23;
     api.moveObject = async function moveObject(oid, x, y) {
         const obj = objChain(game.fobj).find(o => o.o_id === oid);
-        if (!obj || obj.where !== OBJ_FLOOR || OC_NAME[obj.otyp] === 'boulder' || obj === game.uball || obj === game.uchain
+        if (!obj || obj.where !== OBJ_FLOOR || (!obj.mod_id && OC_NAME[obj.otyp] === 'boulder') || obj === game.uball || obj === game.uchain
             || !isMapPair([x, y]) || !(game.level.at(x, y).typ >= DOOR))
             return false;
         const old = [obj.ox, obj.oy];
@@ -181,7 +181,7 @@ export function ext_api(mod) {
         const level = levelNamed(mod, levelId);
         assertTypeError(!on_level(level, game.u.uz) && typeof message === 'string' && (at === undefined || isMapPair(at)), 'bad transfer');
         if (game.ext.transfer) return false;
-        game.ext.transfer = { at: at ?? null };
+        game.ext.transfer = { at: at ? [...at] : null };
         Cmd.schedule_goto(level, 0, null, message ? nativeText(message) : null);
         return true;
     };
@@ -336,49 +336,90 @@ export async function extractObject({ obj, within }) {
     if (within[0]?.where === OBJ_INVENT) Invent.update_inventory();
 }
 
-const SOURCE_TOKEN = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;
+export const checkImports = ({ files }) => {
+    for (const [path, text] of entries(files))
+        if (path !== 'module.json') codeTokens(text, path);
+};
+
+const SOURCE_TOKEN = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|=>|\?\.|\+\+|--|\s+|./gy;
 const TEMPLATE_TEXT = /[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
 const REGEX_LITERAL = /\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/y;
 const REGEX_KEYWORD = /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/;
 const CONDITION_KEYWORD = /^(if|while|for|with|switch|catch)$/;
 const matchAt = (pattern, source, index) => ((pattern.lastIndex = index), pattern.exec(source)?.[0]);
 
-function codeTokens(source) {
-    const tokens = [], templateDepths = [], conditionParens = [];
-    let previous = '', braceDepth = 0, index = 0;
-    while (index < source.length) {
-        let token = matchAt(SOURCE_TOKEN, source, index);
-        const startsRegex = token === '/' && (!/[\w$'")\]]$/.test(previous) || REGEX_KEYWORD.test(previous));
-        const resumesTemplate = token === '}' && templateDepths.at(-1) === braceDepth;
-        if (token === '`' || resumesTemplate) {
-            token = matchAt(TEMPLATE_TEXT, source, index);
-            if (resumesTemplate) templateDepths.pop();
-            if (token.endsWith('${')) templateDepths.push(braceDepth);
-        } else if (startsRegex) token = matchAt(REGEX_LITERAL, source, index) ?? token;
-        index += token.length;
+function codeTokens(source, path) {
+    const stack = [[]], templates = [];
+    let prev = '', i = 0;
+    while (i < source.length) {
+        let token = matchAt(SOURCE_TOKEN, source, i);
+        const resume = token === '}' && templates.at(-1) === stack.length;
+        if (token === '`' || resume) {
+            token = matchAt(TEMPLATE_TEXT, source, i);
+            if (resume) templates.pop();
+            if (token.endsWith('${')) templates.push(stack.length);
+        } else if (token === '/' && (!/[\w$'")\]]$/.test(prev) || REGEX_KEYWORD.test(prev)))
+            token = matchAt(REGEX_LITERAL, source, i) ?? token;
+        i += token.length;
         if (/^\s|^\/[*/]/.test(token)) continue;
-        if (token.length > 1 && !/^\w|^['"]\w+['"]$/.test(token)) token = token.endsWith('${') ? ';' : '0';
-        if (token === '{') braceDepth++;
-        if (token === '}') braceDepth--;
-        if (token === '(') conditionParens.push(CONDITION_KEYWORD.test(previous));
-        previous = token === ')' && conditionParens.pop() ? ';' : token;
-        tokens.push(token);
+        if (token === '?.') {
+            if (/[[(]/.test(source[i])) continue;
+            token = '.';
+        }
+        if (token.length > 1 && token !== '=>' && !/^[\w$]|^['"][\w$]+['"]$/.test(token))
+            token = token.endsWith('${') ? ';' : '0';
+        const group = stack.at(-1);
+        if (token === '(' && prev === 'import' && group.at(-2) !== '.') ext.invalid(`${path} uses import()`);
+        if ('([{'.includes(token)) {
+            const inner = [];
+            inner.open = token;
+            inner.condition = token === '(' && CONDITION_KEYWORD.test(prev);
+            group.push(inner);
+            stack.push(inner);
+        } else if (')]}'.includes(token)) {
+            stack.pop();
+            if (group.condition) token = ';';
+            if (token === ']' && group.length === 1 && /^['"]/.test(group[0]))
+                stack.at(-1).splice(-1, 1, '.', group[0].slice(1, -1));
+        } else group.push(token);
+        prev = token;
     }
-    return tokens;
+    return stack[0];
 }
 
-function expandSingleHopApiAliases(code) {
-    for (const [, alias, members] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g)) {
-        const plainMentions = code.match(new RegExp(`(?<!\\.)\\b${alias}\\b(?!\\.| [(:])`, 'g'))?.length ?? 0;
-        if (plainMentions === 1) code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
+function checkAccess(code, parent, params = [], api) {
+    const scope = new Map(parent), nested = [];
+    function bind(name, value) {
+        if (name?.open === '{') {
+            for (let i = 0; i < name.length; i++)
+                if ((!i || name[i - 1] === ',') && name[i] !== '.')
+                    bind(name[i + 1] === ':' ? name[i + 2] : name[i], value?.[name[i]]);
+        } else scope.set(name, value);
     }
-    return code;
-}
-
-function expandFlatDestructuring(code) {
-    for (const [, names, members] of code.matchAll(/\{([^{}]*)\}\s*=\s*api((?:\.\w+)*)(?!\w)/g))
-        code += ' ' + names.split(',').map(item => `api${members}.${item.trim().split(/[:=\s]/)[0]}`).join(' ');
-    return code;
+    for (let i = 0; i < params.length; i++)
+        if (!i || params[i - 1] === ',') bind(params[i], i ? undefined : api);
+    for (let i = 0; i < code.length; i++) {
+        const t = code[i], next = code[i + 1], prev = code[i - 1];
+        if (/^(let|var|const|function|class)$/.test(prev)) bind(t);
+        if (next === '=>' || (t.open === '(' && next?.open === '{' && (!t.condition || prev === 'catch'))) {
+            if (next === '=>') i++;
+            let body = code[++i];
+            if (body?.open !== '{') {
+                const start = i;
+                while (i < code.length && code[i] !== ',' && code[i] !== ';') i++;
+                body = code.slice(start, i);
+                i--;
+            }
+            nested.push([body, t.open ? t : [t]]);
+        } else if (prev !== '.') {
+            if (t.open) nested.push([t]);
+            let value = scope.get(t), j = i;
+            while (value && typeof value !== 'function' && code[j + 1] === '.' && !code[j + 2]?.open)
+                value = value[code[j += 2]];
+            if (prev === '=' && code[i - 3] !== '.') bind(code[i - 2], value);
+        }
+    }
+    for (const [body, args] of nested) checkAccess(body, scope, args, parent ? undefined : api);
 }
 
 const refuseUnknownApi = (id, path) => { throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`); };
@@ -389,14 +430,10 @@ const guardApi = (id, path, members) => new Proxy(members, {
     },
 });
 
-export function refuseUnknownApisInSourceBeforeInstall({ id, files }) {
+export function refuseUnknownApisInSourceBeforeInstall({ id, install, files, entry, levels, definition }) {
     const api = ext_api({ id });
-    for (const [path, source] of entries(files)) {
-        if (path === 'module.json' || typeof source !== 'string') continue;
-        const codeWithoutCommentsOrWhitespace = codeTokens(source).join(' ').replace(/\s*([.\[\]])\s*/g, '$1').replace(/\[['"](\w+)['"]\]/g, '.$1');
-        if (/(?<!\.)\bimport \(/.test(codeWithoutCommentsOrWhitespace)) ext.invalid(`${path} uses import()`);
-        const code = expandFlatDestructuring(expandSingleHopApiAliases(codeWithoutCommentsOrWhitespace));
-        for (const [, memberPath] of code.matchAll(/(?<!\.)\bapi\.(\w[\w.]*)/g))
-            memberPath.split('.').reduce((member, name) => typeof member === 'function' ? member : member[name], api);
-    }
+    const check = fn => checkAccess(codeTokens(fn ? Function.prototype.toString.call(fn) : files[entry]), null, [], api);
+    check(install);
+    Object.values(levels ?? {}).forEach(check);
+    definition?.levels.forEach(level => check(level.build));
 }

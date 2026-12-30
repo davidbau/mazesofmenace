@@ -10,11 +10,17 @@ import { ruleset, refId, entityLink, snap, readRng } from './livesnap-state.js';
 import { registeredExtensions } from './livesnap-extensions.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, exportQueues } from './livesnap-queues.js';
-import { readContext } from './livesnap-context.js';
+import { alignmentCache, readContext, recallsTravel } from './livesnap-context.js';
 import { menuToggles, readMapOptionState, readOptions } from './livesnap-options.js';
 import { readHistory, exportPresentation } from './livesnap-presentation.js';
 
 const partRef=(id,format=id)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
+
+function hasLineOfSight(env, x, y) {
+    const {view,HEAPU8}=env.memory, {at}=env.ctypes.locate('struct instance_globals_v',env.requireGlobal('gv'),'viz_array');
+    const rows=Number(view.getBigUint64(at,true)), row=Number(view.getBigUint64(rows+8*y,true));
+    return HEAPU8[row+x]!==0;
+}
 
 function collectLevel(env, levelOnly) {
     const {dnum,dlevel}=env.globals.u.uz;
@@ -87,7 +93,18 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const configuredMap=env.configuredMapOptions, mapOptions=configuredMap && readMapOptionState(env);
     if (mapOptions && Object.entries(mapOptions).some(([name,value])=>value!==(display?.[name] ?? configuredMap[name])))
         (presentation.extensions??={})[snap.mapOptions]=mapOptions;
+    const travelCursor=Boolean(globals.iflags.getloc_travelmode);
+    if (travelCursor || recallsTravel(commandContext,history))
+        (presentation.extensions??={})[snap.travelCursor]={active:travelCursor};
     const suspension=transferTutorialSuspension(env,undefined,data);
+    // Leaving the tutorial winds the clock back, which can make an older cache current again.
+    const cache=suspension && alignmentCache(env);
+    if (cache && cache.move!=='0' && cache.move!==moves)
+        (presentation.extensions??={})[snap.alignmentCache]=cache;
+    // #terrain redraws the map as if the hero were free, so an engulfed hero keeps a line of sight.
+    const {uswallow,ux,uy}=globals.u;
+    if (uswallow && hasLineOfSight(env,ux,uy))
+        (presentation.extensions??={})[snap.engulfedSight]={active:true};
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
     mergeLevelQueues(global, level, levels, parts);

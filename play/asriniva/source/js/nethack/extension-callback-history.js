@@ -1,4 +1,4 @@
-// These monster actions bind only the owner's namespace before the supplied arguments.
+// These monster actions bind only the module ID before the supplied arguments.
 export const monsterEffects = ['name','anger','flee','take','stow','remove'];
 
 export const recordedAsyncActions = [

@@ -1167,12 +1167,12 @@ const EXT_CMD_UNKNOWN_COMMITS_MOVE = -2;
 async function tty_get_ext_cmd() {
     const saved = game._topl_suppress_history;
     try {
-        return await tty_get_ext_cmd_inner();
+        return await tty_get_ext_cmd_inner(saved);
     } finally {
         game._topl_suppress_history = saved;
     }
 }
-async function tty_get_ext_cmd_inner() {
+async function tty_get_ext_cmd_inner(previousSuppression) {
     const g = game;
     const ESC = 27;
     /* C ref: win/tty/getline.c:300-301 */
@@ -1425,7 +1425,7 @@ async function tty_get_ext_cmd_inner() {
             buf = '';
             typed = 0;
             literalPrefix = '';
-            cur.puts(oldLen - typedLen).removetopl(typedLen);
+            cur.puts(oldLen - typedLen).removetopl(oldLen);
         }
         g._pending_message = '# ' + literalPrefix + buf.slice(typed);
         /* The per-character echo.  C does this with putsyms() (getline.c:107,
@@ -1468,6 +1468,7 @@ async function tty_get_ext_cmd_inner() {
     const match = extcmd_exact_match(Undo.stripSeekCountOrLeaveUnknown(buf));
     if (match) return EXTCMDLIST.indexOf(match);
     if (buf === '') return -1;
+    g._topl_suppress_history = previousSuppression;
     await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
     return EXT_CMD_UNKNOWN_COMMITS_MOVE;
 }
@@ -15397,6 +15398,7 @@ async function _do_look_lookat(x, y) {
     if (!text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind)) return target;
     const landmark = Display.map_landmark(loc, x, y, null, loc.disp_cmap);
     return { ...target, glyphDec: landmark?.decgfx ?? target.glyphDec,
+        classText: target.classCount === 1 && !target.needsLook ? text : target.classText,
         firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
 }
 

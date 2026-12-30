@@ -2001,7 +2001,8 @@ export async function mksobj(otyp, init, artif) {
     if (init)
         await mksobj_init(otmp, otyp, artif);
     /* C mkobj.c mksobj() after mksobj_init (1201–1230): corpsenm + CORPSTAT_* spe */
-    const sw = (oclass === POTION_CLASS && otyp !== POT_OIL) ? POT_WATER : otyp;
+    const sw = otmp.mod_id && otyp === CORPSE ? -1
+        : (oclass === POTION_CLASS && otyp !== POT_OIL) ? POT_WATER : otyp;
     if (sw === CORPSE) {
         if (otmp.corpsenm === NON_PM) {
             otmp.corpsenm = undead_to_corpse(rndmonnum());

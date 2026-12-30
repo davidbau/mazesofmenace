@@ -13,6 +13,7 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
     const call = env.invoke;
     const literal = env.services.literal;
     const level = globals.svl.level;
+    const owns = (owner, kind, type) => type && env.extensions.installed.owns(owner, kind, type.key);
     const asObject = pointer => pointer && views.record('struct obj', Number(pointer));
 
     function* contents(list) {
@@ -140,7 +141,7 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
         return false;
     }
     const blessing={blessed:'bless',uncursed:'uncurse',cursed:'curse'};
-    function objectType(owner, spec) {
+    function objectType(spec) {
         if (!spec || typeof spec.id !== 'string') throw TypeError('Missing object id');
         const types=env.extensionTypes;
         let type=types?.find('object','mod:'+spec.id)
@@ -151,7 +152,7 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
                 return name && env.memory.readString(name)===spec.id;
             });
         }
-        if (!type || (spec.id.includes(':') && !spec.id.startsWith(owner+':'))) throw TypeError('Unknown object '+spec.id);
+        if (!type) throw TypeError('Unknown object '+spec.id);
         const { quantity, spe, buc } = spec;
         if (quantity !== undefined && (!Number.isSafeInteger(quantity) || quantity < 1))
             throw TypeError('Invalid object quantity');
@@ -167,8 +168,8 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
         if (spec.buc!==undefined) call(blessing[spec.buc],Number(obj));
         obj.owt=call('weight',Number(obj));
     }
-    function createObject(owner, spec, x, y) {
-        const type=objectType(owner,spec), id=spec.artifact;
+    function createObject(spec, x, y) {
+        const type=objectType(spec), id=spec.artifact;
         const artifact=typeof id==='string' && env.extensionTypes?.find('artifact','mod:'+id);
         const definition=artifact && env.extensions.installed.type('artifact',artifact.key);
         if (id!==undefined && definition?.object!==spec.id) throw TypeError('Invalid object artifact');
@@ -201,12 +202,12 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
     }
     function prepareMonster(owner, spec, x, y) {
         const type = typeof spec?.id === 'string' && env.extensionTypes?.find('monster','mod:'+spec.id);
-        if (!type || !type.key.startsWith('mod:'+owner+':')) throw TypeError('Unknown monster '+spec?.id);
+        if (!owns(owner, 'monster', type)) throw TypeError('Unknown monster '+spec?.id);
         if (!inMap(x,y)) throw TypeError('Invalid monster position');
         if (spec.inventory !== undefined && !Array.isArray(spec.inventory)) throw TypeError('Invalid monster inventory');
         const inventory=Array.from(spec.inventory ?? [], item => {
             if (item?.artifact !== undefined) throw TypeError('Unexpected inventory artifact');
-            return {item,index:objectType(owner,item).cIndex};
+            return {item,index:objectType(item).cIndex};
         });
         return {index:type.cIndex,x,y,peaceful:spec.peaceful,tame:spec.tame,inventory};
     }
@@ -255,7 +256,7 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
             throw TypeError('Invalid box lock');
         const obj = findObject(id);
         const type = obj && env.extensionTypes?.find('object', obj.otyp);
-        if (!type || !type.key.startsWith('mod:' + owner + ':')) return false;
+        if (!owns(owner, 'object', type)) return false;
         const baseKey = objectTypes.byIndex.get(type.baseIndex)?.key;
         if (!['large box','chest'].includes(baseKey)) return false;
         obj.olocked = Number(lock === 'locked');

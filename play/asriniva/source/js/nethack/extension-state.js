@@ -105,7 +105,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
     const hooks = new Map(), definitions = new Map(), builders = new Map(), notices = [];
     const types = { object: new Map(), monster: new Map(), artifact: new Map() };
     let store = { data: Object.create(null) };
-    const apis = new Map();
+    const apis = new Map(), declarations = new Map();
     function readState(id, key) {
         const data = store.data[id];
         return Object.hasOwn(data, key) ? data[key] : undefined;
@@ -126,11 +126,13 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         const ns = namespaces.get(id);
         if (typeof ns?.install !== 'function') fail('missing install(api)');
         const namespace = ns.content?.namespace ?? null;
-        if (namespace !== null && !segment(namespace))
-            fail('invalid namespace');
+        if (ns.content !== undefined && !segment(namespace)) fail('invalid namespace');
         modules.push({id, version, namespace});
+        const declared = {};
+        declarations.set(id, declared);
         for (const [kind, registry] of Object.entries(types)) {
             const seen = new Set();
+            declared[kind] = seen;
             for (const type of ns.content?.[kind + 's'] ?? []) {
                 const key = 'mod:' + type.id;
                 const [prefix, name, extra] = typeof type.id === 'string' ? type.id.split(':') : [];
@@ -211,7 +213,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             }
         }
         store.data[id] = { __host_enabled: true };
-        const api = Object.assign(Object.create(null), typeof host === 'function' ? host(id, namespace) : host, {
+        const api = Object.assign(Object.create(null), typeof host === 'function' ? host(id) : host, {
             state: {
                 get(key) {
                     key = String(key);
@@ -255,6 +257,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         shareCommandState(target) { target.useCommandState(store); },
         useCommandState(shared) { store = shared; },
         hasListeners: event => hooks.has(event),
+        owns(id, group, key) { return declarations.get(id)[group].has(key); },
         type(group, key) { return types[group]?.get(key); },
         baseKey(group, key) { return types[group]?.get(key)?.like; },
         captureCommand() {

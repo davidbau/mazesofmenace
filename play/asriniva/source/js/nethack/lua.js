@@ -126,22 +126,18 @@ export function createStandaloneLua(environment, options = {}) {
         },
     });
 
-    function checkLookup(L,operation,a,b) {
-        // No active command checkpoint needs to undo this lookup after invalidation.
-        if (environment.levelLua === Number(L) && (L || operation === 'lua_newstate')) return;
-        const undo = environment.luaLookupUndo, tip = environment.luaTip;
-        if (!undo || (tip ? runtime.saveLookup(undo,L,operation,a,b,tip) : runtime.saveState(undo,L,operation,a,b))) return;
-        environment.invalidateCommandRetry?.();
+    environment.captureLuaStates = runtime.captureStates;
+    function checkChange(L, operation, argument) {
+        if (!runtime.prepareChange(L, operation, argument)) environment.invalidateCommandRetry?.();
     }
 
     function dispatch(L,operation,...args) {
         const pointer = services.literal(operation);
         const packet = args.map(v => BigInt.asUintN(64, BigInt(v?.address ?? v ?? 0)));
         while (packet.length < 5) packet.push(0n);
-        checkLookup(L,operation,...args);
+        checkChange(L, operation, args[0]);
         const result = runtime.dispatch(host, L, pointer, ...packet);
         if (runtime.failed(L)) {
-            environment.invalidateCommandRetry?.();
             const frame = frames.findLast(frame => frame.L === Number(L));
             if (frame) throw new LuaCallbackJump(frame);
             runtime.unprotected(host, L);
@@ -150,11 +146,9 @@ export function createStandaloneLua(environment, options = {}) {
     }
 
     function invoke(L, operation, a = 0, b = 0, c = 0, d = 0, e = 0) {
-        checkLookup(L,operation,a,b);
+        checkChange(L, operation, a);
         const result = runtime.invoke(host, L, operation, a, b, c, d, e);
-        if (operation === 'lua_newstate' && environment.levelLua === 0) environment.levelLua = Number(result);
         if (runtime.failed(L)) {
-            environment.invalidateCommandRetry?.();
             const frame = frames.findLast(frame => frame.L === Number(L));
             if (frame) throw new LuaCallbackJump(frame);
             runtime.unprotected(host, L);

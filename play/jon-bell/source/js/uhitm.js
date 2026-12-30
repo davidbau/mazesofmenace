@@ -1433,7 +1433,7 @@ export async function do_attack(mtmpOrX, y, kickOnly = false) {
         const hmd = {
             obj_gone: false,
             thrown: 0, twohits,
-            mdat: mtmp.data, material: uwep ? sr_oc_material(uwep.otyp) : 0,
+            mdat: mtmp.data, material: uwep ? ext.material(uwep) : 0,
             saved_oname: uwep ? (artifact_light(uwep) && uwep.lamplit
                 ? bare_artifactname(uwep) : cxname_sh(uwep)) : '',
             barehand_silver_rings: 0, silvermsg: false, silverobj: false,
@@ -3102,8 +3102,7 @@ function _uh_misc_obj_dmg(obj, mon, hmd) {
     const VEGGY_UH = 3, PAPER_UH = 5, SILVER_UH = 14;
     const SPBOOK_CLASS_UH = 10;
     const otyp = obj.otyp | 0;
-    const material = (otyp >= 0 && otyp < MKOBJ_OC_MATERIAL.length)
-        ? (MKOBJ_OC_MATERIAL[otyp] | 0) : 0;
+    const { material } = hmd;
     if ((material === VEGGY_UH || material === PAPER_UH)
         && (obj.oclass | 0) !== SPBOOK_CLASS_UH) {
         /* vegetables/paper aren't rigid enough to do damage */
@@ -6726,7 +6725,7 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
         silvermsg: false,
         silverobj: false,
         lightobj: false,
-        material: obj ? (MKOBJ_OC_MATERIAL[(obj.otyp | 0)] | 0) : 0 /* NO_MATERIAL */,
+        material: obj ? ext.material(obj) : 0 /* NO_MATERIAL */,
         jousting: 0,
         hittxt: false,
         get_dmg_bonus: true,
@@ -7080,7 +7079,7 @@ async function _hmon_hitmon_misc_obj(hmd, mon, obj) {
         hmd.get_dmg_bonus = false;
         return;
     }
-    const mat = MKOBJ_OC_MATERIAL[(obj.otyp | 0)] | 0;
+    const mat = hmd.material;
     const VEGGY = 3, PAPER = 5; /* objclass.h obj_material_types */
     if ((mat === VEGGY || mat === PAPER) && (obj.oclass | 0) !== 10 /* SPBOOK */) {
         hmd.dmg = 0;

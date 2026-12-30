@@ -23,6 +23,7 @@ export async function importLivesnap(record, config, context = {}) {
 async function openSession(config, context, record = null) {
     ({ NethackGame, moveloop_core, getRngLog } = await import('./js/jsmain.js'));
     await liveSession?.close();
+    clearHistoryRequest();
     const session = liveSession = new Session(config, context.storage, record);
     await session.advance();
     if (record ? session.crash : session.crash instanceof ExtensionError) throw session.crash;

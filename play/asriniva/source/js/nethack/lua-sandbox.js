@@ -140,23 +140,6 @@ export function enableLuaSandbox(environment, layouts) {
         if (environment.hasFunction('free_questpager')) environment.resolve('free_questpager')();
     };
     const policies = createNativeNhlua(env);
-    // The bundled map tip and checkpoint serializer have bounded Lua effects.
-    for (const name of ['l_nhcore_call','save_luadata']) {
-        const call=policies[name], saving=name==='save_luadata';
-        policies[name]=arg=>{
-            if ((!saving && arg!==4) || !environment.luaLookupUndo) return call(arg);
-            const tip=environment.luaTip={saving};
-            let complete;
-            try {
-                const result=call(arg);
-                complete=tip.finish?.();
-                return result;
-            } finally {
-                environment.luaTip=undefined;
-                if(!complete)environment.invalidateCommandRetry?.();
-            }
-        };
-    }
     policies.load_lua = (name, sandbox) => {
         const installed = environment.extensions?.installed;
         const filename = installed && memory.readString(environment.address(name));
@@ -165,13 +148,7 @@ export function enableLuaSandbox(environment, layouts) {
             ? installed.builders.get(declared.level.id + '.lua') : declared;
         // load_lua always owns a private state, including ordinary special levels.
         let L, pending;
-        function close() {
-            try {
-                if (!L) environment.invalidateCommandRetry?.();
-                environment.invoke('nhl_done', L || 0);
-            } finally { environment.levelLua = undefined; }
-        }
-        environment.levelLua = 0;
+        const close = () => environment.invoke('nhl_done', L || 0);
         try {
             L = policies.nhl_init(sandbox);
             if (!builder) return L ? policies.nhl_loadlua(L, name) : 0;

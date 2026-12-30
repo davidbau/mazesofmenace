@@ -10,6 +10,7 @@ import { liquid_flow_ } from './dig.js';
 import { LOADSYMS } from './symbols.js';
 import { colornames } from './coloratt.js';
 import { cansee, recalc_block_point, vision_recalc } from './vision.js';
+import { light_reaches } from './light.js';
 import { t_at } from './trap.js';
 import { premap_detect } from './detect.js';
 import { levltyp } from './wizcmds.js';
@@ -73,8 +74,7 @@ export function buildMapApi(api) {
             roomno: loc.roomno | 0, edge: !!loc.edge, candig: !!loc.candig, has_trap: !!t_at(x, y), flags,
         };
     };
-    const TEMP_LIT = 4;
-    api.map.isLit = (x, y) => !!requireMapSquareOrThrowTypeError(x, y).lit || !!(game.viz_array[y][x] & TEMP_LIT);
+    api.map.isLit = (x, y) => !!requireMapSquareOrThrowTypeError(x, y).lit || light_reaches(x, y);
     api.map.setDescription = async function setDescription(x, y, text, color, glyph) {
         requireMapSquareOrThrowTypeError(x, y);
         assertTypeError(text !== null || (color == null && glyph == null), 'bad clear');

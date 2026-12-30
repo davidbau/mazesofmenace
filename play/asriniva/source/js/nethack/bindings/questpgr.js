@@ -25,7 +25,7 @@ export function createQuestpgrEnvironment(services,layout){
     field(flags,'female',()=>glob(10)+layout.female,'Int8');field(program_state,'wizkit_wishing',()=>glob(11)+layout.wizkit_wishing,'Int32');ptr(gl,'lev_message',()=>glob(15)+layout.lev_message);
     const genders=indexed(i=>{const at=glob(12)+i*layout.genderSize,g={address:at};for(const k of ['he','him','his'])ptr(g,k,()=>at+layout['gender_'+k]);return g;});
     const mons=indexed(i=>permonst(glob(13)+i*layout.pmSize));svm.mvitals=indexed(i=>record(glob(14)+layout.mvitals+i*layout.vitalSize,'vital',[['mvflags','Uint8']]));
-    const env=Object.assign(Object.create(services),layout,{questLua:0,gu:{urole:role},gn,gi,svl,gm,svq,gc,svp,svd,u,flags,program_state,genders,mons,svm,gl,object,monster,permonst,int,uint:v=>int(v)>>>0,char,boolean:char,
+    const env=Object.assign(Object.create(services),layout,{gu:{urole:role},gn,gi,svl,gm,svq,gc,svp,svd,u,flags,program_state,genders,mons,svm,gl,object,monster,permonst,int,uint:v=>int(v)>>>0,char,boolean:char,
         loadChar:p=>view().getInt8(addr(p)),storeChar(p,v){const c=char(v);view().setInt8(addr(p),c);return c;},ptrAdd:(p,n)=>addr(p)+Number(n),
         Has_contents:o=>Boolean(o.cobj),DEADMONSTER:m=>m.mhp<1,type_is_pname:p=>Boolean(p.mflags2&BigInt(layout.M2_PNAME)),
         lua_istable:(L,i)=>services.lua_type(L,i)===layout.LUA_TTABLE,lua_pop:(L,n)=>services.lua_settop(L,-n-1),
@@ -35,6 +35,8 @@ export function createQuestpgrEnvironment(services,layout){
         get_table_option(L,name,def,options){const saved=services.stackSave();try{const at=services.stackAlloc(options.length*8);for(let i=0;i<options.length;i++)view().setBigUint64(at+i*8,BigInt(options[i]?services.literal(options[i]):0),true);return services.get_table_option(L,name,def,at);}finally{services.stackRestore(saved);}},
         callLocal(fn,...args){return CAdapter.callWithStack(services,fn,...args);},
     });
+    // Undo restores this handle together with the Lua state that it names.
+    Object.defineProperty(env,'questLua',{get(){return services.moduleKey.questLua??0;},set(v){services.moduleKey.questLua=v;}});
     Object.defineProperties(env,{fobj:{get(){return object(pointer(glob(3)+layout.floorObjects));}},fmon:{get(){return monster(pointer(glob(3)+layout.floorMonsters));}},Role_switch:{get(){return role.mnum;}},Blind:{get(){const p=u.uprops[layout.BLINDED];return Boolean((p.intrinsic||p.extrinsic)&&!p.blocked);}}});
     env.mkclass=(...args)=>permonst(services.mkclass(...args));
     return env;

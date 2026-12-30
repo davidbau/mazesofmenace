@@ -44,7 +44,9 @@ export async function prepareRecorderLaunch(input, profile, epoch, stdio, shareB
         NETHACK_SEED: String(input.seed ?? 0),
         NETHACK_FIXED_DATETIME: input.datetime || '20000110090000',
         NETHACK_RECORDING_EPOCH: String(epoch),
-        NETHACK_RNGLOG: '/rng.log'
+        NETHACK_RNGLOG: '/rng.log',
+        // Phase II draws carry no source location, so skip the Lua stack lookup.
+        ...(shareBaseline && { NETHACK_LUA_RNGLOG_CTX: '0' })
     };
     const configPath = profile.configPath ?? profile.home + '/.nethackrc';
     const configBytes = new TextEncoder().encode(input.nethackrc ?? '');

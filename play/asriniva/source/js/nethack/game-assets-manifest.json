@@ -172,8 +172,8 @@
     {
       "path": "Mon-loca.lua",
       "mode": 420,
-      "bytes": 3144,
-      "sha256": "ca4ab4817917fc92d8aef0f80788c8d45781c860e3b14cc630cb38a8522ff18f"
+      "bytes": 3189,
+      "sha256": "a538899e828314619f5444910fc359b95ca581148d1b10e4afa7a0c3ae43259a"
     },
     {
       "path": "Mon-strt.lua",
@@ -304,8 +304,8 @@
     {
       "path": "Tou-fila.lua",
       "mode": 420,
-      "bytes": 1236,
-      "sha256": "460185e74d4a40f49e1d44718ec04aabefd2057c6633d287724338428c5821f0"
+      "bytes": 1284,
+      "sha256": "30fd7e19249c150b56e52318c1a66054186153fd6b40eaac08a9fcef13f68445"
     },
     {
       "path": "Tou-filb.lua",
@@ -322,14 +322,14 @@
     {
       "path": "Tou-loca.lua",
       "mode": 420,
-      "bytes": 7314,
-      "sha256": "f1561d42fc63ce332c30d857e31f4f64a916c3b13677e1373937247f08d06571"
+      "bytes": 7361,
+      "sha256": "619eccc7a1b85ed1b0067836baade5fc8f14c71d55146b3d3fc4b73674addccb"
     },
     {
       "path": "Tou-strt.lua",
       "mode": 420,
-      "bytes": 5662,
-      "sha256": "09102824f13a150cb15ead29e370f5e77dfaf472e6d777827da36568bf275030"
+      "bytes": 5710,
+      "sha256": "cb5eec8f9aac14873e6e552e072a37425281cad88d5d4b612f1bf5da652a7946"
     },
     {
       "path": "Val-fila.lua",
@@ -598,8 +598,8 @@
     {
       "path": "knox.lua",
       "mode": 420,
-      "bytes": 7261,
-      "sha256": "01cf4b37938586f611caf0b5a6fd2fbde7ff87f2d9eeaa73c1c989755893361d"
+      "bytes": 7306,
+      "sha256": "2ba9cf57d264b9bd2274df1c73e42e9a7ba3b57bed017c0a0251ffbdf91c17ba"
     },
     {
       "path": "license",
@@ -622,8 +622,8 @@
     {
       "path": "medusa-1.lua",
       "mode": 420,
-      "bytes": 4696,
-      "sha256": "05a29ce8902d269da20a286e3dd731a3c82a1d63ae62534ceb4cda45f97ad20a"
+      "bytes": 4742,
+      "sha256": "97d8367a2d04338e7270c5d8c504ad488ea744c236b26319f25d260f3c3110ec"
     },
     {
       "path": "medusa-2.lua",
@@ -766,8 +766,8 @@
     {
       "path": "quest.lua",
       "mode": 420,
-      "bytes": 132790,
-      "sha256": "6de353768c8893157b5dbea2499ab33955bcd9b26ede40c761a6986b99b43a94"
+      "bytes": 132830,
+      "sha256": "31ada37e248d8e501fc8ceb8f070012a62d8d3b0575a1b53d7040358fedea289"
     },
     {
       "path": "record",
@@ -856,8 +856,8 @@
     {
       "path": "themerms.lua",
       "mode": 420,
-      "bytes": 34441,
-      "sha256": "969094f9016249410a7674edb9fbce7264b33db25532f72666eb5f3b97e141e9"
+      "bytes": 34481,
+      "sha256": "6bc520403bfd13cf3de62bd63d09874a892cde40e91ff7b52f8418629c03fddf"
     },
     {
       "path": "tower1.lua",
@@ -945,9 +945,9 @@
     }
   ],
   "fileCount": 157,
-  "totalBytes": 1538042,
+  "totalBytes": 1538401,
   "bundleSha256": "6efb6155a2861536bc335e3be7a80c2b00148725f0cd304789d2827bc8ad68ba",
-  "updatesSha256": "69b526b7196f3ce3154f7f95f8c8210ca21abae344e4d829711e9e1e49164204",
+  "updatesSha256": "b86626aa21f24cbf71adae7c70492c8b60bbf46fa5014247e7c3e8674eee2fb9",
   "provenance": {
     "source": "Sealed prepared Phase I assets with the Phase II resource updates. The file manifest describes the loaded bytes.",
     "upstream": "16ff59115315917b93185d026aeefea06db9b0f4",
@@ -958,10 +958,10 @@
     },
     "referenceReceiptSha256": "f26b2573081243163c7c7fe77a985115fe6cfc036dedeecd9c9d852c2dbd4d58",
     "preparedPristineDifferencesSha256": "0c5ecda6f3dcc297239cf8ede9fc1dc40d9c456c13588851115cf8c1abe09acd",
-    "exporterSha256": "afb902c4f099399a773ae410ed44c628de54d0fd50d3bd0532c66e7cc27337b4",
+    "exporterSha256": "308619a93cd93a4d52dcd367c8afd24b98e83262152f38d2e23730f140b5cd28",
     "originalCBuilderSha256": "e213ad0460e54ce445958cafff2e3fe4668bfe45002b9e3b4136c562706d2998",
     "loaderSha256": "f9ae78fd6c805e084edcda159bb41fc2f22eefdac1f4c0e4931cfadf8a66cd59",
-    "phase2": "Text changes from the f08b2abe3 recorder install; nhcore.lua and nhlib.lua retain their prepared Phase I header lines."
+    "phase2": "Text changes from the f08b2abe3 recorder install; Lua files retain their prepared Phase I header lines."
   },
   "licenses": {
     "NetHack": "Verbatim original game license is both the /nethack/license bundle member and game-assets.LICENSE.",

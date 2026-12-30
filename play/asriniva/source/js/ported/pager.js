@@ -246,7 +246,7 @@ export function object_from_map(glyph, x, y, obj_p)
     {
         mtmp = 0;
         const type = C.moduleFloorType?.(x, y, glyphotyp);
-        if (type !== undefined && !C.Hallucination && C.cansee(x, y) && C.glyph_is_object(glyph)
+        if (type !== undefined && !C.Hallucination && C.glyph_is_object(glyph)
             && !(C.is_pool(x, y) && !C.Underwater)
             && C.levl[x][y].typ !== C.LAVAPOOL && C.levl[x][y].typ !== C.LAVAWALL) {
             glyphotyp = type;

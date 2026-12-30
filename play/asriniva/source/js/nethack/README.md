@@ -24,3 +24,16 @@ old receipts are reproduced. Current runtime tests import the modules here.
 Run `npm run test:layout` to check the exact relocation, all current relative
 imports, environment initialization with Wasm denied, and source-drift rejection.
 Existing standalone-named commands and public APIs retain their names.
+
+## Phase II
+
+- Undo native checkpoints: `command-checkpoint.js` (`captureCommand`). The
+  undo history itself is in `../../phase2-adapter.mjs`.
+- Livesnap: `livesnap-export.js` (`serializeLivesnap`) and
+  `livesnap-import.js` (`validateLivesnap`, `restoreLivesnap`), with one
+  `livesnap-*.js` file per area of `phase2/state/FIELDS.md`.
+- Extension host: `extensions.js`, `extension-*.js` and `map-descriptions.js`.
+- Upstream C fixes: in `../ported/<name>.js`, or in `native/` for the modules
+  listed in `native/README.md`.
+
+The complete map is `../PHASE2.md`.

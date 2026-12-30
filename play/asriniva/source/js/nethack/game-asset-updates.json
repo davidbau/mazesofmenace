@@ -1,6 +1,5 @@
 {
   "Mon-loca.lua": [
-    {"at": 2, "old": " NetHack Monk Mon-loca.lua\t$NHDT-Date: 1652196007 2022/05/10 15:20:07 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.1 $", "new": " $NHDT-Header: NetHack 5.0 Mon-loca.lua 2026/06/20_22:34:29 NetHack-5.0:1.7 $"},
     {"at": 309, "old": "solidfill\", fg = \" \"", "new": "mines\", fg = \".\", smoothed = true, joined = true, lit = 1, walled = true"},
     {"at": 362, "old": [
       ");",
@@ -100,7 +99,6 @@
     ], "new": ""}
   ],
   "Tou-fila.lua": [
-    {"at": 2, "old": " NetHack Tourist Tou-fila.lua\t$NHDT-Date: 1652196014 2022/05/10 15:20:14 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.2", "new": " $NHDT-Header: NetHack 5.0 Tou-fila.lua 2026/06/20_22:34:34 NetHack-5.0:1.6"},
     {"at": 980, "old": "", "new": [
       "-- Ankh-Morpork citizens",
       "des.monster({ id = \"dwarf\", peaceful = 1})",
@@ -116,7 +114,6 @@
     ]}
   ],
   "Tou-loca.lua": [
-    {"at": 2, "old": " NetHack Tourist Tou-loca.lua\t$NHDT-Date: 1652196015 2022/05/10 15:20:15 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.2", "new": " $NHDT-Header: NetHack 5.0 Tou-loca.lua 2026/11/02_21:05:17 NetHack-5.0:1.11"},
     {"at": 6147, "old": "", "new": [
       "-- Selection of Discworld NPCs",
       "if percent(10) then",
@@ -157,7 +154,6 @@
     ]}
   ],
   "Tou-strt.lua": [
-    {"at": 2, "old": " NetHack Tourist Tou-strt.lua\t$NHDT-Date: 1652196016 2022/05/10 15:20:16 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.3", "new": " $NHDT-Header: NetHack 5.0 Tou-strt.lua 2026/06/20_22:34:35 NetHack-5.0:1.9"},
     {"at": 1207, "old": " .. ", "new": "...."},
     {"at": 1361, "old": " .. ", "new": "...."},
     {"at": 4555, "old": [
@@ -189,7 +185,6 @@
     {"at": 17640, "old": "i", "new": ""}
   ],
   "knox.lua": [
-    {"at": 2, "old": " NetHack knox knox.lua\t$NHDT-Date: 1652196027 2022/05/10 15:20:27 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.5", "new": " $NHDT-Header: NetHack 5.0 knox.lua 2026/10/13_22:05:24 NetHack-5.0:1.9"},
     {"at": 3591, "old": "", "new": [
       "",
       "--  Monsters are not allowed to spawn in the vault and treasuries",
@@ -203,7 +198,6 @@
     ]}
   ],
   "medusa-1.lua": [
-    {"at": 2, "old": " NetHack medusa medusa-1.lua\t$NHDT-Date: 1652196027 2022/05/10 15:20:27 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.4", "new": " $NHDT-Header: NetHack 5.0 medusa-1.lua 2026/10/05_16:04:29 NetHack-5.0:1.10"},
     {"at": 4386, "old": "2", "new": "3"}
   ],
   "nhcore.lua": [
@@ -319,7 +313,6 @@
     ]}
   ],
   "quest.lua": [
-    {"at": 2, "old": " NetHack quest.lua\t$NHDT-Date: 1726894904 2024/09/21 05:01:44 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.10", "new": " $NHDT-Header: NetHack 5.0 quest.lua 2026/11/02_21:05:17 NetHack-5.0:1.23"},
     {"at": 103555, "old": [
       "ou have indeed proven yourself a worthy %c, %p.",
       "",
@@ -645,7 +638,6 @@
     {"at": 112795, "old": ".", "new": " yet?"}
   ],
   "themerms.lua": [
-    {"at": 2, "old": " NetHack themerms.lua\t$NHDT-Date: 1744445274 2025/04/12 00:07:54 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.40 $", "new": " $NHDT-Header: NetHack 5.0 themerms.lua 2026/06/20_22:34:49 NetHack-5.0:1.47 $"},
     {"at": 9726, "old": "", "new": [
       "",
       "   {",
