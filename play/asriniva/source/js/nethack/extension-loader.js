@@ -43,41 +43,7 @@ function moduleURL(source) {
         c => '%' + c.charCodeAt(0).toString(16).padStart(2,'0'));
 }
 
-function entryURL({ files, entry, id }, parsed) {
-    const serial = ++instance, urls = new Map();
-    function visit(path) {
-        const cached = urls.get(path);
-        if (cached) return cached;
-        if (cached === null) throw Error(id + ': cyclic import at ' + path);
-        if (!Object.hasOwn(files, path)) throw Error(id + ': missing import ' + path);
-        urls.set(path, null);
-        const source = files[path];
-        const [imports, exports] = parse(source, path);
-        // Visit siblings in source order so postorder also gives static evaluation order.
-        let code = '', cursor = 0;
-        for (const { s: specifierStart, e: specifierEnd, d: kind, n: specifier } of imports) {
-            if (kind === IMPORT_META) continue; // import.meta is local to the evaluated module.
-            const target = visit(resolvePath(path, specifier));
-            const replacement = kind === STATIC_IMPORT ? target : JSON.stringify(target);
-            code += source.slice(cursor, specifierStart) + replacement;
-            cursor = specifierEnd;
-        }
-        // Fresh module scope for every game, including a restored game.
-        const url = moduleURL(code + source.slice(cursor)) + '#' + serial + '/' + id + '/' + path;
-        urls.set(path, url);
-        parsed.push([path, imports, exports]);
-        return url;
-    }
-    return visit(entry);
-}
-
-// An ESM registry keeps imported data: URLs for the process lifetime. Compile
-// clean static trees directly into fresh-scope factories so repeated or varied
-// module loads leave no permanent ESM entries behind, falling back to ESM only
-// for unsupported syntax.
-const identifier = /^[A-Za-z_]\w*$/;
-let previousTrees = [];
-
+// Visit siblings in source order so postorder also gives static evaluation order.
 function parseTree({ files, entry, id }) {
     const seen = new Map(), parsed = [];
     function visit(path) {
@@ -97,6 +63,32 @@ function parseTree({ files, entry, id }) {
     visit(entry);
     return parsed;
 }
+
+// Each module's imports already have URLs, because parseTree lists dependencies first.
+function entryURL(tree) {
+    const serial = ++instance, urls = new Map();
+    for (const [path, imports] of parseTree(tree)) {
+        const source = tree.files[path];
+        let code = '', cursor = 0;
+        for (const { s: specifierStart, e: specifierEnd, d: kind, n: specifier } of imports) {
+            if (kind === IMPORT_META) continue; // import.meta is local to the evaluated module.
+            const target = urls.get(resolvePath(path, specifier));
+            const replacement = kind === STATIC_IMPORT ? target : JSON.stringify(target);
+            code += source.slice(cursor, specifierStart) + replacement;
+            cursor = specifierEnd;
+        }
+        // Fresh module scope for every game, including a restored game.
+        urls.set(path, moduleURL(code + source.slice(cursor)) + '#' + serial + '/' + tree.id + '/' + path);
+    }
+    return urls.get(tree.entry);
+}
+
+// An ESM registry keeps imported data: URLs for the process lifetime. Compile
+// clean static trees directly into fresh-scope factories so repeated or varied
+// module loads leave no permanent ESM entries behind, falling back to ESM only
+// for unsupported syntax.
+const identifier = /^[A-Za-z_]\w*$/;
+let previousTrees = [];
 
 function compileTree(record, parsed) {
     const files = new Map();
@@ -187,7 +179,7 @@ export async function buildExtensionImports(records) {
             tree.factory = (parsed && compileTree(tree, parsed)) || null;
         }
         if (tree.factory) result.set(tree.id, tree.factory());
-        else result.set(tree.id, await import(entryURL(tree, [])));
+        else result.set(tree.id, await import(entryURL(tree)));
     }
     return result;
 }

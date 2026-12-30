@@ -190,7 +190,9 @@ export function enableSerialization(environment, layouts) {
             const input = Number(reading);
             const tokenAt = tables[input] + slot * L.structlevelSize + offset;
             if (memory.view.getBigUint64(tokenAt, true) !== tokens[input]) return false;
-            transfer(file, base, COLNO * ROWNO, reading);
+            // The array is contiguous, so one write leaves the same bytes in the file as one per cell.
+            if (reading) transfer(file, base, COLNO * ROWNO, reading);
+            else structPolicy.bwrite(file.fd, base, COLNO * ROWNO * elementSize);
             return true;
         };
     }

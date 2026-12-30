@@ -919,6 +919,10 @@ function special_display_name(slev) {
     return game.extensions?.builders.get(slev.proto)?.displayName || slev.proto;
 }
 
+function special_level_line(M, slev) {
+    return `${chr_u_on_lvl(slev.dlevel)} ${special_display_name(slev)}: ${pd_depth(M, slev.dlevel)}`;
+}
+
 // The dungeon model with each dungeon under the name the player sees (a
 // replaced Sokoban's display name), for the level-teleport and overview lists.
 // A special level keeps its proto, which build_levtport_menu() looks levels up
@@ -1046,7 +1050,7 @@ function build_levtport_menu(M) {
         for (const slev of (M.sp_levchn || [])) {
             if (slev.dlevel.dnum !== i) continue;
             print_branch(i, lastLevel, slev.dlevel.dlevel);
-            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${special_display_name(slev)}: ${pd_depth(M, slev.dlevel)}`;
+            let lbuf = special_level_line(M, slev);
             if (M.stronghold_level && slev.dlevel.dnum === M.stronghold_level.dnum
                 && slev.dlevel.dlevel === M.stronghold_level.dlevel)
                 lbuf += ` (tune ${(M.tune || []).join('').replace(/\0/g, '')})`;
@@ -1103,7 +1107,7 @@ export function print_dungeon_lines() {
             // C ref: dungeon.c:2345 — the special-level line keeps
             // chr_u_on_lvl() even in the non-menu form, so the level the hero
             // is standing on is flagged with '*'.
-            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${special_display_name(slev)}: ${pd_depth(M, slev.dlevel)}`;
+            let lbuf = special_level_line(M, slev);
             if (M.stronghold_level && slev.dlevel.dnum === M.stronghold_level.dnum
                 && slev.dlevel.dlevel === M.stronghold_level.dlevel)
                 lbuf += ` (tune ${(M.tune || []).join('').replace(/\0/g, '')})`;
@@ -1207,19 +1211,23 @@ export async function print_dungeon(bymenu, _rlev, _rdgn) {
         stronghold_level: game.stronghold_level,
     };
 
-    const { pick_command_menu } = await import('./invent.js');
+    const { select_command_menu, dismiss_invent_screen } = await import('./invent.js');
     // C ref: wintty.c tty_add_menu(): an unreachable level has no identifier, so its
     // selector is hidden but still ends the menu, with no destination.
     const entries = [{ text: 'Level teleport to where:', heading: true }, { text: '' },
                      ...build_levtport_menu(M)].map((e) => ({
-        text: e.text,
+        ...e,
         ...(e.heading && menuHeadStyle()),
         hidden: !e.reachable,
         item: e.menuletter && { sel: e.menuletter, value: e },
     }));
-    await pick_command_menu(entries, { how: PICK_ONE });
-    const e = entries.find(({ item }) => item?.selected)?.item.value;
-    return e?.reachable ? { playerlev: e.playerlev, destlev: e.lev, destdnum: e.dgn } : 0;
+    await select_command_menu(entries, { how: PICK_ONE });
+    await dismiss_invent_screen();
+    let result = 0;
+    const sel = entries.find(({ item }) => item?.selected);
+    if (sel?.reachable)
+        result = { playerlev: sel.playerlev, destlev: sel.lev, destdnum: sel.dgn };
+    return result;
 }
 
 // ── #overview command (C ref: dungeon.c dooverview()/show_overview() ──
@@ -1280,7 +1288,7 @@ function overview_altars(level, lst, astral) {
             // rm.h unions altarmask with flags, and this port writes whichever
             // of the two the creating call site used (display.c's own ALTAR arm
             // reads them the same way).
-            const atmp = astral && ((loc.seenv | 0) & SVALL) !== SVALL ? MSA_NONE
+            const atmp = astral && (loc.seenv & SVALL) !== SVALL ? MSA_NONE
                 : Amask2msa((loc.altarmask ?? loc.flags ?? 0) | 0);
             if (!naltar) msalign = atmp;
             else if (msalign !== atmp) msalign = MSA_NONE;
@@ -1468,8 +1476,7 @@ export async function build_overview_lines(final = 0, how = 0) {
             ngrave: overview_count_feat(lst, IS_GRAVE),
             ntree: overview_count_feat(lst, (t) => t === TREE),
             ...overview_altars(level, lst, Is_astralevel(p)),
-        } : { nthrone: 0, nfount: 0, nsink: 0, ngrave: 0, ntree: 0,
-              naltar: 0, msalign: MSA_NONE };
+        } : { ...new_mapseen_feat(), ...find_mapseen(p)?.feat }; // left tutorial level
         const ms = game._mapseen?.[p.ledger] || null;
         // C ref: struct mapseen's flags (oracle/castle/bigroom/...): the
         // automatic annotations recalc_mapseen() maintains on the C mapseen
@@ -1887,8 +1894,7 @@ export function ledger_no(lev) {
 // A checkpoint writes it only when checkpointing is on; returns whether it did.
 export function mark_level_saved(checkpoint = false) {
     if (checkpoint && !(game.flags.ins_chkpt ?? game.flags.checkpoint ?? true)) return false;
-    const info = (game.level_info ??= []);
-    (info[ledger_no(game.u.uz)] ??= { flags: 0 }).flags |= VISITED;
+    ((game.level_info ??= [])[ledger_no(game.u.uz)] ??= { flags: 0 }).flags |= VISITED;
     return true;
 }
 function maxledgerno() {
@@ -2529,7 +2535,7 @@ function new_mapseen_flags() {
 }
 /* same size as svr.rooms[] */
 const MSROOMS_SIZE = (MAXNROFROOMS + 1) * 2;
-function new_msrooms() {
+export function new_msrooms() {
     const a = new Array(MSROOMS_SIZE);
     for (let i = 0; i < MSROOMS_SIZE; ++i) a[i] = { seen: 0, untended: 0 };
     return a;

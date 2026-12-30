@@ -130,7 +130,7 @@ import { BRK_FROM_INV } from './const.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { base_armcat } from './objarmor_data.js';
 import { find_ac } from './u_init.js';
-import { queued_command_turn, moveloop_input_redraw, youHaveFast, youHaveVeryFast } from './allmain.js';
+import { queued_command_turn as moveloop_turn, moveloop_input_redraw, youHaveFast, youHaveVeryFast } from './allmain.js';
 import { acurr_eff, acurr_str_encoded, exercise, set_moreluck } from './attrib.js';
 import { onbill, shk_scan, add_to_billobjs, shopper_financial_report, money_cnt_invent, hidden_gold,
          costly_spot, addtobill, stolen_value, unpaid_cost, doinvbill, oid_price_adjustment,
@@ -1825,6 +1825,9 @@ export function corner_menu_destroyed() {
     const display = game.nhDisplay;
     if (game._menuOffx > 0 && display?.setCell) {
         const cut = game._menuOffx - 1;
+        // docorner() blanks the message row from its left edge on, too.
+        for (const line of ['_pending_message', '_toplinStale'])
+            if (game[line]?.length < 80) game[line] = game[line].slice(0, cut);
         const lastRow = Math.min(display.rows - 1, (game._sweepLastRow ?? 0) + 1);
         commit_stale_glyph_buffer(cut, lastRow);
         for (let row = 0; row <= lastRow; row++) {
@@ -2352,18 +2355,6 @@ export function menu_screen_restore(snap, entries) {
     }
 }
 
-// C ref: windows.c select_menu() holds gb.bot_disabled until the menu is gone, so
-// bot() leaves the status window alone while docrt() repaints the map.
-export async function pick_command_menu(entries, options) {
-    const old_bot_disabled = game.bot_disabled;
-    game.bot_disabled = true;
-    try {
-        const committed = await select_command_menu(entries, options);
-        await dismiss_invent_screen();
-        return committed;
-    } finally { game.bot_disabled = old_bot_disabled; }
-}
-
 export async function select_command_menu(entries, { how = PICK_ANY, blankStatus = false } = {}) {
     await menu_page_pending();
     // tty_display_nhwindow clears the message state before displaying a menu.
@@ -2433,6 +2424,7 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
             });
         } else {
             renderMenuLines(lines, null);
+            game._modal_screen = 'commandmenu';
         }
         if (blankStatus) {
             // Status suppression must not erase menu rows or its footer.
@@ -2441,6 +2433,7 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                     game.nhDisplay.setCell(x, y, ' ', NO_COLOR, 0);
         }
         if (searchSnap) menu_screen_restore(searchSnap, pageEntries);
+        game._menuCount = counting; // for ^A in nhgetch()
         let c = await nhgetch();
         let ch = String.fromCharCode(c);
         const hit = pageEntries.find((e) => e.item && e.item.sel === ch);
@@ -2476,7 +2469,9 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                 counting = false;
                 continue;
             }
-            toggle_menu_curr(hit.item, counting, Number(count));
+            hit.item.selected = counting ? count > 0n : !hit.item.selected;
+            hit.item.count = counting ? Number(count) : -1;
+            hit.item._state = null; // set_item_state() draws even an unchanged mark
             count = 0n;
             counting = false;
             if (how === PICK_ONE) return true;
@@ -2512,7 +2507,13 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                 // C ref: wintty.c toggle_menu_curr(): a counted search takes the count
                 // (a selected item just changes its count, an unselected one is
                 // selected with it; a bare 0 does nothing), an uncounted one flips.
-                toggle_menu_curr(e.item, useCount, useN);
+                const it = e.item;
+                if (it.selected) {
+                    if (useCount && useN > 0) it.count = useN;
+                    else { it.selected = false; it.count = -1; }
+                } else if (useCount && useN > 0) { it.selected = true; it.count = useN; }
+                else if (!useCount) it.selected = true;
+                it._state = null;
                 if (how === PICK_ONE) return true;
             }
             continue;
@@ -2874,6 +2875,10 @@ async function renderMessageOnMap(msg) {
 
 export async function dismiss_invent_screen(textWindow = false) {
     if (!game._modal_screen) return false;
+    // C ref: windows.c select_menu() holds gb.bot_disabled until the menu is gone, so
+    // bot() leaves the status window alone while docrt() repaints the map.
+    const old_bot_disabled = game.bot_disabled;
+    game.bot_disabled ||= game._modal_screen === 'commandmenu';
     delete game._modal_screen;
     delete game._disco_pages;
     delete game._disco_page;
@@ -2914,12 +2919,6 @@ export async function dismiss_invent_screen(textWindow = false) {
     // The same docorner() replays the glyph buffer, which a held goto_level()
     // frame (hero died on arrival) has not yet flushed to the physical screen.
     else {
-        // docorner() blanks the message row from its left edge on, too.
-        if (game._pending_message?.length < 80) {
-            const kept = game._pending_message.slice(0, game._menuOffx - 1);
-            if (game._toplinStale === game._pending_message) game._toplinStale = kept;
-            game._pending_message = kept;
-        }
         corner_menu_destroyed();
     }
     // docorner() while drag_down()'s cls() left the screen blank (hero died in
@@ -2927,7 +2926,7 @@ export async function dismiss_invent_screen(textWindow = false) {
     // flush_screen(-1) postponement: a hero who died inside goto_level() (stairs
     // fall) never reaches its closing toggle, so after a full-screen window's
     // docrt() cls() the physical screen stays blank for good.
-    if (game._staleFrame && !(game._menuOffx > 0)) {
+    if ((game._staleFrame || game.program_state?.saving) && !(game._menuOffx > 0)) {
         game._screenBlank = true;
         game._screenBlankStatus = false;
     }
@@ -2955,11 +2954,6 @@ export async function dismiss_invent_screen(textWindow = false) {
         game.botlx = true;
         const disp = game.nhDisplay;
         if (disp?.setCell) blank_status_rows(disp);
-    } else if (textWindow && !(game._menuOffx > 0) && menu_ctx.active) {
-        // An NHW_TEXT window is dismissed outside select_menu(), so
-        // erase_menu_or_text()'s flush_screen(1) published the status rows.
-        // Option-handler menus are dismissed inside select_menu()'s bot gate.
-        menu_ctx.blankStatus = false;
     }
     if (carriedCuts) {
         // getlin redraws only the topline after ^P; keep docorner's cleared
@@ -2968,7 +2962,7 @@ export async function dismiss_invent_screen(textWindow = false) {
         apply_status_cuts(game.nhDisplay);
         // docorner(): `disp.botlx = TRUE; bot();` -- pending while bot is disabled.
         status_sweep_botlx();
-    } else if (sweptBot && game.bot_disabled) {
+    } else if (sweptBot) {
         // docorner(): ymax >= status offy => `disp.botlx = TRUE; bot();`, a
         // no-op under select_menu()'s gb.bot_disabled.
         status_sweep_botlx();
@@ -2979,6 +2973,7 @@ export async function dismiss_invent_screen(textWindow = false) {
     if (game._noticeQueue?.length) {
         await hooks.flushNotices();
     }
+    game.bot_disabled = old_bot_disabled;
     return true;
 }
 
@@ -8377,9 +8372,12 @@ function find_launcher(ammo) {
 // inline here, so take that first turn inline too.  Returns true when
 // stop_occupation() cleared the canned queue during it (the retry is dropped).
 async function dofire_first_turn() {
+    game.context.move = 0;
+    game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
+    game._cmdqAbandonRetry = false;
     const moves_before = game.moves;
     const hp_before = game.u.uhp, pw_before = game.u.uen;
-    await queued_command_turn();
+    await moveloop_turn();
     if (game.botl || game.botlx
         || game.u.uhp !== hp_before || game.u.uen !== pw_before
         || time_shown_changed(moves_before))
@@ -8508,7 +8506,12 @@ export async function dofire(getDir) {
             // swap's turn, so getlin() can consume it while a monster acts.
             (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'dofire');
             await record_canned_repeat('doswapweapon');
-            await queued_command_turn();
+            game.context.move = 0;
+            // C ref: cmd.c rhack(). The queued doswapweapon returned
+            // ECMD_TIME and is not dokick, so the kicked location resets.
+            game.kickedloc = { x: 0, y: 0 };
+            game._cmdqAbandonRetry = false;
+            await moveloop_turn();
             // C ref: dothrow.c:523-524 queues doswapweapon + dofire; allmain.c
             // stop_occupation()'s cmdq_clear(CQ_CANNED) drops the queued dofire
             // if anything interrupted the hero during the swap's turn (a monster
@@ -8593,9 +8596,12 @@ export async function dofire(getDir) {
             (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'dofire');
             // C ref: ready_weapon() returns ECMD_TIME — the swap costs a turn even
             // though the subsequent throw may be cancelled.  Take it inline.
+            game.context.move = 0;
+            game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue, as above
+            game._cmdqAbandonRetry = false;
             const moves_before = game.moves;
             const hp_before = game.u.uhp, pw_before = game.u.uen;
-            await queued_command_turn();
+            await moveloop_turn();
             // C ref: the queued dofire runs from rhack()'s canned-command queue,
             // which never reaches parse()'s flush_screen(1).  The only flush
             // after the swap's turn is moveloop_core()'s `bot(); curs_on_u()` /
@@ -8685,7 +8691,10 @@ export async function dofire(getDir) {
                     }
                     await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
                     if ((await doswapweapon()) === ECMD_TIME) {
-                        await queued_command_turn();
+                        game.context.move = 0;
+                        game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
+                        game._cmdqAbandonRetry = false;
+                        await moveloop_turn();
                         // C ref: pline.c vpline() flush_screen() for dowield()'s
                         // next message (and the --More-- it forces) shows the
                         // map as of this swap turn's end.
@@ -8718,9 +8727,12 @@ export async function dofire(getDir) {
                 if (!redrewForDowield) await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
                 const wres = await dowield();
                 if (wres === ECMD_TIME) {
+                    game.context.move = 0;
+                    game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
+                    game._cmdqAbandonRetry = false;
                     const moves_before = game.moves;
                     const hp_before = game.u.uhp, pw_before = game.u.uen;
-                    await queued_command_turn();
+                    await moveloop_turn();
                     // C ref: same flush analysis as the fireassist swap turn
                     // above — a queued command never reaches parse()'s
                     // flush_screen(1); a pline during the turn flushed at
@@ -8966,13 +8978,6 @@ function menu_sel_char(it) {
     return !it.selected ? '-' : (it.count === -1 ? '+' : '#');
 }
 /* it._state/_shown remember what the screen holds for an item between paints. */
-// C ref: wintty.c toggle_menu_curr(). A pending count is never 0 here. set_item_state()
-// draws the mark even when it stays the same.
-function toggle_menu_curr(it, counting, count) {
-    it.selected = counting || !it.selected;
-    it.count = counting ? count : -1;
-    it._state = null;
-}
 function menu_note_paint(it) {
     const state = it.selected ? it.count : 'off';
     if (it._state === undefined) {
@@ -9008,10 +9013,11 @@ function menuitem_invert_test(_mode, skipinvert, is_selected) {
 async function tty_select_menu(items, plan, how) {
     /* wintty.c tty_display_nhwindow() NHW_MENU: a pending topline
        (TOPLINE_NEED_MORE) is paged with --More-- before the menu is drawn. */
+    const stale = game._toplinStale;
     await display_nhwindow_message();
     /* the menu window then clears WIN_MESSAGE (tty_clear_nhwindow), including
        a line whose --More-- was skipped because ESC had set WIN_CANCELLED */
-    game._pending_message = '';
+    if (stale !== game._pending_message) game._pending_message = '';
     game._toplin = 0;
     game._toplinSoft = null;
     /* gacc[]: group accelerators; one equal to its own entry's selector is
@@ -9030,6 +9036,18 @@ async function tty_select_menu(items, plan, how) {
     }
     const selectors = new Set(items.map((it) => it.selector));
 
+    /* wintty.c toggle_menu_curr():1138 */
+    const toggle_menu_curr = (it, counting, count) => {
+        if (it.selected) {
+            if (counting && count > 0) it.count = count;
+            else { it.selected = false; it.count = -1; }
+        } else if (counting && count > 0) {
+            it.count = count; it.selected = true;
+        } else if (!counting) {
+            it.selected = true;
+        }
+        it._state = null; // set_item_state() draws even an unchanged mark
+    };
     /* wintty.c invert_all_on_page():1265 — acc 0 means "every entry" */
     const invert_all = (acc, count) => {
         for (const it of items) {
@@ -10953,6 +10971,7 @@ export async function wiz_identify() {
     // C ref: invent.c display_pickinv() `if (n == 0) { pline("%s.", not_carrying_anything); return 0; }`
     // is reached before any wizid menu is built, so an empty inventory gets the plain message.
     if (!inventoryArray().length) { await pline('Not carrying anything.'); return; }
+    reassign_if_nofixinv();
     const unid_cnt = count_unidentified(inventoryArray());
     let title = 'Debug Identify';
     if (unid_cnt)
@@ -11598,7 +11617,7 @@ async function itemactions(otmp, getDir) {
         if (xwaitforspace_note(c) === 27 && counting) { counting = false; count = 0; continue; }
         counting = false; count = 0;
         if (c === 27) { // ESC: cancel — no action, no time
-            delete game._modal_screen;
+            await dismiss_invent_screen();
             return ECMD_OK;
         }
         // MENU_SEARCH: PICK_ONE finishes on the first selectable line matching.
@@ -11617,7 +11636,7 @@ async function itemactions(otmp, getDir) {
         // wintty.c process_menu_window: ' ' on the last (here only) page
         // finishes the menu the same way.
         if (c === 13 || c === 10 || c === 32) {
-            delete game._modal_screen;
+            await dismiss_invent_screen();
             return ECMD_OK;
         }
         const chosen = sel.get(ch);
@@ -11683,8 +11702,6 @@ async function itemactions_run(otmp, act, getDir) {
     // turn that command takes.
     if (game.context) {
         game.context.run_leftover8 = 0;
-        game.context.stale_run = 0;
-        game.context.cmd_stale_run = 0;
     }
     /* ... and reset_cmd_vars() zeroes gm.multi too, so a count typed before 'i'
        ("9i") does not repeat the queued command */
@@ -13284,13 +13301,11 @@ async function renderThingsHereMenu(header, itemLines, pre = []) {
     // 1-based, so cl_end() blanks row 0 from 0-based column offx-1 = MENU_OFFX-2
     // on.  A topline that survived under the overlay (getpos()'s last
     // autodescribe) is therefore left cut off at that column.
-    if (game._pending_message)
-        game._pending_message = game._pending_message.slice(0, Math.max(0, MENU_OFFX - 2));
     if (cwOffx > 0) {
         game._menuOffx = cwOffx;
         game._sweepLastRow = moreRow - 1;
         corner_menu_destroyed();
-    }
+    } else game._pending_message = '';
 }
 
 export async function dolook() {

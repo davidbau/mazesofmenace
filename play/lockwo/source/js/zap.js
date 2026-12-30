@@ -3,6 +3,7 @@
 // the gameplay sessions are ported here.
 
 import { Half_physical_damage_hero, Half_spell_damage_hero, Stunned_hero, Drain_resistance_hero, Antimagic_hero, Unchanging_hero, Levitation_hero } from './youprop.js';
+import { Reflecting_hero } from './youprop.js';
 import { game, register_process_static } from './gstate.js';
 import { undo_roots, undo_vars } from './undo.js';
 
@@ -1040,7 +1041,7 @@ export async function bhito(obj, otmp) {
                     const pname = !!cptr && (mflags2_of(cptr) & M2_PNAME) !== 0;
                     if (cansee(ox, oy)) {
                         if (canspotmon(mtmp)) {
-                            await pline(`${mtmp.mtame ? YMonnam(mtmp) : Monnam(mtmp)} is resurrected!`);
+                            await pline(`${YMonnam(mtmp)} is resurrected!`);
                             learn_it = by_u ? true : !!game.zap_oseen;
                         } else {
                             /* saw corpse but don't see monster: maybe
@@ -1377,7 +1378,8 @@ async function bhit(ddx, ddy, range, obj) {
     const u = game.u;
     let result = null;
     let shopdoor = false;
-    /* dozap() tracks the wand being zapped through current_wand */
+    /* dozap() tracks the wand being zapped through current_wand: it is
+       cleared when the wand, or one wand of a stack, is destroyed */
     const tracked = (obj === game.current_wand);
     game.bhitpos = { x: u.ux, y: u.uy };
     while (range-- > 0) {
@@ -1472,7 +1474,8 @@ function is_whirly_z(ptr) {
 }
 export async function bhitm(mtmp, otmp) {
     if (!mtmp || !otmp) return 0;
-    /* dozap() tracks the wand being zapped through current_wand */
+    /* dozap() tracks the wand being zapped through current_wand: it is
+       cleared when the wand, or one wand of a stack, is destroyed */
     const tracked = (otmp === game.current_wand);
     if (otmp.otyp !== WAN_NOTHING && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
     const u = game.u;
@@ -1932,8 +1935,7 @@ export async function bhitm(mtmp, otmp) {
     }
     /* angering a temple priest brings down his god's lightning, which
        might have destroyed the wand */
-    if (tracked && !game.current_wand)
-        learn_it = false;
+    if (tracked && !game.current_wand) return ret;
     /* if effect was observable then discover the wand type provided
        that the wand itself has been seen */
     if (learn_it)
@@ -2037,7 +2039,8 @@ export async function weffects(obj) {
     let disclose = false;
     const was_unkn = !objects[otyp]?.oc_name_known;
     exercise(A_WIS, true);
-    /* dozap() tracks the wand being zapped through current_wand */
+    /* dozap() tracks the wand being zapped through current_wand: it is
+       cleared when the wand, or one wand of a stack, is destroyed */
     const tracked = (obj === game.current_wand);
     const u = game.u;
     if (u.usteed && objects[otyp]?.dir !== NODIR && !u.dx && !u.dy
@@ -2081,8 +2084,7 @@ export async function weffects(obj) {
     // name-known and credit_hero is set, exercises Wisdom -> rn2(19)); a wand
     // whose type was previously unknown also grants a little score/experience.
     /* the priest's god's lightning might have destroyed the wand */
-    if (tracked && !game.current_wand)
-        disclose = false;
+    if (tracked && !game.current_wand) return;
     if (disclose) {
         learnwand(obj);
         if (was_unkn) more_experienced(0, 10);
@@ -2609,8 +2611,8 @@ export async function dobuzz(type, nd, sx, sy, dx, dy,
     // C's `buzzmonst:` label, shared by a monster in the beam's path and by a
     // steed that takes the bolt aimed at its rider.  Returns true where C
     // breaks out of the beam loop (a Rider or Death absorbing the ray).
-    const buzzmonst = async (mon, redirectedToSteed = false) => {
-        if (type < 0 || !redirectedToSteed) {
+    const buzzmonst = async (mon) => {
+        if (type < 0 || mon !== u.usteed) { /* m_at() never finds the steed: this is the redirected bolt */
             const kind = 'magic:' + ['magic-missile', 'fire', 'cold', 'sleep', 'death', 'lightning', 'poison-gas', 'acid'][damgtype];
             if (!await extensionAttack(mon, kind, type >= 0)) return false;
         }
@@ -2739,7 +2741,7 @@ export async function dobuzz(type, nd, sx, sy, dx, dy,
                 if (u.usteed && !rn2(3) && !(await mon_reflects(u.usteed, null))) {
                     // C: `mon = u.usteed; goto buzzmonst;` jumps into the
                     // monster branch, which skips this arm's tail below.
-                    if (await buzzmonst(u.usteed, true))
+                    if (await buzzmonst(u.usteed))
                         break;
                 } else {
                     if (!forcemiss && await zap_hit(u.uac | 0, 0)) {
@@ -2749,7 +2751,7 @@ export async function dobuzz(type, nd, sx, sy, dx, dy,
                         // accessiblemsg turns into a "(south): " prefix.
                         (await import('./hack.js')).set_msg_xy(u.ux - dx, u.uy - dy);
                         await update_topl(`${flash_The(fltyp)} hits you!`);
-                        if (await ureflects(null, null)) {
+                        if (Reflecting_hero()) { // C ref: zap.c dobuzz(), a source that ureflects() cannot name counts too
                             if (!Blind())
                                 await ureflects('But %s reflects from your %s!', 'it');
                             else
@@ -3255,21 +3257,21 @@ export async function burn_floor_objects(x, y, give_feedback, u_caused) {
 const SHIELD_OF_REFLECTION_OTYP = 158, AMULET_OF_REFLECTION_OTYP = 208;
 export async function ureflects(fmt, str) {
     const { makeknown } = await import('./invent.js');
-    if (game.uarms && game.uarms.otyp === SHIELD_OF_REFLECTION_OTYP) {
+    const { REFLECTING } = await import('./const.js');
+    const reflecting = worn_extrinsic(REFLECTING);
+    if (reflecting & W_ARMS) {
         if (fmt != null && str != null) {
             await update_topl(fmt.replace('%s', str).replace('%s', 'shield'));
             makeknown(SHIELD_OF_REFLECTION_OTYP);
         }
         return true;
     }
-    const { REFLECTING } = await import('./const.js');
-    const reflecting = worn_extrinsic(REFLECTING);
     if (reflecting & W_WEP) {
         if (fmt != null && str != null)
             await update_topl(fmt.replace('%s', str).replace('%s', 'weapon'));
         return true;
     }
-    if (game.uamul && game.uamul.otyp === AMULET_OF_REFLECTION_OTYP) {
+    if (reflecting & W_AMUL) {
         if (fmt != null && str != null) {
             await update_topl(fmt.replace('%s', str).replace('%s', 'medallion'));
             makeknown(AMULET_OF_REFLECTION_OTYP);
@@ -3467,8 +3469,7 @@ export async function miss(str, mon) {
     const { The } = await import('./objnam.js');
     const bp = game.bhitpos || { x: mon?.mx, y: mon?.my };
     const named = (cansee(bp.x, bp.y) || canspotmon(mon)) && game.flags?.verbose !== false;
-    const name = mon?.mtame ? noit_mon_nam : mon_nam;
-    await update_topl(`${The(str)} ${vtense(str, 'miss')} ${named ? name(mon) : 'it'}.`);
+    await update_topl(`${The(str)} ${vtense(str, 'miss')} ${named ? (mon.mtame ? noit_mon_nam : mon_nam)(mon) : 'it'}.`);
 }
 // C ref: mon.c wakeup(mon, via_attack).  uhitm.js's wakeupAttack() is the full
 // port (seemimic, finish_meating() ending a pet's meal, setmangry(), the
@@ -4366,7 +4367,8 @@ async function zap_getdir() {
 // and desynchronized the rest of the session.
 export async function zapyourself(obj, ordinary) {
     let learn_it = false;
-    /* dozap() tracks the wand being zapped through current_wand */
+    /* dozap() tracks the wand being zapped through current_wand: it is
+       cleared when the wand, or one wand of a stack, is destroyed */
     const tracked = (obj === game.current_wand);
     let damage = 0;
     let orig_dmg = 0;   /* for passing to destroy_items() */
@@ -4579,8 +4581,6 @@ export async function zapyourself(obj, ordinary) {
         // clear_nhwindow(WIN_MESSAGE) left the topline empty, so the first message
         // just arms NEED_MORE (no --More-- yet) and the second (a "You die"-prefixed
         // line, which update_topl never combines) fires more() to page the first.
-        game._toplin = 0;
-        game._pending_message = '';
         await urgent_topl('You irradiate yourself with pure energy!');
         await urgent_topl('You die.');
         await done_selfzap(0 /* DIED */);
@@ -4727,10 +4727,8 @@ export async function zapyourself(obj, ordinary) {
     }
     // C ref: zap.c zapyourself() tail — discover the wand type if its effect
     // was observable and the wand itself has been seen.
-    /* the effect might have used up the wand (dealloc_obj() clears
-       current_wand when it does) */
-    if (tracked && !game.current_wand)
-        learn_it = false;
+    /* the effect might have used up the wand */
+    if (tracked && !game.current_wand) return damage;
     if (learn_it) learnwand(obj);
     return damage;
 }
@@ -4928,7 +4926,7 @@ export async function dozap() {
         const buf = `zapped ${him}self with ${killer_xname(obj)}`;
         game.current_wand = obj;
         const damage = await zapyourself(obj, true);
-        obj = game.current_wand;
+        obj = game.current_wand; /* null when destroyed */
         game.current_wand = 0;
         if (damage)
             await losehp(Maybe_Half_Phys(damage),

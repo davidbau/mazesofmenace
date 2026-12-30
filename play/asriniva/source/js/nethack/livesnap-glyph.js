@@ -1,25 +1,24 @@
 // Map the measured display ABI to the ruleset's portable glyph vocabulary.
-import layouts from '../wasm/tu-layouts.json' with {type:'json'};
-import { enums, enumKey } from './livesnap-state.js';
+import { layouts, enums, enumKey } from './livesnap-state.js';
 
-const {detect:offsets, symbols, artifact} = layouts;
-const numbers = new Map();
-const glyphs = [];
+const {detect:offsets,symbols,artifact}=layouts;
+const numbers=new Map();
+const glyphs=[];
 // The closed glyph schema permits only scalar fields and one object detail.
 // Enum labels contain no NUL. Absent and null fields share an empty slot,
 // and an omitted pile marker means false.
-function signature(row) {
+function signature(row){
     const detail=row.detail??row;
     return [row.kind,detail.kind,detail.species,detail.object,detail.appearance,detail.objectClass,detail.trap,detail.level,
         detail.symbol,detail.gender,detail.presentation,detail.wallSet,detail.altarAlignment,row.pileTop||''].join('\0');
 }
-function register(number, record) {
+function register(number,record){
     // Internal maps share descriptors. JSON serialization gives callers independent cells.
     Object.freeze(record.detail);
-    glyphs[number] = Object.freeze(record);
-    numbers.set(signature(record), number);
+    glyphs[number]=Object.freeze(record);
+    numbers.set(signature(record),number);
 }
-const terrain=(number, i, wallSet)=>register(number,{kind:'terrain',symbol:enumKey('mapSymbol',i),...wallSet&&{wallSet}});
+const terrain=(number,i,wallSet)=>register(number,{kind:'terrain',symbol:enumKey('mapSymbol',i),...wallSet&&{wallSet}});
 function objects(base,i,detail){
     register(offsets[base+'_OFF']+i,{kind:'object',detail});
     register(offsets[base+'_PILETOP_OFF']+i,{kind:'object',detail,pileTop:true});
@@ -57,12 +56,12 @@ register(offsets.GLYPH_INVIS_OFF,{kind:'invisible monster'});
 register(offsets.GLYPH_UNEXPLORED_OFF,{kind:'unexplored'});
 register(offsets.GLYPH_NOTHING_OFF,{kind:'nothing'});
 
-export function glyphRecord(number) {
+export function glyphRecord(number){
     const record=glyphs[number===-1?offsets.GLYPH_UNEXPLORED_OFF:number];
     if(!record)throw Error('Unrepresentable remembered glyph '+number);
     return record;
 }
-export function glyphNumber(record) {
+export function glyphNumber(record){
     const number=numbers.get(signature(record));
     if(number===undefined)throw Error('Unsupported remembered glyph '+JSON.stringify(record));
     return number;

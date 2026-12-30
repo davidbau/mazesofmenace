@@ -1,8 +1,8 @@
 import { loadSymbolSet, transferCustomGlyphs } from './livesnap-custom-glyphs.js';
-import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { loadsyms } from '../ported/symbols.js';
+import { layouts, invalidState } from './livesnap-state.js';
 
-const layout=layouts.symbols, boulder=layout.SYM_OFF_X+layout.SYM_BOULDER;
+const layout=layouts.symbols, boulder=layout.SYM_OFF_X+layout.SYM_BOULDER, defaultBoulder=96;
 const overrideFields=['primarySymbolOverrides','rogueSymbolOverrides'];
 // Use the same field and optional class offset as the native loadsyms initializer.
 const symbolNames=[];
@@ -19,13 +19,17 @@ function desiredOverrides(display,slot,launched){
     const saved=display[overrideFields[slot]];
     // Nothing during play removes a SYMBOLS option, so a save without the array keeps the launch overrides.
     const desired=Uint8Array.from({length:layout.SYM_MAX},(_,sym)=>saved?0:launched[sym]);
-    const {boulderCodePoint=96}=display;
-    desired[boulder]=boulderCodePoint===96?0:boulderCodePoint;
-    for(const {symbol,codePoint} of saved??[])desired[symbolNames.indexOf(symbol)]=codePoint;
+    const {boulderCodePoint=defaultBoulder}=display;
+    desired[boulder]=boulderCodePoint===defaultBoulder?0:boulderCodePoint;
+    for(const {symbol,codePoint} of saved??[]){
+        const sym=symbolNames.indexOf(symbol);
+        if(sym<0)invalidState('symbol '+symbol);
+        desired[sym]=codePoint;
+    }
     return desired;
 }
 export function transferSymbolOptions(env,display,importing){
-    const globals=env.globals, slots=[globals.go.ov_primary_syms,globals.go.ov_rogue_syms];
+    const {globals}=env, slots=[globals.go.ov_primary_syms,globals.go.ov_rogue_syms];
     const overrides=importing && slots.map((launched,slot)=>desiredOverrides(display,slot,launched));
     let changed=false;
     for(const [slot,key] of symbolSets.entries()){
@@ -50,8 +54,8 @@ export function transferSymbolOptions(env,display,importing){
         }
         changed=true;
     }
-    const shared=slots[0][boulder]===slots[1][boulder]?slots[0][boulder]:0;
-    if(!importing && shared && shared!==96)display.boulderCodePoint=shared;
+    const sharedBoulder=slots[0][boulder]===slots[1][boulder] && slots[0][boulder]!==defaultBoulder?slots[0][boulder]:0;
+    if(!importing && sharedBoulder)display.boulderCodePoint=sharedBoulder;
     for(const [slot,table] of slots.entries()){
         const field=overrideFields[slot];
         if(importing){
@@ -61,7 +65,7 @@ export function transferSymbolOptions(env,display,importing){
                 changed=true;
             }
         }else{
-            for(let sym=0;sym<layout.SYM_MAX;sym++)if(table[sym] && (sym!==boulder || !shared || shared===96)){
+            for(let sym=0;sym<layout.SYM_MAX;sym++)if(table[sym] && (sym!==boulder || !sharedBoulder)){
                 const symbol=symbolNames[sym];
                 if(!symbol)throw Error('Unknown symbol override '+sym);
                 (display[field]??=[]).push({symbol,codePoint:table[sym]});

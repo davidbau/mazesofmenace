@@ -21,7 +21,7 @@ import { Hallucination_u } from './display.js';
 import { hcolor } from './do_name.js';
 import { rn2, rnd, d, rnz } from './rng.js';
 import { objects, mksobj, weight, base_oc_cost, stamp_fobj, uncurse } from './mkobj.js';
-import { Is_container } from './mkobj.js';
+import { is_container_obj as is_container } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { obj_shuffle_range } from './o_init.js';
 import { fuzzymatch, simple_typename, cxname, The, the } from './objnam.js';
@@ -598,18 +598,15 @@ function existSet() {
     return game.artiexist;
 }
 function artiinfo() {
-    if (!Array.isArray(game.artiinfo))
-        game.artiinfo = [];
-    while (game.artiinfo.length <= NROFARTIFACTS) game.artiinfo.push(zero_artiexist());
-    game.artiinfo.length = NROFARTIFACTS + 1;
-    return game.artiinfo;
+    const info = game.artiinfo ??= [];
+    /* the module artifacts of this game add to C's fixed count */
+    while (info.length <= NROFARTIFACTS) info.push(zero_artiexist());
+    return info;
 }
 function artidisco() {
-    if (!Array.isArray(game.artidisco))
-        game.artidisco = new Array(NROFARTIFACTS).fill(0);
-    while (game.artidisco.length < NROFARTIFACTS) game.artidisco.push(0);
-    game.artidisco.length = NROFARTIFACTS;
-    return game.artidisco;
+    const disco = game.artidisco ??= [];
+    while (disco.length < NROFARTIFACTS) disco.push(0);
+    return disco;
 }
 /* artiexist[m].exists */
 export function arti_exists(m) { return existSet().has(m); }
@@ -867,13 +864,12 @@ export function oname_assign(obj, name, oflgs = 0) {
     if (obj.oartifact || (name && exist_artifact(obj.otyp, name)))
         return false;
     setONAME(obj, name); /* new_oname() removes the old name if one is present */
-    if (name) {
+    if (name)
         artifact_exists(obj, name, true, oflgs);
-        if (artilist[obj.oartifact]?.identified) {
-            const bknown = obj.bknown;
-            fully_identify_obj(obj);
-            obj.bknown = bknown;
-        }
+    if (artilist[obj.oartifact]?.identified) {
+        const bknown = obj.bknown;
+        fully_identify_obj(obj);
+        obj.bknown = bknown;
     }
     return true;
 }
@@ -2020,7 +2016,7 @@ export async function invoke_create_portal(obj) {
     let i;
     if (ok_dungeons.length > 1) {
         /* more than one entry; display menu for choices */
-        const { pick_command_menu } = await import('./invent.js');
+        const { select_command_menu, dismiss_invent_screen } = await import('./invent.js');
         const { PICK_ONE } = await import('./const.js');
         const { ATR_INVERSE } = await import('./terminal.js');
         const entries = [
@@ -2028,7 +2024,8 @@ export async function invoke_create_portal(obj) {
             { text: '' },
             ...ok_dungeons.map((dn) => ({ text: dgns[dn].dname, item: { value: dn } })),
         ];
-        const committed = await pick_command_menu(entries, { how: PICK_ONE });
+        const committed = await select_command_menu(entries, { how: PICK_ONE });
+        await dismiss_invent_screen();
         const pick = committed ? entries.find((e) => e.item?.selected) : null;
         if (!pick) { await nothing_special(obj); return ECMD_TIME; }
         i = pick.item.value;
@@ -2605,8 +2602,6 @@ function trap_at(x, y) {
     for (const t of game.level?.traps || []) if (t.tx === x && t.ty === y) return t;
     return null;
 }
-// C ref: obj.h Is_container(o) — otyp between LARGE_BOX and BAG_OF_TRICKS.
-function is_container(o) { return Is_container(o.otyp); }
 
 // C ref: artifact.c mkot_trap_warn() — sense adjacent traps while wielding the
 // Master Key bare-handed.

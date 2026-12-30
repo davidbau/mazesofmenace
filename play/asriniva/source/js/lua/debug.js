@@ -6,6 +6,7 @@
  * block sizes, including the VM's object headers and auxiliary arrays.
  */
 import { LuaError } from './lobject.js';
+import { luaCallName } from './codegen.js';
 
 export const LUA_HOOKCALL = 0,
     LUA_HOOKRET = 1,
@@ -58,13 +59,17 @@ export function luaFunctionLine(proto, pc) {
     return pc < lines.length ? lines[pc] : -1;
 }
 
+/* Only errors and debug.getinfo name a call, so the caller's code is decoded on demand. */
+export const luaFrameName = frame => frame.caller ? luaCallName(frame.caller, frame.callerPc) :
+    { name: frame.name ?? null, namewhat: frame.namewhat ?? '' };
+
 export class LuaDebugState {
     constructor({
         mainThread = {},
         resolveGlobalName = null
     } = {}) {
         this.mainThread = mainThread;
-        this.threads = new WeakMap();
+        this.threads = new Map();
         this.resolveGlobalName = resolveGlobalName;
     }
     thread(thread = this.mainThread) {
@@ -142,9 +147,7 @@ export class LuaDebugState {
             currentline: -1,
             istailcall: false,
             what: details.what ?? (proto ? (proto.linedefined === 0 ? 'main' : 'Lua') : 'C'),
-            source: details.source ?? proto?.source ?? proto?.name ?? '=[C]',
-            name: details.name ?? null,
-            namewhat: details.namewhat ?? ''
+            source: details.source ?? proto?.source ?? proto?.name ?? '=[C]'
         };
         state.frames.push(frame);
         if (frame.what !== 'C') state.oldpc = 0;
@@ -251,8 +254,9 @@ export class LuaDebugState {
                 ar.isvararg = Number(isC || Boolean(proto?.is_vararg ?? proto?.vararg));
             } else if (option === 't') ar.istailcall = frame.istailcall ? 32 : 0;
             else if (option === 'n') {
-                ar.name = frame.istailcall ? null : frame.name ?? null;
-                ar.namewhat = frame.istailcall ? '' : frame.namewhat ?? '';
+                const { name, namewhat } = luaFrameName(frame.istailcall ? {} : frame);
+                ar.name = name;
+                ar.namewhat = namewhat;
             } else if (option === 'r') {
                 ar.ftransfer ??= 0;
                 ar.ntransfer ??= 0;
@@ -414,7 +418,7 @@ export class LuaAllocationTracker {
             if (nsize && this.ready && this.memlimit && this.bytes > this.memlimit) return null;
             if (logical) {
                 if (!nsize || typeof logical === 'function' && !logical(this.bytes)) return null;
-                return wasLogical ? ptr : {};
+                return wasLogical ? ptr : Object.freeze({});
             }
             if (wasLogical) return nsize ? this.allocator(this.userdata, null, 0, nsize) ?? null :
                 null;

@@ -8,7 +8,7 @@ import { vtense } from './plural.js';
 import { See_invisible_hero } from './youprop.js';
 import { has_mgivenname, MGIVENNAME, has_mcorpsenm, set_mcorpsenm } from './const.js';
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
+import { undo_rebuild, undo_vars } from './undo.js';
 import { rn2, rnd, d, rn1 } from './rng.js';
 import { depth as depth_of_level } from './hacklib.js';
 import { mon_has_special } from './monspecial.js';
@@ -772,9 +772,10 @@ const _NAME_TO_PMIDX = (() => {
     }
     return m;
 })();
-const nativeMonsterNames = new Map(Array.from(_NAME_TO_PMIDX.keys(), n => [n.toLowerCase(), n]));
-export function canonicalMonsterName(name) { return nativeMonsterNames.get(name.toLowerCase()) ?? name; }
-export function hasNativeMonsterName(name) { return nativeMonsterNames.has(name.toLowerCase()); }
+// The stored spelling of a C monster name given in any case, undefined for no such name.
+export function nativeMonsterName(name) {
+    return [..._NAME_TO_PMIDX.keys()].find((known) => known.toLowerCase() === name.toLowerCase());
+}
 // C ref: include/monflag.h enum mgender { MALE, FEMALE, NEUTRAL }.
 export const MGEND_MALE = 0, MGEND_FEMALE = 1, MGEND_NEUTRAL = 2;
 
@@ -4201,7 +4202,7 @@ function* m_initgrp(mtmp, x, y, n, mmflags) {
                     mon.mpeaceful = false;
                     set_malign(mon);
                     if (!game.in_mklev) (mtmp._grpMembers ||= []).push(mon);
-                    if (!game.in_mklev) yield mon;
+                    yield mon;
                 }
             }
         }
@@ -4382,9 +4383,7 @@ async function makemon_appears_line(mtmp, x, y, mmflags = 0) {
 // growing abuse the result is identical to C's, and calling adj_erinys(0) at
 // game start restores the table exactly.
 let erinys_pristine = null;
-// The abuse the table was last adjusted for; undo puts the table back with it.
-let erinys_abuse = 0;
-undo_vars(() => [erinys_abuse], ([abuse]) => adj_erinys(abuse));
+undo_rebuild(() => adj_erinys(game.u.ualign.abuse ?? 0)); /* unsigned in C: may pass 2^31 */
 
 function erinys_pm() {
     const idx = name_to_pmidx('erinys');
@@ -4395,7 +4394,6 @@ export function adj_erinys(abuse) {
     const e = erinys_pm();
     if (!e || !e.pm) return;
     const { idx, pm } = e;
-    erinys_abuse = abuse;
     if (!erinys_pristine) {
         erinys_pristine = {
             mflags1: MFLAGS1[idx] || 0,

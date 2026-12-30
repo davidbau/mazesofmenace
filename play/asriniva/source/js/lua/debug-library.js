@@ -16,6 +16,7 @@ import {
     toInteger,
     toNumber
 } from './lobject.js';
+import { luaFrameName } from './debug.js';
 import { prepareLibrary } from './llib.js';
 export const LUA_DEBUG_REGISTRATION = Object.freeze(['debug', 'getuservalue', 'gethook', 'getinfo',
     'getlocal', 'getregistry', 'getmetatable', 'getupvalue', 'upvaluejoin', 'upvalueid',
@@ -73,7 +74,7 @@ export function createDebugFunctions(vm, {
                 if (error instanceof LuaError && isLuaString(error.value) && luaStringBytes(error
                         .value).startsWith('bad argument #')) {
                     const frame = vm.debug.thread(vm.currentThread).frames.at(-1),
-                        resolved = frame?.name ?? vm.debug.resolveGlobalName?.(frame?.fn) ?? name;
+                        resolved = luaFrameName(frame ?? {}).name ?? vm.debug.resolveGlobalName?.(frame?.fn) ?? name;
                     const value = vm.debug.where(vm.currentThread, 1) + luaStringBytes(error.value)
                         .replace("to '" + name + "'", "to '" + resolved + "'");
                     const wrapped = new LuaError(value);

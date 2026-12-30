@@ -1,7 +1,14 @@
 import { game } from './gstate.js';
 import { _msg_history_arr, _topl_more_pages, _topl_joins_snapshot, force_more } from './display.js';
 
-export const matches_start = (line) => (start) => line === start.text || line.startsWith(start.text + '  ');
+const JOIN_SEPARATOR = '  ';
+export const matches_start = (line) => (start) => line === start.text || line.startsWith(start.text + JOIN_SEPARATOR);
+
+export function appendHistoryWithoutMove(history, line) {
+    topline_started(null);
+    history.push(line);
+    game._toplEmptyAfterSuppress = false;
+}
 
 export function message_started(text, move = game.moves, semanticText) {
     (game._messageStarts ??= []).push({ text: String(text), move, ...semanticText != null && { semanticText } });
@@ -31,20 +38,20 @@ export function checkpoint_topline() {
     game._ckptToplHistoryLength = history.length
         + (shownPage ? pages.length - 1 - pages.lastIndexOf(lastFiled) : 0);
     const start = (game._messageStarts ?? []).find(matches_start(shownPage));
-    game._ckptToplMove = start ? start.move
-        : lastFiled === shownPage ? game._msg_moves.at(-1) : game._topl_move;
+    if (start) game._ckptToplMove = start.move;
+    else if (lastFiled === shownPage) game._ckptToplMove = game._msg_moves.at(-1);
+    else game._ckptToplMove = game._topl_move;
 }
 
 export function topline_started(move = game._topl_move) {
     const moves = (game._msg_moves ??= []), history = _msg_history_arr();
     const starts = game._messageStarts ?? [];
     while (moves.length < history.length) {
-        const line = history[moves.length], first = starts.findIndex(matches_start(line));
-        if (first < 0) {
-            moves.push(game._topl_move ?? null);
-            continue;
-        }
-        moves.push(starts[first].move);
+        const line = history[moves.length];
+        const first = starts.findIndex(matches_start(line));
+        const lineStartMove = first < 0 ? game._topl_move ?? null : starts[first].move;
+        moves.push(lineStartMove);
+        if (first < 0) continue;
         let retired = first, searchFrom = 0, semanticLine = line;
         for (; retired < starts.length; retired++) {
             const start = starts[retired], foundAt = line.indexOf(start.text, searchFrom);

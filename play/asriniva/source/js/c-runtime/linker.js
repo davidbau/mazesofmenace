@@ -108,7 +108,7 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
     const requireGlobal=name=>checkedAddress(globals.get(name),name);
     function bindGlobal(name){
         const slot=globalSlot(name);
-        return ()=>checkedAddress(slot,name);
+        return ()=>slot.address??checkedAddress(slot,name);
     }
     function linkGlobal(name,pointer) {
         memory.invalidateCommandRetry?.();

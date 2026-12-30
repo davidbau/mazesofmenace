@@ -1,3 +1,5 @@
+import { SP_OBJ_CONTAINER } from '../const.js';
+import { member } from '../nethack/native/member.js';
 import { C, bindAddress } from '../c-runtime/context.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/sp_lev.js';
 /* NetHack 5.0	sp_lev.c	$NHDT-Date: 1737610109 2025/01/22 21:28:29 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.373 $ */
@@ -69,8 +71,8 @@ export function mapfrag_fromstr(str)
         (() => {const slot = C.field(mf, "mapfragment", "hei");const old = slot.value;const next = C.i32((old + 1));slot.value = next;return old;})();
     }
     const data = C.field(mf, "mapfragment", "data"), newline = "\n".charCodeAt(0), space = " ".charCodeAt(0);
-    const width = C.field(mf, "mapfragment", "wid").value;
-    const height = C.field(mf, "mapfragment", "hei").value;
+    const width = member(mf, "mapfragment.wid").value;
+    const height = member(mf, "mapfragment.hei").value;
     const padded = C.alloc(height * (width + 1) + 1);
     let src = data.value, dst = padded;
     for (let row = 0; row < height; ++row) {
@@ -3438,12 +3440,12 @@ export function lspo_object(L)
             } else {
                 for (i = C.LOW_PM; i < C.NUMMONS; i++) {
                     const species = C.mons + i * C.sizes["struct permonst"];
-                    const names = C.field(species, "permonst", "pmnames").address;
+                    const names = member(species, "permonst.pmnames").address;
                     const matches = gender => {
                         const name = C.cell(names + gender * 8, "char *").value;
                         return name && !C.strncmpi(name, montype, -1);
                     };
-                    if (matches(C.NEUTRAL)) C.field(tmpobj, "object", "spe").value = 0;
+                    if (matches(C.NEUTRAL)) member(tmpobj, "object.spe").value = 0;
                     else if (matches(C.MALE)) lflags |= 2;
                     else if (matches(C.FEMALE)) lflags |= 1;
                     else continue;
@@ -3455,12 +3457,12 @@ export function lspo_object(L)
             if (pm) (C.field(tmpobj, "object", "corpsenm").value = C.i32((C.field((pm), "permonst", "pmidx").value)));
  else if (Number(!(nonpmobj))) C.nhl_error(L, C.literal("Unknown montype"));
         }
-        const objectType = C.field(tmpobj, "object", "id").value;
+        const objectType = member(tmpobj, "object.id").value;
         if (objectType === C.STATUE || objectType === C.CORPSE || objectType === C.FIGURINE) {
             if (C.get_table_boolean_opt(L, C.literal("historic"), 0)) (() => {const old = lflags;const next = C.i32(C.i32(C.i32(old) | 4));lflags = next;return next;})();
             if (C.get_table_boolean_opt(L, C.literal("male"), 0)) (() => {const old = lflags;const next = C.i32(C.i32(C.i32(old) | 2));lflags = next;return next;})();
             if (C.get_table_boolean_opt(L, C.literal("female"), 0)) (() => {const old = lflags;const next = C.i32(C.i32(C.i32(old) | 1));lflags = next;return next;})();
-            if (lflags) C.field(tmpobj, "object", "spe").value = lflags;
+            if (lflags) member(tmpobj, "object.spe").value = lflags;
         } else if (Number(C.i32(C.field(tmpobj, "object", "id").value) == C.EGG)) {
             (C.field(tmpobj, "object", "spe").value = C.i16((C.get_table_boolean_opt(L, C.literal("laid_by_you"), 0) ? 1 : 0)));
         } else if (Number(!(nonpmobj))) {
@@ -3486,7 +3488,7 @@ export function lspo_object(L)
         C.nhl_pcall_handle(L, 1, 0, C.literal("lspo_object"), C.i32(C.NHLpa_panic));
     } else C.lua_settop(L, C.i32((C.i32((-(1))) - 1)));
     C.builderEntity?.('object',otmp);
-    if (Number((C.i32((C.i32(C.field(tmpobj, "object", "containment").value) & 2))) != 0)) {
+    if (member(tmpobj, "object.containment").value & SP_OBJ_CONTAINER) {
         if (!C.deferBuilderClose?.(spo_pop_container)) spo_pop_container();
     }
     do {
@@ -5260,11 +5262,11 @@ export function lspo_region(L)
                 C.lua_settop(L, C.i32((C.i32((-(1))) - 1)));
             }
             const closeRoom = () => {
-                spo_endroom(C.field(C.gc, "instance_globals_c", "coder").value);
+                spo_endroom(member(C.gc, "instance_globals_c.coder").value);
                 add_doors_to_room(troom);
             };
             if (!C.deferBuilderClose?.(closeRoom, troom,
-                () => get_mkroom_name(C.field(troom, "mkroom", "rtype").value))) closeRoom();
+                () => get_mkroom_name(member(troom, "mkroom.rtype").value))) closeRoom();
         }
     }
     return 0;

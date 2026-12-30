@@ -1,11 +1,13 @@
 import schema from '../../phase2/state/livesnap.schema.json' with { type: 'json' };
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
+import layouts from '../wasm/tu-layouts.json' with { type: 'json' };
 import { isaac64_init } from '../isaac64.js';
+import { COLNO, ROOMOFFSET, ROWNO } from '../const.js';
 
 export const tty=env=>env.start('wintty').environment.nativeContext;
 
 export function inMap(x,y) {
-    return Number.isInteger(x) && x > 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21;
+    return Number.isInteger(x) && x > 0 && x < COLNO && Number.isInteger(y) && y >= 0 && y < ROWNO;
 }
 
 export function onMap(position) {
@@ -46,8 +48,15 @@ export function entityNumber(id, kind) {
     return Number.isInteger(number) && number > 0 && number <= 0xffffffff && id === kind + ':' + number ? number : 0;
 }
 
-// A wire room ID 'room:N' names native room index N.
+// A wire room ID 'room:N' names native room index N. Map squares and room
+// membership lists store the index plus ROOMOFFSET.
 export const roomIndex = id => Number(id.slice(5));
+export const roomNumber = id => roomIndex(id) + ROOMOFFSET;
+export const roomId = number => 'room:' + (number - ROOMOFFSET);
+
+// One C char as wire text. NUL is the empty string.
+export const charText = byte => byte ? String.fromCharCode(byte & 255) : '';
+export const charByte = text => text.charCodeAt(0) || 0;
 
 export function invalid(reason) {
     throw TypeError('Invalid Livesnap ' + reason);
@@ -69,9 +78,9 @@ export function sameJson(left, right) {
 // The version-1 schema also supplies choices whose order matches native indices.
 export const defs = schema.$defs;
 export const engravingTypes = defs.engravingContext.properties.type.enum;
-export { ruleset };
+export { layouts, ruleset };
 export { snap } from './livesnap-extensions.js';
-export const enums = ruleset.enums;
+export const {enums} = ruleset;
 // Terrain, dungeon and transition masks use zero followed by one bit per choice.
 const masks = (...keys) => keys.map((key,i) => ({key, cValue:i ? 2 ** (i-1) : 0}));
 const enumTables = Object.fromEntries(Object.entries({
@@ -121,16 +130,18 @@ export function decodeNativeText(bytes) {
     return utf8Decoder.decode(Uint8Array.from(bytes, ch => ch.charCodeAt(0)));
 }
 
+export const readText = (memory, pointer) => decodeNativeText(memory.readString(Number(pointer.address ?? pointer)));
+
+// U+FFFD stands for a byte that was not UTF-8. Writing it as one invalid byte
+// keeps the text's width on screen and lets it fit its native buffer.
 export function encodeNativeText(text) {
     if (!/[^\x00-\x7f]/.test(text)) return text;
-    return Array.from(utf8Encoder.encode(text), byte => String.fromCharCode(byte)).join('');
+    return Array.from(utf8Encoder.encode(text), byte => String.fromCharCode(byte)).join('')
+        .replaceAll('\xef\xbf\xbd', '\xff');
 }
 
 // The input already contains native bytes, including any truncated launch UTF-8 sequence.
-// Each U+FFFD decoded from an invalid byte was at least one native byte, so a
-// text too long in UTF-8 still fits when each U+FFFD becomes the invalid byte 0xFF.
 export function writeCString(memory, field, bytes, label = 'native string') {
-    if (bytes.length >= field.length) bytes = bytes.replaceAll('\xef\xbf\xbd', '\xff');
     if (bytes.includes('\0') || bytes.length >= field.length) invalidState(label);
     memory.writeString(field.address, bytes);
 }
@@ -152,11 +163,11 @@ export function enumIndex(group, key) {
     return row.cValue ?? row.cIndex;
 }
 
-function encodeStream(ctx) {
+function encodeStream({a, b, c, n, m, r}) {
     const hex = word => word.toString(16).padStart(16, '0');
-    return { algorithm: 'isaac64', algorithmVersion: 1, wordEncoding: 'u64-lower-hex-16',
-        accumulator: hex(ctx.a), lastResult: hex(ctx.b), counter: hex(ctx.c), remaining: ctx.n,
-        memory: Array.from(ctx.m, hex), results: Array.from(ctx.r, hex) };
+    return {algorithm:'isaac64', algorithmVersion:1, wordEncoding:'u64-lower-hex-16',
+        accumulator:hex(a), lastResult:hex(b), counter:hex(c), remaining:n,
+        memory:Array.from(m, hex), results:Array.from(r, hex)};
 }
 
 // Lua draws from core. Its reserved stream is fixed by the seed (FIELDS 4.4).
@@ -189,6 +200,10 @@ export function writeRng(env, {core,display,boundaryReseeding}) {
     }
 }
 
+export function* nodes(head, nextOf = node => node.next) {
+    for (let node = head; node; node = nextOf(node)) yield node;
+}
+
 // Wire order starts at the head. Allocate tail first to preserve native list order.
 export function writeList(views, type, rows, fill, link='next') {
     let head=0;
@@ -215,7 +230,7 @@ export function gameGlobals(env) {
 // even on reverse allocation so byte overrides stay attached to their row.
 export function transferList(env,importing,owner,field,type,rows,key,transfer,link='next'){
     if(importing)owner[field]=writeList(env.views,type,rows[key],transfer,link);
-    else for(let node=owner[field];node;node=node[link]){
+    else for(const node of nodes(owner[field],node=>node[link])){
         const entries=rows[key]??=[], row={};
         transfer(node,row,entries.length);
         entries.push(row);

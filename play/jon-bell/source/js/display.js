@@ -1,7 +1,14 @@
 const SYM_PCHAR = 2, AT_ENGL = 11;
 let _glyphmapResets = 0, _glyphmapVersion = 0;
-stateRoot(() => [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end],
-    s => { [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end] = s; });
+stateRoot(() => [
+    _flush_epoch, _forced_gnew, _last_flush_forced_cursor,
+    _flush_ran_bot, _flush_had_botlx, _last_flush_status_end
+], saved => {
+    [
+        _flush_epoch, _forced_gnew, _last_flush_forced_cursor,
+        _flush_ran_bot, _flush_had_botlx, _last_flush_status_end
+    ] = saved;
+});
 stateRoot(() => [tgfirst, _tglyph], saved => { [tgfirst, _tglyph] = saved; });
 // Phase II display integration (API.md, FIELDS.md 14, UNDO.md):
 //   - Extension map_description landmarks: map_landmark() overrides background
@@ -94,7 +101,7 @@ import { PLINE_NOREPEAT, OVERRIDE_MSGTYPE, MAX_MSG_HISTORY, def_warnsyms } from 
 // C ref: invent.c audit a2_invent_67 (loop closure: rename _delobj_useupf to delobj_core with force param in js/cmd.js; unchecked arms verified faithful)
 // C ref: invent.c audit a2_invent_68 (loop closure: _delobj_useupf already renamed to delobj_core in js/cmd.js:5177 by a2_invent_67; unchecked arms in sortloot_cmp, merged, consume_obj_charge, only_here verified faithful)
 import { game } from './gstate.js';
-import { message_started, topline_started } from './message_moves.js';
+import { message_started, topline_started, appendHistoryWithoutMove } from './message_moves.js';
 export { matches_start, message_started, pline_started, pline_more, checkpoint_topline, topline_started } from './message_moves.js';
 import { utc } from './calendar.js';
 import { LOADSYMS } from './symbols.js';
@@ -534,7 +541,11 @@ const ANSI_COLOR = [
 ];
 // NOMUX leaves foreground zero (default) when use_darkgray is disabled.
 const ANSI_DEFAULT_FG = 39;
-export const ansiColor = color => color === CLR_BLACK && game.iflags?.wc2_darkgray === false ? ANSI_DEFAULT_FG : ANSI_COLOR[color] ?? ANSI_DEFAULT_FG;
+export const ansiColor = color => {
+    if (color === CLR_BLACK && game.iflags?.wc2_darkgray === false)
+        return ANSI_DEFAULT_FG;
+    return ANSI_COLOR[color] ?? ANSI_DEFAULT_FG;
+};
 // ── Terrain to display character + color + DEC flag ──
 // All entries verified against nethack-c/include/defsym.h PCHAR2 entries 90-152.
 // Walls (HWALL/VWALL/corners): defsym CLR_GRAY → JS NO_COLOR (ANSI default=39).
@@ -1175,13 +1186,21 @@ export function display_glyph_number(glyph, loc = null) {
     if (cls === GLYPHCLS_NOTHING) return GLYPH_NOTHING_OFF;
     if (cls === GLYPHCLS_UNEXPLORED) return GLYPH_UNEXPLORED_OFF;
     if (cls === GLYPHCLS_CMAP || cls === GLYPHCLS_ENGR) {
-        const cm = glyph?.cmap ?? (cls === GLYPHCLS_ENGR
-            ? ((glyph?.bwengr || glyph?.ch === '#' || loc?.typ === CORR) ? 24 : 21) : loc?.disp_cmap);
+        const S_engrcorr = 24, S_engroom = 21;
+        let symbol = glyph?.cmap;
+        if (cls === GLYPHCLS_ENGR) {
+            symbol ??= (glyph?.bwengr || glyph?.ch === '#' || loc?.typ === CORR)
+                ? S_engrcorr : S_engroom;
+        }
+        const cm = symbol ?? loc?.disp_cmap;
         if (!Number.isInteger(cm) || cm < 0) return -1;
         if (cm === 0) return GLYPH_CMAP_STONE_OFF;
-        if (cm >= 1 && cm <= 11) return (glyph?.wallSet
-            ? GLYPH_CMAP_MAIN_OFF + WALL_GLYPHS_PER_SET * WALL_SETS.indexOf(glyph.wallSet)
-            : _wall_glyph_offset()) + (cm - 1);
+        if (cm >= 1 && cm <= 11) {
+            const offset = glyph?.wallSet
+                ? GLYPH_CMAP_MAIN_OFF + WALL_GLYPHS_PER_SET * WALL_SETS.indexOf(glyph.wallSet)
+                : _wall_glyph_offset();
+            return offset + (cm - 1);
+        }
         if (cm >= 12 && cm <= 32) return GLYPH_CMAP_A_OFF + (cm - 12);
         if (cm === S_ALTAR_C) return GLYPH_ALTAR_OFF + _altar_glyph_index(glyph, loc);
         if (cm >= 34 && cm <= 73) return GLYPH_CMAP_B_OFF + (cm - 34);
@@ -2479,11 +2498,18 @@ export function carry_gbuf_across_level_rebuild(oldLevel, newLevel) {
 export function map_landmark(loc, x, y, ch, cmap) {
     const desc = game.level.mapdesc?.[`${x},${y}`];
     if (!desc || (!desc.glyph && !desc.color)) return;
-    const { glyph, color } = desc, own = terrain_glyph(loc, x, y, true), isRoom = own.cmap === S_ROOM_C;
-    if (cmap != null ? cmap !== own.cmap && !(isRoom && cmap === S_DARKROOM_C)
-        : ch !== own.ch && !(isRoom && ch === cmap_glyph(S_DARKROOM_C).ch)) return;
-    const sym = glyph && (glyph.length === 1 ? { ch: glyph, decgfx: false }
-        : cmap_glyph(LOADSYMS.find((entry) => entry.range === SYM_PCHAR && entry.name === glyph).idx));
+    const { glyph, color } = desc;
+    const own = terrain_glyph(loc, x, y, true);
+    const isRoom = own.cmap === S_ROOM_C;
+    if (cmap != null) {
+        if (cmap !== own.cmap && !(isRoom && cmap === S_DARKROOM_C)) return;
+    } else if (ch !== own.ch && !(isRoom && ch === cmap_glyph(S_DARKROOM_C).ch)) {
+        return;
+    }
+    const sym = glyph && (glyph.length === 1
+        ? { ch: glyph, decgfx: false }
+        : cmap_glyph(LOADSYMS.find((entry) =>
+            entry.range === SYM_PCHAR && entry.name === glyph).idx));
     return { ch: sym?.ch, decgfx: sym?.decgfx, color: color ? match_str2clr(color, true) : undefined };
 }
 
@@ -2633,9 +2659,12 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
      * Resolve by glyph identity so remembered terrain uses the same override. */
     const cmapIndex = cls === GLYPHCLS_CMAP && !rogue_graphics() && game.go?.ov_primary_syms
         ? (cmap ?? _default_cmap_at(loc, ch, loc.disp_glyph_color)) : -1;
-    const cmapOverride = cmapIndex >= 0
-        && game.go.ov_primary_syms[cmapIndex === S_DARKROOM_C && !game._symsetDarkroomPending
-            ? (_darkroom_alias_blank() ? SYM_OFFSETS.X : S_ROOM_C) : cmapIndex];
+    const valid = cmapIndex >= 0;
+    const syms = valid && game.go.ov_primary_syms;
+    let slot = cmapIndex;
+    if (valid && cmapIndex === S_DARKROOM_C && !game._symsetDarkroomPending)
+        slot = _darkroom_alias_blank() ? SYM_OFFSETS.X : S_ROOM_C;
+    const cmapOverride = valid && syms[slot];
     /* C display.c:2653,2864: stomach cells use showsyms for every set,
      * including the hand-modelled IBM/DEC sets and SYMBOLS overrides. */
     const rogueOverride = rogue_graphics() && (gs.symset?.[1]?.name
@@ -2709,19 +2738,29 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     // Imported colours use tty's class-independent customcolor path, after
     // normal/Rogue colours and before comparing buffered paint (wintty.c:3899).
     const imported = game._primaryCustomGlyphOverrides?.length || game._rogueCustomGlyphOverrides?.length;
-    const glyphEntry = (imported || utf8 || objectType === BOULDER_OTYP) && glyphmap[cls === GLYPHCLS_SWALLOW
-        ? GLYPH_SWALLOW_OFF + monGlyph * 8 + cmap - S_sw_tl
-        : monGlyph >= 0 ? monGlyph : display_glyph_number({
-        cls, otyp: objectType, corpsenm: objectCorpsenm, objpile, objFemale,
-        cmap, ttyp: trapType, isWarning, warningLevel, ch,
-    }, loc)];
+    const lookup = imported || utf8 || objectType === BOULDER_OTYP;
+    let index;
+    if (lookup) {
+        if (cls === GLYPHCLS_SWALLOW)
+            index = GLYPH_SWALLOW_OFF + monGlyph * 8 + cmap - S_sw_tl;
+        else if (monGlyph >= 0)
+            index = monGlyph;
+        else
+            index = display_glyph_number({
+                cls, otyp: objectType, corpsenm: objectCorpsenm, objpile, objFemale,
+                cmap, ttyp: trapType, isWarning, warningLevel, ch,
+            }, loc);
+    }
+    const glyphEntry = lookup && glyphmap[index];
     const { customcolor: importedColor, u: unicode } = glyphEntry || {};
     if (imported && landmark?.color === undefined
         && game.iflags?.use_color !== false && game.iflags?.customcolors !== false
         && (game.iflags?.colorcount ?? 256) >= 256 && importedColor)
         color = importedColor & NH_BASIC_COLOR ? importedColor & 0xff : NO_COLOR;
     if (unicode?.p && landmark?.ch === undefined) {
-        ch = unicode.utf8str; decgfx = utf8 = false;
+        ch = unicode.utf8str;
+        utf8 = false;
+        decgfx = false;
     }
     /* C display.c:2033-2052 compares glyphinfo before tty_print_glyph applies
      * the live color option. Until reset_glyphmap, an unchanged glyph retains
@@ -2821,8 +2860,13 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     const monOffset = monGlyph - loc.disp_mon_pm;
     // display.h:554-565: normal, pet, detected and ridden glyphs have
     // distinct offsets even when their terminal symbol and color agree.
-    const monKind = !isMonster ? null : monOffset >= GLYPH_RIDDEN_MALE_OFF ? 'ridden'
-        : monOffset >= GLYPH_DETECT_MALE_OFF ? 'detected' : monOffset >= GLYPH_PET_MALE_OFF ? 'pet' : 'normal';
+    let kind = 'normal';
+    if (isMonster) {
+        if (monOffset >= GLYPH_RIDDEN_MALE_OFF) kind = 'ridden';
+        else if (monOffset >= GLYPH_DETECT_MALE_OFF) kind = 'detected';
+        else if (monOffset >= GLYPH_PET_MALE_OFF) kind = 'pet';
+    }
+    const monKind = isMonster ? kind : null;
     // Species zero gives the base offset of the female glyphs for this kind.
     loc.disp_mon_female = isMonster && monOffset === _monster_glyph_id(0, true, monKind);
     loc.disp_mon_kind = monKind;
@@ -3559,12 +3603,16 @@ export async function flash_glyph_at(x, y, glyph, repeatcount) {
  * including for pets and mimics, with one display draw while hallucinating.
  * colorMon is the monster at the destination when reflecting elsewhere. */
 export function mon_to_glyph(mon, colorMon = mon) {
-    const hallucinating = _hallucinating_dsp(), raw = mon.data?.pmidx ?? mon.mnum ?? mon.mndx;
+    const hallucinating = _hallucinating_dsp();
+    const raw = mon.data?.pmidx ?? mon.mnum ?? mon.mndx;
     const customSpecies = hallucinating ? undefined : ext.mon(raw);
-    const mndx = hallucinating ? random_monster() : (customSpecies ? customSpecies.like : raw);
-    const colorSpecies = !hallucinating && ext.mon(colorMon?.data?.pmidx ?? colorMon?.mnum ?? colorMon?.mndx);
+    const baseSpecies = customSpecies ? customSpecies.like : raw;
+    const mndx = hallucinating ? random_monster() : baseSpecies;
+    const colorSpecies = !hallucinating
+        && ext.mon(colorMon?.data?.pmidx ?? colorMon?.mnum ?? colorMon?.mndx);
     const color = rogue_ibm_color() ? (mon.female ? NO_COLOR : CLR_YELLOW)
-        : ((colorSpecies?.like === mndx ? colorSpecies.mcolor : undefined) ?? MON_MCOLOR[mndx]);
+        : ((colorSpecies?.like === mndx ? colorSpecies.mcolor : undefined)
+            ?? MON_MCOLOR[mndx]);
     return { ch: monster_symbol(MON_MLET[mndx]), color, decgfx: false,
              cls: GLYPHCLS_MON, attr: _wizmgender_attr(mon.female),
              glyph: mndx + (mon.female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) };
@@ -3789,8 +3837,11 @@ function show_mon_or_warn(x, y, ch, color, decgfx, attr, cls, warning = false, w
 }
 
 function pet_hilite_attr() {
-    const a = game.iflags?.wc2_petattr ?? 7;
-    return a === 7 ? 1 : a === 1 ? 2 : a === 4 ? 4 : 0;
+    const attr = game.iflags?.wc2_petattr ?? 7;
+    if (attr === 7) return 1;
+    if (attr === 1) return 2;
+    if (attr === 4) return 4;
+    return 0;
 }
 
 // C ref: display.c:1049/1080 display_monster — render the monster glyph at
@@ -5035,8 +5086,9 @@ function _capture_painted_cells() {
             // Resolve it at capture time, even on an unchanged buffer row.
             const cellIndex = y * COLNO + x;
             const cell = buffered.ch === ROGUE_HERO_CH ? game._epyxPhys?.get(cellIndex) : buffered;
-            if (cell && _painted(cell))
-                cells.set(cellIndex, _capture_cell_rogue_color(cell, x, y, x === ux && y === uy && heroMon, rogueClear));
+            if (!cell || !_painted(cell)) continue;
+            const hero = x === ux && y === uy && heroMon;
+            cells.set(cellIndex, _capture_cell_rogue_color(cell, x, y, hero, rogueClear));
         }
     }
     if (cacheable) {
@@ -5835,7 +5887,13 @@ const _unexplored_cell = () => (_UNEXPLORED_CELL ??= {
 // Versions belong to display buffers rather than serialized game state.
 // Every writer of the live disp_* paint invalidates its row. New/restored
 // levels have new identities and therefore start with an empty cache.
-const _mut_cells = (frame) => frame && (frame.cells?.[IMMUTABLE] ? (frame.cells = new Map(frame.cells)) : frame.cells);
+const _mut_cells = (frame) => {
+    if (!frame) return frame;
+    if (!frame.cells?.[IMMUTABLE]) return frame.cells;
+    const copy = new Map(frame.cells);
+    frame.cells = copy;
+    return copy;
+};
 const _MAP_PAINT_CACHE = new WeakMap();
 function _map_paint_cache(level) {
     let cache = _MAP_PAINT_CACHE.get(level);
@@ -5887,7 +5945,8 @@ function _buffered_capture_cell(loc, x, y) {
     if (game.iflags?.use_color !== false
         && game._getpos_frame_sel?.has(y * COLNO + x))
         attr = 0;
-    if (loc.disp_cls === GLYPHCLS_UNEXPLORED && ch === ' ' && color === NO_COLOR && !dec && !attr && !loc.disp_is_warning)
+    if (loc.disp_cls === GLYPHCLS_UNEXPLORED && ch === ' '
+        && color === NO_COLOR && !dec && !attr && !loc.disp_is_warning)
         return _unexplored_cell();
     const glyphNumber = display_glyph_number(null, loc);
     const prev = loc.disp_capture_cache;
@@ -5896,9 +5955,15 @@ function _buffered_capture_cell(loc, x, y) {
             && prev.glyph.swallowSymbol === loc.disp_swallow_sym))
         && prev.ch === ch && prev.color === color
         && prev.dec === dec && prev.attr === attr) return prev;
-    return loc.disp_capture_cache = { [IMMUTABLE]: true, ch, color, dec, attr, glyphNumber,
-        glyph: displayed_glyph_descriptor(loc),
-        unexplored: loc.disp_cls === GLYPHCLS_UNEXPLORED ? (game._unexploredId = (game._unexploredId | 0) + 1) : 0 };
+    const glyph = displayed_glyph_descriptor(loc);
+    let unexplored = 0;
+    if (loc.disp_cls === GLYPHCLS_UNEXPLORED) {
+        unexplored = (game._unexploredId | 0) + 1;
+        game._unexploredId = unexplored;
+    }
+    const cell = { [IMMUTABLE]: true, ch, color, dec, attr, glyphNumber, glyph, unexplored };
+    loc.disp_capture_cache = cell;
+    return cell;
 }
 /* C end.c:1128 really_done() reached inside goto_level's delay_flushing window
  * (do.c:1720-1841; done() never returns, so it never closes): every flush the
@@ -6013,7 +6078,8 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
      * the in_mklev terminal is painted from, _levelgen_paint_frame). */
     if (frz && frz.cells && frz.liveGbuf && frz.pending) {
         const tgt = _levelgen_paint_frame();
-        _mut_cells(frz); _mut_cells(tgt);
+        _mut_cells(frz);
+        _mut_cells(tgt);
         for (const [k, c] of frz.pending) {
             const y = Math.trunc(k / COLNO), x = k % COLNO;
             if (y + 1 >= ymax || x < Math.max(1, xmin)) continue;
@@ -6102,8 +6168,13 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
     if (ymax <= ROWNO) {
         const y = ymax - 2 + (game._ttyClipY | 0);
         let x = COLNO - 1, loc;
-        while (x >= xmin && (!(loc = lvl.at(x, y)) || loc.disp_cls === GLYPHCLS_UNEXPLORED)) x--;
-        return [x < xmin ? xmin - 1 : x - (loc.disp_ch === ROGUE_HERO_CH ? 1 : 0), ymax - 1];
+        while (x >= xmin) {
+            loc = lvl.at(x, y);
+            if (loc && loc.disp_cls !== GLYPHCLS_UNEXPLORED) break;
+            x--;
+        }
+        if (x < xmin) return [xmin - 1, ymax - 1];
+        return [x - (loc.disp_ch === ROGUE_HERO_CH ? 1 : 0), ymax - 1];
     }
 }
 const isControlByte = (code) => (code & 0x7f) < 0x20;
@@ -6209,7 +6280,10 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
         ? `${version}|${+rogueMap}|${+rogueColor}|${+decAllowed}|${+heroColor}|${heroX}|${heroY}|${petAttrVal}|${+useDarkgray}`
         : null;
     if (rowKey && paint.rows[y]?.key === rowKey) return paint.rows[y].output;
-    const saveRow = (rowOutput) => (rowKey && (paint.rows[y] = { key: rowKey, output: rowOutput }), rowOutput);
+    const saveRow = (rowOutput) => {
+        if (rowKey) paint.rows[y] = { key: rowKey, output: rowOutput };
+        return rowOutput;
+    };
     const cells = cache.cells;
     let same = cache.output !== undefined;
     let firstCol = -1, lastCol = -1;
@@ -6378,7 +6452,8 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
         output += '\x0f';
     if (activeColor !== ANSI_DEFAULT)
         output += `\x1b[${ANSI_DEFAULT}m`;
-    return saveRow(cache.output = output);
+    cache.output = output;
+    return saveRow(output);
 }
 // ── Role rank tables ──
 // C ref: botl.c:rank_of → xlev_to_rank → roles[].rank[i].{m,f}
@@ -8395,7 +8470,8 @@ function _status_sgr_fields(raw) {
         shift += +n - code.length;
         return ' '.repeat(+n);
     });
-    const hl = _lastStatusHl = _status_condition_hilites(row);
+    const hl = _status_condition_hilites(row);
+    _lastStatusHl = hl;
     if (!hl.size) return raw;
     /* term_end_attr: an attribute run closes with \e[0m (C's "St:18/02\e[0m"),
      * a colour-only run with \e[39m (C's "\e[35mIn:8\e[39m"). */
@@ -8415,9 +8491,10 @@ function _status_sgr_fields(raw) {
             let run = 1;
             while (run < gap.length && hl.get(c + run) === h) run++;
             if (run < gap.length) gaps.set(c + run, { length: gap.length - run });
-            out += h ? ' '.repeat(run)
-                : run === gap.length && gap.code ? gap.code
-                : run < 5 ? ' '.repeat(run) : `\x1b[${run}C`;
+            if (h) out += ' '.repeat(run);
+            else if (run === gap.length && gap.code) out += gap.code;
+            else if (run < 5) out += ' '.repeat(run);
+            else out += `\x1b[${run}C`;
             c += run - 1;
         } else out += row[c];
     }
@@ -8624,8 +8701,10 @@ function _statusRow3(p, row1, row2, extras) {
                 const hungerX = _status_plain_len(row2.slice(0, row2.length - p.hunger.length));
                 /* wintty.c:5049-5051: 'version' might follow conditions */
                 const conditionLimit = 80 - (measured[i + 1]?.text.length ?? 0);
-                const start = x < hungerX && hungerX + f.text.length < conditionLimit - 2
-                    ? hungerX : x + f.text.length < 78 ? conditionLimit - f.text.length - 1 : x;
+                const alignHunger = x < hungerX && hungerX + f.text.length < conditionLimit - 2;
+                const start = alignHunger ? hungerX
+                    : x + f.text.length < 78 ? conditionLimit - f.text.length - 1
+                    : x;
                 if (start > x) { put(x, ' '.repeat(start - x)); x = start; }
                 f.x = x;
             } else if (f.id === 'version') {
@@ -8633,7 +8712,11 @@ function _statusRow3(p, row1, row2, extras) {
                 if (measured[i - 1]?.id === 'conditions')
                     x = measured[i - 1].x + measured[i - 1].text.length;
                 const start = 79 - f.text.length;
-                if (start > x) { put(x, ' '.repeat(start - x)); x = start; f.x = x; }
+                if (start > x) {
+                    put(x, ' '.repeat(start - x));
+                    x = start;
+                    f.x = x;
+                }
             }
             if (f.id === 'conditions' && game.iflags?.hilite_delta) {
                 /* the shrunk words map one-to-one onto p.conds' full names */
@@ -10191,7 +10274,11 @@ export function tty_splice_row(left, right, x) {
         let j = i;
         if (cells[i].ch === ' ')
             while (j < cells.length && cells[j].ch === ' ' && cells[j].paint === cells[i].paint) j++;
-        if (j - i >= 5 && cells[i].paint === ' ') { out += `\x1b[${j - i}C`; i = j; continue; }
+        if (j - i >= 5 && cells[i].paint === ' ') {
+            out += `\x1b[${j - i}C`;
+            i = j;
+            continue;
+        }
         if (j === i) j = i + 1;
         for (; i < j; i++) out += cells[i].paint;
     }
@@ -10534,11 +10621,14 @@ export function status_cursor_after_time(oldTime) {
     }
 }
 export function status_cursor_after_bot(prevRows, statusRows, reset) {
-    const last = statusRows.at(-1), lastEnd = _status_plain_len(last);
+    const last = statusRows.at(-1);
+    const lastEnd = _status_plain_len(last);
     const firstStatusRow = TTY_ROWS - statusRows.length;
     const changedEnd = reset ? lastEnd : _status_changed_end(prevRows, last);
-    const comparable = (i) => statusRows.length !== 3 || i > 0 || game._status1Whole;
-    if (changedEnd >= 0 || statusRows.some((row, i) => comparable(i) && row !== prevRows[firstStatusRow + i])) {
+    const comparable = (index) =>
+        statusRows.length !== 3 || index > 0 || game._status1Whole;
+    if (changedEnd >= 0 || statusRows.some((row, index) =>
+        comparable(index) && row !== prevRows[firstStatusRow + index])) {
         const parts = statusRows.length === 3 ? _statusLine2Parts() : null;
         const indented = _painted_version_text() || (parts?.conds
             && lastEnd > _status_plain_len(`${parts.desc}${parts.time}${_statusExtras()}${parts.conds}`));
@@ -14883,9 +14973,11 @@ function _flush_screen_repaint(mode, reflect = true) {
     _last_flush_status_end = null;
     if (_flush_ran_bot && !mode && !_forcedCurs) {
         const rows = String(game._screen_output || '').split('\n');
-        if (rows.length === 24 && _status_plain_len(rows[23]) > 0)
-            _last_flush_status_end = status_cursor_after_bot(_prevRows,
-                rows.slice(_threeStatusLines() ? 21 : 22), _flush_had_botlx)?.slice(0, 2) ?? null;
+        const height = 24;
+        if (rows.length === height && _status_plain_len(rows[height - 1]) > 0)
+            _last_flush_status_end = status_cursor_after_bot(
+                _prevRows, rows.slice(height - (_threeStatusLines() ? 3 : 2)), _flush_had_botlx
+            )?.slice(0, 2) ?? null;
     }
     /* gnew cells printed (display.c:2256) — but not under delay_flushing,
      * where C's flush returned before the print loop (display.c:2225). */
@@ -15203,9 +15295,7 @@ export function tty_getlin_history(line) {
         game._prevmsg_cycleEmpty = false;
         game._prevmsg_emptyTopl = false;
     }
-    topline_started(null);
-    h.push(line);
-    game._toplEmptyAfterSuppress = false;
+    appendHistoryWithoutMove(h, line);
 }
 export function putmsghistory(msg, _restoring) {
     if (msg == null)
@@ -15261,11 +15351,9 @@ export function putmsghistory(msg, _restoring) {
     if (game._toplEmptyAfterSuppress
         && game._prevmsg_next != null && game._prevmsg_history_length === _h.length)
         game._prevmsg_history_length++;
-    topline_started(null);
-    _h.push(text);
     /* C topl.c:539,706: writing gt.toplines ends any SUPPRESS_HISTORY-empty
      * state, so the next ^P recall starts at this line instead of a blank. */
-    game._toplEmptyAfterSuppress = false;
+    appendHistoryWithoutMove(_h, text);
     /* C topl.c:706 Strcpy(gt.toplines, msg) skips update_topl's word-wrap
      * loop (:284-297), so redotoplin's putsyms() hard-wraps it on ^P recall. */
     (game._getlin_hist ||= new Set()).add(text);
@@ -16835,10 +16923,17 @@ export function reset_glyphmap(trigger) {
         }
         if (color < 0 || color >= 16 || ((gg.glyphmap_perlevel_flags & 2) && !has_rogue_color)
             || game.iflags?.use_color === false) color = NO_COLOR;
-        if (gmap.glyphflags !== flags) { gmap.glyphflags = flags; changed = true; }
-        if (!gmap.sym) { gmap.sym = { symidx, color }; changed = true; }
-        else if (gmap.sym.symidx !== symidx || gmap.sym.color !== color) {
-            gmap.sym.symidx = symidx; gmap.sym.color = color; changed = true;
+        if (gmap.glyphflags !== flags) {
+            gmap.glyphflags = flags;
+            changed = true;
+        }
+        if (!gmap.sym) {
+            gmap.sym = { symidx, color };
+            changed = true;
+        } else if (gmap.sym.symidx !== symidx || gmap.sym.color !== color) {
+            gmap.sym.symidx = symidx;
+            gmap.sym.color = color;
+            changed = true;
         }
     }
     gg.glyph_reset_timestamp = game.moves ?? 0;
@@ -16852,7 +16947,8 @@ stateRoot(() => _glyphmapVersion, saved => {
         const useColor = game._gm_use_color, corner = game._gm_corner;
         reset_glyphmap(0);
         if (game.gg) game.gg.glyph_reset_timestamp = resetTimestamp;
-        game._gm_use_color = useColor; game._gm_corner = corner;
+        game._gm_use_color = useColor;
+        game._gm_corner = corner;
     }
     _glyphmapVersion = saved;
 });

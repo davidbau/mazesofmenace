@@ -389,10 +389,11 @@ export async function drag_ball(x, y, allow_drag = true) {
                     await miss(xname(uball), victim);
                 }
             } /* now check again in case mon died */
-            if (!m_at(uchain.ox, uchain.oy) && in_out_region(uchain.ox, uchain.oy)) {
+            if (!m_at(uchain.ox, uchain.oy)) {
                 /* C: u.ux0,u.uy0 is the hero's square before the move */
                 const ox0 = u.ux, oy0 = u.uy;
                 u.ux = uchain.ox; u.uy = uchain.oy;
+                in_out_region(u.ux, u.uy); /* always TRUE here: no region has a callback to veto the move */
                 newsym(ox0, oy0);
             }
             await nomul0();
@@ -801,13 +802,14 @@ export async function drop_ball(x, y) {
             && (IS_POOL_AT(x, y)
                 || ((t = t_at(x, y))
                     && (is_pit(t.ttyp)
-                        || is_hole(t.ttyp)))) && in_out_region(x, y)) {
+                        || is_hole(t.ttyp))))) {
             u.ux = x;
             u.uy = y;
-        } else if (in_out_region(x - u.dx, y - u.dy)) {
+        } else {
             u.ux = x - u.dx;
             u.uy = y - u.dy;
         }
+        in_out_region(u.ux, u.uy); /* C tests it for both squares; it is always TRUE here */
         game.vision_full_recalc = 1; /* hero has moved, recalc vision later */
 
         if (Blind()) {

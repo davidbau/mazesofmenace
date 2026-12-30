@@ -33,8 +33,8 @@ import { print_dungeon, builds_up, In_hell, Is_valley, surface,
          mark_level_saved, find_level_substr,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
          at_dgn_entrance, Is_bigroom, lev_by_name, earth_sense, u_on_newpos, ledger_no, is_exclusion_zone } from './dungeon.js';
-import { extensionEvent, extensionLevel, extensionTransferLanding, restoreExtensionReflections } from './extensions.js';
-import { retainStashes } from './extension-branch.js';
+import { extensionEvent, extensionTransferLanding, restoreExtensionReflections } from './extensions.js';
+import { extensionLevel, retainStashes } from './extension-branch.js';
 
 // insight.c record_achievement(), reached lazily: insight.js -> u_init.js ->
 // mkobj.js is a static cycle this file must not join.
@@ -69,7 +69,7 @@ import { COLNO, ROWNO, ROOM, CORR, AIR, LR_DOWNTELE, LR_UPTELE, STRAT_WAITFORU,
          MIGR_EXACT_XY, DISMOUNT_FELL, I_SPECIAL, TIMEOUT, INTRINSIC, W_ARTI, LEVITATION, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, TT_BURIEDBALL } from './const.js';
 import { docrt, flush_screen, pline, You_hear, update_topl, urgent_topl, topl_more, y_n, newsym,
          display_nhwindow_message,
-         see_nearby_objects, reglyph_darkroom, map_location, m_at, remember_topl,
+         reglyph_darkroom, m_at, remember_topl,
          capture_screen_for_level_change, note_departing_glyph_writes, freeze_screen_for_level_change,
          thaw_screen_for_level_change, Deaf_hero, Hallucination_u, You_feel, You_see, stairway_at } from './display.js';
 import { seetrap, dotrap, fill_pit, Teleport_control_fu, pooleffects, u_locomotion, reset_utrap } from './trap.js';
@@ -221,6 +221,7 @@ async function place_hero_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype) {
             await settle(x, y);
             return;
         }
+    await (await import('./display.js')).impossible(`Couldn't place lregion type ${rtype}!`);
 }
 
 // C ref: mkmaze.c put_lregion_here() oneshot arm: delete a destroyable trap
@@ -927,7 +928,9 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         // BR_PORTAL branch has a matching MAGIC_PORTAL on each side (mkportal(),
         // called from place_branch()).  gf.ftrap holds the newest trap first, so a
         // wished-for portal comes before it; the hero comes out standing on it.
-        const ttrap = g.level.traps.findLast((t) => t.ttyp === MAGIC_PORTAL);
+        let ttrap = null;
+        for (const t of g.level?.traps ?? [])
+            if (t.ttyp === MAGIC_PORTAL) ttrap = t; // the newest
 
         if (!ttrap) {
             // No portal here.  C only expects this after expulsion(TRUE) sealed

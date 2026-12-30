@@ -1303,7 +1303,7 @@ export function bot_via_windowport() {
     gv.valset[BL_HUNGER] = true;
 
     /* Carrying capacity */
-    cap = near_capacity();
+    cap = game._curcap ?? near_capacity(); // what the last bot() saw
     gb.blstats[idx][BL_CAP].a.a_int = cap;
     gb.blstats[idx][BL_CAP].val = (cap > UNENCUMBERED) ? enc_stat[cap] : '';
     gv.valset[BL_CAP] = true;
@@ -2693,7 +2693,6 @@ async function display_nhwindow(win, _blocking) {
    options menu's docrt() left blank. */
 async function hl_pline(msg) {
     await pline(msg);
-    if (menu_ctx.active) menu_ctx.blankStatus = false;
 }
 function getlin(query) {
     return OPT_MENU_DRIVER.getlin ? OPT_MENU_DRIVER.getlin(query)

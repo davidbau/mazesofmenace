@@ -28,7 +28,10 @@ function render_attr(attr) {
 // State of an options.c handler (doset.js runOptionsHandler) that drives menus: its
 // parent menu's docrt() left the status window blank and no bot() repaints it
 // until a message does.  Inactive for every other caller.
-export const menu_ctx = { active: false, blankStatus: false };
+export const menu_ctx = {
+    active: false,
+    get blankStatus() { return !!game._statusClsBlank; },
+};
 
 export function create_nhwindow(type) { return { type, items: [], query: '', lines: [] }; }
 export function destroy_nhwindow(_win) {}
@@ -83,14 +86,10 @@ export async function select_menu(win, how, picks) {
     const old_bot_disabled = game.bot_disabled;
     game.bot_disabled = true;
     try {
-        // the --More-- that pages a pending message repaints the status window
-        if (await menu_page_pending() && menu_ctx.active) menu_ctx.blankStatus = false;
+        await menu_page_pending();
         const committed = await select_command_menu(entries, {
             how, blankStatus: menu_ctx.active && menu_ctx.blankStatus,
         });
-        // A full-screen (offx 0) menu is torn down by docrt() under bot_disabled:
-        // the status rows stay blank until the next bot().
-        if (menu_ctx.active && game._menuOffx === 0) menu_ctx.blankStatus = true;
         await dismiss_invent_screen();
         if (!committed) return -1;
         for (const e of entries)

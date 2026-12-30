@@ -84,6 +84,9 @@ const SHOP_MSG = [
     'the chime of a cash register.', 'Neiman and Marcus arguing!',
 ];
 
+// C ref: mon.c get_iter_mons() skips the dead and those off the map.
+const gone = (mon) => DEADMONSTER(mon) || mon_offmap(mon);
+
 export async function dosounds() {
     const g = game;
     // C ref: sounds.c:208 — `if (Deaf || !flags.acoustics || u.uswallow ||
@@ -110,7 +113,7 @@ export async function dosounds() {
     // the probe only returns early when a qualifying monster spoke up.
     if (lf.has_court && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await throne_mon_sound(mon)) return;
         }
     }
@@ -153,13 +156,13 @@ export async function dosounds() {
     // C ref: sounds.c:278 `if (get_iter_mons(beehive_mon_sound)) return;`
     if (lf.has_beehive && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await beehive_mon_sound(mon)) return;
         }
     }
     if (lf.has_morgue && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await morgue_mon_sound(mon)) return;
         }
     }
@@ -182,7 +185,7 @@ export async function dosounds() {
     // rn2(2) message roll happen on this level.
     if (lf.has_zoo && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await zoo_mon_sound(mon)) return;
         }
     }
@@ -213,13 +216,13 @@ export async function dosounds() {
         && !(g.sanctum_level?.dnum === g.u?.uz?.dnum
              && g.sanctum_level?.dlevel === g.u?.uz?.dlevel)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await temple_priest_sound(mon)) return;
         }
     }
     if (Is_oracle_level(g.u?.uz) && !rn2(400)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await oracle_sound(mon)) return;
         }
     }

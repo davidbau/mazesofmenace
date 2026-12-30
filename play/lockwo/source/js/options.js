@@ -1,7 +1,7 @@
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
 
-import { game, hooks, register_process_static } from './gstate.js';
+import { game, register_process_static } from './gstate.js';
 import { applyModsOption } from './extensions.js';
 import { panic } from './panic.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, putstr } from './windows.js';
@@ -1078,7 +1078,9 @@ function parseautocomplete(autocomplete, condition, result) {
     }
     for (const e of EXTCMD_TABLE) {
         if (autocomplete === e.txt) {
-            hooks.parse_autocomplete(e.txt, condition);
+            // only what differs from the compiled-in flag (C's AUTOCOMP_ADJ)
+            if (condition === /AUTOCOMPLETE/.test(e.flags)) delete result.autocomplete[e.txt];
+            else result.autocomplete[e.txt] = condition;
             return;
         }
     }
@@ -1859,7 +1861,7 @@ function optfn_fruit(o, negated, opts, op, result) {
     let fruit = sanitize_name(nmcpy(op, PL_FSIZ));
     if (!fruit) fruit = 'slime mold';
     result.flags.fruit = fruit;
-    result.pl_fruit = fruit;
+    result.pl_fruit = op; // set_pl_fruit() cuts it
     return OPTN_OK;
 }
 
@@ -3913,7 +3915,7 @@ export function set_playmode() {
 }
 
 // C ref: options.c set_menuobjsyms_flags().
-function set_menuobjsyms_flags(osyms, result) {
+export function set_menuobjsyms_flags(osyms, result) {
     result.iflags.menuobjsyms = osyms;
     result.iflags.menu_head_objsym = (osyms === 1 || osyms === 3 || osyms === 5);
     result.iflags.use_menu_glyphs = (osyms === 2 || osyms === 3 || osyms === 4
@@ -4500,9 +4502,10 @@ export async function parseNethackrc(rc, reread = false) {
     return result;
 }
 
-export async function rcfile_mention_decor(in_lua) {
+export async function rcfile_mention_decor() {
     const { flags, config_error_raw } = await parseNethackrc(playerRc, true);
     Object.assign(game.flags, flags);
+    const in_lua = game.flags.legacy !== false && !game._in_tutorial;
     if (!in_lua) for (const text of config_error_raw || []) {
         if (typeof text === 'string') await pline(text);
         else await flush_screen(0);
@@ -6514,8 +6517,11 @@ export function enhance_menu_text(buf, sz, whichpass, bool_p, thisopt) {
 // C ref: options.c reset_needed_visuals() -- run after a doset() round to apply
 // whatever the picks invalidated.  display.js / glyphs.js / botl.js sit on the
 // far side of import cycles from here, so they load on demand.
+// Returns what doset_simple() reads first: whether opt_need_redraw was set.
 export async function reset_needed_visuals() {
     const disp = await import('./display.js');
+    const need_redraw = opt_need_redraw ||= !!game._optNeedRedraw;
+    game._optNeedRedraw = false;
     if (opt_need_glyph_reset) {
         disp.reset_glyphmap(3 /* gm_optionchange */);
     }
@@ -6531,6 +6537,7 @@ export async function reset_needed_visuals() {
             if (opt_reset_customsymbols) gl.reset_customsymbols();
         }
         if (opt_need_redraw) {
+            delete game._glyphmapUseColor;
             (await import('./botl.js')).check_gold_symbol();
             disp.reglyph_darkroom();
         }
@@ -6548,6 +6555,7 @@ export async function reset_needed_visuals() {
     opt_reset_customcolors = false;
     opt_reset_customsymbols = false;
     opt_update_basic_palette = false;
+    return need_redraw;
 }
 
 // C ref: options.c toggle_bool_option() -- '#optionsfull's shortcut and the
@@ -6600,8 +6608,6 @@ export async function toggle_bool_option(p) {
             case 'customsymbols': opt_reset_customsymbols = true; break;
             case 'menucolors': case 'guicolor': opt_need_promptstyle = true; break;
             }
-            opt_need_redraw ||= !!game._optNeedRedraw;
-            game._optNeedRedraw = false;
             if (!game.flags.give_opt_msg_off)
                 await pline(`'${name}' option toggled ${turnOn ? 'on' : 'off'}.`);
             ret = ECMD_OK;

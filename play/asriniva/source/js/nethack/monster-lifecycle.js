@@ -39,7 +39,8 @@ export function enableMonsterLifecycle(environment, layouts) {
             }
             if (typeof value !== 'function' || value.nativeStateIndependent) return value;
             const prepared = value.nativeEntry;
-            if (prepared?.nativeState === nativeState) return prepared.nativeValuesEntry ?? prepared;
+            if (prepared?.nativeState === nativeState) return prepared.nativeValuesEntry ??
+                prepared;
             let fn = wrappers.get(key);
             if (!fn) {
                 fn = (...args) => {

@@ -2187,8 +2187,7 @@ function _object_timer_queue() {
     scan(game.level?.buriedobjlist);
     scan(game.migrating_objs);
     for (const mon of (game.level?.monsters || [])) scan(mon.minvent);
-    for (const mon of game.migrating_mons ?? []) scan(mon.minvent);
-    for (const mon of game.mydogs ?? []) scan(mon.minvent);
+    for (const mon of [...(game.migrating_mons ?? []), ...(game.mydogs ?? [])]) scan(mon.minvent);
     return timers;
 }
 

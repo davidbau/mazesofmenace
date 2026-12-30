@@ -1,3 +1,4 @@
+import { member } from '../nethack/native/member.js';
 import { containerType } from './container.js';
 import { C, bindAddress } from '../c-runtime/context.js';
 import { OBJ_INVENT, ROOMOFFSET } from '../const.js';
@@ -1036,7 +1037,7 @@ export function obfree(obj, merge)
     if (Number(C.i32(C.field(obj, "obj", "oclass").value) == C.FOOD_CLASS)) C.food_disappears(obj);
     if (Number(C.i32(C.field(obj, "obj", "oclass").value) == C.SPBOOK_CLASS)) C.book_disappears(obj);
     if ((Number(C.field((obj), "obj", "cobj").value != 0))) delete_contents(obj);
-    const type = C.field(obj, "obj", "otyp").value;
+    const type = member(obj, "obj.otyp").value;
     if (containerType(C, type)) C.maybe_reset_pick(obj);
     if (Number(C.i32(C.field(obj, "obj", "otyp").value) == C.BOULDER)) (C.field(obj, "obj", "corpsenm").value = 0);
     (shkp = 0);
@@ -1606,14 +1607,14 @@ export function dopay(purchase = 0)
             C.variadic(66, C.literal("This item is not on this shop's bill."));
             return 0;
         }
-        const mx = C.field(resident, "monst", "mx").value, my = C.field(resident, "monst", "my").value;
-        if (C.dist2(mx, my, C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value) > 2
+        const mx = member(resident, "monst.mx").value, my = member(resident, "monst.my").value;
+        if (C.dist2(mx, my, member(C.u, "you.ux").value, member(C.u, "you.uy").value) > 2
             && !C.canseemon(resident) && !C.sensemon(resident)) {
             C.variadic(66, C.literal("You cannot see the shopkeeper to pay."));
             return 0;
         }
-        const eshk = C.field(C.field(resident, "monst", "mextra").value, "mextra", "eshk").value;
-        if (C.field(eshk, "eshk", "debit").value) {
+        const eshk = member(member(resident, "monst.mextra").value, "mextra.eshk").value;
+        if (member(eshk, "eshk.debit").value) {
             C.variadic(66, C.literal("You must settle your shop debt first."));
             return 0;
         }
@@ -1905,7 +1906,7 @@ export function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paid_p, pur
         || Number(C.i32(C.field((ibill + Number(0) * C.sizes["struct sortbill_item"]), "sortbill_item", "usedup").value) == C.UndisclosedContainer))))));
     /* note: will only get here for a single item, so
                         we can deduce that it is ibill[0] */
-    if (!purchase && Number((C.i64((umoney + C.field(eshkp, "eshk", "credit").value))) < cheapest_item(ibillct, ibill))) {
+    if (!purchase && Number((C.i64((umoney + member(eshkp, "eshk.credit").value))) < cheapest_item(ibillct, ibill))) {
         C.variadic(105, C.literal("don't have enough gold to buy%s the item%s %s."), (C.i32(more_than_one) ? C.literal(" any of") : C.literal("")), (((Number(((C.i32(more_than_one) ? 2 : 1)) == 1)) ? C.literal("") : C.literal("s"))), ((Number(ebillct > 1)) ? C.literal("you've picked") : C.literal("on your bill")));
         if (stashed_gold) C.variadic(106, C.literal("Maybe you have some gold stashed away?"));
         return (C.i8(1));
@@ -1924,9 +1925,9 @@ export function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paid_p, pur
             let price = 0n;
             for (let i = 0; i < ibillct; ++i) {
                 const entry = ibill + i * C.sizes["struct sortbill_item"];
-                if (C.field(entry, "sortbill_item", "obj").value !== purchase) continue;
-                C.field(entry, "sortbill_item", "queuedpay").value = 1;
-                price += C.field(entry, "sortbill_item", "cost").value;
+                if (member(entry, "sortbill_item.obj").value !== purchase) continue;
+                member(entry, "sortbill_item.queuedpay").value = 1;
+                price += member(entry, "sortbill_item.cost").value;
             }
             if (insufficient_funds(shkp, purchase, price)) return 0;
             queuedpay = 1;
@@ -3047,7 +3048,10 @@ export function alter_cost(obj, amt)
     let bp = 0;
     let shkp;
     let new_price;
-    for ((shkp = next_shkp(C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "monlist").value, (C.i8(1)))); shkp; (shkp = next_shkp(C.field(shkp, "monst", "nmon").value, (C.i8(1))))) if (Number(((bp = onbill(obj, shkp, (C.i8(1))))) != 0)) {
+    const monsters = member(member(C.svl, "instance_globals_saved_l.level").address, "dlevel_t.monlist").value;
+    for (shkp = next_shkp(monsters, 1); shkp; shkp = next_shkp(member(shkp, "monst.nmon").value, 1)) {
+        bp = onbill(obj, shkp, 1);
+        if (!bp) continue;
         (new_price = (Number(!(amt)) ? get_cost(obj, shkp) : ((Number(amt < 0n)) ? C.i64((-amt)) : amt)));
         if (Number(!!(Number(new_price > C.field(bp, "bill_x", "price").value) || Number(amt < 0n)))) {
             (C.field(bp, "bill_x", "price").value = new_price);
@@ -3553,7 +3557,7 @@ export function stolen_value(obj, x, y, peaceful, silent)
         if (billamt) (value = C.i64(value + billamt));
  else if (Number(!(C.field(obj, "obj", "no_charge").value))) (value = C.i64(value + C.i64((get_pricing_units(obj) * get_cost(obj, shkp.value)))));
         if ((Number(C.field((obj), "obj", "cobj").value != 0))) {
-            const ininv = C.i8(C.field(obj, "obj", "where").value === OBJ_INVENT);
+            const ininv = C.i8(member(obj, "obj.where").value === OBJ_INVENT);
             (value = C.i64(value + stolen_container(obj, shkp.value, 0n, ininv)));
             if (Number(!(ininv))) (gvalue = C.i64(gvalue + contained_gold(obj, (C.i8(1)))));
         }
@@ -5432,8 +5436,9 @@ export function block_door(x, y)
     y = C.i16(y);
     let roomno = C.i32(C.cell(C.in_rooms(x, y, C.SHOPBASE), "char").value);
     let shkp;
-    if (Number(!!(Number(roomno < ROOMOFFSET)
-        || Number(!((Number(C.i32(C.field((C.field(C.svr, "instance_globals_saved_r", "rooms").address + Number(roomno - ROOMOFFSET) * C.sizes["struct mkroom"]), "mkroom", "rtype").value) >= C.SHOPBASE))))))) return (C.i8(0));
+    if (roomno < ROOMOFFSET) return 0;
+    const room = member(C.svr, "instance_globals_saved_r.rooms").address + (roomno - ROOMOFFSET) * C.sizes["struct mkroom"];
+    if (member(room, "mkroom.rtype").value < C.SHOPBASE) return 0;
     if (Number(!((Number(C.i32((C.field(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "locations").address + Number(x) * (C.sizes["struct rm"] * 21)) + Number(y) * C.sizes["struct rm"]), "rm", "typ").value)) == C.DOOR))))) return (C.i8(0));
     if (Number(roomno != C.i32(C.cell(C.field(C.u, "you", "ushops").address, "char").value))) return (C.i8(0));
     (shkp = shop_keeper(C.i8(roomno)));
@@ -5472,8 +5477,9 @@ export function block_entry(x, y)
     if (Number(!((Number(!!((Number(C.i32((C.field(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "locations").address + Number(C.field(C.u, "you", "ux").value) * (C.sizes["struct rm"] * 21)) + Number(C.field(C.u, "you", "uy").value) * C.sizes["struct rm"]), "rm", "typ").value)) == C.DOOR))
         && Number(C.i32(C.field(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "locations").address + Number(C.field(C.u, "you", "ux").value) * (C.sizes["struct rm"] * 21)) + Number(C.field(C.u, "you", "uy").value) * C.sizes["struct rm"]), "rm", "flags").value) == 1))))))) return (C.i8(0));
     (roomno = C.i32(C.cell(C.in_rooms(x, y, C.SHOPBASE), "char").value));
-    if (Number(!!(Number(roomno < ROOMOFFSET)
-        || Number(!((Number(C.i32(C.field((C.field(C.svr, "instance_globals_saved_r", "rooms").address + Number(roomno - ROOMOFFSET) * C.sizes["struct mkroom"]), "mkroom", "rtype").value) >= C.SHOPBASE))))))) return (C.i8(0));
+    if (roomno < ROOMOFFSET) return 0;
+    const room = member(C.svr, "instance_globals_saved_r.rooms").address + (roomno - ROOMOFFSET) * C.sizes["struct mkroom"];
+    if (member(room, "mkroom.rtype").value < C.SHOPBASE) return 0;
     (shkp = shop_keeper(C.i8(roomno)));
     if (Number(!!(Number(!(shkp)) || Number(!(inhishop(shkp)))))) return (C.i8(0));
     if (Number(!!(Number(C.i32(C.field(C.field((C.field(C.field((shkp), "monst", "mextra").value, "mextra", "eshk").value), "eshk", "shd").address, "nhcoord", "x").value) != C.i32(C.field(C.u, "you", "ux").value))

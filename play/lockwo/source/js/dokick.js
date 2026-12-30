@@ -39,12 +39,12 @@ import {
     PIT, SPIKED_PIT, WEB, WATER, ZAP_POS, FOOT, VIS_EFFECTS, MAY_HIT,
     OBJ_MINVENT, STATUE_TRAP, Is_airlevel, Is_waterlevel, WT_HUMAN } from './const.js';
 import { KICKING_BOOTS, BOULDER, ROCK, DILITHIUM_CRYSTAL, LUCKSTONE,
-         Is_container, is_lockbox_otyp,
+         Is_container, Is_box,
          RING_CLASS, GEM_CLASS, EGG, BAG_OF_HOLDING, BAG_OF_TRICKS,
          COIN_CLASS, CORPSE, LARGE_BOX, CHEST, EXPENSIVE_CAMERA,
          place_object, add_to_migration,
          mkgold, mksobj_at, mkobj_at, rnd_class, objects, weight, base_oc_cost } from './mkobj.js';
-import { extensionDoorLine, extensionEvent, extensionLevel } from './extensions.js';
+import { extensionDoorLine, extensionEvent, stepPayload } from './extensions.js';
 import { makemon, makemon_appears_msg, monster_by_pmidx, name_to_pmidx, mpickobj  } from './makemon.js';
 import { in_rooms, shop_keeper, shkname } from './shkroom.js';
 import { water_damage, set_wounded_legs, t_at, chest_trap, Levitation_fu, fall_through } from './trap.js';
@@ -66,7 +66,7 @@ import { canspotmon, Monnam, mon_nam, setmangry, killed,
          seemimicLocal as seemimic, glyph_is_invisible, shade_miss } from './uhitm.js';
 import { DEADMONSTER, fmonOrder, wake_nearto } from './mon.js';
 import { map_invisible } from './display.js';
-import { remember_glyph } from './display.js';
+import { remember_glyph, display_nhwindow_message } from './display.js';
 import { special_dmgval, is_pick } from './weapon.js';
 import { goodpos, rloc_to, enexto_gpflags } from './teleport.js';
 import { m_in_out_region } from './region.js';
@@ -975,10 +975,6 @@ async function Norep_kick(msg) {
 // C ref: objnam.c Doname2(obj) — doname() with the first letter capitalized.
 function Doname2_k(obj) { const s = obj_doname(obj); return s.charAt(0).toUpperCase() + s.slice(1); }
 
-// C ref: obj.h Is_box(o) excludes ice boxes, which have no lock or lid trap.
-function Is_box(o) {
-    return is_lockbox_otyp(o.otyp);
-}
 // C ref: monmove.c closed_door(x, y).
 function closed_door(x, y) {
     const loc = isok(x, y) ? game.level?.at(x, y) : null;
@@ -1509,21 +1505,8 @@ export async function dokick() {
     }
 
     if (no_kick) {
-        // C ref: dokick.c:1312 — display_nhwindow(WIN_MESSAGE, TRUE), which is
-        // tty_display_nhwindow()'s `if (toplin == TOPLINE_NEED_MORE) more()`:
-        // the refusal is acknowledged before the next command is read, so the
-        // direction the player typed ahead is not silently eaten.  Every
-        // refusal above went through pline(), which in C leaves toplin ==
-        // NEED_MORE; this port records that as _toplinSoft (see display.js
-        // pline()), so both markers have to be consulted here.
-        const soft = !!game._pending_message
-                     && game._toplinSoft === game._pending_message;
-        if (game._toplin === 1 || soft) {
-            await topl_more();
-            game._toplin = 0;
-            game._toplinSoft = null;
-            game._pending_message = '';
-        }
+        // C ref: dokick.c dokick(): the direction typed ahead is not silently eaten.
+        await display_nhwindow_message();
         return ECMD_FAIL;
     }
 
@@ -1588,9 +1571,7 @@ export async function dokick() {
     // ulevel*20 (squared) and scuffs any engraving under the hero.
     await wake_nearby(false);
     u_wipe_engr(2);
-    if (isok(x, y) && await extensionEvent('hero_kick', {
-        from: { x: u.ux, y: u.uy }, to: { x, y }, level: extensionLevel()?.id ?? null,
-    }) === false) return ECMD_TIME;
+    if (isok(x, y) && await extensionEvent('hero_kick', stepPayload(x, y)) === false) return ECMD_TIME;
 
     // C ref: dokick.c:1406-1441 — monsters come first of the five square tests.
     if (mtmp) {

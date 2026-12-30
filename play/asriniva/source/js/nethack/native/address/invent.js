@@ -210,6 +210,12 @@ const R208=NF.readers[208],W208=NF.writers[208],A208=NF.addresses[208];
 const R209=NF.readers[209],W209=NF.writers[209],A209=NF.addresses[209];
 const R210=NF.readers[210],W210=NF.writers[210],A210=NF.addresses[210];
 const R211=NF.readers[211],W211=NF.writers[211],A211=NF.addresses[211];
+const read_instance_globals_i_invent = R57;
+const read_obj_otrapped = R114;
+const read_obj_otyp = R89;
+const read_window_procs_win_putstr = R185;
+const write_obj_cknown = W107;
+const write_obj_lknown = W108;
 
 /* NetHack 5.0	invent.c	$NHDT-Date: 1762680996 2025/11/09 01:36:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.543 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -2537,8 +2543,8 @@ function reroll_menu()
 function set_cknown_lknown(obj)
 {
     obj=C.ptr(obj);
-    const type = R89(obj);
-    if (containerType(C,type) || type === C.STATUE) (W107(obj,W108(obj,C.u32(1))));
+    const type = read_obj_otyp(obj);
+    if (containerType(C,type) || type === C.STATUE) (write_obj_cknown(obj,write_obj_lknown(obj,C.u32(1))));
  else if(Number(C.i32(R89(obj))==C.TIN)) (W107(obj,C.u32(1)));
     /* TODO? cknown might be extended to candy bar, where it would mean that
        wrapper's text was known which in turn indicates candy bar's content */
@@ -3064,7 +3070,7 @@ function display_pickinv(lets,xtra_choice,query,allowxtra,want_reply,out_cnt)
            rid of it in order to produce "not using any items" */
         if(Number(!!(Number(R149(sortedinvent.value+Number(0)*C.sizes["struct sortloot_item"])==inuse_fakeobj)&&Number(!(R149(sortedinvent.value+Number(1)*C.sizes["struct sortloot_item"])))))) (W149(sortedinvent.value+Number(0)*C.sizes["struct sortloot_item"],0));
     }
-    const corpseName = C.corpseMenuNames?.(R57(C.gi));
+    const corpseName = C.corpseMenuNames?.(read_instance_globals_i_invent(C.gi));
     C.callback(25,(R186(C.windowprocs)),win,C.u64(menu_behavior));
     C.copy(any,A14(C.cg),C.sizes["union any"]);
     if(wizid) {
@@ -3972,7 +3978,7 @@ function look_here(obj_cnt,lookhere_flags)
                 C.callback(56,(R185(C.windowprocs)),tmpwin,0,buf);
                 break;
             }
-            C.callback(57,(R185(C.windowprocs)),tmpwin,0,corpseName?.(otmp, true) ?? C.doname_with_price(otmp));
+            C.callback(57,(read_window_procs_win_putstr(C.windowprocs)),tmpwin,0,corpseName?.(otmp, true) ?? C.doname_with_price(otmp));
         }
         C.callback(58,(R183(C.windowprocs)),tmpwin,(C.i8(1)));
         C.callback(59,(R184(C.windowprocs)),tmpwin);
@@ -4881,7 +4887,7 @@ function cinv_doname(obj)
        rather than the beginning and we don't have access to that;
        assume that there is at least QBUFSZ available when reusing it */
     // doname already includes the trap adjective for an identified box.
-    if (R114(obj) && !C.boxTrapNamed(obj) && C.strlen(result) + BigInt("trapped ".length + 1) <= BigInt(QBUFSZ)) {
+    if (read_obj_otrapped(obj) && !C.boxTrapNamed(obj) && C.strlen(result) + BigInt("trapped ".length + 1) <= BigInt(QBUFSZ)) {
         /* obj->lknown has been set before calling us so either "locked" or
            "unlocked" should always be present (for a trapped container) */
         let p=C.strstri(result,C.literal(" locked")); let q=C.strstri(result,C.literal(" unlocked"));

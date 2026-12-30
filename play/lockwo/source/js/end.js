@@ -772,7 +772,7 @@ async function done(how) {
                 // to 'n'; with it, cmd.c:5643-5684 asks for a typed "yes".
                 // 'n' skips the bones file but the game still ends.
                 let save_bones = true;
-                if (wizard && (((game.flags?.paranoia_bits) | 0) & PARANOID_BONES)) {
+                if (wizard && (game.flags.paranoia_bits & PARANOID_BONES)) {
                     save_bones = await (await import('./eat.js')).paranoid_query(true, 'Save bones?');
                 } else {
                     if (wizard) save_bones = (await d.y_n('Save bones?', 'yn', 'n', false)) === 'y';
@@ -1297,7 +1297,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     const entry = {
         points: scorePoints, name: plname, plrole: roleFC, plrace: raceFC,
         plgend: genderFC, plalign: alignFC, death: tableDeath, dungeonName,
-        deathdnum: uz.dnum, knoxDnum: -99, // Fort Ludios unreachable here
+        deathdnum: uz.dnum,
         deathlev: depth, maxlvl: deepest_lev_reached_js(true) || depth, hp: u?.uhp ?? 0, maxhp: u?.uhpmax ?? 0,
         urexp,
     };
@@ -1347,10 +1347,11 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     if (tt.notbeaten) { printLine(tt.notbeaten, false); printLine('', false); }
     if (tt.banner) { printLine(tt.banner, false); printLine('', false); }
     if (!tt.skip_scores) printLine(topten_outheader(COLNO), false);
+    const { outentry, tt_output } = await import('./topten.js');
     for (const e of tt.shown) {
         if (e.blank) { printLine('', false); continue; }
-        for (const l of topten_outentry(e.rank, e.entry, e.so, COLNO))
-            printLine(l, e.so);
+        outentry(e.rank, e.entry, e.so);
+        for (const { text } of tt_output.splice(0)) printLine(text, e.so);
     }
     topten_record_write(tt);
     if (win) return topten_window(win);
@@ -1474,104 +1475,6 @@ function topten_outheader(COLNO) {
     while (line.length < COLNO - 9) line += ' ';
     line += 'Hp [max]';
     return line;
-}
-
-// C ref: topten.c outentry(rank, t1, so) — format one score-list entry,
-// word-wrapping across as many lines as needed so the "Hp [max]" column
-// stays aligned at the right edge.  Handles the "escaped"/"ascended"
-// branches (topten.c:973-984) plus the plain "died in <dungeon> [on level
-// N]" contest death (starved/choked/poisoned/crushed/petrified); the
-// astral-plane wording (topten.c:1004-1028) is not reachable here.  `so`
-// (standout) pads each line to COLNO-1 for the bold render, matching the
-// just-died entry.
-function topten_outentry(rank, entry, so, COLNO) {
-    let linebuf = rank ? String(rank).padStart(3) : '   ';
-    // C: "%10ld", t1->points ? t1->points : u.urexp — a points-floored-to-0
-    // entry still shows the raw score it would have had.
-    const pts = entry.points ? entry.points : (entry.urexp || 0);
-    linebuf += ` ${String(pts).padStart(10)}  ${entry.name.slice(0, 10)}`;
-    linebuf += `-${entry.plrole}`;
-    if (entry.plrace !== '?') linebuf += `-${entry.plrace}`;
-    linebuf += `-${entry.plgend}`;
-    if (entry.plalign !== '?') linebuf += `-${entry.plalign} `;
-    else linebuf += ' ';
-
-    let secondLine = true;
-    const death = entry.death;
-    // C: topten.c:973-984 — "escaped"/"ascended" get their own wording and
-    // never carry a second line (a "died in <dungeon>" second line makes
-    // no sense for either).
-    if (death.startsWith('escaped')) {
-        linebuf += `escaped the dungeon ${
-            death.slice(7, 9) === ' (' ? death.slice(7 + 2) : ''}[max level ${entry.maxlvl}]`;
-        // fixup for closing paren in "escaped... with...Amulet)[max..."
-        const bp = linebuf.indexOf(')');
-        if (bp >= 0) {
-            linebuf = (entry.deathdnum === game.astral_level?.dnum)
-                ? linebuf.slice(0, bp)
-                : `${linebuf.slice(0, bp)} ${linebuf.slice(bp + 1)}`;
-        }
-        secondLine = false;
-    } else if (death.startsWith('ascended')) {
-        linebuf += `ascended to demigod${entry.plgend[0] === 'F' ? 'dess' : ''}-hood`;
-        secondLine = false;
-    } else {
-        if (death.startsWith('quit')) { linebuf += 'quit'; secondLine = false; }
-        else if (death.startsWith('died of st')) { linebuf += 'starved to death'; secondLine = false; }
-        else if (death.startsWith('choked')) linebuf += `choked on h${entry.plgend[0] === 'F' ? 'er' : 'is'} food`;
-        else if (death.startsWith('poisoned')) linebuf += 'was poisoned';
-        else if (death.startsWith('crushed')) linebuf += 'was crushed to death';
-        else if (death.startsWith('petrified by ')) linebuf += 'turned to stone';
-        else linebuf += 'died';
-        // C: svd.dungeons[t1->deathdnum].dname — resolved against the CURRENT game's
-        // dungeon table, so a record entry written by an earlier game re-reads it.
-        const dname = dungeon_display_name(game.dungeons?.[entry.deathdnum]) || entry.dungeonName;
-        linebuf += ` in ${dname}`;
-        if (entry.deathdnum !== entry.knoxDnum) linebuf += ` on level ${entry.deathlev}`;
-        if (entry.deathlev !== entry.maxlvl) linebuf += ` [max ${entry.maxlvl}]`;
-        if (death.startsWith('quit ')) linebuf += death.slice(4);
-    }
-    linebuf += '.';
-
-    if (secondLine) {
-        const d0 = death.charAt(0).toUpperCase() + death.slice(1);
-        linebuf += `  ${d0}.`;
-        linebuf = linebuf.replace('; the ', ', the ');
-    }
-
-    const printed = [];
-    let lngr = linebuf.length;
-    const hppos0 = COLNO - 10; // sizeof "  Hp [max]" - sizeof ""
-    while (lngr >= hppos0) {
-        let bp = linebuf.length;
-        while (!(bp < linebuf.length && linebuf[bp] === ' ' && bp < hppos0)) {
-            bp--;
-            if (bp < 0) break;
-        }
-        if (15 >= bp) bp = hppos0 - 1;
-        if (bp > 5 && linebuf.slice(bp - 5, bp) === ' [max') bp -= 5;
-        const carry = linebuf[bp] !== ' ' ? linebuf.slice(bp) : linebuf.slice(bp + 1);
-        printed.push(linebuf.slice(0, bp));
-        linebuf = `${' '.repeat(15)} ${carry}`;
-        lngr = linebuf.length;
-    }
-
-    const hpbuf = entry.hp <= 0 ? '-' : String(entry.hp);
-    const hppos = COLNO - 7 - hpbuf.length;
-    if (linebuf.length <= hppos) {
-        while (linebuf.length < hppos) linebuf += ' ';
-        linebuf += hpbuf;
-        const pad = entry.maxhp < 10 ? '  ' : entry.maxhp < 100 ? ' ' : '';
-        linebuf += ` ${pad}[${entry.maxhp}]`;
-    }
-    printed.push(linebuf);
-
-    if (!so) return printed;
-    return printed.map((t) => {
-        let s = t;
-        while (s.length < COLNO - 1) s += ' ';
-        return s;
-    });
 }
 
 // C ref: objnam.c an() — indefinite article.
@@ -1718,7 +1621,7 @@ import { ismnum as ismnum_, TIMEOUT as TIMEOUT_ } from './const.js';
 import { rn2 as rn2_ } from './rng.js';
 import { the_unique_obj } from './objnam.js';
 import {
-    Is_container as is_container_otyp,
+    is_container_obj as Is_container,
     objects as objects_, AMULET_CLASS as AMULET_CLASS_, GEM_CLASS as GEM_CLASS_,
     FIRST_REAL_GEM as FIRST_REAL_GEM_, LAST_REAL_GEM as LAST_REAL_GEM_,
     STATUE as STATUE_, BAG_OF_TRICKS as BAG_OF_TRICKS_, POT_WATER as POT_WATER_,
@@ -1774,17 +1677,9 @@ function set_itimeout_(cur, val) {
 // C ref: objects.h OBJ_NAME(objects[otyp]).
 function OBJ_NAME(o) { return o?.name || ''; }
 
-// C ref: obj.h Has_contents / Is_container / SchroedingersBox.  js/invent.js
-// (372/378) and js/pickup.js:154 keep private copies of these; end.js has none.
+// C ref: obj.h Has_contents / SchroedingersBox.  js/invent.js and js/pickup.js
+// keep private copies of these.
 function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
-// C ref: obj.h:337 Is_container(o) == otyp in [LARGE_BOX..BAG_OF_TRICKS]. This
-// port's otyp numbering runs LARGE_BOX=214..BAG_OF_TRICKS=220 (js/mkobj.js),
-// NOT the literal C header values — js/invent.js:397-405 already carries this
-// exact fix (its own comment: "the enumerated list stopped at BAG_OF_HOLDING,
-// so a bag of tricks was never a container").
-function Is_container(obj) {
-    return is_container_otyp(obj?.otyp);
-}
 // C ref: obj.h SchroedingersBox(o) — a large box with spe==1 made by the
 // bones/quantum-mechanic path; mirrors js/pickup.js:154.
 function SchroedingersBox(obj) { return !!obj && obj.otyp === 214 && obj.spe === 1; }

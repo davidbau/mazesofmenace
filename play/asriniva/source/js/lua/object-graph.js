@@ -19,54 +19,35 @@ function isDensePlainArray(arr) {
     return true;
 }
 
-function copyObject(object, seen, pending) {
+// Entries of the object being copied. Most objects are unchanged since the last snapshot and need no new copy.
+let scratch = [];
+
+function copyObject(object, reach) {
+    let count = 0;
     if (object instanceof Map) {
-        const entries = new Array(object.size * 2);
-        let idx = 0;
         for (const [key, value] of object) {
-            entries[idx++] = key;
-            entries[idx++] = value;
-            if (key !== null && (typeof key === 'object' || typeof key === 'function') && !seen.has(key)) {
-                seen.add(key);
-                pending.push(key);
-            }
-            if (value !== null && (typeof value === 'object' || typeof value === 'function') && !seen.has(value)) {
-                seen.add(value);
-                pending.push(value);
-            }
+            scratch[count++] = key;
+            scratch[count++] = value;
+            reach(key);
+            reach(value);
         }
-        return entries;
+        return shareCopy(object, count);
     }
     if (object instanceof Set) {
-        const values = [...object];
-        for (let i = 0; i < values.length; i++) {
-            const value = values[i];
-            if (value !== null && (typeof value === 'object' || typeof value === 'function') && !seen.has(value)) {
-                seen.add(value);
-                pending.push(value);
-            }
+        for (const value of object) {
+            scratch[count++] = value;
+            reach(value);
         }
-        return values;
+        return shareCopy(object, count);
     }
-    const proxied = isProxy(object);
-    if (!proxied && Array.isArray(object) && isDensePlainArray(object)) {
-        const snap = object.slice();
-        for (let i = 0; i < snap.length; i++) {
-            const v = snap[i];
-            if (v !== null && (typeof v === 'object' || typeof v === 'function') && !seen.has(v)) {
-                seen.add(v);
-                pending.push(v);
-            }
-        }
-        return { tag: denseArrayTag, items: snap };
+    const proxied = isProxy(object), isArray = Array.isArray(object);
+    if (!proxied && isArray && isDensePlainArray(object)) {
+        for (; count < object.length; count++) reach(scratch[count] = object[count]);
+        return shareCopy(object, count, true);
     }
     // Field descriptors bypass the get and set traps of register proxies and own accessors.
     // Accessors derive from other fields. Read-only fields cannot change.
-    const keys = Object.keys(object);
-    const fields = new Array(keys.length * 2);
-    let idx = 0;
-    for (let i = 0; i < keys.length; i++) {
-        const key = keys[i];
+    for (const key of Object.keys(object)) {
         let v, writable = true;
         if (proxied || maybeAccessorKey.has(key)) {
             const field = Object.getOwnPropertyDescriptor(object, key);
@@ -75,19 +56,21 @@ function copyObject(object, seen, pending) {
         } else {
             v = object[key];
         }
-        if (v !== null && (typeof v === 'object' || typeof v === 'function') && !seen.has(v)) {
-            seen.add(v);
-            pending.push(v);
-        }
-        fields[idx++] = key;
-        fields[idx++] = writable ? v : unchanged;
+        reach(v);
+        scratch[count++] = key;
+        scratch[count++] = writable ? v : unchanged;
     }
-    return Array.isArray(object) ? { length: object.length, fields } : fields;
+    return isArray ? { length: object.length, fields: scratch.slice(0, count) } : shareCopy(object, count);
 }
 
-function shareCopy(object, copy) {
-    const prior = latestCopies.get(object), before = prior?.items ?? prior, after = copy.items ?? copy;
-    if (before?.length === after.length && Array.isArray(after) && after.every((value, i) => Object.is(value, before[i]))) return prior;
+function shareCopy(object, count, dense = false) {
+    const prior = latestCopies.get(object), before = prior?.items ?? prior;
+    if (before?.length === count) {
+        let i = 0;
+        while (i < count && Object.is(scratch[i], before[i])) i++;
+        if (i === count) return prior;
+    }
+    const items = scratch.slice(0, count), copy = dense ? { tag: denseArrayTag, items } : items;
     latestCopies.set(object, copy);
     return copy;
 }
@@ -135,58 +118,23 @@ function restoreObject(object, copy) {
 }
 
 export function captureObjectGraph(root) {
-    const seen = new Set([root]), pending = [root], objects = [], copies = [], weakMaps = new Map();
-    // A weak map cannot be listed. Its entries keyed by reachable objects can be.
-    for (let found = true; found;) {
-        while (pending.length) {
-            const object = pending.pop();
-            if (object instanceof WeakMap) weakMaps.set(object, new Map());
-            else if (ArrayBuffer.isView(object) || object instanceof WeakSet || object instanceof WeakRef) return;
-            else if (Object.isFrozen(object)) {
-                if (Array.isArray(object)) {
-                    for (let i = 0; i < object.length; i++) {
-                        const v = object[i];
-                        if (v !== null && (typeof v === 'object' || typeof v === 'function') && !seen.has(v)) {
-                            seen.add(v);
-                            pending.push(v);
-                        }
-                    }
-                } else {
-                    const keys = Object.keys(object);
-                    for (let i = 0; i < keys.length; i++) {
-                        const v = object[keys[i]];
-                        if (v !== null && (typeof v === 'object' || typeof v === 'function') && !seen.has(v)) {
-                            seen.add(v);
-                            pending.push(v);
-                        }
-                    }
-                }
-            } else {
-                objects.push(object);
-                copies.push(shareCopy(object, copyObject(object, seen, pending)));
-            }
-        }
-        found = false;
-        for (const [map, entries] of weakMaps) for (const key of seen)
-            if (!entries.has(key) && map.has(key)) {
-                const v = map.get(key);
-                entries.set(key, v);
-                if (v !== null && (typeof v === 'object' || typeof v === 'function') && !seen.has(v)) {
-                    seen.add(v);
-                    pending.push(v);
-                }
-                found = true;
-            }
+    const seen = new Set([root]), pending = [root], objects = [], copies = [];
+    const reach = value => {
+        if (value === null || typeof value !== 'object' && typeof value !== 'function' || seen.has(value)) return;
+        seen.add(value);
+        pending.push(value);
+    };
+    while (pending.length) {
+        const object = pending.pop();
+        // The entries of a weak collection cannot be listed.
+        if (ArrayBuffer.isView(object) || object instanceof WeakMap || object instanceof WeakSet || object instanceof WeakRef) return;
+        // Allocation records and compiled prototypes are frozen. The heap also lists the strings they hold.
+        if (Object.isFrozen(object)) continue;
+        objects.push(object);
+        copies.push(copyObject(object, reach));
     }
-    const keys = weakMaps.size ? [...seen] : null;
+    scratch = [];
     return () => {
         for (let i = 0; i < objects.length; i++) restoreObject(objects[i], copies[i]);
-        if (keys) {
-            for (const [map, entries] of weakMaps) for (let i = 0; i < keys.length; i++) {
-                const key = keys[i];
-                if (entries.has(key)) map.set(key, entries.get(key));
-                else map.delete(key);
-            }
-        }
     };
 }

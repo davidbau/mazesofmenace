@@ -4,6 +4,7 @@
 export const snap = Object.freeze({
     alignmentCache: 'org.nethack.suspended-alignment-cache',
     engulfedSight: 'org.nethack.engulfed-line-of-sight',
+    classOrder: 'org.nethack.monster-class-order',
     displayedBurden: 'org.nethack.tty-displayed-burden',
     displayedGold: 'org.nethack.tty-displayed-gold',
     displayedPower: 'org.nethack.tty-displayed-power',

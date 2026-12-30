@@ -14,15 +14,23 @@ import * as Vision from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { _engr_map, refile_engr_at } from './mklev.js';
 
-const COLNO = 80, ROWNO = 21, DB_DIR = 3, EXCLUSION_PREFIX = 'n', S_STONE_C = 0, S_ROOM_C = 19, S_CORR_C = 22;
-const PORTCULLIS_OFFSET = [[0, -1], [0, 1], [1, 0], [-1, 0]];
-const squaresOf = ({ x, y, width, height }) =>
-    Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
-function squaresWithin(bounds, prefix = '') {
-    const x = bounds[prefix + 'lx'], y = bounds[prefix + 'ly'];
-    return squaresOf({ x, y, width: bounds[prefix + 'hx'] - x + 1, height: bounds[prefix + 'hy'] - y + 1 });
+// How far each rectangle has travelled after each frame: [[dx, dy] per
+// rectangle] per frame, the last frame being the whole way.
+function animationOffsets(moves, { animationStep, animationWeights }) {
+    const offsetsAfter = travelled => moves.map(move => move.map(d => Math.sign(d) * travelled(Math.abs(d))));
+    if (animationWeights) {
+        const totalWeight = animationWeights.reduce((sum, weight) => sum + weight, 0);
+        let elapsedWeight = 0;
+        return animationWeights.map(weight => {
+            elapsedWeight += weight;
+            // Rounds half up, as API.md Section 5 asks.
+            return offsetsAfter(distance => Math.round(distance * elapsedWeight / totalWeight));
+        });
+    }
+    const farthest = Math.max(0, ...moves.flat().map(Math.abs));
+    return Array.from({ length: Math.ceil(farthest / animationStep) }, (_, frame) =>
+        offsetsAfter(distance => Math.min(distance, (frame + 1) * animationStep)));
 }
-const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
 const trapEndpoints = t => [t.launch, t.launch2, t.teledest].filter(end => end?.x > 0);
 
 // The structures that must move as one: each as the list of its squares.
@@ -50,24 +58,35 @@ function* structures() {
             yield ['split_drawbridge', [[x, y], add_xy([x, y], PORTCULLIS_OFFSET[loc.drawbridgemask & DB_DIR])]];
     }
 }
+function squaresWithin(bounds, prefix = '') {
+    const x = bounds[prefix + 'lx'], y = bounds[prefix + 'ly'];
+    return squaresOf({ x, y, width: bounds[prefix + 'hx'] - x + 1, height: bounds[prefix + 'hy'] - y + 1 });
+}
 
 function validateRectanglePermutation(rectangles, order, options) {
     const validRectangles = Array.isArray(rectangles) && rectangles.length > 0
-        && rectangles.every(r => exactKeys(r, 'height,width,x,y')
-            && intRange(r.width, 1, COLNO) && intRange(r.height, 1, ROWNO)
-            && intRange(r.x, 1, COLNO - 1) && intRange(r.y, 0, ROWNO - 1)
-            && NH.isok(r.x + r.width - 1, r.y + r.height - 1)
-            && r.width === rectangles[0].width && r.height === rectangles[0].height)
+        && rectangles.every(rect => exactKeys(rect, 'height,width,x,y')
+            && intRange(rect.width, 1, COLNO) && intRange(rect.height, 1, ROWNO)
+            && intRange(rect.x, 1, COLNO - 1) && intRange(rect.y, 0, ROWNO - 1)
+            && NH.isok(rect.x + rect.width - 1, rect.y + rect.height - 1)
+            && rect.width === rectangles[0].width && rect.height === rectangles[0].height)
         && distinct(rectangles.flatMap(squaresOf).map(String));
     const validOrder = Array.isArray(order) && order.length === rectangles?.length
         && order.toSorted((a, b) => a - b).every((slot, i) => slot === i + 1);
     const { animationStep, animationWeights } = options;
-    const validAnimation = exactKeys(options, 'animationStep') ? intRange(animationStep, 1, 79)
-        : exactKeys(options, 'animationWeights') && Array.isArray(animationWeights) && intRange(animationWeights.length, 1, 80)
+    const validAnimation = exactKeys(options, 'animationStep')
+        ? intRange(animationStep, 1, 79)
+        : exactKeys(options, 'animationWeights') && Array.isArray(animationWeights)
+            && intRange(animationWeights.length, 1, 80)
             && Array.from(animationWeights).every(weight => intRange(weight, 1, 79));
     if (!validRectangles || !validOrder || !validAnimation)
         throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
 }
+
+const COLNO = 80, ROWNO = 21, DB_DIR = 3, EXCLUSION_PREFIX = 'n', S_STONE_C = 0, S_ROOM_C = 19, S_CORR_C = 22;
+const PORTCULLIS_OFFSET = [[0, -1], [0, 1], [1, 0], [-1, 0]];
+const squaresOf = ({ x, y, width, height }) =>
+    Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
 
 export async function permuteRectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
@@ -98,98 +117,22 @@ export async function permuteRectangles(rectangles, order, options = {}) {
     return { ok: true };
 }
 
-function commitPermutationMoves(rectangles, level, u, moveByCell, moveOf) {
-    const shift = sq => add_xy(sq, moveOf(sq));
-    // Read the entire source grid first. Writing one square at a time
-    // would overwrite a later source in the same cycle.
-    const moved = rectangles.flatMap(squaresOf);
-    // Remembered `lastseentyp` belongs to the map coordinate, not the sliding cell.
-    const lastSeen = moved.map(([x, y]) => level.locations[x][y].lastseentyp);
-    for (const grid of [level.locations, level.levelObjects]) {
-        const lifted = moved.map(([x, y]) => grid[x]?.[y]);
-        moved.forEach((sq, i) => {
-            const [x, y] = shift(sq);
-            (grid[x] ??= [])[y] = lifted[i];
-        });
-    }
-    moved.forEach(([x, y], i) => { level.locations[x][y].lastseentyp = lastSeen[i]; });
-    const relocate = (things, xKey = 'x', yKey = 'y') => {
-        for (const thing of things) [thing[xKey], thing[yKey]] = shift([thing[xKey], thing[yKey]]);
-    };
-    relocate([...listNodes(game.fobj, 'nobj'), ...listNodes(level.buriedobjlist, 'nobj')], 'ox', 'oy');
-    const mons = listNodes(game.fmon, 'nmon'), traps = level.traps ?? [];
-    for (const worm of mons)
-        if (worm.wormno) Worm.shift_worm_segs(worm, ...moveOf([worm.mx, worm.my]));
-    relocate(mons, 'mx', 'my');
-    const carriesHero = moveByCell.has(`${u.ux},${u.uy}`);
-    relocate([u], 'ux', 'uy');
-    if (carriesHero) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
-    relocate(traps, 'tx', 'ty');
-    // Deduplicate trap endpoint objects via Set so aliased records shift once.
-    relocate(new Set(traps.flatMap(trapEndpoints)));
-    relocate(listNodes(game.stairs, 'next'), 'sx', 'sy');
-    relocate(level.doors ?? []);
-    const TIMER_LEVEL = 1, MELT_ICE_AWAY = 8;
-    for (const timer of listNodes(game.gt?.timer_base, 'next')) {
-        if (timer.kind !== TIMER_LEVEL || timer.func_index !== MELT_ICE_AWAY) continue;
-        // MELT_ICE_AWAY packs (x, y) into a_long as (x << 16) | y.
-        const [x, y] = shift([timer.arg.a_long >> 16, timer.arg.a_long & 0xffff]);
-        timer.arg.a_long = (x << 16) | y;
-    }
-    for (const area of [...(level.rooms ?? []).filter((r) => r?.hx >= 0), game.updest, game.dndest]) {
-        if (!area?.lx) continue;
-        for (const prefix of area.nlx ? ['', EXCLUSION_PREFIX] : ['']) {
-            relocate([area], prefix + 'lx', prefix + 'ly');
-            relocate([area], prefix + 'hx', prefix + 'hy');
-        }
-    }
-    // Re-key the whole engraving chain in its original order, without random relocation
-    // or overwriting another engraving while swapping its square.
-    const parseSquare = key => key.split(',').map(Number);
-    const engravings = [..._engr_map];
-    _engr_map.clear();
-    for (const [key, engr] of engravings) refile_engr_at(engr, ...shift(parseSquare(key)));
-    if (level.mapdesc)
-        level.mapdesc = Object.fromEntries(Object.entries(level.mapdesc)
-            .map(([key, desc]) => [String(shift(parseSquare(key))), desc]));
-    // Only a successful permutation repacks exclusions. A zone can split,
-    // so build row runs per original zone, keeping overlaps and zone order.
-    // Creation and save/load must preserve the supplied rectangles intact.
-    game.exclusion_zones = (game.exclusion_zones ?? []).flatMap(zone =>
-        oneRowRuns(squaresWithin(zone).map(shift)).map(run => ({ ...zone, ...run })));
-}
-
-// How far each rectangle has travelled after each frame: [[dx, dy] per
-// rectangle] per frame, the last frame being the whole way.
-function animationOffsets(moves, { animationStep, animationWeights }) {
-    const offsetsAfter = travelled => moves.map(move => move.map(d => Math.sign(d) * travelled(Math.abs(d))));
-    if (animationWeights) {
-        const totalWeight = animationWeights.reduce((sum, weight) => sum + weight, 0);
-        let elapsedWeight = 0;
-        return animationWeights.map(weight => {
-            elapsedWeight += weight;
-            // Rounds half up, as API.md Section 5 asks.
-            return offsetsAfter(distance => Math.round(distance * elapsedWeight / totalWeight));
-        });
-    }
-    const farthest = Math.max(0, ...moves.flat().map(Math.abs));
-    return Array.from({ length: Math.ceil(farthest / animationStep) }, (_, frame) =>
-        offsetsAfter(distance => Math.min(distance, (frame + 1) * animationStep)));
-}
-
 const S_DARKROOM_C = 20, S_LITCORR_C = 23, OPEN_GROUND = [S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C];
 
 const GLYPHCLS_CMAP = 'cmap', open_ground = cell => cell.disp_cls === GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.disp_cmap);
-const paint = ([x, y], cell) => Display.show_glyph_cell(x, y, cell.disp_ch, cell.disp_color, cell.disp_decgfx,
-    cell.disp_attr, cell.disp_cls, false, null, null, null, cell.disp_cmap, false, null, true);
 const BLANK = { disp_ch: ' ', disp_cls: GLYPHCLS_CMAP, disp_cmap: S_STONE_C };
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.
 async function animatePermutation(rectangles, moves, offsets) {
-    const STONE = 0, images = rectangles.map((r, index) => ({
-        index, squares: squaresOf(r), move: moves[index], drawnAt: [0, 0],
-    })).filter(({ squares, move }) => (move[0] || move[1]) && squares.some(([x, y]) => game.level.at(x, y).typ !== STONE));
+    const STONE = 0;
+    const images = rectangles.map((rect, index) => ({
+        index,
+        squares: squaresOf(rect),
+        move: moves[index],
+        drawnAt: [0, 0],
+    })).filter(({ squares, move }) =>
+        (move[0] || move[1]) && squares.some(([x, y]) => game.level.at(x, y).typ !== STONE));
     if (!images.length) {
         // No pre-animation flush. Leave the command's line for the final cls().
         Display.restore_command_topline();
@@ -254,6 +197,74 @@ async function animatePermutation(rectangles, moves, offsets) {
         game.level.mapdesc = descriptions;
         game.ext.reflect = reflections;
     }
+}
+const paint = ([x, y], cell) => Display.show_glyph_cell(x, y, cell.disp_ch, cell.disp_color, cell.disp_decgfx,
+    cell.disp_attr, cell.disp_cls, false, null, null, null, cell.disp_cmap, false, null, true);
+const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
+
+function commitPermutationMoves(rectangles, level, u, moveByCell, moveOf) {
+    const shift = sq => add_xy(sq, moveOf(sq));
+    // Read the entire source grid first. Writing one square at a time
+    // would overwrite a later source in the same cycle.
+    const moved = rectangles.flatMap(squaresOf);
+    // Remembered `lastseentyp` belongs to the map coordinate, not the sliding cell.
+    const lastSeen = moved.map(([x, y]) => level.locations[x][y].lastseentyp);
+    for (const grid of [level.locations, level.levelObjects]) {
+        const lifted = moved.map(([x, y]) => grid[x]?.[y]);
+        moved.forEach((sq, i) => {
+            const [x, y] = shift(sq);
+            (grid[x] ??= [])[y] = lifted[i];
+        });
+    }
+    moved.forEach(([x, y], i) => { level.locations[x][y].lastseentyp = lastSeen[i]; });
+    const relocate = (things, xKey = 'x', yKey = 'y') => {
+        for (const thing of things) [thing[xKey], thing[yKey]] = shift([thing[xKey], thing[yKey]]);
+    };
+    relocate([...listNodes(game.fobj, 'nobj'), ...listNodes(level.buriedobjlist, 'nobj')], 'ox', 'oy');
+    const mons = listNodes(game.fmon, 'nmon'), traps = level.traps ?? [];
+    for (const worm of mons)
+        if (worm.wormno) Worm.shift_worm_segs(worm, ...moveOf([worm.mx, worm.my]));
+    relocate(mons, 'mx', 'my');
+    const carriesHero = moveByCell.has(`${u.ux},${u.uy}`);
+    relocate([u], 'ux', 'uy');
+    if (carriesHero) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
+    relocate(traps, 'tx', 'ty');
+    // Deduplicate trap endpoint objects via Set so aliased records shift once.
+    relocate(new Set(traps.flatMap(trapEndpoints)));
+    relocate(listNodes(game.stairs, 'next'), 'sx', 'sy');
+    relocate(level.doors ?? []);
+    const TIMER_LEVEL = 1, MELT_ICE_AWAY = 8;
+    const X_SHIFT = 16, Y_MASK = 0xffff;
+    for (const timer of listNodes(game.gt?.timer_base, 'next')) {
+        if (timer.kind !== TIMER_LEVEL || timer.func_index !== MELT_ICE_AWAY) continue;
+        // MELT_ICE_AWAY packs (x, y) into a_long as (x << 16) | y.
+        const [x, y] = shift([
+            timer.arg.a_long >> X_SHIFT,
+            timer.arg.a_long & Y_MASK
+        ]);
+        timer.arg.a_long = (x << X_SHIFT) | y;
+    }
+    for (const area of [...(level.rooms ?? []).filter((r) => r?.hx >= 0), game.updest, game.dndest]) {
+        if (!area?.lx) continue;
+        for (const prefix of area.nlx ? ['', EXCLUSION_PREFIX] : ['']) {
+            relocate([area], prefix + 'lx', prefix + 'ly');
+            relocate([area], prefix + 'hx', prefix + 'hy');
+        }
+    }
+    // Re-key the whole engraving chain in its original order, without random relocation
+    // or overwriting another engraving while swapping its square.
+    const parseSquare = key => key.split(',').map(Number);
+    const engravings = [..._engr_map];
+    _engr_map.clear();
+    for (const [key, engr] of engravings) refile_engr_at(engr, ...shift(parseSquare(key)));
+    if (level.mapdesc)
+        level.mapdesc = Object.fromEntries(Object.entries(level.mapdesc)
+            .map(([key, desc]) => [String(shift(parseSquare(key))), desc]));
+    // Only a successful permutation repacks exclusions. A zone can split,
+    // so build row runs per original zone, keeping overlaps and zone order.
+    // Creation and save/load must preserve the supplied rectangles intact.
+    game.exclusion_zones = (game.exclusion_zones ?? []).flatMap(zone =>
+        oneRowRuns(squaresWithin(zone).map(shift)).map(run => ({ ...zone, ...run })));
 }
 
 // The squares of a moved exclusion zone as rectangles one row high: each

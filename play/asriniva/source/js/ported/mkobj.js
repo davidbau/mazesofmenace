@@ -1,3 +1,4 @@
+import { member } from '../nethack/native/member.js';
 import { containerType } from './container.js';
 import { C, bindAddress } from '../c-runtime/context.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/mkobj.js';
@@ -1489,14 +1490,14 @@ export function shrink_glob(arg, expire_time)
             /* not required; accurately reflects obj's state */
             shrinking_glob_gone(obj);
         } else {
-            const oldWeight = C.field(obj, "obj", "owt").value;
+            const oldWeight = member(obj, "obj.owt").value;
             const newWeight = oldWeight - Number(delta);
-            C.field(obj, "obj", "owt").value = newWeight;
-            const nutrition = C.field(obj, "obj", "oeaten").value;
+            member(obj, "obj.owt").value = newWeight;
+            const nutrition = member(obj, "obj.oeaten").value;
             if (nutrition) {
                 const percent = 100 - Math.trunc((Math.imul(newWeight, 100) >>> 0) / oldWeight);
                 const reduction = Math.trunc(((Math.imul(percent, nutrition) + 50) >>> 0) / 100);
-                if (reduction <= nutrition) C.field(obj, "obj", "oeaten").value = nutrition - reduction;
+                if (reduction <= nutrition) member(obj, "obj.oeaten").value = nutrition - reduction;
             }
             /* when contained, update container's weight (recursively if
                nested); won't be in a container carried by hero (since
@@ -1834,13 +1835,12 @@ export function weight(obj)
            general initialization is benignly redundant for globs] */
         return C.i32(C.field(obj, "obj", "owt").value);
     }
-    const type = C.field(obj, "obj", "otyp").value;
+    const type = member(obj, "obj.otyp").value;
     if (type === C.STATUE || containerType(C, type)) {
         let contents;
         let cwt;
-        if (Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.STATUE)
-            && (Number(!!(Number((C.field(obj, "obj", "corpsenm").value) >= C.LOW_PM)
-            && Number((C.field(obj, "obj", "corpsenm").value) < C.NUMMONS || !!C.extensionMonster?.(C.field(obj, "obj", "corpsenm").value)))))))) {
+        if (type === C.STATUE && member(obj, "obj.corpsenm").value >= C.LOW_PM
+            && (member(obj, "obj.corpsenm").value < C.NUMMONS || C.extensionMonster?.(member(obj, "obj.corpsenm").value))) {
             let msize = C.i32(C.field((C.mons + Number(C.field(obj, "obj", "corpsenm").value) * C.sizes["struct permonst"]), "permonst", "msize").value);
             let minwt = C.i32(((C.i32((C.i32((msize + msize)) + 1))) * 100));
             /* 0..7 */
@@ -1878,9 +1878,8 @@ export function weight(obj)
         /* uncursed */
         return C.i32((wt + cwt));
     }
-    if (Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.CORPSE)
-        && (Number(!!(Number((C.field(obj, "obj", "corpsenm").value) >= C.LOW_PM)
-        && Number((C.field(obj, "obj", "corpsenm").value) < C.NUMMONS || !!C.extensionMonster?.(C.field(obj, "obj", "corpsenm").value)))))))) {
+    if (member(obj, "obj.otyp").value === C.CORPSE && member(obj, "obj.corpsenm").value >= C.LOW_PM
+        && (member(obj, "obj.corpsenm").value < C.NUMMONS || C.extensionMonster?.(member(obj, "obj.corpsenm").value))) {
         let long_wt = C.i64((C.field(obj, "obj", "quan").value * C.i64(C.field((C.mons + Number(C.field(obj, "obj", "corpsenm").value) * C.sizes["struct permonst"]), "permonst", "cwt").value)));
         (wt = ((Number(long_wt > C.i64(32767))) ? 32767 : C.i32(long_wt)));
         if (C.field(obj, "obj", "oeaten").value) (wt = C.eaten_stat(wt, obj));
@@ -2561,7 +2560,7 @@ export function add_to_minv(mon, obj)
     let otmpAddress = C.stackAlloc(8);
     if (Number(C.i32(C.field(C.cell(objAddress, "struct obj *").value, "obj", "where").value) != 0)) C.variadic(25, C.literal("add_to_minv: obj where=%d, not free"), C.i32(C.field(C.cell(objAddress, "struct obj *").value, "obj", "where").value));
     /* merge if possible */
-    for ((C.cell(otmpAddress, "struct obj *").value = C.field(mon, "monst", "minvent").value); C.cell(otmpAddress, "struct obj *").value; (C.cell(otmpAddress, "struct obj *").value = C.field(C.cell(otmpAddress, "struct obj *").value, "obj", "nobj").value)) if (C.merged(otmpAddress, objAddress)) {
+    for ((C.cell(otmpAddress, "struct obj *").value = member(mon, "monst.minvent").value); C.cell(otmpAddress, "struct obj *").value; (C.cell(otmpAddress, "struct obj *").value = member(C.cell(otmpAddress, "struct obj *").value, "obj.nobj").value)) if (C.merged(otmpAddress, objAddress)) {
         C.builderInventoryMerge?.(obj, C.cell(otmpAddress, "struct obj *").value);
         return 1;
     }
@@ -2614,7 +2613,7 @@ export function add_to_migration(obj)
     (C.field(obj, "obj", "no_charge").value = C.u32(0));
     /* was only relevant while inside a shop */
     /* lock picking context becomes stale if it's for this object */
-    const type = C.field(obj, "obj", "otyp").value;
+    const type = member(obj, "obj.otyp").value;
     if (containerType(C, type)) C.maybe_reset_pick(obj);
     (C.field(obj, "obj", "where").value = C.i8(5));
     (C.field(obj, "obj", "nobj").value = C.field(C.gm, "instance_globals_m", "migrating_objs").value);

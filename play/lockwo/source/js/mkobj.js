@@ -1923,6 +1923,7 @@ export function is_lockbox_otyp(otyp) {
     return otyp === LARGE_BOX || otyp === CHEST || !!objects[otyp]?.mod_box;
 }
 export function Is_box(obj) { return is_lockbox_otyp(obj?.otyp); }
+export function is_container_obj(obj) { return Is_container(obj?.otyp); }
 
 // Class-uniform base weights from objects.h (the class macros hard-code these
 // rather than carrying a per-item wt argument).

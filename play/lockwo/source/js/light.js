@@ -358,7 +358,7 @@ export function mobile_light_at(x, y) {
 export function do_light_sources(cs_rows) {
     let at_hero_range = 0;
 
-    for (const ls of light_base()) {
+    for (const ls of light_base().slice()) {
         ls.flags &= ~LSF_SHOW;
 
         /* Check for moved light sources. */

@@ -1,5 +1,6 @@
 // Gameplay object operations use the same native instances as inventory and Livesnap.
 import { resolveBranchLevel } from './extension-travel.js';
+import { holdsObjects } from './extension-stash.js';
 import { enums, objectTypes, inMap, levelId, globalRecord } from './livesnap-state.js';
 import { objectTree, speciesObjects } from './livesnap-entities.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
@@ -99,11 +100,7 @@ export function extensionObjectActions(env, globals, views, objectView, monsterV
             if (item.o_id === id) obj = item;
             if (item.o_id === boxId) box = item;
         }
-        if(!box || !obj || obj.owornmask) return false;
-        const moduleType=env.extensionTypes?.find('object',box.otyp);
-        if (moduleType) {
-            if (!env.extensionBox(box.otyp) || env.extensions.installed.type('object',moduleType.key).holds===false) return false;
-        } else if (box.otyp<layouts.nhlobj.LARGE_BOX || box.otyp>=layouts.nhlobj.BAG_OF_TRICKS) return false;
+        if(!box || !obj || obj.owornmask || !holdsObjects(env, box.otyp)) return false;
         extract(obj);
         call('add_to_container',Number(box),Number(obj));
         call('container_weight',Number(box));

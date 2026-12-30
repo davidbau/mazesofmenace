@@ -1,23 +1,17 @@
+import { CMD_PARAM, QBUFSZ } from '../const.js';
 import { record } from './livesnap-codec.js';
 import {
-    transferList, defs, decodeNativeText, encodeNativeText, enumKey, enumIndex
+    transferList, globalRecord, defs, invalidState, decodeNativeText, encodeNativeText, enumKey, enumIndex, nodes, readText
 } from './livesnap-state.js';
 
-// Option names from optlist.h and their fields in struct instance_flags.
 // Native bytes in the order of the version-1 disclosure choices.
-const disclosures=defs.disclosurePolicy.required;
 const policyKeys='-+yn#?', policies=defs.disclosurePolicy.properties.inventory.enum;
-function transferDisclosure(bytes,policy,importing) {
-    disclosures.forEach((key,index)=>{
-        const i=importing ? policies.indexOf(policy[key]) : policyKeys.indexOf(String.fromCharCode(bytes[index]));
-        if(importing)bytes[index]=policyKeys.charCodeAt(i);
-        else policy[key]=policies[i];
-    });
+function transferDisclosure(bytes,policy,importing){
+    for(const [index,category] of defs.disclosurePolicy.required.entries()){
+        if(importing)bytes[index]=policyKeys.charCodeAt(policies.indexOf(policy[category]));
+        else policy[category]=policies[policyKeys.indexOf(String.fromCharCode(bytes[index]))];
+    }
 }
-// func_tab.h: the command takes the text in parentheses after its name.
-const CMD_PARAM=0x4000;
-// global.h: size of the buffer that key2txt fills.
-const QBUFSZ=128;
 const code=ch=>ch.charCodeAt(0);
 const ctrl=ch=>code(ch)&31;
 const meta=ch=>code(ch)|128;
@@ -35,62 +29,62 @@ export const viDirections=[...'bhjklnu'].flatMap(ch=>[code(ch),code(ch.toUpperCa
 const backupKey=byte=>byte===space || viDirections.includes(byte) || yzKeys.includes(byte) || keypadDirections.includes(byte&127);
 export const directionBinding=byte=>byte===meta('0') || byte!==space && backupKey(byte);
 const orderedKey=(keys,key,cmd)=>cmd || key===space || emptyDirection(keys,key);
-const choices=defs.gameplayFlags.properties;
-const [vi,swappedVi,...layouts]=choices.directionKeyLayout.enum;
+const gameplayProperties=defs.gameplayFlags.properties;
+const [,swappedVi,...keypadLayouts]=gameplayProperties.directionKeyLayout.enum;
 
 // Recall is oldest first. A pending confirmation can outlive the repeat command.
-export function menuToggles(env,{commandContext,history}) {
+export function menuToggles(env,{commandContext,history}){
     const entries=[...(history.messages ?? []), history.pendingMessage];
     const repeat=commandContext.repeatCommand;
     // A bare #toggle fails. Visible confirmations below already identify the option.
     const toggle=repeat?.[0]?.command==='toggle' && !/Use #optionsfull to set any option instead| option toggled /.test(history.pendingMessage?.text);
-    let toggles = env.menuChanges?.(entries,history.oldestAtNextWrite,toggle), messages = env.configuredOptionMessages;
+    let toggles=env.menuChanges?.(entries,history.oldestAtNextWrite,toggle), messages=env.configuredOptionMessages;
     let parsed=!!toggles?.scores, ambiguous, scoreAccepted;
     // Even an invalid score list clears the old values before parsing.
-    if (parsed) {
-        const flags=env.globals.flags;
-        if (!flags.end_top && !flags.end_around && !flags.end_own) delete toggles.scores;
+    if(parsed){
+        const {flags}=env.globals;
+        if(!flags.end_top && !flags.end_around && !flags.end_own)delete toggles.scores;
     }
     const display={};
-    for (const [index,entry] of entries.entries()) {
-        if (!entry) continue;
+    for(const [index,entry] of entries.entries()){
+        if(!entry)continue;
         // getlin echoes have no move. Do not treat typed text as a confirmation.
-        if (entry.move==null) {
+        if(entry.move==null){
             // Esc and empty input echo the same prompt. Both close the menu.
             const input=/^Set (scores|statushilites|pile_limit|suppress_alert) to what\? (.*)$/.exec(entry.text);
-            if (input) {
-                toggles ??= {};
+            if(input){
+                toggles??={};
                 const [,name,answer]=input, next=entries[index+1]?.text;
                 // A rejected value still ran parseoptions and ended file mode.
                 const missing=next==="Missing parameter for '"+name+":'.";
-                if (answer || missing) parsed=true;
-                else if (name!=='scores') ambiguous=name;
-                if (name==='scores') {
-                    if (answer.trim()) scoreAccepted ||= !/^(Unknown scores parameter |Values for scores:)/.test(next);
-                } else if (answer || missing
-                    || (name==='statushilites' && env.statusDurationReset())) toggles[name]=true;
+                if(answer || missing)parsed=true;
+                else if(name!=='scores')ambiguous=name;
+                if(name==='scores'){
+                    if(answer.trim())scoreAccepted||=!/^(Unknown scores parameter |Values for scores:)/.test(next);
+                } else if(answer || missing
+                    || (name==='statushilites' && env.statusDurationReset()))toggles[name]=true;
             }
-            if (/^What new (autopickup exception|menucolor|message) pattern\?/.test(entry.text)) toggles ??= {};
+            if(/^What new (autopickup exception|menucolor|message) pattern\?/.test(entry.text))toggles??={};
             continue;
         }
-        if (entry.text.trimEnd()==='Bind which key?' || entry.text.startsWith('Added hilite ')) toggles ??= {};
-        if (!/ option toggled |idlecheckpoint|sortvanquished|perminv_mode/.test(entry.text)) continue;
-        for (const text of entry.text.split('  ')) {
-            if (text==="There is no underlying support for 'idlecheckpoint' compiled in.") {
-                (toggles ??= {}).idlecheckpoint=false;
+        if(entry.text.trimEnd()==='Bind which key?' || entry.text.startsWith('Added hilite '))toggles??={};
+        if(!/ option toggled |idlecheckpoint|sortvanquished|perminv_mode/.test(entry.text))continue;
+        for(const text of entry.text.split('  ')){
+            if(text==="There is no underlying support for 'idlecheckpoint' compiled in."){
+                (toggles??={}).idlecheckpoint=false;
                 messages=false;
             }
-            if (/^'sortvanquished' (changed to|not changed, still) ".: .+"\.$/.test(text))
-                (toggles ??= {}).sortvanquished=true;
-            if (/^'perminv_mode' (changed to|is still) '[^']+' \(.+\)\.$/.test(text))
-                (toggles ??= {}).perminv_mode=true;
+            if(/^'sortvanquished' (changed to|not changed, still) ".: .+"\.$/.test(text))
+                (toggles??={}).sortvanquished=true;
+            if(/^'perminv_mode' (changed to|is still) '[^']+' \(.+\)\.$/.test(text))
+                (toggles??={}).perminv_mode=true;
             const match=/^'([a-zA-Z_]+)' option toggled (on|off)\.$/.exec(text);
-            if (match) {
+            if(match){
                 const [,name,state]=match, enabled=state==='on';
-                (toggles ??= {})[name]=enabled;
-                if (name==='guicolor') display.guiColor=enabled;
-                if (name==='wraptext') display.wrapText=enabled;
-                if (name==='ascii_map' || name==='tiled_map') {
+                (toggles??={})[name]=enabled;
+                if(name==='guicolor')display.guiColor=enabled;
+                if(name==='wraptext')display.wrapText=enabled;
+                if(name==='ascii_map' || name==='tiled_map'){
                     display.asciiMap=(name==='ascii_map')===enabled;
                     display.tiledMap=!display.asciiMap;
                 }
@@ -98,47 +92,44 @@ export function menuToggles(env,{commandContext,history}) {
             }
         }
     }
-    if (scoreAccepted) toggles.scores=true;
-    else if (scoreAccepted===false) delete toggles.scores;
+    if(scoreAccepted)toggles.scores=true;
+    else if(scoreAccepted===false)delete toggles.scores;
     // Closing the compact menu restores give_opt_msg. A menu prefix opens the full menu instead.
-    if (repeat?.length===1 && repeat[0].command==='options') messages=true;
+    if(repeat?.length===1 && repeat[0].command==='options')messages=true;
     // Closing a menu clears redraw requests even if no option changed.
-    if (!toggles && repeat?.some(({command})=>command==='options'||command==='optionsfull')) toggles={};
-    if (toggles) {
+    if(!toggles && repeat?.some(({command})=>command==='options'||command==='optionsfull'))toggles={};
+    if(toggles){
         display.backgroundColors=toggles.bgcolors;
         display.pendingRedraw=display.pendingGlyphReset=false;
     }
     return {toggles,messages,parsed,ambiguous,display};
 }
 
-export function conditionRows(env,botl) {
-    const views=env.views, at=env.requireGlobal('condtests');
-    return Array.from({length:botl.CONDITION_COUNT}, (_,i) =>
-        views.record('struct condtests_t', at + i*botl.condtests_tSize));
+export function conditionRows(env,botl){
+    return Array.from({length:botl.CONDITION_COUNT},(_,index)=>globalRecord(env,'condtests','struct condtests_t',index));
 }
 
-export const mapOptionFields = {
+export const mapOptionFields={
     backgroundColors:'bgcolors', guiColor:'wc2_guicolor', wrapText:'wc2_wraptext', asciiMap:'wc_ascii_map', tiledMap:'wc_tiled_map'
 };
-function booleanOptions(flags,fields) {
-    return Object.fromEntries(Object.entries(fields).map(([name,field]) => [name,Boolean(flags[field])]));
+export function readMapOptionState(env){
+    const {go,iflags}=env.globals, state={};
+    for(const [name,field] of Object.entries(mapOptionFields))state[name]=Boolean(iflags[field]);
+    state.pendingRedraw=Boolean(go.opt_need_redraw);
+    state.pendingGlyphReset=Boolean(go.opt_need_glyph_reset);
+    return state;
 }
-export function readMapOptionState(env) {
-    const globals=env.globals, options=globals.go, flags=globals.iflags;
-    return {...booleanOptions(flags,mapOptionFields),
-        pendingRedraw:Boolean(options.opt_need_redraw), pendingGlyphReset:Boolean(options.opt_need_glyph_reset)};
-}
-export const wizardOptionFields = {
+export const wizardOptionFields={
     debug_hunger:'debug_hunger', debug_mongen:'debug_mongen', debug_overwrite_stairs:'debug_overwrite_stairs',
     menu_tab_sep:'menu_tab_sep', monpolycontrol:'mon_polycontrol', montelecontrol:'mon_telecontrol',
     sanity_check:'sanity_check', travel_debug:'trav_debug', wizmgender:'wizmgender', wizweight:'wizweight'
 };
 
-export function optionLines(env,counter,writer,prefix) {
+export function optionLines(env,counter,writer,prefix){
     if(!env.resolve(counter)())return [];
     return env.transport.scoped(()=>{
         const at=env.transport.stackAlloc(env.ctypes.size('struct strbuf'));
-        env.invoke('strbuf_init', at);
+        env.invoke('strbuf_init',at);
         try {
             env.resolve(writer)(at);
             const {str}=env.strbuf(at);
@@ -147,50 +138,49 @@ export function optionLines(env,counter,writer,prefix) {
             if(!text.startsWith(prefix))throw Error('Unexpected option '+text);
             // Status titles can contain newlines. Split only at the next directive.
             return text.slice(prefix.length).split('\n'+prefix);
-        } finally {env.invoke('strbuf_empty', at);}
+        } finally {env.invoke('strbuf_empty',at);}
     });
 }
 
-export function autocompletions(env) {
+export function autocompletions(env){
     return optionLines(env,'count_autocompletions','all_options_autocomplete','AUTOCOMPLETE=');
 }
 
 // Both the live binding list and Undo checkpoints use the same native layouts.
-export const commandAt = (env, at) => env.views.record('struct ext_func_tab', at);
+export const commandAt=(env,at)=>env.views.record('struct ext_func_tab',at);
 
-function* commandTable(env) {
-    const size = env.ctypes.size('struct ext_func_tab');
-    for (let at = env.requireGlobal('extcmdlist'); ; at += size) {
-        const entry = commandAt(env, at);
-        if (!entry.ef_txt) return;
+function* commandTable(env){
+    const size=env.ctypes.size('struct ext_func_tab');
+    for(let at=env.requireGlobal('extcmdlist'); ; at+=size){
+        const entry=commandAt(env,at);
+        if(!entry.ef_txt)return;
         yield entry;
     }
 }
 
-export function commandName(env, at) {
-    const pointer = at && commandAt(env, at).ef_txt;
+export function commandName(env,at){
+    const pointer=at && commandAt(env,at).ef_txt;
     return pointer ? env.memory.readString(pointer) : null;
 }
 
 // Read one native node per key in list order. Empty slots and explicit
 // bindings to a command's original key are hidden by the changed-key menu.
-function* bindingNodes(env) {
-    for (let node = env.globals.gc.Cmd.cmdbinds; node; node = node.next) yield node;
-}
+const bindingNodes=env=>nodes(env.globals.gc.Cmd.cmdbinds);
 
-function boundCommand(env, byte) {
-    const node = env.views.record('struct Cmd_bind', env.invoke('cmdbind_get', byte));
-    if (node) return commandName(env, node.cmd);
+function boundCommand(env,byte){
+    const node=env.views.record('struct Cmd_bind',env.invoke('cmdbind_get',byte));
+    if(node)return commandName(env,node.cmd);
 }
 
 // reset_commands saves walk, run and rush for each of eight directions.
-function movementKeys(env) {
+const movementKeyCount=3*8;
+function movementKeys(env){
     const at=env.requireGlobal('cmd.reset_commands.back_dir_key');
-    return env.memory.HEAPU8.subarray(at,at+24);
+    return env.memory.HEAPU8.subarray(at,at+movementKeyCount);
 }
 
 // Without layouts, return the partner for any supported key swap.
-function pairedLayoutKey(byte, before, after) {
+function pairedLayoutKey(byte,before,after){
     const ascii=byte & 127;
     const swaps=mode=>before===undefined || (before===mode)!==(after===mode);
     if(yzKeys.includes(ascii) && swaps('vi swapped y/z'))return byte+(zKeys.includes(ascii)?-1:1);
@@ -201,116 +191,33 @@ function pairedLayoutKey(byte, before, after) {
 
 // Keypad run and rush share a byte. On release, the first backup determines
 // whether the second empty backup removes a node or inserts an empty one.
-export function coveredSlot(env, byte, allowShared=false) {
-    if (byte === space) return env.requireGlobal('cmd.update_rest_on_space.unrestonspace');
-    const keys = movementKeys(env), slot = keys.indexOf(byte);
-    return slot < 0 || !allowShared && keys.lastIndexOf(byte)!==slot ? 0 : env.requireGlobal('cmd.reset_commands.back_dir_cmd') + 8 * slot;
+export function coveredSlot(env,byte,allowShared=false){
+    if(byte===space)return env.requireGlobal('cmd.update_rest_on_space.unrestonspace');
+    const keys=movementKeys(env), slot=keys.indexOf(byte);
+    return slot<0 || !allowShared && keys.lastIndexOf(byte)!==slot ? 0 : env.requireGlobal('cmd.reset_commands.back_dir_cmd') + 8 * slot;
 }
 
-function classes(env,field) {
-    return Array.from(env.memory.readString(field.address),ch=>enumKey('objectClass',ch.charCodeAt(0)));
+function objectClasses(env,field){
+    return Array.from(env.memory.readString(field.address),ch=>enumKey('objectClass',code(ch)));
 }
 
-export function readOptions(env) {
-    const globals=env.globals, flags=globals.flags, iflags=globals.iflags;
+export function readOptions(env){
+    const {globals}=env, {flags,iflags}=globals;
     const out={suppressAlertsBefore:flags.suppress_alert?
         [24n,16n,8n].map(shift=>String(flags.suppress_alert>>shift&255n)).join('.'):'',
-        inventoryClassOrder:classes(env,flags.inv_order),disclosurePolicy:{}};
-    transferOptions(globals,flags,iflags,out,false);
-    if(iflags.num_pad)out.directionKeyLayout=layouts[iflags.num_pad_mode&3];
+        inventoryClassOrder:objectClasses(env,flags.inv_order),disclosurePolicy:{}};
+    transferOptions(globals,out,false);
+    if(iflags.num_pad)out.directionKeyLayout=keypadLayouts[iflags.num_pad_mode&3];
     else if(iflags.num_pad_mode&1)out.directionKeyLayout=swappedVi;
     if(!flags.nopick_dropped)out.pickupDropped=true;
-    if(flags.pickup_types[0])out.pickupClasses=classes(env,flags.pickup_types);
+    if(flags.pickup_types[0])out.pickupClasses=objectClasses(env,flags.pickup_types);
     transferRules(env,globals,out);
-    const {alternateCommandBindings:alternates,commandBindingChanges:edits,commandBindingLayout:layoutFor}=env;
-    if(alternates?.size || edits?.size || env.invoke('count_bind_keys'))env.transport.scoped(()=>{
-        const buf=env.transport.stackAlloc(QBUFSZ);
-        const {pointer}=env.transport;
-        const nameOf=cmd=>cmd ? commandName(env,cmd) : 'nothing';
-        // Keep the first visible command for each byte in native traversal order.
-        const bindings=new Map();
-        const active=new Map(), present=new Uint8Array(256);
-        const directions=movementKeys(env), inactive=iflags.num_pad ? viDirections : keypadDirections;
-        // Keep parameters intact, including embedded newlines. The native menu
-        // prints a missing parameter as "(null)" but a later command still needs null.
-        const text=(cmd,param)=>nameOf(cmd)+(param===undefined?'':'('+(param??'(null)')+')');
-        for(const {key:byte,cmd,userbind,param} of bindingNodes(env)){
-            present[byte]=1;
-            if(!orderedKey(directions,byte,cmd))continue;
-            if(!cmd && (byte===space || byte>127))continue;
-            const command=cmd?.address??0, alias=cmd && cmd.key!==byte;
-            const assigned=userbind && command;
-            const argument=cmd?.flags&CMD_PARAM ? param ? env.memory.readString(param) : null : undefined;
-            if(assigned && alias)bindings.set(byte,text(command,argument));
-            active.set(byte,{command,assigned,alias,argument});
-        }
-        for(const {key:byte} of commandTable(env)){
-            if(byte && !present[byte])bindings.set(byte,'nothing');
-        }
-        const sorted=entries=>[...entries].sort(([a],[b])=>a-b);
-        const changes=sorted(edits??[]);
-        const tracked=new Map(changes);
-        // Space already has its live binding and rest_on_space backup. Only explicit removal needs tracking.
-        if(tracked.get(space)?.command)tracked.delete(space);
-        const coveredKeys=new Set();
-        for(const [byte,change] of tracked){
-            let coveredByte=byte, slot=coveredSlot(env,byte);
-            const layout=layoutFor(byte), paired=pairedLayoutKey(byte,change.layout,layout);
-            // reset_commands swaps existing pairs before taking the backup.
-            if(paired && (!slot || pointer(slot)!==change.command)){
-                if(tracked.get(paired)?.command===change.command)continue;
-                coveredByte=paired;
-                slot=coveredSlot(env,paired);
-            }
-            const node=active.get(coveredByte);
-            // A swapped direction can hide the explicit removal of its original command.
-            if(slot && pointer(slot)===change.command && node
-                && (change.command || byte===space || alternates?.has(coveredByte)
-                    || (iflags.num_pad && change.original && keypadDirections.includes(byte))
-                    || (!iflags.num_pad && change.original && (paired || viDirections.includes(byte) && change.layout==='keypad'
-                        && node.command!==change.original)))
-                && (node.command!==change.command || change.layout!==layout)
-                && (byte!==space || flags.rest_on_space))
-                coveredKeys.add(coveredByte);
-        }
-        // Rebinding a movement key changes its visible command, leaving its backup intact.
-        const nonDefault=(byte,cmd)=>{
-            const alternate=alternates?.get(byte);
-            return alternate ? cmd!==alternate : cmd && commandAt(env,cmd).key!==byte;
-        };
-        for(const byte of [space,...inactive]){
-            const {command:cmd,assigned}=active.get(byte)??{};
-            if(cmd && nonDefault(byte,cmd) && !assigned
-                && (tracked.get(byte)?.command!==cmd || tracked.get(byte)?.original===cmd))
-                tracked.set(byte,{command:cmd});
-        }
-        // The live Y/Z command can differ from its last assignment after a layout swap.
-        for(const byte of yzKeys)if(emptyDirection(directions,byte)){
-            const node=active.get(byte);
-            if(node?.alias)tracked.set(byte,{command:node.command});
-        }
-        for(const [byte] of alternates??[])
-            if(!active.has(byte))tracked.set(byte,{});
-        for(const [byte,change] of sorted(tracked)){
-            // Explicit aliases and removed stock commands are already listed.
-            if(bindings.has(byte))continue;
-            const {command:cmd,assigned,argument}=active.get(byte)??{};
-            if(!cmd){
-                if(zKeys.includes(byte) || alternates?.has(byte) || byte===space && flags.rest_on_space
-                    || directions.includes(byte) || byte===meta('0') && iflags.num_pad && (iflags.num_pad_mode&1))
-                    bindings.set(byte,'nothing');
-                continue;
-            }
-            // Switching layouts can restore a command with its userbind flag cleared.
-            if(assigned ? zKeys.includes(byte) && layoutFor(byte)==='vi'
-                : cmd!==change.command || coveredKeys.has(byte))continue;
-            if(cmd===change.original && !(change.moved && !assigned && cmd!==alternates?.get(byte)
-                && inactive.includes(byte) && change.layout===(iflags.num_pad?'keypad':'vi')))continue;
-            if(argument!==null)bindings.set(byte,text(cmd,argument));
-        }
-        if(bindings.size)out.commandBindings=Array.from(bindings,([byte,text])=>({
-            key:env.memory.readString(Number(env.invoke('key2txt',byte,buf))),
-            command:decodeNativeText(text)
+    const bindings=changedBindings(env);
+    if(bindings.size)env.transport.scoped(()=>{
+        const keyName=env.transport.stackAlloc(QBUFSZ);
+        out.commandBindings=Array.from(bindings,([byte,command])=>({
+            key:env.memory.readString(Number(env.invoke('key2txt',byte,keyName))),
+            command:decodeNativeText(command)
         }));
     });
     for(const command of autocompletions(env))
@@ -318,12 +225,96 @@ export function readOptions(env) {
     return out;
 }
 
+// Command text for each key byte whose binding differs from the current layout's default.
+function changedBindings(env){
+    const {alternateCommandBindings:alternates,commandBindingChanges:edits,commandBindingLayout:layoutFor}=env;
+    // Keep the first visible command for each byte in native traversal order.
+    const bindings=new Map();
+    if(!alternates?.size && !edits?.size && !env.invoke('count_bind_keys'))return bindings;
+    const {flags,iflags}=env.globals, {pointer}=env.transport;
+    const active=new Map(), present=new Set();
+    const directions=movementKeys(env), inactive=iflags.num_pad ? viDirections : keypadDirections;
+    // Keep parameters intact, including embedded newlines. The native menu
+    // prints a missing parameter as "(null)" but a later command still needs null.
+    const commandText=(cmd,param)=>commandName(env,cmd)+(param===undefined?'':'('+(param??'(null)')+')');
+    for(const {key:byte,cmd,userbind,param} of bindingNodes(env)){
+        present.add(byte);
+        if(!orderedKey(directions,byte,cmd))continue;
+        if(!cmd && (byte===space || byte>127))continue;
+        const command=cmd?.address??0, alias=cmd && cmd.key!==byte;
+        const assigned=userbind && command;
+        const argument=cmd?.flags&CMD_PARAM ? param ? env.memory.readString(param) : null : undefined;
+        if(assigned && alias)bindings.set(byte,commandText(command,argument));
+        active.set(byte,{command,assigned,alias,argument});
+    }
+    for(const {key:byte} of commandTable(env)){
+        if(byte && !present.has(byte))bindings.set(byte,'nothing');
+    }
+    const sorted=entries=>[...entries].sort(([a],[b])=>a-b);
+    const tracked=new Map(sorted(edits??[]));
+    // Space already has its live binding and rest_on_space backup. Only explicit removal needs tracking.
+    if(tracked.get(space)?.command)tracked.delete(space);
+    const coveredKeys=new Set();
+    for(const [byte,change] of tracked){
+        let coveredByte=byte, slot=coveredSlot(env,byte);
+        const layout=layoutFor(byte), paired=pairedLayoutKey(byte,change.layout,layout);
+        // reset_commands swaps existing pairs before taking the backup.
+        if(paired && (!slot || pointer(slot)!==change.command)){
+            if(tracked.get(paired)?.command===change.command)continue;
+            coveredByte=paired;
+            slot=coveredSlot(env,paired);
+        }
+        const node=active.get(coveredByte);
+        if(!slot || !node || pointer(slot)!==change.command || byte===space && !flags.rest_on_space)continue;
+        // A swapped direction can hide the explicit removal of its original command.
+        const originalHidden=change.original && (iflags.num_pad ? keypadDirections.includes(byte)
+            : paired || viDirections.includes(byte) && change.layout==='keypad' && node.command!==change.original);
+        if((change.command || byte===space || alternates?.has(coveredByte) || originalHidden)
+            && (node.command!==change.command || change.layout!==layout))coveredKeys.add(coveredByte);
+    }
+    // Rebinding a movement key changes its visible command, leaving its backup intact.
+    const nonDefault=(byte,cmd)=>{
+        const alternate=alternates?.get(byte);
+        return alternate ? cmd!==alternate : commandAt(env,cmd).key!==byte;
+    };
+    for(const byte of [space,...inactive]){
+        const {command:cmd,assigned}=active.get(byte)??{}, change=tracked.get(byte);
+        if(cmd && nonDefault(byte,cmd) && !assigned && (change?.command!==cmd || change.original===cmd))
+            tracked.set(byte,{command:cmd});
+    }
+    // The live Y/Z command can differ from its last assignment after a layout swap.
+    for(const byte of yzKeys)if(emptyDirection(directions,byte)){
+        const node=active.get(byte);
+        if(node?.alias)tracked.set(byte,{command:node.command});
+    }
+    for(const [byte] of alternates??[])
+        if(!active.has(byte))tracked.set(byte,{});
+    for(const [byte,change] of sorted(tracked)){
+        // Explicit aliases and removed stock commands are already listed.
+        if(bindings.has(byte))continue;
+        const {command:cmd,assigned,argument}=active.get(byte)??{};
+        if(!cmd){
+            if(zKeys.includes(byte) || alternates?.has(byte) || byte===space && flags.rest_on_space
+                || directions.includes(byte) || byte===meta('0') && iflags.num_pad && (iflags.num_pad_mode&1))
+                bindings.set(byte,'nothing');
+            continue;
+        }
+        // Switching layouts can restore a command with its userbind flag cleared.
+        if(assigned ? zKeys.includes(byte) && layoutFor(byte)==='vi'
+            : cmd!==change.command || coveredKeys.has(byte))continue;
+        const movedByLayout=change.moved && !assigned && cmd!==alternates?.get(byte)
+            && inactive.includes(byte) && change.layout===(iflags.num_pad?'keypad':'vi');
+        if((cmd!==change.original || movedByLayout) && argument!==null)bindings.set(byte,commandText(cmd,argument));
+    }
+    return bindings;
+}
+
 // Choices use schema order unless the native option stores a byte or a sparse code.
-export function transferChoices(importing,properties,row,fields) {
-    for(const [owner,key,field,encoding] of fields) {
-        const codes=typeof encoding==='string' ? Array.from(encoding,ch=>ch.charCodeAt(0)) : encoding;
+export function transferChoices(importing,properties,row,fields){
+    for(const [owner,key,field,encoding] of fields){
+        const codes=typeof encoding==='string' ? Array.from(encoding,code) : encoding;
         const spec=properties[key], values=spec.enum??defs['enum_'+key].enum;
-        if(importing) {
+        if(importing){
             const index=values.indexOf(row[key]??spec.default);
             owner[field]=codes?.[index]??index;
         } else {
@@ -333,9 +324,9 @@ export function transferChoices(importing,properties,row,fields) {
     }
 }
 
-// main is struct flag, i is struct instance_flags, a is accessibility. pickupDropped is inverted.
-const optionFields = {
-    main: {numbers: {pileLimit:'pile_limit', scoreListTop:'end_top', scoreListAround:'end_around'},
+// Wire option names and their members of struct flag, instance_flags and accessibility_data.
+const optionFields={
+    flags: {numbers: {pileLimit:'pile_limit', scoreListTop:'end_top', scoreListAround:'end_around'},
         int64: {paranoidConfirmations:'paranoia_bits', versionComponents:'versinfo',
             autoUnlockActions:'autounlock'},
         flags: {acoustics:'acoustics', autoDig:'autodig', autoQuiver:'autoquiver', autoOpen:'autoopen',
@@ -354,40 +345,38 @@ const optionFields = {
             showHeroAsRace:'showrace', travelCommandEnabled:'travelcmd', fruitCreated:'made_fruit'},
         choices: {pickupBurden:['pickup_burden', 'burden'], selectedPantheon:['pantheon', 'pantheon'],
             menuStyle:['menu_style', 'menuStyle'], runDisplayMode:['runmode', 'runDisplayMode']}},
-    i: {numbers: {messageHistoryLimit:'msg_history'},
+    iflags: {numbers: {messageHistoryLimit:'msg_history'},
         flags: {commandAssistance:'cmdassist', fireAssist:'fireassist', autoDescribe:'autodescribe',
             combineMetaEscape:'altmeta', eightBitInput:'wc_eight_bit_input', extendedCommandMenu:'extmenu',
             inventorySelectionMenus:'force_invmenu', locationCommandMenu:'herecmd_menu',
             queryMenus:'query_menu', popupDialogs:'wc_popup_dialog', showDamageMessages:'showdamage',
             showPriceQuotes:'pricequotes'},
         trueFlags: {statusUpdates:'status_updates'}},
-    a: {flags: {accessibleMessages:'accessiblemsg', announceMonsterSpots:'mon_notices',
+    a11y: {flags: {accessibleMessages:'accessiblemsg', announceMonsterSpots:'mon_notices',
             announceMonsterMovement:'mon_movement', announceMapChanges:'glyph_updates'}}
 };
 
-function transferOptions(globals,flags,iflags,out,importing) {
-    transferDisclosure(flags.end_disclose,out.disclosurePolicy,importing);
-    transferChoices(importing,choices,out,[
+function transferOptions(globals,options,importing){
+    const {flags,iflags}=globals;
+    transferDisclosure(flags.end_disclose,options.disclosurePolicy,importing);
+    transferChoices(importing,gameplayProperties,options,[
         [flags,'vanquishedSort','vanq_sortmode'],[flags,'lootLetterStyle','lootabc'],
         [flags,'discoverySort','discosort','osca'],[flags,'lootSort','sortloot','nlf'],
         [iflags,'menuInvertBehavior','menuinvertmode'],[iflags,'previousMessageDisplay','prevmsg_window','scfr']
     ]);
-    record(flags,out,optionFields.main,importing);
-    record(iflags,out,optionFields.i,importing);
-    record(globals.a11y,out,optionFields.a,importing);
+    for(const [owner,fields] of Object.entries(optionFields))record(globals[owner],options,fields,importing);
 }
 
-
 // Existing command nodes keep their list position when C rebinds them.
-function restoreBindingOrder(env,bytes) {
-    if(bytes.size<2)return;
+function restoreBindingOrder(env,boundKeys){
+    if(boundKeys.size<2)return;
     const nodes=[...bindingNodes(env)], visible=new Map();
     for(const node of nodes){
         const {key,cmd,userbind}=node;
-        if(bytes.has(key) && userbind && cmd && cmd.key!==key)visible.set(key,node);
+        if(boundKeys.has(key) && userbind && cmd && cmd.key!==key)visible.set(key,node);
     }
     // Menu order is reversed. Consume from the end while relinking from the tail.
-    const ordered=Array.from(bytes.keys(),key=>visible.get(key)).filter(Boolean).reverse();
+    const ordered=Array.from(boundKeys,key=>visible.get(key)).filter(Boolean).reverse();
     let next=0;
     for(const node of nodes.reverse()){
         const current=visible.has(node.key)?ordered.pop():node;
@@ -397,63 +386,59 @@ function restoreBindingOrder(env,bytes) {
     env.globals.gc.Cmd.cmdbinds=next;
 }
 
-export function writeOptions(env,saved) {
-    const globals=env.globals, flags=globals.flags, iflags=globals.iflags;
+export function writeOptions(env,saved){
+    const {globals}=env, {flags,iflags}=globals;
     const oldPad=iflags.num_pad, oldMode=iflags.num_pad_mode, oldRest=flags.rest_on_space;
-    transferOptions(globals,flags,iflags,saved,true);
+    transferOptions(globals,saved,true);
     flags.suppress_alert=0n;
     if(saved.suppressAlertsBefore){
         const parts=saved.suppressAlertsBefore.split('.');
-        flags.suppress_alert=parts.reduce((mask,part,j)=>mask|(BigInt(part)<<BigInt(24-j*8)),0n);
+        flags.suppress_alert=parts.reduce((version,part,index)=>version|(BigInt(part)<<BigInt(24-index*8)),0n);
     }
     // packorder fills omitted classes at option entry. A snapshot carries the full order.
-    const {inventoryClassOrder:pack,directionKeyLayout,commandBindings:bindings=[],commandAutocompletions:completions}=saved;
-    for(const [field,keys] of [[flags.inv_order,pack],[flags.pickup_types,saved.pickupClasses??[]]])
+    for(const [field,keys] of [[flags.inv_order,saved.inventoryClassOrder],[flags.pickup_types,saved.pickupClasses??[]]])
         env.memory.writeString(field.address,Uint8Array.from(keys,key=>enumIndex('objectClass',key)));
-    const layout=layouts.indexOf(directionKeyLayout);
-    iflags.num_pad=Number(layout>=0);iflags.num_pad_mode=layout>=0?layout:Number(directionKeyLayout===swappedVi);
+    const {directionKeyLayout}=saved, keypadMode=keypadLayouts.indexOf(directionKeyLayout);
+    iflags.num_pad=Number(keypadMode>=0);
+    iflags.num_pad_mode=keypadMode>=0?keypadMode:Number(directionKeyLayout===swappedVi);
     flags.nopick_dropped=Number(!saved.pickupDropped);
-    const call=env.invoke, {literal}=env.services;
-    if (oldPad!==iflags.num_pad || oldMode!==iflags.num_pad_mode || oldRest!==flags.rest_on_space || env.configuredViReset)
+    const call=env.invoke;
+    if(oldPad!==iflags.num_pad || oldMode!==iflags.num_pad_mode || oldRest!==flags.rest_on_space || env.configuredViReset)
         call('reset_commands',0);
-    // One lazy scan for the whole import. Only BIND excludes internal commands.
-    const commands=new Map(), table=commandTable(env);
-    function lookup(name,exclude=0) {
-        if(!name || name==='nothing')return;
-        let entry;
-        while(!(entry=commands.get(name))){
-            const row=table.next().value;
-            if(!row)return;
-            commands.set(env.memory.readString(row.ef_txt),row);
-        }
-        if(!(entry.flags&exclude))return entry;
-    }
-    if(bindings.length) {
-        const bytes=new Map();
-        for(let index=bindings.length-1;index>=0;index--){
-            const {key,command}=bindings[index];
-            // txt2key trims trailing spaces, so Space and Meta-Space are spelled out.
-            const byte=key===' ' ? space : key==='M- ' ? meta(' ') : call('txt2key',literal(key));
-            call('bind_key',byte,literal(encodeNativeText(command)),1);
-            bytes.set(byte,command);
-        }
-        // A layout reset puts the empty Space slot or the option's Wait before new aliases.
-        const head=globals.gc.Cmd.cmdbinds, spaceCommand=boundCommand(env,space);
-        if(!bytes.has(space) && spaceCommand===(flags.rest_on_space?'wait':null) && head.key!==space){
-            call('cmdbind_add',space,0,0);
-            call('update_rest_on_space');
-        }
-        restoreBindingOrder(env,bytes);
-    }
+    if(saved.commandBindings?.length)importBindings(env,saved.commandBindings);
     // parseautocomplete accepts internal commands that bind_key excludes.
-    for(const {command,enabled} of completions??[])
-        call('parseautocomplete',literal(command),Number(!!enabled));
+    const commands=new Map(Array.from(commandTable(env),command=>[env.memory.readString(command.ef_txt),command]));
+    const completed=new Set();
+    for(const {command,enabled} of saved.commandAutocompletions??[]){
+        if(completed.has(command) || !commands.has(command))invalidState('command completion '+command);
+        completed.add(command);
+        call('parseautocomplete',env.services.literal(command),Number(!!enabled));
+    }
     transferRules(env,globals,saved,call);
-    return lookup;
+    return commands;
+}
+
+function importBindings(env,bindings){
+    const call=env.invoke, {literal}=env.services, {flags,gc}=env.globals;
+    const boundKeys=new Set();
+    for(const {key,command} of bindings.toReversed()){
+        // txt2key trims trailing spaces, so Space and Meta-Space are spelled out.
+        const byte=key===' ' ? space : key==='M- ' ? meta(' ') : call('txt2key',literal(key));
+        if(!byte || boundKeys.has(byte) || !call('bind_key',byte,literal(encodeNativeText(command)),1))
+            invalidState('command binding '+key);
+        boundKeys.add(byte);
+    }
+    // A layout reset puts the empty Space slot or the option's Wait before new aliases.
+    const head=gc.Cmd.cmdbinds, spaceCommand=boundCommand(env,space);
+    if(!boundKeys.has(space) && spaceCommand===(flags.rest_on_space?'wait':null) && head.key!==space){
+        call('cmdbind_add',space,0,0);
+        call('update_rest_on_space');
+    }
+    restoreBindingOrder(env,boundKeys);
 }
 
 // Import rebuilds the native lists in saved order.
-function transferRules(env,globals,options,call) {
+function transferRules(env,globals,options,call){
     for(const [name,owner,field,type,release,action,actions] of [
         ['autopickupExceptions',globals.ga,'apelist','struct autopickup_exception','free_autopickup_exceptions','grab',['never pick up','always pick up']],
         ['messageRules',globals.gp,'plinemsg_types','struct plinemsg_type','msgtype_free','msgtype',
@@ -462,7 +447,7 @@ function transferRules(env,globals,options,call) {
         if(call && owner[field])call(release);
         transferList(env,call,owner,field,type,options,name,(node,entry)=>{
             if(!call){
-                entry.pattern=decodeNativeText(env.memory.readString(node.pattern));
+                entry.pattern=readText(env.memory,node.pattern);
                 entry.action=actions[Math.abs(node[action])];
                 return;
             }

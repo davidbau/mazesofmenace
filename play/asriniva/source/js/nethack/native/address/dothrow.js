@@ -187,6 +187,12 @@ const RC0=C.readInt8At,WC0=C.writeInt8At;
 const RC1=C.readInt8At,WC1=C.writeInt8At;
 const RC2=C.readUint8At,WC2=C.writeUint8At;
 const RC5=C.readInt32At,WC5=C.writeInt32At;
+const addr_instance_globals_b_bhitpos = A25;
+const read_instance_globals_v_viz_array = R46;
+const read_nhcoord_x = R79;
+const read_nhcoord_y = R80;
+const read_obj_owornmask = R110;
+const read_you_uinwater = R169;
 
 /* NetHack 5.0	dothrow.c	$NHDT-Date: 1737343372 2025/01/19 19:22:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.300 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -943,7 +949,7 @@ function hurtle_step(arg,x,y)
     /* might be entering a special room (treasure zoo, thrown room, &c) that
        has a first-time entry message, or leaving shop with unpaid goods */
     C.check_special_room((C.i8(0)));
-    if (!C.extensionWaterSupport?.(x,y) && Number(!!(C.i32(C.is_pool(x,y))&&Number(!(R169(C.u)))))) {
+    if (!C.extensionWaterSupport?.(x, y) && C.i32(C.is_pool(x, y)) && !read_you_uinwater(C.u)) {
         if(Number(!!(C.i32(C.is_waterwall(x,y))||Number(!((Number(!!(Number(!!((Number(!!((Number(!!(R133(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))))||(Number(!!((Number(!!(Number(!!(R133(A161(C.u)+Number(C.FLYING)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.FLYING)*C.sizes["struct prop"])))||(Number(!!(R182(C.u)&&(Number((C.u64((R129(R55(R182(C.u)))&C.u64(1n))))!=C.u64(0n)))))))))&&Number(!(R132(A161(C.u)+Number(C.FLYING)*C.sizes["struct prop"]))))))))||(Number(!!((Number(!!(R133(A161(C.u)+Number(C.WWALKING)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.WWALKING)*C.sizes["struct prop"]))))&&Number(!(((Number(!!((Number(!!(C.i32(R11(A12(A39(C.svd))))||C.i32(R10(A12(A39(C.svd)))))))&&C.i32(C.on_level(A155(C.u),A12(A39(C.svd))))))))))))))))))))) {
             /* couldn't move while hurtling; allow movement now so that
                drown() will give a chance to crawl out of pool and survive */
@@ -1624,12 +1630,12 @@ function throwit(obj,wep_mask,twoweap,oldslot)
                 const restoreSlot = () => {
                     (obj.value=C.addinv_before(obj.value,oldslot));
                     C.encumber_msg();
-                    if (R110(obj.value) & BigInt(W_QUIVER)) C.setuqwep(0);
+                    if (read_obj_owornmask(obj.value) & BigInt(W_QUIVER)) C.setuqwep(0);
                 };
                 const redrawTarget = () => {
-                    const pos = A25(C.gb);
-                    const x = R79(pos), y = R80(pos);
-                    const row = C.cell(R46(C.gv) + y * 8, "unsigned char *").value;
+                    const pos = addr_instance_globals_b_bhitpos(C.gb);
+                    const x = read_nhcoord_x(pos), y = read_nhcoord_y(pos);
+                    const row = C.cell(read_instance_globals_v_viz_array(C.gv) + y * 8, "unsigned char *").value;
                     if (RC2(row + x) & IN_SIGHT) C.newsym(x, y);
                 };
                 if(tethered_weapon) C.tmp_at(C.i16((C.i32((-7)))),C.i16((C.i32((-1)))));

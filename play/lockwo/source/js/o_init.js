@@ -1455,14 +1455,14 @@ export async function doclassdisco() {
            but requires at least one artifact discovery for other styles */
         if ((game.flags?.debug || game.wizard) /* C: wizard == flags.debug */
             && await disco_y_n('Dump information about all artifacts?') === 'y') {
-            putstr_artifacts(tmpwin, arti.dump_artifact_info());
+            for (const row of arti.dump_artifact_info()) putstr(tmpwin, 0, row);
             ct = uniq_objs.length; /* NROFARTIFACTS: non-zero is what matters */
             break;
         }
         /* disp_artifact_discoveries() includes a header */
         {
             const ad = arti.disp_artifact_discoveries();
-            putstr_artifacts(tmpwin, ad.rows);
+            for (const row of ad.rows) putstr(tmpwin, 0, row);
             ct = ad.count;
         }
         if (!ct)
@@ -1509,6 +1509,7 @@ export async function doclassdisco() {
         }
         break;
     }
+    if (c === 'a' && ct) tmpwin.lines[0].attr = disco_menu_heading_attr(); // both lists begin with their title
     if (ct)
         await display_nhwindow(tmpwin, true);
     await destroy_nhwindow(tmpwin);
@@ -1693,9 +1694,6 @@ async function disco_menu_style() {
 function disco_menu_heading_attr() { return menuHeadAttr(); }
 // C ref: artifact.c disp_artifact_discoveries() and dump_artifact_info() give
 // their first line, "Artifacts", the menu heading attribute.
-function putstr_artifacts(win, rows) {
-    rows.forEach((row, i) => putstr(win, i ? 0 : disco_menu_heading_attr(), row));
-}
 // C ref: objclass.h def_char_to_objclass(sym) — scan def_oc_syms for the symbol,
 // returning MAXOCLASSES when it names no class.  js/invent.js:1281,
 // js/options.js:1570 and js/readobjnam.js:87 each keep a private copy.

@@ -2,15 +2,15 @@ import { levelDoors, roomIndices } from './livesnap-level.js';
 import { closed } from './extension-loader.js';
 import { enumKey, enumIndex, inMap, distinct, writeList } from './livesnap-state.js';
 import { getMapDescription, setMapDescription, ground, shownLandmark } from './map-descriptions.js';
+import { COLNO, ROWNO } from '../const.js';
 
-const MAP_COLUMNS = 80, MAP_ROWS = 21;
 const MAX_ANIMATION_WEIGHTS = 80;
 const DRAWBRIDGE_DIRECTION_MASK = 3;
 // DB_NORTH, DB_SOUTH, DB_EAST, DB_WEST
 const drawbridgeDirections = [[0,-1],[0,1],[1,0],[-1,0]];
 const stone = ground('solid stone');
 const openGround = new Set(['solid stone','floor of a room','dark corridor','lit corridor','dark part of a room'].map(ground));
-const validSpan = span => Number.isInteger(span) && span >= 1 && span <= MAP_COLUMNS - 1;
+const validSpan = span => Number.isInteger(span) && span >= 1 && span <= COLNO - 1;
 const failure = reason => ({ok: false, reason});
 
 function validatePermutation(rectangles, order) {
@@ -27,7 +27,7 @@ function indexRectangles(rectangles, order) {
     for (const [index, rect] of rectangles.entries()) {
         if (!closed(rect, ['x','y','width','height'])) throw TypeError('Invalid map rectangle');
         const sameSize = rect.width === width && rect.height === height;
-        const fitsMap = rect.x + width <= MAP_COLUMNS && rect.y + height <= MAP_ROWS;
+        const fitsMap = rect.x + width <= COLNO && rect.y + height <= ROWNO;
         if (!sameSize || !inMap(rect.x, rect.y) || !validSpan(width) || !validSpan(height) || !fitsMap)
             throw TypeError('Invalid map rectangle');
         const image = {x: rect.x, y: rect.y, dx: 0, dy: 0, cells: [], destination: order[index] - 1};
@@ -237,7 +237,7 @@ export function permuteRectangles(env, rectangles, order, options = {}) {
         u.ux0 = heroX;
         u.uy0 = heroY;
     }
-    call('fix_wall_spines', 1, 0, MAP_COLUMNS - 1, MAP_ROWS - 1);
+    call('fix_wall_spines', 1, 0, COLNO - 1, ROWNO - 1);
     call('set_wall_state');
     call('vision_reset');
     call('docrt');
@@ -255,7 +255,7 @@ function animateSlide(env, {visibleImages, images, heroImage, imageAt, width, we
     const totalWeight = weights?.reduce((sum, weight) => sum + weight, 0);
     const paint = (x, y, glyph, landmark) => {
         if (!inMap(x, y)) return;
-        env.extensionFrameLandmarks.set(y * MAP_COLUMNS + x, landmark ?? null);
+        env.extensionFrameLandmarks.set(y * COLNO + x, landmark ?? null);
         call('show_glyph', x, y, glyph);
     };
     // Each moving footprint has exactly one destination and at most one visible arrival.

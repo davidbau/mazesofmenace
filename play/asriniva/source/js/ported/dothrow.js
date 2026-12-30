@@ -1,3 +1,4 @@
+import { member } from '../nethack/native/member.js';
 import { C, bindAddress } from '../c-runtime/context.js';
 import { DISP_END, IN_SIGHT, W_QUIVER } from '../const.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/dothrow.js';
@@ -984,7 +985,7 @@ export function hurtle_step(arg, x, y)
     /* might be entering a special room (treasure zoo, thrown room, &c) that
        has a first-time entry message, or leaving shop with unpaid goods */
     C.check_special_room((C.i8(0)));
-    if (!C.extensionWaterSupport?.(x,y) && Number(!!(C.i32(C.is_pool(x, y)) && Number(!(C.field(C.u, "you", "uinwater").value))))) {
+    if (!C.extensionWaterSupport?.(x, y) && C.i32(C.is_pool(x, y)) && !member(C.u, "you.uinwater").value) {
         if (Number(!!(C.i32(C.is_waterwall(x, y))
             || Number(!((Number(!!(Number(!!((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "intrinsic").value
             || C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
@@ -1855,12 +1856,12 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
                 const restoreSlot = () => {
                     (obj.value = C.addinv_before(obj.value, oldslot));
                     C.encumber_msg();
-                    if (C.field(obj.value, "obj", "owornmask").value & BigInt(W_QUIVER)) C.setuqwep(0);
+                    if (member(obj.value, "obj.owornmask").value & BigInt(W_QUIVER)) C.setuqwep(0);
                 };
                 const redrawTarget = () => {
-                    const pos = C.field(C.gb, "instance_globals_b", "bhitpos").address;
-                    const x = C.field(pos, "nhcoord", "x").value, y = C.field(pos, "nhcoord", "y").value;
-                    const row = C.cell(C.field(C.gv, "instance_globals_v", "viz_array").value + y * 8, "unsigned char *").value;
+                    const pos = member(C.gb, "instance_globals_b.bhitpos").address;
+                    const x = member(pos, "nhcoord.x").value, y = member(pos, "nhcoord.y").value;
+                    const row = C.cell(member(C.gv, "instance_globals_v.viz_array").value + y * 8, "unsigned char *").value;
                     if (C.cell(row + x, "unsigned char").value & IN_SIGHT) C.newsym(x, y);
                 };
                 if (tethered_weapon) C.tmp_at(C.i16((C.i32((-7)))), C.i16((C.i32((-1)))));

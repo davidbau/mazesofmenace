@@ -219,7 +219,7 @@ export async function getbones() {
     // On the starting level there is no status or map under "Get bones?".
     // Mid-game level changes already have a tty backing and must retain it.
     const atStartup = game.moves === 0;
-    if (atStartup) game._screenBlank = true;
+    if (atStartup) game._screenBlank = game._statusClsBlank = true;
     try {
         const { y_n } = await import('./display.js');
 
@@ -510,7 +510,7 @@ async function bones_getlev(blob) {
         // mtmp->mhpmax = DEFUNCT_MONSTER` -- cookie to trigger purge in getbones().
         const mdat = m.data || monster_by_pmidx_b(m.mnum);
         const mndx = (m.cham == null || m.cham === NON_PM) ? mdat?.pmidx : m.cham;
-        if (mndx != null && propagate(mndx, true, true) === 0)
+        if (mndx != null && !propagate(mndx, true, true))
             m.mhpmax = DEFUNCT_MONSTER;
         /* C ref: bones.c getbones(): if (has_mgivenname(mtmp)) sanitize_name(MGIVENNAME(mtmp)) */
         if (has_mgivenname(m)) setMGIVENNAME(m, sanitize_name_b(MGIVENNAME(m)));
@@ -593,7 +593,7 @@ export function can_make_bones() {
     const customMonster = m => m && (m.mnum >= NUMMONS || m.cham >= NUMMONS || customItems(m.minvent));
     const customItem = o => o && (o.otyp >= NATIVE_OBJECT_COUNT || o.corpsenm >= NUMMONS
         || customMonster(o.oextra?.omonst) || customItems(o.cobj));
-    if (customItems(game.invent) || customItems(game.level.objects) || customItems(game.level.buriedobjlist)
+    if ([game.invent, game.level.objects, game.level.buriedobjlist].some(customItems)
         || game.level.monsters.some(m => !DEADMONSTER(m) && customMonster(m))) return false;
     const uz = game.u?.uz;
 

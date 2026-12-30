@@ -1,6 +1,7 @@
 // Native type catalogs share the allocation and record layouts used by gameplay.
 import { enums, enumIndex } from './livesnap-state.js';
 import { namedMapColor } from './map-descriptions.js';
+import { COLNO, ROWNO } from '../const.js';
 
 const attacks = { claw:1,bite:2,kick:3,butt:4,touch:5,sting:6,hug:7,spit:10,breath:12,gaze:15,tentacle:16,weapon:254 };
 const damage = {physical:0,magic_missile:1,fire:2,cold:3,sleep:4,shock:6,poison:7,acid:8,blind:11,stun:12,
@@ -29,7 +30,6 @@ const MAX_FIXED_MESSAGE_LENGTH = 80;
 const FIRST_MODULE_INDEX = {object: 481, monster: 383, artifact: 34};
 const NO_COLOR = 8, NODIR = 1, A_NONE = -128;
 const SPFX_NOGEN = 0x1n, SPFX_RESTR = 0x2n;
-const MAP_COLUMNS = 80, MAP_ROWS = 21;
 function number(value, min, max) {
     if (!Number.isInteger(value) || value < min || value > max) throw Error('Invalid extension type value ' + value);
     return value;
@@ -191,7 +191,7 @@ export function installNativeTypes(env) {
         }
     }
     function monsterColor(x,y,glyphIndex){
-        if (x < 1 || x >= MAP_COLUMNS || y < 0 || y >= MAP_ROWS) return;
+        if (x < 1 || x >= COLNO || y < 0 || y >= ROWNO) return;
         const mon=globals.svl.level.monsters[x][y];
         const row=mon&&types.monster.get(mon.mnum);
         if(!row||row.baseIndex!==glyphIndex||installed.type('monster',row.key).color===undefined ||

@@ -1,6 +1,8 @@
 stateShared(...EXTCMDLIST);
-stateRoot(() => Uint32Array.from(EXTCMDLIST, e => e.flags), saved => {
-    for (let i = 0; i < EXTCMDLIST.length; i++) EXTCMDLIST[i].flags = saved[i];
+stateRoot(() => Uint32Array.from(EXTCMDLIST, command => command.flags), saved => {
+    for (let i = 0; i < EXTCMDLIST.length; i++) {
+        EXTCMDLIST[i].flags = saved[i];
+    }
 });
 stateRoot(() => _getpos_menu_shown, saved => { _getpos_menu_shown = saved; });
 stateRoot(() => _win_next_id, saved => { _win_next_id = saved; });
@@ -775,7 +777,8 @@ function extcmd_candidates(wizard) {
             continue;
         if (!wizard && (flags & WIZMODECMD_F))
             continue;
-        const AUTOCOMPLETE_F = 2, autocompletes = !!(flags & AUTOCOMPLETE_F);
+        const AUTOCOMPLETE_F = 2;
+        const autocompletes = !!(flags & AUTOCOMPLETE_F);
         if (!autocompletes)
             continue;
         out.push(e.name);
@@ -1167,12 +1170,12 @@ const EXT_CMD_UNKNOWN_COMMITS_MOVE = -2;
 async function tty_get_ext_cmd() {
     const saved = game._topl_suppress_history;
     try {
-        return await tty_get_ext_cmd_inner(saved);
+        return await tty_get_ext_cmd_inner();
     } finally {
         game._topl_suppress_history = saved;
     }
 }
-async function tty_get_ext_cmd_inner(previousSuppression) {
+async function tty_get_ext_cmd_inner() {
     const g = game;
     const ESC = 27;
     /* C ref: win/tty/getline.c:300-301 */
@@ -1425,7 +1428,7 @@ async function tty_get_ext_cmd_inner(previousSuppression) {
             buf = '';
             typed = 0;
             literalPrefix = '';
-            cur.puts(oldLen - typedLen).removetopl(oldLen);
+            cur.puts(oldLen - typedLen).removetopl(typedLen);
         }
         g._pending_message = '# ' + literalPrefix + buf.slice(typed);
         /* The per-character echo.  C does this with putsyms() (getline.c:107,
@@ -1465,10 +1468,11 @@ async function tty_get_ext_cmd_inner(previousSuppression) {
      * resolved and before it is quoted in the "unknown extended command"
      * message. */
     buf = mungspaces(buf);
-    const match = extcmd_exact_match(Undo.stripSeekCountOrLeaveUnknown(buf));
+    const match = extcmd_exact_match(
+        Undo.stripSeekCountOrLeaveUnknown(buf)
+    );
     if (match) return EXTCMDLIST.indexOf(match);
     if (buf === '') return -1;
-    g._topl_suppress_history = previousSuppression;
     await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
     return EXT_CMD_UNKNOWN_COMMITS_MOVE;
 }
@@ -1840,7 +1844,10 @@ export async function get_count(allowchars, inkey, maxcount, count, gc_flags) {
                 // is display bookkeeping, not an extra command-count value.
                 /* clear_nhwindow erases (and homes to) row 0 only when it holds
                  * something (toplin not EMPTY, wintty.c:1047-1057) */
-                const toplineHeld = String(g._screen_output || '').split('\n')[0].replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim() !== '';
+                const toplineHeld = String(g._screen_output || '')
+                    .split('\n')[0]
+                    .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+                    .trim() !== '';
                 g._pending_message = '';
                 g._resultMessage = null;
                 g._topl_suppress_history = true;
@@ -4082,7 +4089,8 @@ async function doextlist() {
     const CMD_M_PREFIX = 0x0080;
     let menumode = 0, onelist = 0, searchbuf = '';
     const ttyBlanks = (s) => s.replace(/ {5,}/g, m => `\x1b[${m.length}C`);
-    const strRow = (s) => ' ' + ttyBlanks(tty_menu_text(menucolor_text(s)));
+    const strRow = (text) =>
+        ' ' + ttyBlanks(tty_menu_text(menucolor_text(text)));
     /* cmd.c:592-632 add_menu() with an identifier: get_menu_coloring() sees the
      * RAW str and the tty opens the colour at str[4], after the "%c - " that
      * tty_add_menu bakes on (wintty.c:2596-2600, :1449-1456). */
@@ -7122,8 +7130,8 @@ function _st_Wounded_legs() {
  * (_oc_material, cmd.js:6167); objclass.h orders IRON(11) METAL(12) COPPER(13)
  * SILVER(14) GOLD(15) PLATINUM(16) MITHRIL(17), so ">= IRON" is ">= 11". */
 function is_metallic_st(obj) {
-    const m = material(obj);
-    return m >= _MAT_IRON && m <= _MAT_MITHRIL;
+    const mat = material(obj);
+    return mat >= _MAT_IRON && mat <= _MAT_MITHRIL;
 }
 /* C do_name.c:1152-1156: use the shared article and saddle-suppression wrapper. */
 function _st_a_monnam(mtmp) {
@@ -12414,7 +12422,12 @@ async function _pickup_lift_list(pickOrder, _oldcap) {
                 const _coinCount = (obj.quan | 0);
                 if (coinNode) {
                     const mergedQuantity = (coinNode.quan | 0) + _coinCount;
-                    if (mergedQuantity) coinNode.age = Math.trunc(((coinNode.age ?? 0) * (coinNode.quan | 0) + (obj.age ?? 0) * _coinCount) / mergedQuantity);
+                    if (mergedQuantity) {
+                        coinNode.age = Math.trunc(
+                            ((coinNode.age ?? 0) * (coinNode.quan | 0)
+                                + (obj.age ?? 0) * _coinCount) / mergedQuantity
+                        );
+                    }
                     coinNode.quan = mergedQuantity;
                     /* C invent.c:838-839 merged(): coin weight rounds per stack. */
                     coinNode.owt = weight(coinNode);
@@ -14346,7 +14359,8 @@ export async function rhack(key, resuming = false) {
         let tlist = cmdq_ec || g.gc.cmd_bind?.cmd;
         let res;
         if (tlist) {
-            const ECMD_OK = 0, ECMD_TIME = 1, admitted = await can_do_extcmd(tlist);
+            const ECMD_OK = 0, ECMD_TIME = 1;
+            const admitted = await can_do_extcmd(tlist);
             if (!admitted) {
                 reset_cmd_vars(true);
                 res = ECMD_OK;
@@ -14372,7 +14386,8 @@ export async function rhack(key, resuming = false) {
                     const isUpCommand = tlist.key === 60 || tlist.func === 'doup';
                     const isDownCommand = tlist.key === 62 || tlist.func === 'dodown';
                     await pline("The '%s' prefix should be followed by a movement command%s.",
-                        which, isUpCommand || isDownCommand ? ' other than up or down' : '');
+                        which,
+                        isUpCommand || isDownCommand ? ' other than up or down' : '');
                 }
                 res = ECMD_FAIL;
                 prefix_seen = null;
@@ -15393,13 +15408,20 @@ const NOT_MAP_SYMBOLS = 'self monster object invisible warning swallowed-interio
  * is the own symbol's character, drawn in the landmark symbol's character set. */
 async function _do_look_lookat(x, y) {
     const target = await native_lookat(x, y);
-    const text = game.level.mapdesc?.[`${x},${y}`]?.text, loc = game.level.at(x, y);
-    const isNothing = target?.kind === 'nothing' && loc?.remembered_glyph?.cmap !== S_darkroom;
+    const text = game.level.mapdesc?.[`${x},${y}`]?.text;
+    const loc = game.level.at(x, y);
+    const isNothing = target?.kind === 'nothing'
+        && loc?.remembered_glyph?.cmap !== S_darkroom;
     if (!text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind)) return target;
     const landmark = Display.map_landmark(loc, x, y, null, loc.disp_cmap);
-    return { ...target, glyphDec: landmark?.decgfx ?? target.glyphDec,
-        classText: target.classCount === 1 && !target.needsLook ? text : target.classText,
-        firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
+    return {
+        ...target,
+        glyphDec: landmark?.decgfx ?? target.glyphDec,
+        firstmatch: text,
+        lookedFirstmatch: text,
+        dbaseEntry: null,
+        dbaseEntries: []
+    };
 }
 
 async function native_lookat(x, y) {
@@ -16014,7 +16036,9 @@ async function native_lookat(x, y) {
     /* pager.c:741-795 lookat() switches on glyph_at(): a secret door PAINTED as
      * a closed/open door cmap reads that door's defsym explanation ("closed
      * door"), not "wall" -- leave it to the cmap-default arm below. */
-    const SDOOR = 14, DBWALL = 12, _sdoorPaintedDoor = !!cell && ((cell.typ | 0) === SDOOR || (IS_WALL(cell.typ) && cell.typ !== DBWALL))
+    const SDOOR = 14, DBWALL = 12;
+    const _sdoorPaintedDoor = !!cell
+        && ((cell.typ | 0) === SDOOR || (IS_WALL(cell.typ) && cell.typ !== DBWALL))
         && dglyph?.cls === GLYPHCLS_CMAP && _is_cmap_door(dglyph.cmap | 0);
     if (cell && !_wallPaintedCorr && !_sdoorPaintedDoor && ((IS_WALL(cell.typ) && cell.typ !== DBWALL) || (cell.typ | 0) === SDOOR || _doorAsWall)) {
         /* pager.c:707 lookat() dispatches on the PAINTED glyph.  A reveal_terrain
@@ -16258,8 +16282,10 @@ function _glyph_at(x, y) {
      * own map symbol, which glyph_at() and farlook still see. */
     const own = game.level.mapdesc?.[`${x},${y}`]?.glyph && loc.disp_cmap != null
         && cmap_glyph(loc.disp_cmap);
-    return { ch: own ? own.ch : ch, symbol: own ? null : loc.disp_ttychar,
-             dec: !!(own ? own.decgfx : loc.disp_decgfx), cls: loc.disp_cls ?? 'cmap',
+    return { ch: own ? own.ch : ch,
+             symbol: own ? null : loc.disp_ttychar,
+             dec: !!(own ? own.decgfx : loc.disp_decgfx),
+             cls: loc.disp_cls ?? 'cmap',
              isWarning: !!loc.disp_is_warning, warningLevel: loc.disp_warning_level,
              otyp: loc.disp_obj_otyp, corpsenm: loc.disp_obj_corpsenm,
              objpile: !!loc.disp_obj_pile, objFemale: !!loc.disp_obj_female,
@@ -17849,9 +17875,11 @@ async function there_cmd_menu_self(x, y) {
         if (ttmp && ttmp.tseen && (ttmp.ttyp | 0) !== VIBRATING_SQUARE)
             items.push({ act: 'UNTRAP_HERE', txt: 'Attempt to disarm trap' });
     }
-    const JUMPING = 45, jumping = u.uprops?.[JUMPING];
-    if (jumping?.intrinsic || jumping?.extrinsic || u.HJumping)
+    const JUMPING = 45;
+    const jumping = u.uprops?.[JUMPING];
+    if (jumping?.intrinsic || jumping?.extrinsic || u.HJumping) {
         items.push({ command: 'dojump', txt: 'Jump' });
+    }
 
     if (Upolyd(u) || !glyph_matches_hero_at(x, y))
         items.push({ act: 'LOOK_AT', txt: 'Look at map symbol' });
@@ -17860,7 +17888,8 @@ async function there_cmd_menu_self(x, y) {
 
 async function doherecmdmenu() {
     const g = game;
-    const x = g.u?.ux | 0, y = g.u?.uy | 0;
+    const x = g.u?.ux | 0;
+    const y = g.u?.uy | 0;
     const items = await there_cmd_menu_self(x, y);
 
     /* ── the menu itself (tty end_menu + process_menu_window PICK_ONE) ─────
@@ -19179,8 +19208,12 @@ export function recalc_mapseen_rooms() {
     (g._level_forgot ||= {})[levelKey] = false;
     (g._level_questing ||= {})[levelKey] = !!(on_level(u.uz, g.qstart_level) && g.quest_status?.got_quest);
     let knownBones = false;
-    for (let bp = mptr?.final_resting_place; bp; bp = bp.next)
-        if (g.level?.at(bp.frpx, bp.frpy)?.lastseentyp) { bp.bonesknown = true; knownBones = true; }
+    for (let bp = mptr?.final_resting_place; bp; bp = bp.next) {
+        if (g.level?.at(bp.frpx, bp.frpy)?.lastseentyp) {
+            bp.bonesknown = true;
+            knownBones = true;
+        }
+    }
     (g._level_knownbones ||= {})[levelKey] = knownBones;
 }
 import { Unaware as wizard_Unaware } from './display.js';
@@ -19385,7 +19418,10 @@ function pooleffects_lava_flag_inventory() {
     const inUseProtectedFromBurn = [];
     for (let obj = g.invent; obj; obj = obj.nobj) {
         if (obj.in_use) {
-            if (inUseProtectedFromBurn.length < MAX_PROTECTED_IN_USE_ITEMS) { inUseProtectedFromBurn.push(obj.o_id | 0); obj.in_use = 0; }
+            if (inUseProtectedFromBurn.length < MAX_PROTECTED_IN_USE_ITEMS) {
+                inUseProtectedFromBurn.push(obj.o_id | 0);
+                obj.in_use = 0;
+            }
             continue;
         }
         const organic = material(obj) <= 8;
@@ -19407,7 +19443,10 @@ async function pooleffects_lava_destroy_inventory(usurvive = false, bootsBurned 
     let burnmesgcount = bootsBurned;
     for (let obj = g.invent, next; obj; obj = next) {
         next = obj.nobj;
-        if (g._lavaProtectOids.includes(obj.o_id | 0)) { obj.in_use = 1; continue; }
+        if (g._lavaProtectOids.includes(obj.o_id | 0)) {
+            obj.in_use = 1;
+            continue;
+        }
         /* C trap.c:6897-6900: the Book survives lava, but visibly glows
          * when the hero can survive too, even if it was not marked in_use. */
         if ((obj.otyp | 0) === _IA_SPE_BOOK_OF_THE_DEAD_OTYP) {

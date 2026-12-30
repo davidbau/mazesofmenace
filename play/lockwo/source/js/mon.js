@@ -2887,8 +2887,6 @@ export function set_ustuck(mtmp) {
     game.botl = true;
     if (game.disp) game.disp.botl = true;
     u.ustuck = mtmp;
-    if (u.ustuck_mid)
-        u.ustuck_mid = 0;
     if (!u.ustuck) {
         u.uswallow = 0;
         u.uswldtim = 0;

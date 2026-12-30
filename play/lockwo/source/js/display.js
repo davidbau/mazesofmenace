@@ -292,6 +292,8 @@ export function tmp_at_flash_cell(glyph, tethered = false, always = false) {
     let fx = -1, fy = -1;
     const saved = [];
     const draw = (x, y) => {
+        const loc = game.level.at(x, y);
+        if (loc.disp_objglyph !== glyph?.glyph) loc._gchg = true; // e.g. a "." over the floor
         if (glyph) show_bg_glyph(x, y, glyph);
     };
     return {
@@ -513,8 +515,8 @@ export function bg_attr(bg) {
 function show_bg_glyph(x, y, bg) {
     const loc = game.level?.at(x, y);
     const glyph = (bg.objotyp || bg.hallucotyp || bg.hstatue) ? bg.glyph : undefined;
-    // display.c:2072: distinct object glyphs repaint even if the cells match.
-    if (glyph !== undefined && loc?.disp_objglyph !== undefined && loc.disp_objglyph !== glyph)
+    // display.c:2072: a distinct object glyph repaints even if the cells match.
+    if (loc?.disp_objglyph !== undefined && loc.disp_objglyph !== glyph)
         loc._gchg = true;
     show_glyph_cell(x, y, bg.ch, bg.color, bg.dec, bg.attr ?? bg_attr(bg), false, false, !!bg.pile);
     if (loc) {
@@ -1677,7 +1679,7 @@ function bw_terrain_attr(loc, x, y, ch) {
 // region's, since '#' alone cannot tell a cloud from a corridor, and which cmap
 // it is ('poison' for S_poisoncloud, 'vapor' for S_cloud): without color both
 // draw as the same '#'.
-function show_region_glyph(x, y, reg) {
+export function show_region_glyph(x, y, reg) {
     const rg = show_region(reg);
     show_glyph_cell(x, y, rg.ch, rg.color, false);
     const loc = game.level?.at(x, y);
@@ -1707,10 +1709,10 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
                 attr: loc.disp_attr, dark: loc.disp_dark, monster: loc.disp_monster, warning: loc.disp_warning };
         loc._term = reuse_equal(previous, loc._term);
     }
-    // ch null is show_glyph(GLYPH_UNEXPLORED). Without a symbol of its own, any
-    // plain blank over a square without memory is that glyph too. A detected ghost has an attribute.
+    // show_glyph(GLYPH_UNEXPLORED). A detected ghost is a blank too, with an attribute.
     const symbol = unexplored_ch();
-    let unexplored = ch === null || (ch === ' ' && symbol === ' ' && !attr && !loc.remembered_glyph);
+    // null is show_glyph(GLYPH_UNEXPLORED), whatever the hero remembers there
+    let unexplored = ch === null || (ch === symbol && !attr && !loc.remembered_glyph);
     ch ??= symbol;
     // A UTF8 set's U+ symbol, or a control byte (NUL_CELL), writes no capture
     // cell: the glyph buffer holds it (disp_ch is its marker) while the
@@ -2402,6 +2404,7 @@ function display_warning(mon, x, y) {
     clear_invisible_memory(x, y);
     show_glyph_cell(x, y, sym.ch, sym.color, false);
     game.level.at(x, y).disp_warning = true;
+    game.level.at(x, y).disp_unexplored = false;
 }
 
 // C ref: display.h canspotself() — canseeself() || senseself(), where
@@ -2488,7 +2491,7 @@ export async function swallowed(first) {
         const lx = game._swallow_lastx ?? u.ux, ly = game._swallow_lasty ?? u.uy;
         for (let y = ly - 1; y <= ly + 1; y++)
             for (let x = lx - 1; x <= lx + 1; x++)
-                if (isok(x, y)) show_glyph_cell(x, y, ' ', NO_COLOR, false, 0);
+                if (isok(x, y)) show_glyph_cell(x, y, null, NO_COLOR, false, 0);
     }
     // C ref: display.c swallow_to_glyph() — `what_mon(mnum, rn2_on_display_rng)`,
     // i.e. while Hallucination EVERY cell picks its own random_monster() and
@@ -3113,12 +3116,10 @@ function newsym_core(x, y) {
                     ? obj_to_glyph({ otyp: mon.mappearance | 0, oclass: 0, corpsenm: mimic_obj_corpsenm(mon) })
                     : cmap_to_glyph(mon.mappearance | 0));
             }
-            // Detection reveals a mimic but preserves its visible disguise in map memory.
-            if (detected && see_it && M_AP_TYPE(mon) !== M_AP_NOTHING)
-                mg = monster_glyph(mon, true);
             // C ref: display.c display_monster() `sensed = mon_mimic &&
             // (Protection_from_shape_changers || sensemon(mon))` — a mimic the
-            // hero senses (telepathy) is drawn as itself, not its disguise.
+            // hero senses (telepathy) is drawn as itself, not its disguise, which its
+            // map memory keeps.
             if (mimic_sensed(mon)) mg = monster_glyph(mon, true);
             const detAttr = (detected && !see_it && !worm_tail
                              && !(mon.mtame && !Hallucination_u())
@@ -3210,7 +3211,7 @@ function newsym_core(x, y) {
             // is S_stone (blank).  This erases any stale live glyph, e.g. a warm
             // monster shown here via infravision that has since moved away (its
             // dark square was never mapped, so remembered_glyph is null).
-            show_glyph_cell(x, y, null, NO_COLOR, false);
+            show_glyph_cell(x, y, unexplored_ch(), NO_COLOR, false);
         }
     }
 }
@@ -3232,6 +3233,7 @@ export function map_invisible(x, y) {
         loc.remembered_glyph = { ch: 'I', color: NO_COLOR, decgfx: false };
         loc.glyph = GLYPH_INVISIBLE;
         loc.invisMon = true;
+        loc.mapped_trap_ttyp = 0;
     }
     show_glyph_cell(x, y, 'I', NO_COLOR, false);
 }
@@ -3294,6 +3296,7 @@ export async function docrt() {
 
 async function docrt_live() {
     if (!game.level) return;
+    game._utf8Forget = null; // cls() erases for the window
     /* show_glyph() compares glyphflags, not the attribute: a changed petattr
        leaves an unchanged pet cell as it was drawn */
     const pets = game.level.locations.flat().filter(l => l.disp_pet)
@@ -3360,7 +3363,7 @@ async function docrt_live() {
             const loc = game.level.at(x, y);
             const rg = loc?.remembered_glyph;
             if (rg) draw_remembered_cell(x, y, rg);
-            else show_glyph_cell(x, y, null, NO_COLOR, false, 0);
+            else show_glyph_cell(x, y, unexplored_ch(), NO_COLOR, false, 0);
             // C ref: display.c:1747-1754: cls() resets gbuf to unexplored.
             // show_glyph() writes remembered stone even when blank, and a
             // nonblank unexplored symbol differs from clear_glyph_buffer()'s space.
@@ -4774,7 +4777,11 @@ export function render_map_row_to_grid(sy, minCol = 0, free = null) {
                 cursorCol = x - clipx;
                 continue;
             }
-            if (_mapCellIsBlank(loc)) continue;
+            if (_mapCellIsBlank(loc)) {
+                // Only GLYPH_UNEXPLORED is not printed: seen rock still moves the cursor.
+                if (loc?.disp_unexplored === false) cursorCol = x - clipx;
+                continue;
+            }
             const ch = decgfxMapChar(loc.disp_ch, loc.disp_decgfx);
             if (ch === NUL_CELL) continue;
             // row_refresh() really reprints these cells, so the tty's current
@@ -4939,7 +4946,9 @@ function _buildScreenOutput(refreshReflections = true) {
     // A normal (non-modal) screen build is a genuine full bot(): any status
     // truncation a prior chained corner window (draw_corner_window) needs to
     // carry forward no longer applies once we're back to plain gameplay.
-    game._statusCuts = null;
+    // C ref: botl.c bot() prints nothing while suppress_map_output().
+    const saveCuts = game.program_state?.saving ? game._statusCuts : null;
+    game._statusCuts = saveCuts;
     apply_utf8_forget();
     game._statusSweepBotlx = false;
     game._menuTruncCarry = null;
@@ -5019,6 +5028,7 @@ function _buildScreenOutput(refreshReflections = true) {
             renderStatusLines(display, game._screenBlankStatus);
             if (blankCorner) apply_status_cuts(display, null, blankCorner.cuts);
         }
+        apply_status_cuts(display, null, saveCuts);
         // Cursor at hero
         if (game.u?.ux > 0)
             display.setCursor(game.u.ux - 1 - clipx, game.u.uy + 1 - clipy);
@@ -5333,8 +5343,10 @@ export function blank_glyph_cells() {
     clear_glyph_buffer();
     if (game.level)
         for (let y = 0; y < ROWNO; y++)
-            for (let x = 1; x < COLNO; x++)
+            for (let x = 1; x < COLNO; x++) {
                 show_glyph_cell(x, y, null, NO_COLOR, false, 0);
+                game.level.at(x, y).disp_ch = ' '; // nul_gbuf has no S_unexplored symbol
+            }
 }
 export async function cls() {
     game._statusSnap = null;
@@ -6092,7 +6104,7 @@ async function botl_flush(direct = false) {
     // C ref: display.c flush_screen():2236 `if (disp.botl || disp.botlx) bot();
     // else if (disp.time_botl) timebot();` — both publish the current `moves`.
     // goto_level postpones flush_screen() during drag_down; direct bot() still runs.
-    if (game._screenBlank && !direct) return;
+    if ((game._screenBlank || game.program_state?.saving) && !direct) return;
     // C ref: botl.c bot()/timebot() return at once while gb.bot_disabled (set
     // by windows.c select_menu()/getlin()), leaving disp.botl/botlx pending.
     if (game.bot_disabled) return;
@@ -6129,6 +6141,8 @@ async function botl_flush(direct = false) {
         tst.prevCap = null;
         tst.prevLev = null;
         delete game._statusUpdateAll;
+        delete game._currMoves; // the time is sent too
+        game._ttyPolyFields = !!game.u.Upolyd; // status_initialize(REASSESS_ONLY)
     }
     const botlxForce = !!game.botlx;
     game.botl = game.botlx = false;
@@ -6140,7 +6154,10 @@ async function botl_flush(direct = false) {
     // taking the signature, or the poll's next _statusSig() mismatches this
     // one and invents a time_botl (T: advancing with no bot() in C).
     delete game._statusHold;
-    game._shownMoves = game.moves || 1;
+    // bot() swaps the two gb.blstats[] copies, and sends the time only when they differ
+    game._priorMoves = game._currMoves;
+    game._currMoves = game.moves || 1;
+    if (game._currMoves !== game._priorMoves) game._shownMoves = game._currMoves;
     if (game.u?.uhp !== -1)
         delete game._botlFrozen;
     const { near_capacity } = await import('./invent.js');
@@ -6159,6 +6176,10 @@ async function botl_flush(direct = false) {
 export function timebot_sync() {
     if (!game.time_botl) return;
     game.time_botl = false;
+    // eval_notify_windowport_field() sends nothing when the time equals the other copy's,
+    // which can still hold a tutorial turn after "Resetting time to move #1."
+    game._currMoves = game.moves;
+    if (game.moves === game._priorMoves) return;
     game._shownMoves = game.moves || 1;
     /* timebot() flushes the tty status window too */
     if (game.flags?.time && game.u && !game._staleFrame && !game._botlFrozen
@@ -7748,7 +7769,7 @@ export function show_remembered_glyph_at(x, y) {
     if (game.level?.flags?.hero_memory && rg) {
         draw_remembered_cell(x, y, rg);
     } else if (game.level?.flags?.hero_memory) {
-        show_glyph_cell(x, y, null, NO_COLOR, false);
+        show_glyph_cell(x, y, unexplored_ch(), NO_COLOR, false);
     } else {
         const bg = background_glyph(loc, x, y);
         show_bg_glyph(x, y, bg);
@@ -7802,7 +7823,7 @@ export async function under_water(mode) {
         for (y = _uw_lasty - 1; y <= _uw_lasty + 1; y++)
             for (x = _uw_lastx - 1; x <= _uw_lastx + 1; x++)
                 if (isok(x, y))
-                    show_glyph_cell(x, y, null, NO_COLOR, false, 0);  /* show_glyph(GLYPH_UNEXPLORED) */
+                    show_glyph_cell(x, y, null, NO_COLOR);  /* show_glyph(GLYPH_UNEXPLORED) */
     }
 
     /* C TODO? should this honor Xray radius rather than force radius 1? */
@@ -7811,7 +7832,7 @@ export async function under_water(mode) {
         for (y = uy - 1; y <= uy + 1; y++)
             if (isok(x, y) && (is_pool_or_lava_d(x, y) || is_ice_d(x, y))) {
                 if (Blind() && !(x === ux && y === uy))
-                    show_glyph_cell(x, y, null, NO_COLOR, false, 0);  /* show_glyph(GLYPH_UNEXPLORED) */
+                    show_glyph_cell(x, y, null, NO_COLOR);  /* show_glyph(GLYPH_UNEXPLORED) */
                 else
                     newsym(x, y);
             }
@@ -7903,6 +7924,7 @@ async function _redraw_map(cursor_on_u) {
         || !(game.u?.uz0?.dnum === game.u?.uz?.dnum
              && game.u?.uz0?.dlevel === game.u?.uz?.dlevel))
         return;
+    apply_utf8_forget();
 
     for (let y = 0; y < ROWNO; ++y)
         for (let x = 1; x < COLNO; ++x) {

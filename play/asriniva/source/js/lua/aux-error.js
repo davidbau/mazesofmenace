@@ -14,7 +14,7 @@ import {
     toNumber,
     utf8Bytes
 } from './lobject.js';
-import { LuaMemoryError } from './debug.js';
+import { LuaMemoryError, luaFrameName } from './debug.js';
 const text = value => value === null ? '(null)' : isLuaString(value) ? luaStringBytes(value).split('\0', 1)[
     0] : String(value);
 
@@ -232,11 +232,12 @@ function globalName(stack, fn) {
 function argumentError(stack, arg, extra) {
     const frame = stack.vm.debug.thread(stack.vm.currentThread).frames.at(-1);
     if (!frame) return raise(stack, 'bad argument #%d (%s)', [arg, extra]);
-    if (frame.namewhat === 'method') {
+    const { name: callName, namewhat } = luaFrameName(frame);
+    if (namewhat === 'method') {
         arg--;
-        if (arg === 0) return raise(stack, "calling '%s' on bad self (%s)", [frame.name, extra]);
+        if (arg === 0) return raise(stack, "calling '%s' on bad self (%s)", [callName, extra]);
     }
-    const name = frame.name ?? globalName(stack, frame.fn);
+    const name = callName ?? globalName(stack, frame.fn);
     return raise(stack, "bad argument #%d to '%s' (%s)", [arg, name, extra]);
 }
 export function luaArgError(vm, arg, extra) {

@@ -28,8 +28,10 @@ import { update_topl, pline, topl_more, render_map_to_grid, docrt, reglyph_darkr
 import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import { menu_ctx } from './windows.js';
+import { status_sweep } from './display.js';
+import { freeze_botl } from './display.js';
 import { paintMenuLine } from './invent.js';
-import { reassign, pick_command_menu } from './invent.js';
+import { reassign, select_command_menu } from './invent.js';
 import { display_file } from './pager.js';
 import { MENU_TRADITIONAL, MENU_COMBINATION } from './const.js';
 import { Is_rogue_level } from './const.js';
@@ -115,7 +117,7 @@ async function runSymbolSetHandler(rogue = false) {
     // do_symset() installs a named primary set even while on the Rogue level.
     if (Is_rogue_level() && (rogue || game[key])) game._rogueSet = rogue;
     reglyph_darkroom();
-    await docrt();
+    game._optNeedRedraw = true; // options.c handler_symset()
 }
 
 const COLS = 80;
@@ -660,7 +662,7 @@ const OPT_VALUE = {
     // optfn_boulder() get_val: the override symbol, else the ROCK class symbol.
     boulder: () => game.symoverride?.S_boulder ?? symOverrideChar('S_rock', true) ?? '`',
     // The "Other settings:" rows all read "(N currently set)".
-    autocompletions: () => currentlySet(hooks.count_autocompletions()),
+    autocompletions: () => currentlySet(OPTS.count_autocompletions()),
     'autopickup exceptions': () => currentlySet((game.apelist || []).length),
     'bind keys': () => currentlySet(hooks.count_bind_keys()),
     'menu colors': () => currentlySet((game.menucolors || []).length),
@@ -861,6 +863,8 @@ function renderPickupMenu(selected, preselected, searchBlankTop, blankStatus, co
     if (!d) return;
     const lines = buildPickupLines(selected, preselected, counts);
     const offx = pickupMenuOffx(lines);
+    game._menuOffx = offx;
+    if (offx) status_sweep(offx - 1, lines.length);
     const morestr = '(end) ';
     // Parent dismissal restores the map. A preceding pline/More can have
     // republished status, which the child menu then leaves intact.
@@ -1014,7 +1018,7 @@ async function runPickupTypesHandler() {
     game.flags = game.flags || {};
     // tty_display_nhwindow pages the previous message before the class menu.
     // It may be a toggle confirmation or a monster noticed on menu dismissal.
-    const blankStatus = !game._toplin;
+    const blankStatus = menu_ctx.blankStatus;
     if (game._toplin && !game._winStop) {
         await topl_more();
         game._toplin = 0;
@@ -1059,6 +1063,9 @@ async function runPickupTypesHandler() {
         if (!useMenu) return;
     }
     const result = await pickupTypesMenu(blankStatus);
+    const { dismiss_invent_screen } = await import('./invent.js');
+    game._modal_screen = 'commandmenu';
+    await dismiss_invent_screen();
     if (result === null) return;          // ESC: leave value unchanged
     if (result === 'all') {
         game.flags.pickup_types = '';
@@ -1090,6 +1097,7 @@ async function runFruitHandler() {
     }
     const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
     const ans = await hooked_tty_getlin('Set fruit to what?', null);
+    if (!ans.trim()) return; // parseoptions() strips it, optn_err
     // C ref: optfn_fruit() do_set: string_for_opt(opts, FALSE) yields the empty
     // string for "fruit:" and the option returns optn_err, keeping the old fruit.
     if (ans !== '\x1b' && ans !== '') {
@@ -1122,14 +1130,10 @@ async function dismissOptionsMenu() {
 // parent menu's docrt() left the status window blank.
 export async function runOptionsHandler(handler, { pageAtEnd = true } = {}) {
     const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
-    // The status window stays blank only until the next bot(): the full menu's
-    // "toggled" plines (and an earlier handler's messages) repaint it.
-    let blankStatus = !game._optStatusPainted;
     // tty_display_nhwindow(WIN_MESSAGE) returns early on WIN_CANCELLED (==
     // WIN_STOP, set by an ESC'd --More--), so no more() is raised then.
     if ((game._toplin === 1 || game._yn_need_more) && !game._winStop) {
         await topl_more();
-        blankStatus = false; // the --More-- repainted the status window
     }
     game._pending_message = '';
     game._toplin = 0;
@@ -1138,9 +1142,7 @@ export async function runOptionsHandler(handler, { pageAtEnd = true } = {}) {
     // dismissal would redraw unchanged map cells under pending option values.
     const savedGetlin = OPT_MENU_DRIVER.getlin;
     const savedError = OPT_MENU_DRIVER.error;
-    const savedCtx = { ...menu_ctx };
     menu_ctx.active = true;
-    menu_ctx.blankStatus = blankStatus;
     OPT_MENU_DRIVER.getlin = (prompt) => {
         if (menu_ctx.blankStatus) blank_status_rows(disp());
         return hooked_tty_getlin(prompt, null);
@@ -1150,13 +1152,11 @@ export async function runOptionsHandler(handler, { pageAtEnd = true } = {}) {
     // last one is paged when the options menu is next displayed (the check after handler()).
     OPT_MENU_DRIVER.error = async (message) => {
         const punct = '.!?'.includes(message.at(-1)) ? '' : '.';
-        await update_topl(message + punct);
-        menu_ctx.blankStatus = false; // pline() republished the status window.
+        await pline(message + punct);
     };
     try {
         const res = await handler();
         if (game._toplin && pageAtEnd) {
-            menu_ctx.blankStatus = false; // the handler's pline republished the status
             // tty_display_nhwindow(WIN_MESSAGE) returns at once on WIN_CANCELLED
             // (== WIN_STOP, set by an ESC'd --More--): no further --More--.
             if (!game._winStop) await topl_more();
@@ -1165,10 +1165,9 @@ export async function runOptionsHandler(handler, { pageAtEnd = true } = {}) {
         }
         return res;
     } finally {
-        game._optStatusPainted = !menu_ctx.blankStatus;
         OPT_MENU_DRIVER.getlin = savedGetlin;
         OPT_MENU_DRIVER.error = savedError;
-        Object.assign(menu_ctx, savedCtx);
+        menu_ctx.active = false;
     }
 }
 
@@ -1181,7 +1180,7 @@ async function runStatuslinesHandler() {
     const accepted = await runOptionsHandler(handler_statuslines, { pageAtEnd: false });
     if (accepted === null) return;
     tty_preference_update('statuslines');
-    if (accepted) await docrt();
+    if (accepted) game._optNeedRedraw = true;
 }
 
 // --- doset_simple() "Options" menu rendering ---------------------------------
@@ -1325,7 +1324,6 @@ export async function dosetSimple() {
 
 async function dosetSimpleLoop() {
     for (;;) { // doset_simple_menu() loop — one select_menu round per iteration
-        game._optStatusPainted = false;
         // tty_display_nhwindow() clears WIN_MESSAGE when raising the parent
         // menu, including any error a compound option just acknowledged; a
         // message still waiting (toplin NEED_MORE) is paged first.
@@ -1417,17 +1415,7 @@ async function dosetSimpleLoop() {
             // no top-line "toggled" message (give_opt_msg is FALSE) — the menu
             // simply re-renders with the new value.
             toggleSimpleBool(it.name);
-            // C ref: options.c doset_simple() — after each pick, if the toggled
-            // option set go.opt_need_redraw (hilite_pet & other map-display
-            // options), flush_screen(1) redraws the map.  Recompute the cell
-            // glyph state now so the post-menu map reflects e.g. hilite_pet on a
-            // stationary pet (newsym alone only refreshes cells that change).
-            // (reset_needed_visuals(): reglyph_darkroom() before docrt().)
-            if (REDRAW_ON_TOGGLE.has(it.name)) {
-                delete game._glyphmapUseColor;
-                reglyph_darkroom();
-                await docrt();
-            }
+            if (REDRAW_ON_TOGGLE.has(it.name)) game._optNeedRedraw = true;
         } else if (it.name === 'pickup_types') {
             await runPickupTypesHandler();
         } else if (it.name === 'fruit') {
@@ -1453,7 +1441,9 @@ async function dosetSimpleLoop() {
         }
         // C ref: options.c doset_simple(): reset_needed_visuals() after every pick,
         // for the redraw flags the handlers in options.js set (opt_need_redraw).
-        await OPTS.reset_needed_visuals();
+        // customcolors and customsymbols redraw without opt_need_redraw, so without a flush
+        if (await OPTS.reset_needed_visuals() && !it.name.startsWith('custom'))
+            await (await import('./display.js')).flush_screen(1);
         if (game._noticeQueue?.length) await hooks.flushNotices();
         // Rebuild the parent menu with the updated option values.
     }
@@ -1490,8 +1480,8 @@ async function dosetPass(skiphelp) {
             item: e.a && { sel: e.a, skipinvert: true, value: e },
         };
     });
-    const cancelled = !await pick_command_menu(menu);
-    game._optStatusPainted = false;
+    const cancelled = !await select_command_menu(menu);
+    await dismissOptionsMenu();
     if (game._noticeQueue?.length) await hooks.flushNotices();
     if (cancelled) return 0;
 
@@ -1512,23 +1502,22 @@ async function dosetPass(skiphelp) {
             if (e.name === 'idlecheckpoint') {
                 // C ref: options.c optfn_boolean() `#ifndef IDLECHECKPOINT`: pline the
                 // missing-support note, force it back off, give_opt_msg = FALSE.
-                game._optStatusPainted = true;
                 game.flags.give_opt_msg_off = true;   /* give_opt_msg = FALSE, sticky */
-                await update_topl("There is no underlying support for 'idlecheckpoint' compiled in.");
+                await pline("There is no underlying support for 'idlecheckpoint' compiled in.");
                 continue;
             }
             const wasOff = !liveOptValue(e.name, e.body).on;
+            if (game.flags.give_opt_msg_off && !game._statusClsBlank) freeze_botl(); // no pline(), so no bot() shows it
             applyBooleanToggle(e.name, wasOff);
-            game._optStatusPainted = true;
             if (REDRAW_ON_TOGGLE.has(e.name)) game._optNeedRedraw = true;
             if (!game.flags.give_opt_msg_off)
-                await update_topl(`'${e.name}' option toggled ${wasOff ? 'on' : 'off'}.`);
+                await pline(`'${e.name}' option toggled ${wasOff ? 'on' : 'off'}.`);
         } else if (e.name === 'pickup_types') {
             await runPickupTypesHandler();
         } else if (e.name === 'number_pad') {
             await runOptionsHandler(handler_number_pad);
         } else if (e.name === 'autounlock') {
-            await runOptionsHandler(() => handler_autounlock('autounlock', true));
+            await runOptionsHandler(() => handler_autounlock('autounlock', !game.flags.give_opt_msg_off));
         } else if (e.name === 'autopickup exceptions') {
             await runOptionsHandler(handler_autopickup_exception);
         } else if (e.name === 'menu colors') {
@@ -1574,16 +1563,8 @@ async function dosetPass(skiphelp) {
         }
     }
     if (picks.length === 1 && gavehelp) return 'rerun';
-    if (game._optNeedRedraw) {
-        delete game._glyphmapUseColor;
-        // C ref: options.c reset_needed_visuals(): reglyph_darkroom(); docrt().
-        reglyph_darkroom();
-        await docrt();
-    }
-    game._optNeedRedraw = false;
     // C ref: options.c doset(): reset_needed_visuals() before returning.
     await OPTS.reset_needed_visuals();
-    game._optStatusPainted = false;
     return 0;
 }
 
@@ -1639,7 +1620,6 @@ export function applyBooleanToggle(name, turnOn) {
         // options.c optfn_boolean: status_initialize(REASSESS_ONLY), then botl.
         game._engineUpdateAll = true;
         game.botl = game.botlx = game._statusUpdateAll = true;
-        game._ttyPolyFields = !!game.u?.Upolyd;
         break;
     case 'verbose':    game.flags.verbose = turnOn; break;
     case 'hilite_pet':
@@ -1662,6 +1642,7 @@ export function applyBooleanToggle(name, turnOn) {
     default:
         game.flags[name] = turnOn;
         OPTS.set_boolean_ingame(name, turnOn);
+        if (name === 'mention_decor') game.iflags.prev_decor = null; // optfn_boolean(): STONE
         if (WIZ_IFLAGS_FIELD[name]) (game.iflags = game.iflags || {})[WIZ_IFLAGS_FIELD[name]] = turnOn;
         break;
     }

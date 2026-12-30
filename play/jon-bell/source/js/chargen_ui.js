@@ -1817,59 +1817,40 @@ export async function playChargen(ctx) {
      * changed selection marks inherit the item's menucolor (tty set_item_state). */
     const EXTENSIONS_SELECTOR_KEY = '?'.charCodeAt(0);
     async function extSelector() {
-        const items = ext.list(), pages = [[]], capacity = 24 - 4 - 1;
-        let page = 0, used = 0;
-        for (const [i, item] of items.entries()) {
-            item.letter = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i % 52];
-            item.mark = item.enabled ? '*' : '-';
-            item.rows = ext.wrap_description(item.description);
-            const height = 1 + item.rows.length;
-            if (used + height > capacity) {
-                pages.push([]);
-                used = 0;
-            }
-            pages.at(-1).push(item);
-            used += height;
-        }
-        const last = pages.length - 1;
-        let counted = false, blankTitle = false;
-        const set = (mod, enabled, mark = enabled ? '+' : '-') => {
-            mod.enabled = enabled; mod.mark = mark; mod.colorMarker = true;
+        const items = ext.list().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
+            letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
+        let counted = false, searchBlankedRow0 = false;
+        const set = (module, enabled, mark = enabled ? '+' : '-') => {
+            module.enabled = enabled; module.mark = mark; module.colorMarker = true;
         };
-        const toggle = (mod) => set(mod, counted || !mod.enabled, counted ? '#' : undefined);
+        const toggle = (module) => set(module, counted || !module.enabled, counted ? '#' : undefined);
         while (items.length) {
             const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
-            for (const mod of pages[page]) {
-                lines.push({ content: `${mod.letter} ${mod.mark} ${mod.name}`, colorMarker: mod.colorMarker });
-                for (const row of mod.rows)
+            for (const module of items) {
+                lines.push({ content: `${module.letter || ' '} ${module.mark} ${module.name}`, colorMarker: module.colorMarker });
+                for (const row of ext.wrap_description(module.description))
                     lines.push({ content: '    ' + row });
             }
-            lines.push({ content: last ? `(${page + 1} of ${pages.length})` : '(end)' });
+            lines.push({ content: '(end)' });
             const menu = renderMenu('Enable which game extensions?', lines, true);
-            if (blankTitle) menu.screen = menu.screen.replace(/^[^\n]*/, '');
+            if (searchBlankedRow0) menu.screen = menu.screen.replace(/^[^\n]*/, '');
             const raw = await read(menu.screen, menu.cursor);
-            const item = pages[page].find((mod) => mod.letter === String.fromCharCode(raw));
+            const item = items.find((module) => module.letter === String.fromCharCode(raw));
             const K_ESC = 27, key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
             if (item) toggle(item);
             else if (ch >= '0' && ch <= '9') { counted ||= ch !== '0'; continue; }
-            else if ('<>^|'.includes(ch) || (ch === ' ' && page < last)) {
-                const next = ch === '^' ? 0 : ch === '|' ? last : page + (ch === '<' ? -1 : 1);
-                if (pages[next] && next !== page) {
-                    page = next;
-                    blankTitle = false;
-                }
-            } else if (isMenuDefaultKey(key) || !key) { ext.selector_accept(ext.idsOf(ext.enabled(items))); break; }
+            else if (isMenuDefaultKey(key) || !key) { ext.selector_accept(ext.idsOf(ext.enabled(items))); break; }
             else if (key === K_ESC) { if (!counted) break; }
             else if ('.-,\\@~'.includes(ch)) {
-                for (const mod of ',\\~'.includes(ch) ? pages[page] : items) {
-                    const enabled = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !mod.enabled;
-                    if (enabled !== mod.enabled) set(mod, enabled);
+                for (const module of items) {
+                    const enabled = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !module.enabled;
+                    if (enabled !== module.enabled) set(module, enabled);
                 }
             } else if (ch === ':') {
                 const pattern = await searchPickAny(menu, '');
-                blankTitle = true;
-                if (pattern) for (const mod of items) if (pmatchi(`*${pattern}*`, `${mod.letter} - ${mod.name}`)) toggle(mod);
-            } else continue;
+                searchBlankedRow0 = true;
+                if (pattern) for (const module of items) if (pmatchi(`*${pattern}*`, `${module.letter} - ${module.name}`)) toggle(module);
+            } else if (!'<>^|'.includes(ch)) continue;
             counted = false;
         }
         return items.length > 0;

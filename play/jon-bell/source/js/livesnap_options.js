@@ -23,13 +23,14 @@ export const IDENTITY = C.fieldsOf(C.int64, {
     }],
     heroSequence: "hero_seq",
 });
+const MS_PER_SECOND = 1000;
 export const TIME = C.fields({
     moves: C.int64,
     turnSequence: ["moves", C.derived(C.int64.enc)],
     elapsedSimulationSeconds: ["", C.constant('0')],
     birthDatetime: ["u.ubirthday", {
-        enc: s => new Date(s * 1000).toISOString().replace('.000', ''),
-        dec: wire => Date.parse(wire) / 1000,
+        enc: seconds => new Date(seconds * MS_PER_SECOND).toISOString().replace('.000', ''),
+        dec: wire => Date.parse(wire) / MS_PER_SECOND,
     }],
     realTimeSeconds: ["urealtime.realtime", C.int64],
 });
@@ -64,8 +65,11 @@ const DISCLOSURE_MODES = [
 const DISCLOSE = C.choicePairs(DISCLOSURE_MODES);
 const DISCLOSURE_FIELDS = ['inventory', 'attributes', 'vanquished', 'genocided', 'conduct', 'overview'];
 const disclosurePolicy = {
-    enc: letters => Object.fromEntries(DISCLOSURE_FIELDS.map((k, i) => [k, DISCLOSE.enc(letters === 'none' ? '-' : letters?.[i] ?? 'n')])),
-    dec: wire => DISCLOSURE_FIELDS.map(k => DISCLOSE.dec(wire[k])).join(''),
+    enc: letters => Object.fromEntries(DISCLOSURE_FIELDS.map((field, i) => [
+        field,
+        DISCLOSE.enc(letters === 'none' ? '-' : letters?.[i] ?? 'n')
+    ])),
+    dec: wire => DISCLOSURE_FIELDS.map(field => DISCLOSE.dec(wire[field])).join(''),
 };
 const DIRECTION_KEY_LAYOUTS = [
     { key: 'vi', num_pad: false, num_pad_mode: 0 },
@@ -76,9 +80,11 @@ const DIRECTION_KEY_LAYOUTS = [
     { key: 'phone keypad with pc compatibility', num_pad: true, num_pad_mode: 3 },
 ];
 const directionKeyLayout = {
-    enc: iflags => DIRECTION_KEY_LAYOUTS.find(r => r.num_pad === Boolean(iflags.num_pad) && r.num_pad_mode === (iflags.num_pad_mode | 0))?.key,
+    enc: iflags => DIRECTION_KEY_LAYOUTS.find(layout =>
+        layout.num_pad === Boolean(iflags.num_pad)
+        && layout.num_pad_mode === (iflags.num_pad_mode | 0))?.key,
     dec: (wire, ctx, state, iflags) => {
-        const entry = DIRECTION_KEY_LAYOUTS.find(r => r.key === wire);
+        const entry = DIRECTION_KEY_LAYOUTS.find(layout => layout.key === wire);
         iflags.num_pad = entry.num_pad;
         iflags.num_pad_mode = entry.num_pad_mode;
     },
@@ -139,12 +145,20 @@ const commandBindings = C.orderedSet({
         return [
             ...list.filter(binding => {
                 const def = defaults.get(binding.key);
-                return binding.cmd && (binding.cmd !== def?.cmd || binding.param !== def?.param);
-            }).map(binding => [binding.key, binding.cmd.name + (binding.param ? `(${binding.param})` : '')]),
-            ...[...defaults.keys()].filter(key => !keys.has(key)).map(key => [key, 'nothing']),
-            ...Commands.spkeys_binds.filter(binding => binding.name && state.Cmd.spkeys[binding.nhkf] !== binding.key)
+                return binding.cmd
+                    && (binding.cmd !== def?.cmd || binding.param !== def?.param);
+            }).map(binding => [
+                binding.key,
+                binding.cmd.name + (binding.param ? `(${binding.param})` : '')
+            ]),
+            ...[...defaults.keys()]
+                .filter(key => !keys.has(key))
+                .map(key => [key, 'nothing']),
+            ...Commands.spkeys_binds
+                .filter(binding => binding.name && state.Cmd.spkeys[binding.nhkf] !== binding.key)
                 .map(binding => [state.Cmd.spkeys[binding.nhkf], binding.name]),
-        ].sort(([a], [b]) => a - b).map(([key, command]) => ({ key: Commands.key2txt(key), command }));
+        ].sort(([a], [b]) => a - b)
+            .map(([key, command]) => ({ key: Commands.key2txt(key), command }));
     },
     dec: (wire, ctx, state) => {
         const launchKeys = listNodes(state.Cmd.cmdbinds).map(binding => binding.key);
@@ -263,7 +277,14 @@ export const GAMEPLAY_FLAGS = [
         vanquishedSort: ["vanq_sortmode", C.vocabulary.vanquishedSort],
         selectedPantheon: ["pantheon", C.vocabulary.pantheon],
         suppressAlertsBefore: ["suppress_alert", {
-            enc: value => value ? `${value >>> 24}.${(value >> 16) & 0xff}.${(value >> 8) & 0xff}` : '',
+            enc: value => {
+                if (!value) return '';
+                const BYTE_MASK = 0xff;
+                const major = value >>> 24;
+                const minor = (value >> 16) & BYTE_MASK;
+                const patch = (value >> 8) & BYTE_MASK;
+                return `${major}.${minor}.${patch}`;
+            },
             dec: wire => {
                 if (!wire) return 0;
                 const [major, minor, patch] = wire.split('.');

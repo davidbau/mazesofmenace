@@ -24,13 +24,20 @@ import { find_objtype } from './sp_lev.js';
 import { def_oc_syms_chars } from './drawing.js';
 import { MATERIAL_NAMES } from './ext_types.js';
 
-const { assign, entries, hasOwn } = Object;
-const LOCK_STATES = ['locked', 'unlocked', 'broken'];
-const BUC = {
-    blessed: Obj.bless, cursed: Obj.curse,
-    async uncursed(obj) { await Obj.unbless(obj); await Obj.uncurse(obj); },
-};
-const PASSAGE_WRAP_WIDTH = 76, OBJ_FREE = 0, OBJ_FLOOR = 1, OBJ_INVENT = 3;
+// JSON state validation uses the value's depth in the Livesnap global part.
+// A Livesnap global state value sits at depth 5:
+// global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
+const MAX_GLOBAL_STATE_DEPTH = 256, MODULE_STATE_WRAPPER_DEPTH = 4;
+const MAX_SAVED_VALUE_DEPTH = MAX_GLOBAL_STATE_DEPTH - MODULE_STATE_WRAPPER_DEPTH;
+const MAX_STRING_CODE_POINTS = 1048576;
+function assertSavable(name, value, depth = 1) {
+    assertTypeError(name !== '__proto__' && depth <= MAX_SAVED_VALUE_DEPTH
+        && !(typeof value === 'string' && value.length > MAX_STRING_CODE_POINTS && [...value].length > MAX_STRING_CODE_POINTS)
+        && !(name === 'constructor' && value && hasOwn(value, 'prototype')),
+        `api.state.set: a save cannot hold ${name}`);
+    if (value && typeof value === 'object')
+        for (const [memberName, member] of entries(value)) assertSavable(memberName, member, depth + 1);
+}
 
 export function objectView(obj) {
     const customType = ext.obj(obj), nativeName = OC_NAME[obj.otyp], moduleArtifact = ext.artifact(obj);
@@ -56,37 +63,17 @@ export const views = { monster: monsterView, object: objectView };
 
 function heroZone() {
     const { ux, uy, uz } = game.u;
-    return NH.In_endgame(uz) ? 'endgame'
-        : on_level(uz, game.sanctum_level) ? 'sanctum'
-        : In_W_tower_wz(ux, uy, uz) ? 'wizard_tower'
-        : NH.In_sokoban(uz) && !ext.branch() ? 'sokoban' : null;
+    if (NH.In_endgame(uz)) return 'endgame';
+    if (on_level(uz, game.sanctum_level)) return 'sanctum';
+    if (In_W_tower_wz(ux, uy, uz)) return 'wizard_tower';
+    if (NH.In_sokoban(uz) && !ext.branch()) return 'sokoban';
+    return null;
 }
 
-export function levelNamed(mod, id, branchOnly) {
-    const levels = mod.definition?.levels ?? [], at = levels.findIndex(l => l.id === id);
-    const [, dnum, dlevel] = (!branchOnly && /^dungeon:(\d+):(\d+)$/.exec(id)) || [];
-    const level = at >= 0 ? { dnum: game.sokoban_dnum, dlevel: ext.branchDlevel(levels, at) }
-        : { dnum: Number(dnum), dlevel: Number(dlevel) };
-    assertTypeError(Number.isSafeInteger(level.dnum) && level.dnum >= 0 && level.dnum < (game._n_dgns ?? game.dungeons.length)
-        && Number.isSafeInteger(level.dlevel) && level.dlevel >= 1 && level.dlevel <= dunlevs_in_dungeon(level),
-        `no level "${id}"`);
-    return level;
-}
 
-// JSON state validation uses the value's depth in the Livesnap global part.
-// A Livesnap global state value sits at depth 5:
-// global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
-const MAX_GLOBAL_STATE_DEPTH = 256, MODULE_STATE_WRAPPER_DEPTH = 4;
-const MAX_SAVED_VALUE_DEPTH = MAX_GLOBAL_STATE_DEPTH - MODULE_STATE_WRAPPER_DEPTH;
-const MAX_STRING_CODE_POINTS = 1048576;
-function assertSavable(name, value, depth = 1) {
-    assertTypeError(name !== '__proto__' && depth <= MAX_SAVED_VALUE_DEPTH
-        && !(typeof value === 'string' && value.length > MAX_STRING_CODE_POINTS && [...value].length > MAX_STRING_CODE_POINTS)
-        && !(name === 'constructor' && value && hasOwn(value, 'prototype')),
-        `api.state.set: a save cannot hold ${name}`);
-    if (value && typeof value === 'object')
-        for (const [memberName, member] of entries(value)) assertSavable(memberName, member, depth + 1);
-}
+// Object construction skips random BUC/enchant/container rolls; types stamp mod_id.
+// Native object chains retain the engine order; floor queries reverse it for placement order.
+export const objChain = first => listNodes(first, 'nobj');
 
 export function ext_api(mod) {
     const api = {};
@@ -104,7 +91,10 @@ export function ext_api(mod) {
     api.rn2 = n => rn2(n);
     api.displayRn2 = n => rn2_on_display_rng(n);
     api.pline = text => pline('%s', nativeText(text));
-    api.yn = question => (restore_command_topline(), Cmd.yn_function(nativeText(question), 'yn', 'n', false));
+    api.yn = question => {
+        restore_command_topline();
+        return Cmd.yn_function(nativeText(question), 'yn', 'n', false);
+    };
     api.hero = function hero(oid) {
         const { u } = game, A_DEX = 3, A_CHA = 5;
         const view = {
@@ -118,19 +108,31 @@ export function ext_api(mod) {
         return view;
     };
     api.monsters = () => liveMonsters().filter(canspotmon).map(monsterView);
-    api.monsterAt = (x, y) => { const mon = NH.isok(x, y) && m_at(x, y); return mon?.mhp > 0 ? monsterView(mon) : null; };
-    api.objects_at = (x, y) => objChain(game.fobj).filter(obj => obj.ox === x && obj.oy === y).reverse().map(objectView);
+    api.monsterAt = (x, y) => {
+        const mon = NH.isok(x, y) && m_at(x, y);
+        return mon?.mhp > 0 ? monsterView(mon) : null;
+    };
+    api.objects_at = (x, y) => objChain(game.fobj)
+        .filter(obj => obj.ox === x && obj.oy === y)
+        .reverse()
+        .map(objectView);
     api.step = async function step(mid, x, y) {
         const mon = liveMonster(mid);
         if (!canMoveMonster(mon)) return false;
         let best = null, bestDist = dist2(mon.mx, mon.my, x, y);
         const isAnyDoorSquare = (px, py) => NH.IS_DOOR(game.level.at(px, py).typ);
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-            const nx = mon.mx + dx, ny = mon.my + dy;
-            if (!NH.isok(nx, ny) || !goodpos(nx, ny, mon, 0, true)) continue;
-            if (dx !== 0 && dy !== 0 && (isAnyDoorSquare(mon.mx, mon.my) || isAnyDoorSquare(nx, ny))) continue;
-            const d = dist2(nx, ny, x, y);
-            if (d < bestDist) { best = [nx, ny]; bestDist = d; }
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                const nx = mon.mx + dx, ny = mon.my + dy;
+                if (!NH.isok(nx, ny) || !goodpos(nx, ny, mon, 0)) continue;
+                if (dx !== 0 && dy !== 0
+                    && (isAnyDoorSquare(mon.mx, mon.my) || isAnyDoorSquare(nx, ny))) continue;
+                const distance = dist2(nx, ny, x, y);
+                if (distance < bestDist) {
+                    best = [nx, ny];
+                    bestDist = distance;
+                }
+            }
         }
         if (!best) return false;
         const old = [mon.mx, mon.my];
@@ -141,7 +143,7 @@ export function ext_api(mod) {
     };
     api.shove = async function shove(mid, x, y) {
         const mon = liveMonster(mid);
-        if (!canMoveMonster(mon) || NH.u_at(x, y) || (x === mon.mx && y === mon.my) || !isMapPair([x, y]) || !goodpos(x, y, mon, 0, true))
+        if (!canMoveMonster(mon) || NH.u_at(x, y) || (x === mon.mx && y === mon.my) || !isMapPair([x, y]) || !goodpos(x, y, mon, 0))
             return false;
         await rloc_to(mon, x, y);
         return true;
@@ -149,7 +151,7 @@ export function ext_api(mod) {
     const DOOR = 23;
     api.moveObject = async function moveObject(oid, x, y) {
         const obj = objChain(game.fobj).find(o => o.o_id === oid);
-        if (!obj || obj.where !== OBJ_FLOOR || (!obj.mod_id && OC_NAME[obj.otyp] === 'boulder') || obj === game.uball || obj === game.uchain
+        if (!obj || obj.where !== OBJ_FLOOR || OC_NAME[obj.otyp] === 'boulder' || obj === game.u.uball || obj === game.u.uchain
             || !isMapPair([x, y]) || !(game.level.at(x, y).typ >= DOOR))
             return false;
         const old = [obj.ox, obj.oy];
@@ -163,9 +165,13 @@ export function ext_api(mod) {
     api.teleport = async function teleport(x, y) {
         const { u } = game, LR_UPTELE = 5, TELEDS_NO_FLAGS = 0;
         if (x === undefined && y === undefined) {
-            const from = [u.ux, u.uy], r = game.updest ?? {};
-            const placed = await place_lregion(r.lx | 0, r.ly | 0, r.hx | 0, r.hy | 0,
-                r.nlx | 0, r.nly | 0, r.nhx | 0, r.nhy | 0, LR_UPTELE, null);
+            const from = [u.ux, u.uy];
+            const region = game.updest ?? {};
+            const placed = await place_lregion(
+                region.lx | 0, region.ly | 0, region.hx | 0, region.hy | 0,
+                region.nlx | 0, region.nly | 0, region.nhx | 0, region.nhy | 0,
+                LR_UPTELE, null
+            );
             [x, y] = [u.ux, u.uy];
             [u.ux, u.uy] = from;
             if (!placed) return false;
@@ -188,7 +194,11 @@ export function ext_api(mod) {
     api.passage = function passage(text) {
         assertTypeError(ext.isString(/^[ -~\n]{0,65536}$/)(text), 'bad passage');
         restore_command_topline();
-        return Cmd.dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(line => ext.wrap_line(line, PASSAGE_WRAP_WIDTH, 0)));
+        const PASSAGE_WRAP_WIDTH = 76;
+        return Cmd.dbase_display_window(
+            text.replace(/\n$/, '').split('\n')
+                .flatMap(line => ext.wrap_line(line, PASSAGE_WRAP_WIDTH, 0))
+        );
     };
 
     const CLEARED_ARTIFACT_ORIGINS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
@@ -220,16 +230,26 @@ export function ext_api(mod) {
     api.consume = async function consume(oid) {
         const held = findNested(game.invent, oid), found = held ?? findNested(game.fobj, oid);
         if (!found) return false;
-        const { obj, within } = found, artifact = ext.artifact(obj), W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024;
+        const { obj, within } = found;
+        const artifact = ext.artifact(obj);
+        const W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024;
         if (within.length) {
-            if (obj.quan > 1) { obj.quan -= 1; obj.owt = Obj.weight(obj); }
-            else Obj.obj_extract_self(obj);
+            if (obj.quan > 1) {
+                obj.quan -= 1;
+                obj.owt = Obj.weight(obj);
+            } else {
+                Obj.obj_extract_self(obj);
+            }
             reweigh(within);
             if (obj.where === OBJ_FREE) await obfree(obj, null);
             if (held) Invent.update_inventory();
-        } else if (!held) await Invent.useupf(obj, 1);
-        else if (obj.owornmask & ~(W_WEP | W_SWAPWEP | W_QUIVER)) return false;
-        else await Invent.useup(obj);
+        } else if (!held) {
+            await Invent.useupf(obj, 1);
+        } else if (obj.owornmask & ~(W_WEP | W_SWAPWEP | W_QUIVER)) {
+            return false;
+        } else {
+            await Invent.useup(obj);
+        }
         if (artifact) assign(_artiexist()[artifact.index], CLEARED_ARTIFACT_ORIGINS);
         return true;
     };
@@ -257,10 +277,12 @@ export function ext_api(mod) {
         const branchLevelsOnly = true, level = levelNamed(mod, levelId, branchLevelsOnly), MIGR_RANDOM = 0, MIGR_NOBREAK = 1024;
         const found = findNested(game.fobj, oid);
         if (!found || on_level(level, game.u.uz)) return false;
-        const { ox, oy } = found.within[0] ?? found.obj;
+        const { obj, within } = found;
+        if (obj.owornmask || obj === game.u.uball || obj === game.u.uchain) return false;
+        const { ox, oy } = within[0] ?? obj;
         await extractObject(found);
-        Obj.add_to_migration(found.obj);
-        assign(found.obj, { ox: level.dnum, oy: level.dlevel, owornmask: MIGR_RANDOM | MIGR_NOBREAK });
+        Obj.add_to_migration(obj);
+        assign(obj, { ox: level.dnum, oy: level.dlevel, owornmask: MIGR_RANDOM | MIGR_NOBREAK });
         newsym(ox, oy);
         return true;
     };
@@ -272,11 +294,63 @@ export function ext_api(mod) {
     api.selection = guardApi(mod.id, 'api.selection', api.selection);
     return guardApi(mod.id, 'api', api);
 }
+const LOCK_STATES = ['locked', 'unlocked', 'broken'];
+const OBJ_FREE = 0, OBJ_FLOOR = 1, OBJ_INVENT = 3;
 
+// Search containers outermost first; extraction reweighs them innermost first.
+// Object `oid` in the chain `first` or inside a container of it: { obj,
+// within }, `within` being the containers that hold it, outermost first.
+export function findNested(first, oid, within = []) {
+    for (const obj of objChain(first)) {
+        if (obj.o_id === oid) return { obj, within };
+        const found = findNested(obj.cobj, oid, [...within, obj]);
+        if (found) return found;
+    }
+}
 
-// Object construction skips random BUC/enchant/container rolls; types stamp mod_id.
-// Native object chains retain the engine order; floor queries reverse it for placement order.
-export const objChain = first => listNodes(first, 'nobj');
+// The same on the current level, wherever the object is: carried, on the
+// floor, buried, or with a monster.
+const levelObject = oid => [game.invent, game.fobj, game.level.buriedobjlist,
+    ...liveMonsters().map(m => m.minvent)].reduce((hit, first) => hit ?? findNested(first, oid), undefined);
+
+const refuseUnknownApi = (id, path) => { throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`); };
+const guardApi = (id, path, members) => new Proxy(members, {
+    get(target, name) {
+        if (hasOwn(target, name)) return target[name];
+        if (typeof name === 'string' && name !== 'then') refuseUnknownApi(id, `${path}.${name}`);
+    },
+});
+
+// Enclosing containers are ordered outermost first; weights update in reverse order.
+function reweigh(within) {
+    for (const box of within.toReversed()) box.owt = Obj.weight(box);
+}
+
+// Take a located object out of whatever holds it; recompute enclosing
+// containers' weights innermost-first so outer containers see updated `owt`.
+export async function extractObject({ obj, within }) {
+    if (obj.where === OBJ_INVENT) await Invent.freeinv(obj);
+    else Obj.obj_extract_self(obj);
+    reweigh(within);
+    if (within[0]?.where === OBJ_INVENT) Invent.update_inventory();
+}
+
+const { assign, entries, hasOwn } = Object;
+
+export function levelNamed(mod, id, branchOnly) {
+    const levels = mod.definition?.levels ?? [], at = levels.findIndex(l => l.id === id);
+    const [, dnum, dlevel] = (!branchOnly && /^dungeon:(\d+):(\d+)$/.exec(id)) || [];
+    const level = at >= 0 ? { dnum: game.sokoban_dnum, dlevel: ext.branchDlevel(levels, at) }
+        : { dnum: Number(dnum), dlevel: Number(dlevel) };
+    assertTypeError(Number.isSafeInteger(level.dnum) && level.dnum >= 0 && level.dnum < (game._n_dgns ?? game.dungeons.length)
+        && Number.isSafeInteger(level.dlevel) && level.dlevel >= 1 && level.dlevel <= dunlevs_in_dungeon(level),
+        `no level "${id}"`);
+    return level;
+}
+const BUC = {
+    blessed: Obj.bless, cursed: Obj.curse,
+    async uncursed(obj) { await Obj.unbless(obj); await Obj.uncurse(obj); },
+};
 
 // Stamp module ownership before creation and always clear the transient marker.
 export const stampType = (type, fn) => {
@@ -306,134 +380,59 @@ export async function makeObject(spec) {
     return obj;
 }
 
-// Search containers outermost first; extraction reweighs them innermost first.
-// Object `oid` in the chain `first` or inside a container of it: { obj,
-// within }, `within` being the containers that hold it, outermost first.
-export function findNested(first, oid, within = []) {
-    for (const obj of objChain(first)) {
-        if (obj.o_id === oid) return { obj, within };
-        const found = findNested(obj.cobj, oid, [...within, obj]);
-        if (found) return found;
-    }
-}
-
-// The same on the current level, wherever the object is: carried, on the
-// floor, buried, or with a monster.
-const levelObject = oid => [game.invent, game.fobj, game.level.buriedobjlist,
-    ...liveMonsters().map(m => m.minvent)].reduce((hit, first) => hit ?? findNested(first, oid), undefined);
-
-// Enclosing containers are ordered outermost first; weights update in reverse order.
-function reweigh(within) {
-    for (const box of within.toReversed()) box.owt = Obj.weight(box);
-}
-
-// Take a located object out of whatever holds it; recompute enclosing
-// containers' weights innermost-first so outer containers see updated `owt`.
-export async function extractObject({ obj, within }) {
-    if (obj.where === OBJ_INVENT) await Invent.freeinv(obj);
-    else Obj.obj_extract_self(obj);
-    reweigh(within);
-    if (within[0]?.where === OBJ_INVENT) Invent.update_inventory();
-}
-
-export const checkImports = ({ files }) => {
-    for (const [path, text] of entries(files))
-        if (path !== 'module.json') codeTokens(text, path);
-};
-
-const SOURCE_TOKEN = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|=>|\?\.|\+\+|--|\s+|./gy;
+const SOURCE_TOKEN = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;
 const TEMPLATE_TEXT = /[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
 const REGEX_LITERAL = /\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/y;
 const REGEX_KEYWORD = /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/;
 const CONDITION_KEYWORD = /^(if|while|for|with|switch|catch)$/;
 const matchAt = (pattern, source, index) => ((pattern.lastIndex = index), pattern.exec(source)?.[0]);
 
-function codeTokens(source, path) {
-    const stack = [[]], templates = [];
-    let prev = '', i = 0;
-    while (i < source.length) {
-        let token = matchAt(SOURCE_TOKEN, source, i);
-        const resume = token === '}' && templates.at(-1) === stack.length;
-        if (token === '`' || resume) {
-            token = matchAt(TEMPLATE_TEXT, source, i);
-            if (resume) templates.pop();
-            if (token.endsWith('${')) templates.push(stack.length);
-        } else if (token === '/' && (!/[\w$'")\]]$/.test(prev) || REGEX_KEYWORD.test(prev)))
-            token = matchAt(REGEX_LITERAL, source, i) ?? token;
-        i += token.length;
+function codeTokens(source) {
+    const tokens = [], templateDepths = [], conditionParens = [];
+    let previous = '', braceDepth = 0, index = 0;
+    while (index < source.length) {
+        let token = matchAt(SOURCE_TOKEN, source, index);
+        const startsRegex = token === '/' && (!/[\w$'")\]]$/.test(previous) || REGEX_KEYWORD.test(previous));
+        const resumesTemplate = token === '}' && templateDepths.at(-1) === braceDepth;
+        if (token === '`' || resumesTemplate) {
+            token = matchAt(TEMPLATE_TEXT, source, index);
+            if (resumesTemplate) templateDepths.pop();
+            if (token.endsWith('${')) templateDepths.push(braceDepth);
+        } else if (startsRegex) token = matchAt(REGEX_LITERAL, source, index) ?? token;
+        index += token.length;
         if (/^\s|^\/[*/]/.test(token)) continue;
-        if (token === '?.') {
-            if (/[[(]/.test(source[i])) continue;
-            token = '.';
-        }
-        if (token.length > 1 && token !== '=>' && !/^[\w$]|^['"][\w$]+['"]$/.test(token))
-            token = token.endsWith('${') ? ';' : '0';
-        const group = stack.at(-1);
-        if (token === '(' && prev === 'import' && group.at(-2) !== '.') ext.invalid(`${path} uses import()`);
-        if ('([{'.includes(token)) {
-            const inner = [];
-            inner.open = token;
-            inner.condition = token === '(' && CONDITION_KEYWORD.test(prev);
-            group.push(inner);
-            stack.push(inner);
-        } else if (')]}'.includes(token)) {
-            stack.pop();
-            if (group.condition) token = ';';
-            if (token === ']' && group.length === 1 && /^['"]/.test(group[0]))
-                stack.at(-1).splice(-1, 1, '.', group[0].slice(1, -1));
-        } else group.push(token);
-        prev = token;
+        if (token.length > 1 && !/^\w|^['"]\w+['"]$/.test(token)) token = token.endsWith('${') ? ';' : '0';
+        if (token === '{') braceDepth++;
+        if (token === '}') braceDepth--;
+        if (token === '(') conditionParens.push(CONDITION_KEYWORD.test(previous));
+        previous = token === ')' && conditionParens.pop() ? ';' : token;
+        tokens.push(token);
     }
-    return stack[0];
+    return tokens;
 }
 
-function checkAccess(code, parent, params = [], api) {
-    const scope = new Map(parent), nested = [];
-    function bind(name, value) {
-        if (name?.open === '{') {
-            for (let i = 0; i < name.length; i++)
-                if ((!i || name[i - 1] === ',') && name[i] !== '.')
-                    bind(name[i + 1] === ':' ? name[i + 2] : name[i], value?.[name[i]]);
-        } else scope.set(name, value);
+function expandSingleHopApiAliases(code) {
+    for (const [, alias, members] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g)) {
+        const plainMentions = code.match(new RegExp(`(?<!\\.)\\b${alias}\\b(?!\\.| [(:])`, 'g'))?.length ?? 0;
+        if (plainMentions === 1) code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
     }
-    for (let i = 0; i < params.length; i++)
-        if (!i || params[i - 1] === ',') bind(params[i], i ? undefined : api);
-    for (let i = 0; i < code.length; i++) {
-        const t = code[i], next = code[i + 1], prev = code[i - 1];
-        if (/^(let|var|const|function|class)$/.test(prev)) bind(t);
-        if (next === '=>' || (t.open === '(' && next?.open === '{' && (!t.condition || prev === 'catch'))) {
-            if (next === '=>') i++;
-            let body = code[++i];
-            if (body?.open !== '{') {
-                const start = i;
-                while (i < code.length && code[i] !== ',' && code[i] !== ';') i++;
-                body = code.slice(start, i);
-                i--;
-            }
-            nested.push([body, t.open ? t : [t]]);
-        } else if (prev !== '.') {
-            if (t.open) nested.push([t]);
-            let value = scope.get(t), j = i;
-            while (value && typeof value !== 'function' && code[j + 1] === '.' && !code[j + 2]?.open)
-                value = value[code[j += 2]];
-            if (prev === '=' && code[i - 3] !== '.') bind(code[i - 2], value);
-        }
-    }
-    for (const [body, args] of nested) checkAccess(body, scope, args, parent ? undefined : api);
+    return code;
 }
 
-const refuseUnknownApi = (id, path) => { throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`); };
-const guardApi = (id, path, members) => new Proxy(members, {
-    get(target, name) {
-        if (hasOwn(target, name)) return target[name];
-        if (typeof name === 'string' && name !== 'then') refuseUnknownApi(id, `${path}.${name}`);
-    },
-});
+function expandFlatDestructuring(code) {
+    for (const [, names, members] of code.matchAll(/\{([^{}]*)\}\s*=\s*api((?:\.\w+)*)(?!\w)/g))
+        code += ' ' + names.split(',').map(item => `api${members}.${item.trim().split(/[:=\s]/)[0]}`).join(' ');
+    return code;
+}
 
-export function refuseUnknownApisInSourceBeforeInstall({ id, install, files, entry, levels, definition }) {
+export function refuseUnknownApisInSourceBeforeInstall({ id, files }) {
     const api = ext_api({ id });
-    const check = fn => checkAccess(codeTokens(fn ? Function.prototype.toString.call(fn) : files[entry]), null, [], api);
-    check(install);
-    Object.values(levels ?? {}).forEach(check);
-    definition?.levels.forEach(level => check(level.build));
+    for (const [path, source] of entries(files)) {
+        if (path === 'module.json' || typeof source !== 'string') continue;
+        const codeWithoutCommentsOrWhitespace = codeTokens(source).join(' ').replace(/\s*([.\[\]])\s*/g, '$1').replace(/\[['"](\w+)['"]\]/g, '.$1');
+        if (/(?<!\.)\bimport \(/.test(codeWithoutCommentsOrWhitespace)) ext.invalid(`${path} uses import()`);
+        const code = expandFlatDestructuring(expandSingleHopApiAliases(codeWithoutCommentsOrWhitespace));
+        for (const [, memberPath] of code.matchAll(/(?<!\.)\bapi\.(\w[\w.]*)/g))
+            memberPath.split('.').reduce((member, name) => typeof member === 'function' ? member : member[name], api);
+    }
 }

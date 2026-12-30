@@ -335,7 +335,9 @@ export function hilite_status_config_error(op) {
                 const CLR_MAX = 16;
                 const unknownColor = color >= CLR_MAX;
                 if (unknownColor || coloridx !== -1) {
-                    const errors = unknownColor ? ["Unknown color '%s'", sf.slice(0, 60), "bad color '%s'", `${color} ${coloridx}`]
+                    const errors = unknownColor
+                        ? ["Unknown color '%s'", sf.slice(0, 60),
+                           "bad color '%s'", `${color} ${coloridx}`]
                         : ["bad color '%s'", `${color} ${coloridx}`];
                     if (successes > 0) errors.accepted = hsbuf.slice(0, i).join('/');
                     return errors;
@@ -1118,15 +1120,19 @@ export function parseNethackrc(rc, only = null) {
                 menunegated = !menunegated;
             }
             const menusep = menuopts.search(/[:=]/);
-            let menuname = (menusep < 0 ? menuopts : menuopts.slice(0, menusep)).replace(C_SPACE_EDGES, '').toLowerCase();
+            let menuname = (menusep < 0 ? menuopts : menuopts.slice(0, menusep))
+                .replace(C_SPACE_EDGES, '')
+                .toLowerCase();
             if (only && !(menuname.length >= 3 && only.startsWith(menuname))) continue;
             const menuval = menusep < 0 ? '' : menuopts.slice(menusep + 1);
             if (viaAlias(menuopts)) optionSpecifiedViaAlias = true;
-            const compoundAlias = option_state().allopt.find(r => r.type === 'C'
-                && r.alias === menuname && r.name !== 'paranoid_confirmation');
+            const compoundAlias = option_state().allopt.find(row =>
+                row.type === 'C' && row.alias === menuname
+                && row.name !== 'paranoid_confirmation');
             if (compoundAlias) menuname = compoundAlias.name;
-            const boolAlias = optionSpecifiedViaAlias && OPTION_DEFINITIONS.find(d => d.type === 'B'
-                && d.name !== 'female' && d.alias && match_optname(menuopts, d.alias, d.alias.length, true));
+            const boolAlias = optionSpecifiedViaAlias && OPTION_DEFINITIONS.find(def =>
+                def.type === 'B' && def.name !== 'female' && def.alias
+                && match_optname(menuopts, def.alias, def.alias.length, true));
             if (boolAlias) menuname = boolAlias.name;
             /* C options.c:620-628: duplicate_opt_detection() + complain_about_duplicate()
              * for every compound option that lacks dupeok, before its optfn runs. */
@@ -1203,8 +1209,8 @@ export function parseNethackrc(rc, only = null) {
                         = menunegated ? (wincapNum.name === 'scroll_amount' ? 1 : 5) : c_atoi(menuval);
                 continue;
             }
-            const genericCompound = compoundAlias ?? option_state().allopt.find(r => r.type === 'C'
-                && match_optname(menuopts, r.name, r.minmatch, true));
+            const genericCompound = compoundAlias ?? option_state().allopt.find(row =>
+                row.type === 'C' && match_optname(menuopts, row.name, row.minmatch, true));
             if (!menunegated && !menuval && VALUE_REQUIRED.includes(genericCompound?.name)) {
                 config_error_add("Missing parameter for '%s'", menuopts);
                 continue;
@@ -1213,8 +1219,10 @@ export function parseNethackrc(rc, only = null) {
                 config_error_add('The %s option may not both have a value and be negated.', menuname);
                 continue;
             }
-            if (!menuval && menuname === 'mouse_support' && menuopts.length > 'mouse_support'.length)
+            if (!menuval && menuname === 'mouse_support'
+                && menuopts.length > 'mouse_support'.length) {
                 config_error_add("Missing parameter for '%s'", menuopts);
+            }
             /* C options.c optfn_term_cols / optfn_term_rows (do_set): atol()
              * (LP64 long, saturating) and `ltmp <= 0L || ltmp >= (long)
              * LARGEST_INT` (32767) -> "Invalid %s: %ld"
@@ -1268,7 +1276,9 @@ export function parseNethackrc(rc, only = null) {
             }
             if (menuname.length >= 3 && ('female'.startsWith(menuname) || 'male'.startsWith(menuname))) {
                 if (bool_dup_seen.has('female'))
-                    config_error_add(`boolean option specified multiple times: female${('male'.startsWith(menuname) || optionSpecifiedViaAlias) ? ' (via alias: male)' : ''}`);
+                    config_error_add(`boolean option specified multiple times: female${
+                        ('male'.startsWith(menuname) || optionSpecifiedViaAlias) ? ' (via alias: male)' : ''
+                    }`);
                 bool_dup_seen.add('female');
                 let isFemale = 'female'.startsWith(menuname) ? !menunegated : menunegated;
                 const op = menuval.toLowerCase();
@@ -1526,7 +1536,8 @@ export function parseNethackrc(rc, only = null) {
                 if (menunegated && menuval) {
                     config_error_add('The perminv_mode option may not both have a value and be negated.');
                 } else if (menuval) {
-                    const modes = perminv_modes.map(mode => mode?.[1] && mode.slice(0, 2));
+                    const modes = perminv_modes.map(mode =>
+                        mode?.[1] && mode.slice(0, 2));
                     const op = menuval.toLowerCase();
                     const mode = modes.findIndex((names, i) => names
                         && (names.some(n => n.startsWith(op)) || op[0] === String(i)));
@@ -1704,18 +1715,29 @@ export function parseNethackrc(rc, only = null) {
                 ? ALLOPT.find(r => r[1] === 'B' && r[0].toLowerCase().startsWith(menuname)) : null;
             if (boolRow) {
                 if (bool_dup_seen.has(boolRow[0]))
-                    config_error_add(`boolean option specified multiple times: ${boolRow[0]}${boolAlias ? ` (via alias: ${boolAlias.alias})` : ''}`);
+                    config_error_add(`boolean option specified multiple times: ${boolRow[0]}${
+                        boolAlias ? ` (via alias: ${boolAlias.alias})` : ''
+                    }`);
                 bool_dup_seen.add(boolRow[0]);
-                const boolDef = OPTION_DEFINITIONS.find(d => d.type === 'B' && d.name === boolRow[0]);
+                const boolDef = OPTION_DEFINITIONS.find(def =>
+                    def.type === 'B' && def.name === boolRow[0]);
                 if (boolDef && !boolDef.negateok) {
-                    if (menunegated) config_error_add('The %s option may not %sbe negated.', boolDef.name, 'both have a value and ');
+                    if (menunegated)
+                        config_error_add('The %s option may not %sbe negated.',
+                            boolDef.name, 'both have a value and ');
                     continue;
                 }
                 if (boolDef?.addr && boolDef.setwhere !== 'set_wiznofuz' && menuval) {
-                    const answer = menuval.toLowerCase(), number = /^\d/.test(answer) ? c_atoi(answer) : NaN;
-                    if (menunegated) { config_error_add("Negated boolean '%s' should not have a parameter", boolDef.name); continue; }
-                    if (!boolDef.valok && !['true', 'yes', 'false', 'no'].some(word => word.startsWith(answer))
-                        && answer !== 'on' && answer !== 'off' && number !== 0 && number !== 1) {
+                    const answer = menuval.toLowerCase();
+                    const number = /^\d/.test(answer) ? c_atoi(answer) : NaN;
+                    if (menunegated) {
+                        config_error_add("Negated boolean '%s' should not have a parameter", boolDef.name);
+                        continue;
+                    }
+                    if (!boolDef.valok
+                        && !['true', 'yes', 'false', 'no'].some(word => word.startsWith(answer))
+                        && answer !== 'on' && answer !== 'off'
+                        && number !== 0 && number !== 1) {
                         config_error_add("'%s' is not valid for a boolean", menuopts);
                         continue;
                     }
@@ -1998,7 +2020,8 @@ export function parseNethackrc(rc, only = null) {
                 else if (key === 'msg_window')
                 {
                     /* C options.c:2475-2493: bare => 'f'; else lowc(*op), s/c/f/r only */
-                    const c = val ? val.charAt(0).toLowerCase() : negated ? 's' : 'f';
+                    const defaultMode = negated ? 's' : 'f';
+                    const c = val ? val.charAt(0).toLowerCase() : defaultMode;
                     if ('scfr'.includes(c))
                         result.iflags.prevmsg_window = c;
                     else
@@ -2089,7 +2112,8 @@ export function parseNethackrc(rc, only = null) {
                     }
                 }
                 else if (key === 'statuslines') {
-                    const statusLineCount = negated ? 2 : (val ? (c_atoi(val) || 0) : 0);
+                    const statusLineCount = negated ? 2
+                        : (val && c_atoi(val)) || 0;
                     if (statusLineCount >= 2 && statusLineCount <= 3)
                         result.iflags.wc2_statuslines = statusLineCount;
                 }
@@ -2846,8 +2870,9 @@ export function optfn_hilite_status_set(op) {
             return null;
         }
         const errors = [];
-        for (let i = 0; i < hlerr.length; i += 2)
+        for (let i = 0; i < hlerr.length; i += 2) {
             errors.push(nh_sprintf(hlerr[i], [hlerr[i + 1]]));
+        }
         return errors;
     }
     /* botl.c:2593-2640 parse_status_hl1(): parse_status_hl2() (which stores a
@@ -3800,7 +3825,10 @@ export async function doset_simple() {
         const ch = String.fromCharCode(key);
         if (key >= 48 && key <= 57) {
             count = menu_count_digit(count, key);
-            if (count) { counting = true; reset_count = false; }
+            if (count) {
+                counting = true;
+                reset_count = false;
+            }
             continue;
         }
         if (key === 27 /* ESC */) g._ttyDismissMore = 1; /* getline.c:245-247 */
@@ -4522,7 +4550,8 @@ const perminv_modes = [
     ['none', 'off', 'no permanent inventory window'],
     ['all', 'on', 'all inventory except for gold'],
     ['full', 'gold', 'full inventory including gold'],
-    null, null,
+    null,
+    null,
     ['on+grid', null, 'all except gold, plus unused letters'],
     ['gold+grid', null, 'full inventory, plus unused letters'],
     null,
@@ -4533,7 +4562,8 @@ const perminv_modes = [
  * handler_perminv_mode() reports the mode it has just set. */
 const PERMINV_IN_USE = 8;
 export function perminv_mode_val(noteWhenOff) {
-    const { iflags } = game, mode = iflags.perminv_mode | 0;
+    const { iflags } = game;
+    const mode = iflags.perminv_mode | 0;
     const [, , description] = perminv_modes[mode];
     if (!mode || iflags.perm_invent || !noteWhenOff) return description;
     const shortened = mode === PERMINV_IN_USE
@@ -4543,22 +4573,28 @@ export function perminv_mode_val(noteWhenOff) {
 
 async function handler_perminv_mode(preserveStatus = false) {
     const ATR_NONE = 0, PICK_ONE = 1;
-    const { iflags } = game, oldMode = iflags.perminv_mode | 0, wasEnabled = !!iflags.perm_invent;
+    const { iflags } = game;
+    const oldMode = iflags.perminv_mode | 0;
+    const wasEnabled = !!iflags.perm_invent;
     const menu = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
     perminv_modes.forEach((mode, index) => {
         const [name, alias, description] = mode ?? [];
         if (!alias) return;
         const label = iflags.menu_tab_sep ? name + '\t' : name.padEnd(11);
-        menu.add_menu(index + 1, name[0], ATR_NONE, label + description, false, index === oldMode, String(index));
+        menu.add_menu(index + 1, name[0], ATR_NONE,
+            label + description, false, index === oldMode, String(index));
     });
     menu.end_menu('Choose permanent inventory mode:');
     const { count, picks } = await menu.select_menu(PICK_ONE);
     if (count < 0) return;
     const pickedOtherThanOld = count > 1 && picks[0] - 1 === oldMode;
-    const newMode = count > 0
-        ? (iflags.perminv_mode = picks[pickedOtherThanOld ? 1 : 0] - 1)
-        : oldMode;
-    await pline("'perminv_mode' %s '%s' (%s).", newMode !== oldMode ? 'changed to' : 'is still', perminv_modes[newMode][0], perminv_mode_val(null));
+    const pickIndex = pickedOtherThanOld ? 1 : 0;
+    const hasPick = count > 0;
+    const newMode = hasPick ? picks[pickIndex] - 1 : oldMode;
+    if (hasPick) iflags.perminv_mode = newMode;
+    await pline("'perminv_mode' %s '%s' (%s).",
+        newMode !== oldMode ? 'changed to' : 'is still',
+        perminv_modes[newMode][0], perminv_mode_val(null));
     if (newMode && !wasEnabled) iflags.perm_invent = can_set_perm_invent();
     else if (!newMode && wasEnabled) iflags.perm_invent = false;
     if (newMode !== oldMode || !!iflags.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
@@ -4971,7 +5007,10 @@ export async function doset() {
                     await pline("'versinfo' %s %d.",
                         vi1 === vi0 ? 'not changed, still' : 'changed to', vi1);
                     /* options.c:4530-4533: a change sets go.opt_need_redraw */
-                    if (vi1 !== vi0 && !g.go.opt_initial) { g.go.opt_need_redraw = true; needVisuals = true; }
+                    if (vi1 !== vi0 && !g.go.opt_initial) {
+                        g.go.opt_need_redraw = true;
+                        needVisuals = true;
+                    }
                     statusRefreshed = true;
                 } else if (ent.row.name === 'runmode') {
                     await drainTopline();

@@ -1,9 +1,10 @@
 // The Hero record (FIELDS.md section 5): struct you `u`, the hero's spell book and polymorph form.
-import { transferAppearance, typeIndex, typeKey } from './livesnap-entities.js';
+import { UTOTYPE_RMPORTAL } from '../const.js';
+import { alignmentFields, transferAppearance, transferSpecies } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { record, coord, bits, slots, choice, store } from './livesnap-codec.js';
 import {
-    refId, entityLink, lookup, defs, enums, enumKey, enumIndex, transferLevel
+    refId, entityLink, lookup, defs, enums, enumKey, enumIndex, transferLevel, roomId, roomNumber
 } from './livesnap-state.js';
 
 const heroFields = {
@@ -26,7 +27,7 @@ const heroGroups = {
     prayer: {numbers: {godAnger:'ugangr', artifactGifts:'ugifts', blessing:'ublessed', blessingCooldown:'ublesscnt',
         demigodTurns:'udg_cnt'}, flags: {invulnerable:'uinvulnerable'}},
     hunger: {numbers: {nutrition:'uhunger'}},
-    alignment: {in:'ualign', numbers: {record:'record', abuse:'abuse'}, choices: {type:['type', 'alignment']}},
+    alignment: {in:'ualign', ...alignmentFields},
     roleplay: {in:'uroleplay', numbers: {bonesFilesLoaded:'numbones', rerollsUsed:'numrerolls'},
         flags: {blind:'blind', nudist:'nudist', deaf:'deaf', pauper:'pauper', rerollEnabled:'reroll'}},
     conduct: {in:'uconduct', numbers: {animalFood:'unvegetarian', animalProduct:'unvegan', food:'food', gnostic:'gnostic',
@@ -55,8 +56,6 @@ const attributes = defs.attributes.required;
 export const hungerCategories = defs.hungerState.properties.category.enum;
 const trapKinds = defs.heroTrapState.properties.kind.enum;
 const ailments = ['food poisoning', 'illness'];
-// Room membership bytes are signed, offset by ROOMOFFSET 3.
-const ROOMOFFSET = 3;
 
 // `suspended` is a tutorial suspension: the saved `u` copy in gmst_ubak.
 export function transferHero(env, saved, entities, suspended) {
@@ -64,10 +63,7 @@ export function transferHero(env, saved, entities, suspended) {
     const u = suspended ? views.record('struct you', env.address(suspended.gmst_ubak)) : globals.u;
     const importing = saved !== undefined;
     const hero = saved ?? (suspended ? {} : entities.hero);
-    const species = (field, row, key, optional = false) => {
-        if (importing) u[field] = row[key] ? typeIndex(env, 'monster', row[key]) : -1;
-        else if (!optional || u[field] >= 0) row[key] = typeKey(env, 'monster', u[field]);
-    };
+    const species = (field, row, key) => transferSpecies(env, importing, u, field, row, key);
     const level = (location, key) => transferLevel(env, location, hero, key, importing);
 
     coord(importing, u, hero, 'position', 'ux', 'uy');
@@ -79,9 +75,10 @@ export function transferHero(env, saved, entities, suspended) {
     if (!suspended && (importing ? hero.travelTarget : globals.svc.context.travel)) coord(importing, u, hero, 'travelTarget', 'tx', 'ty');
     // utotype: arrival mechanism in the low bits, then UTOTYPE_RMPORTAL and UTOTYPE_DEFERRED.
     const transition = hero.destinationType ??= {};
-    const totype = bits(importing, transition, importing ? enumIndex('arrivalMask', transition.mechanism) : u.utotype, 16, 'removePortal', 'deferred');
+    const totype = bits(importing, transition, importing ? enumIndex('arrivalMask', transition.mechanism) : u.utotype,
+        UTOTYPE_RMPORTAL, 'removePortal', 'deferred');
     if (importing) u.utotype = totype;
-    else transition.mechanism = enumKey('arrivalMask', totype & 15);
+    else transition.mechanism = enumKey('arrivalMask', totype & UTOTYPE_RMPORTAL - 1);
 
     record(u, hero, heroFields, importing);
     for (const [key, group] of Object.entries(heroGroups)) record(group.in ? u[group.in] : u, hero[key] ??= {}, group, importing);
@@ -91,29 +88,23 @@ export function transferHero(env, saved, entities, suspended) {
         else experience[key] = Array.from({length:array.length}, (_, i) => Number(array[i]));
     }
     choice(importing, u, 'uhs', hero.hunger, 'category', hungerCategories);
-    for (const [i, key] of ['baseCurrent', 'baseOriginal'].entries()) {
-        if (importing) u.ualignbase[i] = enumIndex('alignment', alignment[key]);
-        else alignment[key] = enumKey('alignment', u.ualignbase[i]);
-    }
+    record(u.ualignbase, alignment, {choices: {baseCurrent:[0, 'alignment'], baseOriginal:[1, 'alignment']}}, importing);
     choice(importing, u, 'uhandedness', hero, 'handedness', ['right-handed', 'left-handed']);
     species('umonster', polymorph, 'baseSpecies');
     species('umonnum', polymorph, 'currentSpecies');
-    species('mcham', polymorph, 'chameleonBaseSpecies', true);
-    species('ulycn', hero, 'lycanthropeSpecies', true);
-    species('ugrave_arise', hero, 'graveAriseSpecies', true);
+    species('mcham', polymorph, 'chameleonBaseSpecies');
+    species('ulycn', hero, 'lycanthropeSpecies');
+    species('ugrave_arise', hero, 'graveAriseSpecies');
     choice(importing, u, 'mfemale', polymorph, 'savedHumanGender', ['male', 'female']);
 
     // The saved human attributes transpose the wire keys but use the same native arrays.
     hero.attributes ??= {};
-    const human = {macurr: polymorph.savedHumanCurrentAttributes ??= {}, mamax: polymorph.savedHumanMaximumAttributes ??= {}};
-    for (const [i, key] of attributes.entries()) {
-        const values = hero.attributes[key] ??= {};
-        const cells = [...Object.entries(attributeArrays).map(([name, field]) => [values, name, field]),
-            ...Object.entries(human).map(([field, row]) => [row, key, field])];
-        for (const [row, name, field] of cells) {
-            if (importing) u[field].a[i] = row[name];
-            else row[name] = u[field].a[i];
-        }
+    for (const [index, attribute] of attributes.entries()) {
+        const values = hero.attributes[attribute] ??= {};
+        const transferAttribute = (field, row, key) => record(u[field].a, row, {numbers: {[key]:index}}, importing);
+        for (const [key, field] of Object.entries(attributeArrays)) transferAttribute(field, values, key);
+        transferAttribute('macurr', polymorph.savedHumanCurrentAttributes ??= {}, attribute);
+        transferAttribute('mamax', polymorph.savedHumanMaximumAttributes ??= {}, attribute);
     }
     for (const {key, cIndex} of enums.property)
         record(u.uprops[cIndex], (hero.properties ??= {})[key] ??= {}, {int64: {intrinsic:'intrinsic', extrinsic:'extrinsic', blocked:'blocked'}}, importing);
@@ -126,7 +117,7 @@ export function transferHero(env, saved, entities, suspended) {
 
     hero.rooms ??= {};
     for (const [key, field] of Object.entries(roomMemberships))
-        slots(importing, u[field], hero.rooms, key, id => Number(id.slice(5)) + ROOMOFFSET, index => 'room:' + (index - ROOMOFFSET));
+        slots(importing, u[field], hero.rooms, key, roomNumber, roomId);
     transferSpells(suspended?.gmst_spl_book ?? globals.svs.spl_book, hero, importing);
     if (suspended) {
         if (!importing) polymorph.appearance = {kind:'self', value:null};
@@ -166,12 +157,9 @@ export function transferHero(env, saved, entities, suspended) {
 export function transferSpells(book, hero, importing) {
     if (!importing) hero.spells = [];
     for (let i = 0; i < book.length; i++) {
-        const slot = book[i];
-        if (importing) {
-            const spell = hero.spells[i];
-            slot.sp_id = spell ? enumIndex('object', spell.spell) : 0;
-            slot.sp_lev = spell?.level ?? 0;
-            slot.sp_know = spell?.knowledge ?? 0;
-        } else if (slot.sp_id) hero.spells.push({spell:enumKey('object', slot.sp_id), level:slot.sp_lev, knowledge:slot.sp_know});
+        const slot = book[i], spell = importing ? hero.spells[i] ?? {} : {};
+        record(slot, spell, {numbers: {level:'sp_lev', knowledge:'sp_know'}}, importing);
+        if (importing) slot.sp_id = spell.spell ? enumIndex('object', spell.spell) : 0;
+        else if (slot.sp_id) hero.spells.push({spell:enumKey('object', slot.sp_id), ...spell});
     }
 }

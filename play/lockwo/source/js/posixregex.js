@@ -15,7 +15,6 @@ const byte = (ch) => '\\x' + ch.charCodeAt(0).toString(16).padStart(2, '0');
 const bracketError = 'Unmatched [, [^, [:, [., or [=';
 const badRepeat = 'Invalid preceding regular expression';
 const badRange = 'Invalid range end';
-const repeatOperators = '*+?{';
 const fail = message => { throw new Error(message); };
 
 const cstring = (s) => s.split('\0', 1)[0];
@@ -103,12 +102,12 @@ export function ere_compile(pattern) {
                     anchor = !'wWsS'.includes(e);
                     atom = wordOps[e];
                 } else atom = byte(e);
-            } else if (repeatOperators.includes(ch)) fail(badRepeat);
+            } else if ('*+?{'.includes(ch)) fail(badRepeat);
             else {
                 anchor = '^$'.includes(ch);
                 atom = { '^': '^', $: endOfString, '.': '[^\\x00]' }[ch] ?? byte(ch);
             }
-            while (i < src.length && repeatOperators.includes(src[i])) {
+            while (i < src.length && '*+?{'.includes(src[i])) {
                 if (anchor) fail(badRepeat);
                 let op = src[i++];
                 if (op === '{') {

@@ -1,5 +1,6 @@
+import { member } from '../nethack/native/member.js';
 import { containerType } from './container.js';
-import { OBJ_FLOOR } from '../const.js';
+import { OBJ_FLOOR, USE_INVLET } from '../const.js';
 const MZ_LARGE = 3;
 import { C, bindAddress } from '../c-runtime/context.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/pickup.js';
@@ -876,8 +877,8 @@ export function autopick_testobj(otmp, calc_costly)
     /* first check: reject if an unpaid item in a shop */
     if (Number(!!(C.i32(C.cell(C.staticAddress("autopick_testobj.costly"), "signed char").value)
         && Number(!(C.field(otmp, "obj", "no_charge").value))))) return (C.i8(0));
-    if (C.field(otmp, "obj", "in_use").value) return 0;
-    if (C.extensionObjectType?.(C.field(otmp, "obj", "otyp").value)?.fixed) return 0;
+    if (member(otmp, "obj.in_use").value) return 0;
+    if (C.extensionObjectType?.(member(otmp, "obj.otyp").value)?.fixed) return 0;
     /* pickup_thrown/pickup_stolen/nopick_dropped override pickup_types and
        exceptions */
     if (Number(!!((Number(!!(C.i32(C.field(C.flags, "flag", "pickup_thrown").value)
@@ -1068,8 +1069,12 @@ export function query_objlist(qstr, olist_p, qflags, pick_list, how, allow)
                 (C.field(any, "any", "a_obj").value = curr);
                 tmpglyph = C.objectGlyph(curr);
                 C.map_glyphinfo(C.i16(0), C.i16(0), tmpglyph, 0, tmpglyphinfo);
-                C.add_menu(win, tmpglyphinfo, any, C.i8(((C.i32((qflags & 8))) ? C.i32(C.field(curr, "obj", "invlet").value) : ((Number(!!(C.i32(first)
-                    && Number(C.i32(C.field(curr, "obj", "oclass").value) == C.COIN_CLASS)))) ? 36 : 0))), C.field((C.def_oc_syms + Number(C.i32(C.field((C.objects + Number(C.field(curr, "obj", "otyp").value) * C.sizes["struct objclass"]), "objclass", "oc_class").value)) * C.sizes["struct class_sym"]), "class_sym", "sym").value, 0, clr, corpseName?.(curr, true) ?? C.doname_with_price(curr), 0);
+                const accelerator = qflags & USE_INVLET ? member(curr, "obj.invlet").value
+                    : first && member(curr, "obj.oclass").value === C.COIN_CLASS ? '$'.charCodeAt(0) : 0;
+                const objectClass = C.objects + member(curr, "obj.otyp").value * C.sizes["struct objclass"];
+                const classSymbol = C.def_oc_syms + member(objectClass, "objclass.oc_class").value * C.sizes["struct class_sym"];
+                C.add_menu(win, tmpglyphinfo, any, C.i8(accelerator), member(classSymbol, "class_sym.sym").value,
+                    0, clr, corpseName?.(curr, true) ?? C.doname_with_price(curr), 0);
                 (first = (C.i8(0)));
             }
         }
@@ -1634,7 +1639,7 @@ export function lift_object(obj, container, cnt_p, telekinesis)
         C.variadic(25, C.literal("cannot get your %s around this %s."), C.body_part(C.HAND), C.xname(obj));
         return C.i32((-1));
     }
-    const fixed = C.extensionObjectType?.(C.field(obj, "obj", "otyp").value)?.fixed;
+    const fixed = C.extensionObjectType?.(member(obj, "obj.otyp").value)?.fixed;
     if (fixed) {
         C.variadic(106, C.literal("%s"), C.literal(fixed));
         return -1;
@@ -1923,7 +1928,7 @@ export function encumber_msg()
 
 /* Is there a container at x,y. Optional: return count of containers at x,y */
 function isContainer(ptr) {
-    return containerType(C, C.field(ptr, "obj", "otyp").value);
+    return containerType(C, member(ptr, "obj.otyp").value);
 }
 
 export function container_at(x, y, countem, win = 0, any, glyphinfo)
@@ -1940,12 +1945,12 @@ export function container_at(x, y, countem, win = 0, any, glyphinfo)
             if (Number(!(countem))) break;
             // A count must not format names or draw display randomness.
             if (glyphinfo) {
-                C.field(any, "any", "a_obj").value = cobj;
+                member(any, "any.a_obj").value = cobj;
                 C.map_glyphinfo(0, 0, C.objectGlyph(cobj), 0, glyphinfo);
                 C.add_menu(win, glyphinfo, any, 0, 0, 0, 8, C.doname(cobj), 0);
             }
         }
-        (nobj = C.field(C.field(cobj, "obj", "v").address, "vptrs", "v_nexthere").value);
+        (nobj = member(member(cobj, "obj.v").address, "vptrs.v_nexthere").value);
     }
     return container_count;
 }
@@ -2148,7 +2153,7 @@ export function doloot_core()
                     (C.field(any, "any", "a_void").value = 0);
                     (win = C.indirect(21, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
                     C.indirect(22, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-                    container_at(C.field(cc, "nhcoord", "x").value, C.field(cc, "nhcoord", "y").value, true, win, any, glyphinfo);
+                    container_at(member(cc, "nhcoord.x").value, member(cc, "nhcoord.y").value, true, win, any, glyphinfo);
                     cobj.value = 0;
 
                     C.indirect(23, (C.field(C.windowprocs, "window_procs", "win_end_menu").value), win, C.literal("Loot which containers?"));
@@ -2496,12 +2501,12 @@ export function in_container(obj)
     }
     if (fatal_corpse_mistake(obj, (C.i8(0)))) return C.i32((-1));
     /* boxes, boulders, and big statues can't fit into any container */
-    const targetType = C.extensionObjectType?.(C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "otyp").value);
-    const type = C.field(obj, "obj", "otyp").value;
+    const targetType = C.extensionObjectType?.(member(member(C.gc, "instance_globals_c.current_container").value, "obj.otyp").value);
+    const type = member(obj, "obj.otyp").value;
     const itemType = C.extensionObjectType?.(type);
     if (targetType?.holds === false || (itemType && itemType.holds !== false && C.extensionBox?.(type))
         || type === C.ICE_BOX || type === C.LARGE_BOX || type === C.CHEST || type === C.BOULDER
-        || (type === C.STATUE && C.field(C.mons + C.field(obj, "obj", "corpsenm").value * C.sizes["struct permonst"], "permonst", "msize").value >= MZ_LARGE)) {
+        || (type === C.STATUE && member(C.mons + member(obj, "obj.corpsenm").value * C.sizes["struct permonst"], "permonst.msize").value >= MZ_LARGE)) {
         /* consumes multiple obufs but not enough to overwrite the result */
         C.strcpy(buf, C.the(C.xname(obj)));
         C.variadic(71, C.literal("cannot fit %s into %s."), buf, C.the(C.xname(C.field(C.gc, "instance_globals_c", "current_container").value)));
@@ -2554,7 +2559,7 @@ export function in_container(obj)
         C.variadic(73, C.literal("As you put %s inside, you are blasted by a magical explosion!"), C.doname(obj));
         /* did not actually insert obj yet */
         if (was_unpaid) C.addtobill(obj, (C.i8(0)), (C.i8(0)), (C.i8(1)));
-        C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "in_use").value = 1;
+        member(member(C.gc, "instance_globals_c.current_container").value, "obj.in_use").value = 1;
         if (Number(C.i32(C.field(obj, "obj", "otyp").value) == C.BAG_OF_HOLDING)) do_boh_explosion(obj, C.i8((Number(C.i32(C.field(obj, "obj", "where").value) == 1))));
         /* one bag of holding into another */
         C.obfree(obj, 0);
@@ -2572,7 +2577,10 @@ export function in_container(obj)
         }
         do_boh_explosion(C.field(C.gc, "instance_globals_c", "current_container").value, floor_container);
         if (Number(!(floor_container))) C.useup(C.field(C.gc, "instance_globals_c", "current_container").value);
- else if (C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "where").value === OBJ_FLOOR) C.useupf(C.field(C.gc, "instance_globals_c", "current_container").value, C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "quan").value);
+        else if (member(member(C.gc, "instance_globals_c.current_container").value, "obj.where").value === OBJ_FLOOR) {
+            const bag = member(C.gc, "instance_globals_c.current_container").value;
+            C.useupf(bag, member(bag, "obj.quan").value);
+        }
      else C.variadic(74, C.literal("in_container:  bag not found."));
         C.losehp(((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("pickup.c"), 2692, (C.literal("in_container"))), C.d((6), (6)))) : C.d((6), (6)))), C.literal("magical explosion"), C.i8(0));
         (C.field(C.gc, "instance_globals_c", "current_container").value = 0);
@@ -3385,7 +3393,7 @@ export function choose_tip_container_menu()
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
     (win = C.indirect(34, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
     C.indirect(35, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-    i = container_at(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, true, win, any, glyphinfo);
+    i = container_at(member(C.u, "you.ux").value, member(C.u, "you.uy").value, true, win, any, glyphinfo);
 
     if (C.field(C.gi, "instance_globals_i", "invent").value) {
         C.add_menu_str(win, C.literal(""));
@@ -3466,7 +3474,7 @@ export function dotip()
                     if (Number(!((isContainer(cobj))))) continue;
                     const targets = tipcontainer_gettarget(cobj, 0, true);
                     if (!targets) C.variadic(115, buf, C.literal(" here, tip it onto the %s?"),
-                                            C.surface(C.field(cobj, "obj", "ox").value, C.field(cobj, "obj", "oy").value));
+                                            C.surface(member(cobj, "obj.ox").value, member(cobj, "obj.oy").value));
                     (c = C.yn_function(C.safe_qbuf(qbuf, C.literal("There is "), (targets ? C.literal(" here, tip it?") : buf), cobj, C.nativeFunctionPointer("doname"), C.nativeFunctionPointer("ansimpleoname"), C.literal("container")), C.ynqchars, C.i8(113), (C.i8(1))));
                     if (Number(C.i32(c) == 113)) return 0;
                     if (Number(C.i32(c) == 110)) continue;
@@ -3482,8 +3490,7 @@ export function dotip()
     (cobj = C.getobj(C.literal("tip"), C.ownedFunctionPointer("tip_ok"), C.u32(2)));
     if (Number(!(cobj))) return 2;
     /* normal case */
-    if (Number(!!((isContainer(cobj))
-        || Number(C.i32(C.field(cobj, "obj", "otyp").value) == C.HORN_OF_PLENTY)))) {
+    if (isContainer(cobj) || member(cobj, "obj.otyp").value === C.HORN_OF_PLENTY) {
         tipcontainer(cobj);
         return 1;
     }
@@ -3624,7 +3631,7 @@ export function tipcontainer(box)
                     C.variadic(109, 2n, C.literal("just blew up %s bag of holding via tipping"), (C.field((C.genders + Number((C.i32(C.field(C.flags, "flag", "female").value) ? 1 : 0)) * C.sizes["struct Gender"]), "Gender", "his").value));
                     /* explicitly mention what item is triggering explosion */
                     C.variadic(110, C.literal("As %s %s inside, you are blasted by a magical explosion!"), C.doname(otmp), C.otense(otmp, C.literal("tumble")));
-                    C.field(targetbox, "obj", "in_use").value = 1;
+                    member(targetbox, "obj.in_use").value = 1;
                     /* if putting one bag of holding into another, first
                        blow up the one going in, then (below) blow up the
                        one it's going into */
@@ -3714,44 +3721,42 @@ export function tipcontainer_gettarget(box, cancelled, countOnly = false)
                 C.cell(cancelled, "signed char").value = 0;
                 return 0;
             }
-            (win = C.indirect(38, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
-            C.indirect(39, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-            C.copy(dummyobj, C.field(C.cg, "const_globals", "zeroobj").address, C.sizes["struct obj"]);
+            (win = C.indirect(38, (member(C.windowprocs, "window_procs.win_create_nhwindow").value), 4));
+            C.indirect(39, (member(C.windowprocs, "window_procs.win_start_menu").value), win, C.u64(0));
+            C.copy(dummyobj, member(C.cg, "const_globals.zeroobj").address, C.sizes["struct obj"]);
             /* lint suppression; only its address matters */
-            C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
-            (C.field(any, "any", "a_obj").value = dummyobj);
+            C.copy(any, member(C.cg, "const_globals.zeroany").address, C.sizes["union any"]);
+            (member(any, "any.a_obj").value = dummyobj);
             /* tip to floor does not require free hands */
-            C.variadic(115, buf, C.literal("on the %s"), C.surface(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value));
+            C.variadic(115, buf, C.literal("on the %s"), C.surface(member(C.u, "you.ux").value, member(C.u, "you.uy").value));
             C.add_menu(win, C.nul_glyphinfo, any, C.i8(45), C.i8(0), 0, clr, buf, 1);
             C.add_menu_str(win, C.literal(""));
             glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
         }
         (n_conts = 0);
-        for ((otmp = C.field(C.gi, "instance_globals_i", "invent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) {
+        for ((otmp = member(C.gi, "instance_globals_i.invent").value); otmp; (otmp = member(otmp, "obj.nobj").value)) {
             if (Number(otmp == box)) continue;
-            if (C.extensionObjectType?.(C.field(otmp, "obj", "otyp").value)?.holds === false) continue;
+            if (C.extensionObjectType?.(member(otmp, "obj.otyp").value)?.holds === false) continue;
             /* skip non-containers; bag of tricks passes Is_container() test,
                only include it if it isn't known to be a bag of tricks */
-            if (Number(!!(Number(!((isContainer(otmp))))
-                || (Number(!!(Number(!!(Number(C.i32(C.field(otmp, "obj", "otyp").value) == C.BAG_OF_TRICKS)
-                && C.i32(C.field(otmp, "obj", "dknown").value)))
-                && C.i32(C.field((C.objects + Number(C.field(otmp, "obj", "otyp").value) * C.sizes["struct objclass"]), "objclass", "oc_name_known").value))))))) continue;
+            if (!isContainer(otmp)) continue;
+            const type = member(otmp, "obj.otyp").value;
+            if (type === C.BAG_OF_TRICKS && member(otmp, "obj.dknown").value
+                && member(C.objects + type * C.sizes["struct objclass"], "objclass.oc_name_known").value) continue;
             if (Number(!((() => {const __old = n_conts;n_conts = C.i32((__old + 1));return __old;})()))) (hands_available = u_handsy());
             /* might issue message */
             /* container-to-container tip requires free hands;
                exclude container as possible target when known to be locked */
-            (exclude_it = C.i8(Number(!!(Number(!(hands_available))
-                || (Number(!!(C.i32(C.field(otmp, "obj", "olocked").value)
-                && C.i32(C.field(otmp, "obj", "lknown").value))))))));
+            exclude_it = Number(!hands_available || !!(member(otmp, "obj.olocked").value && member(otmp, "obj.lknown").value));
             if (!pass) {
                 if (!exclude_it) ++eligible;
                 continue;
             }
-            C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
-            (C.field(any, "any", "a_obj").value = (Number(!(exclude_it)) ? otmp : 0));
+            C.copy(any, member(C.cg, "const_globals.zeroany").address, C.sizes["union any"]);
+            (member(any, "any.a_obj").value = (Number(!(exclude_it)) ? otmp : 0));
             C.variadic(114, buf, C.literal("%s%s"), (Number(!(exclude_it)) ? C.literal("") : C.literal("    ")), C.doname(otmp));
             C.map_glyphinfo(0,0,C.objectGlyph(otmp),0,glyphinfo);
-            C.add_menu(win, glyphinfo, any, C.i8((Number(!(exclude_it)) ? C.i32(C.field(otmp, "obj", "invlet").value) : 0)), C.i8(0), 0, clr, buf, 0);
+            C.add_menu(win, glyphinfo, any, C.i8((Number(!(exclude_it)) ? C.i32(member(otmp, "obj.invlet").value) : 0)), C.i8(0), 0, clr, buf, 0);
         }
     }
     C.variadic(115, buf, C.literal("Where to tip the contents of %s"), C.doname(box));

@@ -20,7 +20,8 @@ import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, updat
 import { disp_cell_color } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
-import { init_objects, setgemprobs } from './o_init.js';
+import { init_objects } from './o_init.js';
+import { setgemprobs } from './o_init.js';
 import { init_dungeons } from './dungeon.js';
 import { mark_level_saved, recalc_mapseen } from './dungeon.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
@@ -52,6 +53,7 @@ import { describe_decor } from './invent.js';
 import { menuHeadStyle } from './menuattr.js';
 import { exercise, acurr_eff, change_luck } from './attrib.js';
 import { settrack } from './track.js';
+import { initrack } from './track.js';
 import { nh_timeout, do_storms } from './timeout.js';
 import { genTutorialLevel } from './tutorial.js';
 import { find_level } from './dungeon.js';
@@ -436,6 +438,7 @@ async function newgame_real() {
         reset_justpicked(inventoryArray());
         await pickup(1);
     }
+    initrack(); // moveloop_preamble(): forget the tracks that a bones level brought
 
     // C ref: allmain.c moveloop_preamble():91-110 — everything after the
     // new-game pickup(1) and BEFORE moveloop() calls maybe_do_tutorial():
@@ -467,13 +470,9 @@ async function newgame_real() {
     // wasn't disabled in the rc, a menu asking "Do you want a tutorial?" is
     // displayed; showing that menu flushes the pending top-line message,
     // which forces its "--More--" first (if not already acknowledged).
-    const tutorial = await maybe_do_tutorial(preambleShownMore);
-    // C ref: nhlua.c nhl_init() sets iflags.in_lua. com_pager("legacy") keeps its Lua state
-    // open, so config_erradd() stays silent unless loading the tutorial level cleared the flag.
-    const in_lua = game.flags.legacy !== false && !tutorial;
-    if (!tutorial && find_level('tut-1'))
-        await rcfile_mention_decor(in_lua); // allmain.c:588
-    await rcfile_mention_decor(in_lua); // allmain.c:601
+    if (!(await maybe_do_tutorial(preambleShownMore)) && find_level('tut-1'))
+        await rcfile_mention_decor(); // allmain.c:588
+    await rcfile_mention_decor(); // allmain.c:601
 }
 
 // C ref: allmain.c moveloop_preamble() — the new-game moon-phase /
@@ -583,6 +582,7 @@ async function enter_tutorial_level() {
         updest: g.updest, dndest: g.dndest,
         exclusion_zones: g.exclusion_zones, lastseentyp: g._tutorial_prev_lastseentyp,
     };
+    initrack(); // savelev() -> save_track(), whose release_data() arm empties the ring
     g._tutorial_prev_lastseentyp = null;
     // C ref: save.c savelev() -> save_regions(), whose release_data() arm runs
     // clear_regions(): the region list belongs to the level being left (e.g. a
@@ -1573,10 +1573,9 @@ export async function gethungry() {
 async function interrupt_multi(msg) {
     const g = game;
     // C: `gm.multi > 0 && !context.travel && !context.run`; run_leftover8 is
-    // the run == 8 left behind by a finished travel (hack.js travel_walk) and
-    // stale_run the run == 2/3 left by a g/G prefix whose next key was unbound.
+    // the run == 8 left behind by a finished travel (hack.js travel_walk).
     if ((g.multi ?? 0) > 0 && !g.context?.travel && !g.context?.run
-        && !g.context?.run_leftover8 && !g.context?.stale_run) {
+        && !g.context?.run_leftover8) {
         const { nomul } = await import('./hack.js');
         nomul(0);
         if (g.flags?.verbose !== false && msg && g._prevmsg !== msg)
@@ -1904,11 +1903,6 @@ export async function moveloop_input_redraw() {
     // port's only writer of u.uac.
     find_ac();
     if (g.context?.mv && !Blind()) return;
-    // C ref: cmd.c rhack() — the 'm' prefix and its command are ONE rhack()
-    // call (`goto got_prefix_input`), so no moveloop_core() iteration, and no
-    // once-per-input redraw (a hallucinating hero's display-rng draws), runs
-    // between them.  Our do_reqmenu returns early; _m_fresh marks that gap.
-    if (g.context?._m_fresh) return;
     // C ref: wintty.c process_menu_window()/tty_display_nhwindow() — a window
     // that stays open across several keystrokes (the #enhance skill list, the
     // attributes window, a paged text window) blocks INSIDE its rhack() call,
@@ -2009,11 +2003,10 @@ export async function end_turn_callbacks() {
 // moveloop_core() pass, then monsters answer it. The next queued command, if
 // nothing dropped it, has its own pass to end.
 export async function queued_command_turn() {
-    const extended = !!game.extensions?.modules.length;
-    game.context.move = extended ? 1 : 0;
-    game.kickedloc = { x: 0, y: 0 }; // the command was not dokick
-    game._cmdqAbandonRetry = false;
-    if (extended) await end_turn_callbacks();
+    if (game.extensions?.modules.length) {
+        game.context.move = 1;
+        await end_turn_callbacks();
+    }
     await moveloop_turn();
     if (game._cmdq_canned?.length) game._end_turn_cb_ran = false;
 }
@@ -2427,9 +2420,6 @@ async function moveloop_core_body() {
     g._end_turn_cb_ran = false;
     if (countedWalk) await domove(g.u.dx, g.u.dy, false);
     else await rhack(cmd_key);
-    // cmd.c:3762-3773: an accepted menu prefix reads the next key in
-    // this pass, before deferred travel, redraws or end_turn callbacks.
-    while (g.context._m_seen) await rhack(0);
 
     // History navigation and a cancelled # prompt aren't moves. In particular
     // they must not run a deferred transfer or ask for input from end_turn.

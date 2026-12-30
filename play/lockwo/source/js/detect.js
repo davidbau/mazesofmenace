@@ -25,10 +25,11 @@ import { rnd } from './rng.js';
 
 // Additional imports used only by the translated block at the end of this file.
 import { m_at, docrt, cls, covers_objects, map_invisible, unmap_object,
-         update_lastseentyp, under_water, under_ground, disp_cell_color,
+         disp_cell_color,
          terrain_glyph, see_monsters, update_topl, flush_screen,
          Hallucination_u, impossible, warning_of, display_nhwindow_message, female_attr,
          flash_cell_at, mon_to_glyph_cell } from './display.js';
+import { update_lastseentyp, under_water, under_ground } from './display.js';
 import { Blind, cansee, unblock_point, recalc_block_point, do_clear_area_async } from './vision.js';
 import { TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, TER_FULL, SVALL,
          COULD_SEE, IN_SIGHT, I_SPECIAL, isok, IS_DOOR, ROOM,
@@ -37,7 +38,7 @@ import { TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, TER_FULL, SVALL,
          FOUNTAIN, THRONE, SINK, ALTAR, GRAVE,
          IS_WALL as IS_WALL_D } from './const.js';
 import { MAXOCLASSES, POTION_CLASS, FOOD_CLASS, ROCK_CLASS, CHEST, LARGE_BOX,
-         NATIVE_OBJECT_COUNT, is_lockbox_otyp,
+         NATIVE_OBJECT_COUNT, Is_box as d_Is_box,
          STRANGE_OBJECT } from './mkobj.js';
 import { rn2 } from './rng.js';
 import { NUMMONS } from './disprng.js';
@@ -541,7 +542,6 @@ export function premap_detect() {
 /* obj.h:334-340 */
 function d_Has_contents(o) { return !!(o && Array.isArray(o.cobj) && o.cobj.length); }
 function d_cobj(o) { return d_Has_contents(o) ? o.cobj : []; }
-function d_Is_box(o) { return !!o && is_lockbox_otyp(o.otyp); }
 function d_SchroedingersBox(o) { return !!o && o.otyp === LARGE_BOX && o.spe === 1; }
 
 /* monst.h:214 */
@@ -1448,8 +1448,7 @@ export async function display_trap_map(cursed_src) {
     }
 
     /* redisplay hero unless sense_trap() revealed something at <ux,uy> */
-    const glyph = glyph_at(u.ux, u.uy);
-    if (!(glyph_is_trap(glyph) || glyph_is_object(glyph))) {
+    if ((game.level.at(u.ux, u.uy).disp_ch ?? ' ') === ' ') {
         newsym(u.ux, u.uy);
         ter_typ |= TER_MON;
     }

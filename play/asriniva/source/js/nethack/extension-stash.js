@@ -20,7 +20,8 @@ function* declarations(env, requireId = true) {
         }
     }
 }
-function isContainer(env, type) {
+// A stock container other than a bag of tricks, or a module box that does not declare holds: false.
+export function holdsObjects(env, type) {
     const variant = env.extensionTypes?.find('object',type);
     if (variant) return env.extensionBox(variant.cIndex) && env.extensionObjectType?.(variant.cIndex)?.holds !== false;
     const index = typeof type === 'string' ? enumIndex('object',type) : type;
@@ -28,13 +29,13 @@ function isContainer(env, type) {
 }
 function find(env, list, id) {
     for (let obj=list; obj; obj=obj.nobj)
-        if (obj.o_id===id && isContainer(env,obj.otyp)) return obj;
+        if (obj.o_id===id && holdsObjects(env,obj.otyp)) return obj;
 }
 // Standalone games can leave an active level without a portable snapshot.
 export function captureStashes(env, ledger) {
     const levelId = 'level:'+ledger;
     if (!declarations(env, false).some(stash => stash.levelId === levelId)) return;
-    const {levelEntities} = readEntities(env, levelId, {stashFilter:obj => isContainer(env,obj.otyp)});
+    const {levelEntities} = readEntities(env, levelId, {stashFilter:obj => holdsObjects(env,obj.otyp)});
     (env.departedStashes ??= new Map()).set(levelId, levelEntities.objects ?? {});
 }
 function resolveStashes(env, forDisclosure = false) {
@@ -54,7 +55,7 @@ function resolveStashes(env, forDisclosure = false) {
             const rows=env.livesnapLevels?.get(levelId)?.level.entities?.objects ?? env.departedStashes?.get(levelId);
             const row=rows?.['object:'+id];
             if (!row || !['floor','buried'].includes(row.placement.kind)) continue;
-            if (!isContainer(env,row.type)) continue;
+            if (!holdsObjects(env,row.type)) continue;
             box=restoreStashTree(env,rows,row);
         }
         if (box) result.push({box,dest,active});

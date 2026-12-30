@@ -65,7 +65,7 @@ import {
     GOLD_PIECE,
     Is_box,
 } from './mkobj.js';
-import { base_armcat } from './objarmor_data.js';
+import { base_armcat as oc_armcat } from './objarmor_data.js';
 import { OBJ_COST } from './objcost_data.js';
 import { MFLAGS2, M2_PNAME } from './monflags_data.js';
 import { monster_by_pmidx } from './makemon.js';
@@ -601,7 +601,6 @@ register_process_static(() => { gd_distantname = 0; });
 // ── objclass field accessors ──────────────────────────────────────────────
 function oc_charged(otyp) { return !!(objects[otyp]?.flags & F_CHARGED); }
 function oc_unique(otyp) { return !!(objects[otyp]?.flags & F_UNIQUE); }
-function oc_armcat(otyp) { return base_armcat(otyp); }
 
 // ── obj/mon predicates (obj.h, objclass.h, mondata.h) ─────────────────────
 function is_weptool(o) {

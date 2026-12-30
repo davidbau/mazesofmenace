@@ -286,8 +286,8 @@ export async function explode(x, y, type, dam, olet, expltype) {
 
     if (olet === MON_EXPLODE && !you_exploding) {
         str = game.killer?.name || null;
-        unmorphed_str = str?.match(/morphed into an? (.*)/)?.[1];
-        if (unmorphed_str) unmorphed_str = `${s_suffix(unmorphed_str)} explosion`;
+        if (/morphed into an? /.test(str))
+            unmorphed_str = `${s_suffix(str.replace(/.*?morphed into an? /, ''))} explosion`;
         do_hallu = Hallucination_u() && /(?:'s|s') explosion|explosion of an? /i.test(str);
     }
     if (type === PHYS_EXPL_TYPE) {

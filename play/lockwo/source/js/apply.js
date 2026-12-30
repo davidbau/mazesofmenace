@@ -1650,8 +1650,14 @@ function find_poleable_mon(pos, min_range, max_range) {
 // thing is ONE input boundary for the player.  invent.js dofire() models the
 // same cmdq_add_ec pair this way.
 async function reapply_after_wield(obj, command = doapply) {
-    const { queued_command_turn, moveloop_input_redraw } = await import('./allmain.js');
+    const { moveloop_turn, moveloop_input_redraw } = await import('./allmain.js');
     const extended = !!game.extensions?.modules.length;
+    game.context = game.context || {};
+    game.context.move = extended ? 1 : 0;
+    // C ref: cmd.c rhack(). The wield returned ECMD_TIME from a command
+    // other than dokick, so the kicked location resets before monsters move.
+    game.kickedloc = { x: 0, y: 0 };
+    game._cmdqAbandonRetry = false;
     // C ref: dig.c use_pick_axe() `cmdq_add_ec(CQ_CANNED, doapply);
     // cmdq_add_key(CQ_CANNED, obj->invlet)`: both sit in CQ_CANNED while the
     // wield turn runs, so a getlin() reached in that turn drains them.
@@ -1661,7 +1667,8 @@ async function reapply_after_wield(obj, command = doapply) {
     const moves_before = game.moves;
     // The command that wielded the tool spent time. Finish its pass before
     // monsters move, while the retry and its item letter are still queued.
-    await queued_command_turn();
+    if (extended) await (await import('./allmain.js')).end_turn_callbacks();
+    await moveloop_turn();
     // C ref: allmain.c moveloop_core():473-479 — in the next iteration, AFTER the
     // once-per-input redraw (a hallucinating hero's see_monsters()/see_objects()
     // display-RNG draws), `if (disp.botl || disp.botlx) { bot(); curs_on_u(); }
@@ -1692,6 +1699,9 @@ async function reapply_after_wield(obj, command = doapply) {
     // queued doapply (any non-KEY entry ends its drain) and leaves the invlet
     // KEY behind, which rhack() then runs as a fresh command key ('e' = eat).
     const head = game._cmdq_canned?.[0];
+    // Only a dispatched entry starts another command pass. Otherwise the
+    // wield's callback already finished the last pass for the outer loop.
+    if (extended && head) game._end_turn_cb_ran = false;
     if (!(head && head.typ === CMDQ_EXTCMD && head.ec_entry === CM.ext_func_tab_from_func(command))) {
         const cq = _invent.cmdq_pop(CQ_CANNED);
         if (cq && cq.typ === CMDQ_KEY) {

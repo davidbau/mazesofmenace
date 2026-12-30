@@ -310,7 +310,8 @@ export async function getlev(lev, restoreFloor = null) {
         }
     }
 
-    const elapsed = (g.moves | 0) - (snap.omoves | 0);
+    const currentMove = g.moves | 0, lastActiveMove = snap.omoves | 0;
+    const elapsed = currentMove - lastActiveMove;
 
     /* C restore.c:1176-1195: clear the worm occupancy grid, then place
      * segments from the chains restored for this level. */
@@ -360,8 +361,8 @@ export async function getlev(lev, restoreFloor = null) {
         }
 
         /* restore.c:1201-1202 — regenerate monsters while on another level. */
-        if (!(u.uz?.dlevel | 0) || g.program_state.restoring === REST_LEVELS)
-            continue;
+        const copyingLevel = !(u.uz?.dlevel | 0) || g.program_state.restoring === REST_LEVELS;
+        if (copyingLevel) continue;
         if (ghostly) {
             /* restore.c:1204-1212 — reset peaceful/malign relative to the new
              * character; shopkeepers reset based on name.  peace_minded() draws

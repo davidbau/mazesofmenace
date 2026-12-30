@@ -28,7 +28,8 @@ export function enableMonsterMovement(environment, layouts) {
             }
             if (typeof value !== 'function') return value;
             const prepared = value.nativeEntry;
-            if (prepared?.nativeState === nativeState) return prepared.nativeValuesEntry ?? prepared;
+            if (prepared?.nativeState === nativeState) return prepared.nativeValuesEntry ??
+                prepared;
             let cached = wrappers.get(key);
             if (!cached) {
                 cached = (...args) => {

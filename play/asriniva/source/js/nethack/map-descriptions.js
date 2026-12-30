@@ -4,10 +4,10 @@ import { snap } from './livesnap-extensions.js';
 import { enums, inMap, levelId } from './livesnap-state.js';
 import { terrainSymbols } from './livesnap-symbol-options.js';
 import { glyphNumber } from './livesnap-glyph.js';
+import { COLNO, ROWNO } from '../const.js';
 
-const MAP_COLUMNS = 80, MAP_ROWS = 21;
 const MAX_DESCRIPTION_LENGTH = 160;
-const squareIndex = (x, y) => MAP_COLUMNS * y + x;
+const squareIndex = (x, y) => COLNO * y + x;
 export const ground = symbol => glyphNumber({kind: 'terrain', symbol});
 const room = ground('floor of a room'), darkRoom = ground('dark part of a room');
 
@@ -22,7 +22,7 @@ function landmarkStore(env) {
     env.landmarks ??= {
         levels: new Map(),
         draw: descriptionDrawing.bind(null, env),
-        drawingPositions: new Uint8Array(MAP_COLUMNS * MAP_ROWS),
+        drawingPositions: new Uint8Array(COLNO * ROWNO),
         symbolsShown: env.globals.gs.showsyms,
     };
     return env.landmarks;
@@ -48,7 +48,7 @@ const validText = text => typeof text === 'string' && text.length > 0
     && text.length <= MAX_DESCRIPTION_LENGTH && !/[\0\r\n]/.test(text);
 const validGlyph = glyph => typeof glyph === 'string' && (/^[!-~]$/.test(glyph) || terrainSymbols.has(glyph));
 
-export function validateDescription({text, glyph, color}) {
+function validateDescription({text, glyph, color}) {
     if (!validText(text)) throw TypeError('Invalid map description text');
     if (glyph != null && !validGlyph(glyph))
         throw TypeError(typeof glyph === 'string' && glyph.startsWith('S_') ? 'Unknown map symbol ' + glyph : 'Invalid map glyph');

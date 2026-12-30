@@ -2,6 +2,7 @@
 import { enumIndex, enumKey, inMap } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { setMapDescription } from './map-descriptions.js';
+import { COLNO, ROWNO } from '../const.js';
 
 const type = key => enumIndex('terrain', key);
 const stone = type('stone'), room = type('room'), pool = type('pool'), moat = type('moat');
@@ -9,7 +10,6 @@ const vwall = type('vertical wall'), hwall = type('horizontal wall'), lastWall =
 const door = type('door'), secret = type('secret door'), bars = type('iron bars');
 const convertible = new Set([stone, room, type('corridor'), pool, moat, vwall, hwall]);
 const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8, D_TRAPPED = 16;
-const MAP_COLUMNS = 80, MAP_ROWS = 21;
 const structures = new Map([
     ['vertical wall', [vwall, D_NODOOR]], ['horizontal wall', [hwall, D_NODOOR]], ['iron bars', [bars, D_NODOOR]],
     ['secret door', [secret, D_NODOOR]], ['closed door', [door, D_CLOSED]], ['locked door', [door, D_LOCKED]],
@@ -94,7 +94,7 @@ export function extensionMap(env,levelState) {
         if (!lights || !env.extensionHeroSenses().blind) return false;
 
         // Blind vision computes COULD_SEE but skips the native light pass.
-        const rows = Array.from({length: MAP_ROWS}, () => new Uint8Array(MAP_COLUMNS));
+        const rows = Array.from({length: ROWNO}, () => new Uint8Array(COLNO));
         rows[y][x] = cell;
         const saved = [];
         for (let light = lights; light; light = light.next)

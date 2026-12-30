@@ -19,6 +19,8 @@ const scalars = {
     'long long': 'BigInt64',
     'unsigned long long': 'BigUint64'
 };
+// Species tables are read for every candidate monster and never assigned a whole row.
+const readOnlyTables = new Set(['struct permonst', 'struct mvitals']);
 const owners = new WeakMap(),
     storageAddress = Symbol('native record storage');
 
@@ -81,7 +83,8 @@ export function createNativeRecordViews(environment) {
                 pointee = pointer ? child.slice(0, -1).trim() : undefined,
                 pointerRecord = pointer && isRecord(pointee),
                 childRecord = !pointer && !kind && isRecord(child),
-                inlineRecord = childRecord && totalLength <= 32;
+                inlineRecord = childRecord && totalLength <= 32,
+                readOnlyTable = readOnlyTables.has(child) && totalLength > 32;
             const aligned = littleHost && kind && p >= 16 && p % stride === 0 && p + length * stride <= memory
                 .buffer.byteLength;
             const cells = aligned && kind.startsWith('Big') ? new Map() : undefined;
@@ -122,7 +125,7 @@ export function createNativeRecordViews(environment) {
                 allowLeadingZeroes: true,
                 // Cache only nested arrays. Fetch records through the indexed reader
                 // so late field providers still run after a restore.
-                propertyCount: aggregate ? length : inlineRecord ? totalLength : undefined,
+                propertyCount: aggregate ? length : inlineRecord ? totalLength : readOnlyTable ? 0 : undefined,
                 cacheReads: aggregate,
                 read,
                 write: (i, v) => {
@@ -144,6 +147,12 @@ export function createNativeRecordViews(environment) {
                     });
                 },
             });
+            if (readOnlyTable) {
+                // Plain elements avoid a trap on every read. A later schema extends the rows in place.
+                for (let i = 0; i < totalLength; i++) Object.defineProperty(out, i,
+                    { value: read(i), writable: true, enumerable: true, configurable: true });
+                owner.recordTables.push({ rows: out, length: totalLength, refresh: row => record(child, row) });
+            }
             arrays.set(key, out);
             return out;
         }

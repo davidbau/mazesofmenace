@@ -10,9 +10,8 @@ import { extensionMap } from './extension-map.js';
 import { permuteRectangles } from './extension-permute.js';
 import { sameJson, decodeNativeText, encodeNativeText, enumKey, enumIndex, inMap, globalRecord } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
+import { COLNO, ROWNO } from '../const.js';
 
-const MAP_COLUMNS = 80;
-const MAP_ROWS = 21;
 const A_DEX = 3, A_CHA = 5;
 const PASSAGE_MAX_BYTES = 65536;
 const PASSAGE_LINE_WIDTH = 76;
@@ -183,7 +182,7 @@ function installReflections(env, levelState) {
     const {globals, invoke:call} = env, u = globals.u, level = globals.svl.level;
     const blank = glyphNumber({kind:'unexplored'});
     let reflections = new Map();
-    const squareKey = (x, y) => y * MAP_COLUMNS + x;
+    const squareKey = (x, y) => y * COLNO + x;
     const actorAt = (x,y) => (u.ux===x && u.uy===y) || level.monsters[x][y];
     const occupied = (x,y) => actorAt(x,y) || level.objects[x][y];
     // An empty checkpoint must not reconstruct mirrors from the module's current state.
@@ -269,8 +268,8 @@ function installReflections(env, levelState) {
     env.refreshReflections = () => {
         if(env.resumingInputRead)return;
         for (const [key, entry] of reflections) {
-            const x = key % MAP_COLUMNS;
-            const y = Math.floor(key / MAP_COLUMNS);
+            const x = key % COLNO;
+            const y = Math.floor(key / COLNO);
             // Swallowing clears the glyph buffer without redrawing individual squares.
             if (u.uswallow && call('glyph_at', x, y) === blank) entry[2] = blank;
             drawReflection(x, y, entry);
@@ -600,7 +599,7 @@ function installNativeEvents(env, actors, dispatch) {
         const result = dispatch('object_used', ()=>({...objectViewOf(obj), how}));
         if (result === true || result === 'used_up') return result;
         if (!spec) return;
-        return how === 'apply' && ['large box','chest'].includes(spec.like) ? 'box' : false;
+        return how === 'apply' && env.extensionBox(obj.otyp) ? 'box' : false;
     };
     return state;
 }
@@ -627,7 +626,7 @@ export function extensionGame(env, scope = {}) {
         },
         moves:()=>Number(globals.svm.moves),
         objects_at(x,y) {
-            const head = inMap(x,y) && state.nativeArena.pointer(floorGrid + (MAP_ROWS*x+y)*pointerSize);
+            const head = inMap(x,y) && state.nativeArena.pointer(floorGrid + (ROWNO*x+y)*pointerSize);
             if (!head) return [];
             const first = views.record('struct obj',head);
             if (!first.v.v_nexthere) return [objectViewOf(first)];

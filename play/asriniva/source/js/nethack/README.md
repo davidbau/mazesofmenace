@@ -27,8 +27,11 @@ Existing standalone-named commands and public APIs retain their names.
 
 ## Phase II
 
-- Undo native checkpoints: `command-checkpoint.js` (`captureCommand`). The
-  undo history itself is in `../../phase2-adapter.mjs`.
+- Session: `../../phase2-adapter.mjs` runs the game and moves between history
+  points. It uses `undo-history.js` (retained boundaries and cached exports),
+  `undo-files.js` (files that Undo restores), `prompt-queue.js` (prompts
+  answered ahead of the player) and `extension-journal.js` (recorded module calls).
+- Undo native checkpoints: `command-checkpoint.js` (`captureCommand`).
 - Livesnap: `livesnap-export.js` (`serializeLivesnap`) and
   `livesnap-import.js` (`validateLivesnap`, `restoreLivesnap`), with one
   `livesnap-*.js` file per area of `phase2/state/FIELDS.md`.

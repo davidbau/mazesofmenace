@@ -1,7 +1,8 @@
 // mkroom.js - Room helper functions.
 // C ref: mkroom.c - somex, somey, somexy, somexyspace, inside_room.
 
-import { game, hooks } from './gstate.js';
+import { game } from './gstate.js';
+import { hooks } from './gstate.js';
 import { rn1, rnd } from './rng.js';
 import {
     MON_PARKED, MON_MIGRATING,

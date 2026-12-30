@@ -46,6 +46,7 @@ import { isok, IS_OBSTRUCTED, A_STR, A_DEX, A_CON, A_WIS, A_LAWFUL, ACCESSIBLE,
          P_NONE, P_ISRESTRICTED, P_UNSKILLED, P_BASIC, P_SKILLED, P_EXPERT,
          P_LAST_WEAPON, P_BARE_HANDED_COMBAT, P_TWO_WEAPON_COMBAT,
          P_RIDING, ERODE_BURN, ERODE_RUST, ERODE_CORRODE, ER_NOTHING,
+         OBJ_ONBILL,
          EF_NONE, EF_GREASE, EF_VERBOSE, In_endgame, TEMPLE, NON_PM, CXN_ARTICLE, NO_KILLER_PREFIX,
     is_pool } from './const.js';
 import { Blind, does_block, unblock_point, is_lightblocker_mappear } from './vision.js';
@@ -405,7 +406,8 @@ async function that_is_a_mimic_message(mtmp) {
         const otyp = (dg.kind === 'object' && dg.otyp != null) ? dg.otyp : mtmp.mappearance;
         const { obj: otmp, fakeobj } = object_from_map(dg, mtmp.mx, mtmp.my);
         const otmp_name = (otyp && otyp !== STRANGE_OBJECT
-                           && !mimic_disguise_collapses_to_strange(otyp))
+                           // a random object seen while hallucinating keeps its own glyph
+                           && !(otyp === mtmp.mappearance && mimic_disguise_collapses_to_strange(otyp)))
             ? simpleonames(otmp) : 'strange object';
         const plural = is_plural(otmp);
         const verb = otense(otmp, 'are');
@@ -1229,8 +1231,9 @@ async function hmon_hitmon(mon, obj, thrown, dieroll) {
     let maybe_knockback = false;
 
     await hmon_hitmon_do_hit(hmd, mon, obj);
-    /* the helpers get obj by value; if one of them used it up, drop ours */
-    if (hmd.obj_gone) obj = null;
+    /* the helpers get obj by value; if one of them used it up (obfree() left
+       it OBJ_DELETED, or OBJ_ONBILL when unpaid), drop ours */
+    if (obj?.where >= OBJ_ONBILL) obj = null;
     if (hmd.doreturn) return hmd.retval;
 
     if (hmd.dmg > 0) await hmon_hitmon_dmg_recalc(hmd, obj);
@@ -1250,7 +1253,7 @@ async function hmon_hitmon(mon, obj, thrown, dieroll) {
 
     if (hmd.jousting) {
         await hmon_hitmon_jousting(hmd, mon, obj);
-        if (hmd.obj_gone) obj = null; /* lance shattered */
+        if (obj?.where >= OBJ_ONBILL) obj = null; /* lance shattered */
     } else if (hmd.unarmed && hmd.dmg > 1 && !thrown && !obj && !Upolyd()) {
         await hmon_hitmon_stagger(hmd, mon, obj);
     } else if (!hmd.unarmed && hmd.dmg > 1 && !thrown && !Upolyd()
@@ -3016,7 +3019,6 @@ export async function hmon_hitmon_weapon_ranged(hmd, mon, obj) {
             + ` breaks into splinters.`);
         if (!more_than_1) await (await import('./wield.js')).uwepgone(); /* sets gu.unweapon */
         I.useup(obj);
-        if (!more_than_1) hmd.obj_gone = true;
         hmd.hittxt = true;
         if (hmd.mdat?.name !== 'shade') hmd.dmg++;
     }
@@ -3236,7 +3238,7 @@ export async function hmon_hitmon_misc_obj(hmd, mon, obj) {
     const u = game.u;
 
     /* C's useup_eggs(o) macro: obfree() when thrown, useupall() otherwise */
-    const useup_eggs = (o) => { if (hmd.thrown) I.obfree(o, null); else I.useupall(o); hmd.obj_gone = true; };
+    const useup_eggs = (o) => { if (hmd.thrown) I.obfree(o, null); else I.useupall(o); };
 
     switch (obj.otyp) {
     case BOULDER:         /* 1d20 */
@@ -3252,7 +3254,6 @@ export async function hmon_hitmon_misc_obj(hmd, mon, obj) {
             change_luck(-2);
             I.useup(obj);
             obj = null;
-            hmd.obj_gone = true;
             hmd.unarmed = false;      /* avoid obj==0 confusion */
             hmd.get_dmg_bonus = false;
             hmd.hittxt = true;
@@ -3397,7 +3398,6 @@ export async function hmon_hitmon_misc_obj(hmd, mon, obj) {
             await update_topl(obj.otyp === CREAM_PIE ? 'Splat!' : 'Splash!');
             await setmangry(mon, true);
         }
-        if ((obj.quan ?? 1) <= 1) hmd.obj_gone = true;
         if (hmd.thrown) I.obfree(obj, null); else I.useup(obj);
         hmd.hittxt = true;
         hmd.get_dmg_bonus = false;
@@ -3413,7 +3413,6 @@ export async function hmon_hitmon_misc_obj(hmd, mon, obj) {
             await update_topl(`Your venom burns ${mon_nam(mon)}!`);
             hmd.dmg = dmgval(obj, mon);
         }
-        if ((obj.quan ?? 1) <= 1) hmd.obj_gone = true;
         if (hmd.thrown) I.obfree(obj, null); else I.useup(obj);
         hmd.hittxt = true;
         hmd.get_dmg_bonus = false;
@@ -3630,7 +3629,6 @@ export async function hmon_hitmon_jousting(hmd, mon, obj) {
         /* minor side-effect: a broken lance won't split puddings */
         I.useup(obj);
         obj = null;
-        hmd.obj_gone = true;
     }
     if (await mhurtle_to_doom(mon, hmd.dmg, hmd)) hmd.already_killed = true;
     hmd.hittxt = true;

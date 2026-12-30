@@ -506,6 +506,7 @@ export async function wildmiss(mtmp, mattk) {
         ? could_seduce(mtmp, YOUMONST, mattk) : 0);
     const { Monnam } = await import('./uhitm.js');
     const Monst_name = Monnam(mtmp);
+    (await import('./hack.js')).set_msg_xy(mtmp.mx, mtmp.my);
 
     if (unotseen) {
         const swings = (mattk.aatyp === AT_BITE) ? 'snaps'

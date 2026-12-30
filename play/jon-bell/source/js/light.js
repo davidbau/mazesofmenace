@@ -199,20 +199,6 @@ function delete_ls(ls) {
     }
 }
 
-export function light_reaches(x, y) {
-    for (let ls = light_base; ls; ls = ls.next) {
-        const sx = { value: ls.x }, sy = { value: ls.y };
-        const found = ls.type === LS_OBJECT
-            ? ls.range === 0 || get_obj_location(ls.id.a_obj, sx, sy)
-            : ls.type === LS_MONSTER && get_mon_location(ls.id.a_monst, sx, sy);
-        if (!found) continue;
-        const dy = Math.abs(y - sy.value);
-        if (dy <= ls.range && Math.abs(x - sx.value) <= circle_ptr(ls.range)[dy]
-            && clear_path(sx.value, sy.value, x, y)) return true;
-    }
-    return false;
-}
-
 /* C ref: light.c:168-247 do_light_sources(cs_rows) — mark locations that are
  * temporarily lit via mobile light sources.  `cs_rows` is the array
  * vision_recalc() is BUILDING (next_array), not the installed gv.viz_array. */

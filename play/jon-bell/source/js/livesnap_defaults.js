@@ -110,7 +110,8 @@ function portableSaveDefaults(value, node, restore) {
     for (const [key, prop, defaultJSON] of schemaProperties(props)) {
         if (key in value) {
             const member = portableSaveDefaults(value[key], prop, restore);
-            if (!restore && defaultJSON !== null && JSON.stringify(member) === defaultJSON) continue;
+            const omitWireDefault = !restore && defaultJSON !== null && JSON.stringify(member) === defaultJSON;
+            if (omitWireDefault) continue;
             out[key] = member;
         } else if (restore && defaultJSON !== null) {
             out[key] = JSON.parse(defaultJSON);

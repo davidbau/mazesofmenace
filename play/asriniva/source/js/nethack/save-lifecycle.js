@@ -25,6 +25,8 @@ export function enableSaveLifecycle(environment, layouts) {
                 if (typeof key !== 'string') return value;
                 if (!forwards.has(key)) forwards.set(key, (...args) => resolve(key)(...boundary(
                     args)));
+                // A forward resolves its target on each call, so the caller can keep it.
+                Object.defineProperty(r, key, { value: forwards.get(key), writable: true, configurable: true });
                 return forwards.get(key);
             }
         });

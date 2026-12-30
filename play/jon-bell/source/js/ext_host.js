@@ -19,6 +19,39 @@ import { DUNGEON_LUA_TABLE } from './dungeon_data.js';
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 import { OC_WEIGHT } from './oc_weight.generated.js';
 
+// Read the configured modules' listings; no module code runs.  A module that
+// breaks a rule refuses the launch, naming itself and the rule.
+export function ext_configure(jsModules = []) {
+    resetModules();
+    listing = jsModules.map((record) => {
+        const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
+        const { id, entry, files } = record ?? {};
+        if (!exactKeys(record, 'entry,files,id') || !files || typeof files !== 'object' || isArray(files))
+            refuse('bad record');
+        for (const [path, text] of entries(files)) {
+            if (path !== 'module.json' && !MODULE_PATH.test(path)) refuse(`bad path ${path}`);
+            if (typeof text !== 'string') refuse(`bad text ${path}`);
+        }
+        if (typeof files[entry] !== 'string') refuse('missing entry');
+        let json;
+        try { json = JSON.parse(files['module.json']); } catch { /* checked below */ }
+        if (!json || typeof json !== 'object') refuse('bad module.json');
+        for (const [field, valid] of entries(MODULE_JSON)) {
+            if (valid(json[field])) continue;
+            const detail = field === 'replaces' ? `: ${JSON.stringify(json[field])}` : '';
+            refuse(`bad module.json "${field}"` + detail);
+        }
+        for (const field of keys(json))
+            if (!hasOwn(MODULE_JSON, field)) refuse(`extra module.json "${field}"`);
+        if (json.id !== id || json.entry !== entry) refuse('id/entry mismatch');
+        return { ...json, files };
+    });
+    if (!distinct(idsOf(listing)))
+        throw new ExtensionError('extension: duplicate id');
+}
+
+export const exactKeys = (record, expected) => keys(record ?? {}).sort().join() === expected;
+
 const { keys, entries, fromEntries, hasOwn } = Object;
 const { isArray } = Array;
 const MODULE_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\/-]+\.mjs$/;
@@ -46,6 +79,190 @@ function resetModules() {
     loaded = [];
     branchMod = undefined;
     listenersByEvent = {};
+}
+export const distinct = values => new Set(values).size === values.length;
+export const idsOf = items => items.map(entry => entry.id);
+
+// ── The replaced branch ───────────────────────────────────────────────────
+// What a `definition` and each of its levels may hold.
+const MAX_SOKOBAN_LEVELS = 5;
+const LEVEL_STATE_KEYS = 'completionState floatState stashState reflectionState'.split(' ');
+const branchId = isString(/^[a-z][a-z0-9-]{1,31}$/);
+const stateKey = isString(/^[a-z][a-z0-9_]{1,31}$/);
+const optional = test => value => value === undefined || test(value);
+const waterArea = area => isArray(area) && area.length === 4
+    && intRange(area[0], 0, 79) && intRange(area[2], area[0], 79)
+    && intRange(area[1], 0, 20) && intRange(area[3], area[1], 20);
+const matchesSchema = (record, schema) => keys(record).every(field => hasOwn(schema, field))
+    && entries(schema).every(([field, valid]) => valid(record[field]));
+const LEVEL_SCHEMA = {
+    id: branchId, displayName: optional(branchTitle), build: value => typeof value === 'function',
+    completionState: stateKey, floatState: optional(stateKey), stashState: optional(stateKey), reflectionState: optional(stateKey),
+    waterNames: optional(names => isArray(names) && names.length > 0
+        && names.every(({ name, area }) => isString(/^[a-z][a-z ]{0,29}$/)(name) && optional(waterArea)(area))),
+};
+const BRANCH_SCHEMA = {
+    id: branchId, nativeRole: () => true, displayName: branchTitle, rulesName: optional(branchTitle), direction: value => value === 'up',
+    levels: levels => isArray(levels) && intRange(levels.length, 1, MAX_SOKOBAN_LEVELS) && distinct(idsOf(levels))
+        && LEVEL_STATE_KEYS.every(field => distinct(levels.map(level => level[field]).filter(key => key !== undefined)))
+        && levels.every(level => matchesSchema(level, LEVEL_SCHEMA)),
+    conducts: conducts => conducts == null || (isArray(conducts) && conducts.length <= 4
+        && distinct(conducts.map(conduct => conduct.state))
+        && conducts.every(({ state, text }) => stateKey(state) && isString(/^[ -~]{1,60}$/)(text))),
+};
+
+function check_definition({ definition: branch, replaces }) {
+    const levels = branch.levels ?? [];
+    const isNativeDungeonLevel = (id) => DUNGEON_LUA_TABLE.some((d) => d.levels.some((l) =>
+        id === l.name || Array.from({ length: l.nlevels ?? 0 }, (_, i) => `${l.name}-${i + 1}`).includes(id)));
+    const badBranch = 'its definition is not a valid one-to-five level branch';
+    const validBranch = matchesSchema(branch, BRANCH_SCHEMA);
+    if (isArray(levels) && levels.some(level => isNativeDungeonLevel(level.id)))
+        invalid(`${badBranch}: level id collides with native dungeon level (refused)`);
+    if (!validBranch)
+        invalid(badBranch);
+    if (branch.nativeRole !== (replaces ?? 'sokoban'))
+        invalid(`its definition replaces ${branch.nativeRole}, but module.json says ${replaces}`);
+}
+
+const IMPORT_FROM = /(?<=^[ \t]*|;[ \t]*|\*\/[ \t]*)(?:(?:import\b|export\s*[*{])(?:\/\/.*|\/\*[\s\S]*?\*\/|[^'"`;/])*?\bfrom\s*(['"])(.+?)\1|import\s*(['"])(.+?)\3)/gm;
+function inlineModuleImports(files, path, id, urls = new Map(), importStack = []) {
+    if (urls.has(path)) return urls.get(path);
+    if (importStack.includes(path)) invalid(`${path} imports itself`);
+    const source = files[path].replace(IMPORT_FROM, (statement, q1, from, q2, bare) => {
+        const specifier = from ?? bare;
+        const urlResolvedPath = specifier.startsWith('.') && new URL(specifier, `module:/${path}`).pathname.slice(1);
+        if (!MODULE_PATH.test(urlResolvedPath) || typeof files[urlResolvedPath] !== 'string')
+            invalid(`${path} imports ${specifier}, which is not a file of the module`);
+        return statement.replace(specifier, () => inlineModuleImports(files, urlResolvedPath, id, urls, [...importStack, path]));
+    });
+    urls.set(path, 'data:text/javascript,' + encodeURI(source).replace(/%20/g, ' ')
+        .replace(/[#?']/g, c => '%' + c.charCodeAt(0).toString(16)) + '#' + id);
+    return urls.get(path);
+}
+
+const cachedModules = new Map();
+function module_entry_url({ id, files, entry }) {
+    const key = JSON.stringify([id, entry, entries(files).sort()]);
+    if (!cachedModules.has(key)) cachedModules.set(key, inlineModuleImports(files, entry, id));
+    return cachedModules.get(key);
+}
+
+function checkModuleExports(mod) {
+    if (typeof mod.install !== 'function') invalid('no install(api)');
+    if (mod.definition) check_definition(mod);
+    else if (mod.replaces) invalid('replaces requires definition');
+    const MAX_LEVEL_KEY_LENGTH = 31;
+    for (const [key, build] of entries(mod.levels ?? {}))
+        if (key.length > MAX_LEVEL_KEY_LENGTH || !/^[\w-]+$/.test(key) || typeof build !== 'function') invalid(`bad level "${key}"`);
+}
+// Definition, source and content errors acquire their module context in load().
+export function invalid(message) {
+    throw new Error(message);
+}
+
+// A refusal of a module, at launch or when it is loaded; it names the module.
+export class ExtensionError extends Error {}
+
+export async function load() {
+    resetModules();
+    for (const id of game.ext.enabled)
+        if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
+    const enabledMods = enabled();
+    const { ext_api, refuseUnknownApisInSourceBeforeInstall, views: apiViews } = enabledMods.length
+        ? await import('./ext_api.js') : {};
+    if (apiViews) views = apiViews;
+
+    for (const listed of enabledMods) {
+        try {
+            refuseUnknownApisInSourceBeforeInstall(listed);
+            const mod = { ...await import(module_entry_url(listed)), ...listed, listeners: {} };
+            checkModuleExports(mod);
+            game.ext.state[mod.id] = { __host_enabled: true };
+            loaded.push(mod);
+            if (!branchMod && mod.definition) branchMod = mod;
+            mod.api = ext_api(mod);
+            mod.install(mod.api);
+
+            if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
+            const validTitle = isString(/^[ -~]{1,60}$/);
+            const validNoticeTextLines = isString(/^([ -~]{0,79}(\n|$))*$/);
+            for (const { title, text } of mod.notices ?? [])
+                if (!validTitle(title) || !validNoticeTextLines(text)) invalid(`bad notice "${title}"`);
+        } catch (error) {
+            throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
+        }
+    }
+
+    const rebuildObjectMonsterAndArtifactTypes = loaded.length > 0 || typesBuilt;
+    if (rebuildObjectMonsterAndArtifactTypes) {
+        const { ext_build_types } = await import('./ext_types.js');
+        typesBuilt = true;
+        try {
+            ext_build_types(loaded);
+        } catch (error) {
+            throw new ExtensionError(`extension: ${error.message}`);
+        }
+        typesBuilt = loaded.length > 0;
+    }
+}
+
+// Tracks whether a prior session in this process added types to static tables,
+// so a subsequent ordinary game still truncates them back to vanilla in load().
+let typesBuilt = false;
+const find_listed = (id) => listing.find((m) => m.id === id);
+
+export const list = () => listing.map((m) => ({ ...m, enabled: game.ext.enabled.includes(m.id) }));
+export const enabled = (items = list()) => items.filter(m => m.enabled);
+
+// A new game starts with the modules that are enabled by default.
+export function new_game() {
+    game.ext = { enabled: [], state: {}, reflect: {} };
+    enableKeepingFirstPerBranch(idsOf(listing.filter(m => m.defaultEnabled)));
+}
+
+function enableKeepingFirstPerBranch(orderedIds, onConflict = () => {}) {
+    const chosen = [];
+    for (const id of orderedIds) {
+        const mod = find_listed(id);
+        const rival = mod.replaces && chosen.find(other => other.replaces === mod.replaces);
+        if (rival && rival !== mod) onConflict(mod, rival);
+        else chosen.push(mod);
+    }
+    game.ext.enabled = idsOf(listing.filter(m => chosen.includes(m)));
+}
+
+export function selector_accept(ids) {
+    const wasEnabled = id => game.ext.enabled.includes(id);
+    enableKeepingFirstPerBranch([...ids.filter(id => !wasEnabled(id)), ...ids.filter(wasEnabled)]);
+}
+
+export function mods_option(value, configError) {
+    const tokens = value.split(/[ +]+/).filter(Boolean);
+    if (!tokens.length) return new_game();
+    if (tokens.length === 1 && tokens[0].toLowerCase() === 'none') return enableKeepingFirstPerBranch([]);
+    const uniqueLowerIds = new Set(), ids = [];
+    for (const raw of tokens) {
+        const lowerId = raw.toLowerCase();
+        if (uniqueLowerIds.has(lowerId)) continue;
+        uniqueLowerIds.add(lowerId);
+        if (find_listed(lowerId)) ids.push(lowerId);
+        else configError(`mods: no extension named '${raw}'`);
+    }
+    enableKeepingFirstPerBranch(ids, (second, first) => configError(`mods: '${second.id}' replaces the same branch as '${first.id}'`));
+}
+
+const SELECTOR_DESCRIPTION_WRAP_WIDTH = 72;
+export const wrap_passage = line => wrap_line(line, 76, 0);
+export const wrap_description = text => wrap_line(text, SELECTOR_DESCRIPTION_WRAP_WIDTH, 1).filter(Boolean);
+export function wrap_line(line, width, firstBreak) {
+    const rows = [];
+    while (line.length > width) {
+        const spaceUpToWidth = line.lastIndexOf(' ', width), breaksAtSpace = spaceUpToWidth >= firstBreak;
+        rows.push(line.slice(0, breaksAtSpace ? spaceUpToWidth : width));
+        line = line.slice(breaksAtSpace ? spaceUpToWidth + 1 : width);
+    }
+    return [...rows, line];
 }
 
 // ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────
@@ -84,7 +301,10 @@ const HOOK_STOPS_CHAIN = {
     monster_lifesave: answer => answer === true,
     chat: answer => answer === true,
     cmd_before: answer => answer === false || answer === 'handled',
-    object_used: (answer, { how }) => (how === 'loot' || how === 'broken') ? false : (answer === true || answer === 'used_up'),
+    object_used: (answer, { how }) => {
+        if (how === 'loot' || how === 'broken') return false;
+        return answer === true || answer === 'used_up';
+    },
     door_message: answer => typeof answer === 'string' && answer !== '',
 };
 
@@ -139,84 +359,15 @@ export async function attack_monster_refused(mon, kind, checkHeroAttackHook = tr
 
 // pick_lock: an attempt with `tool` (null for none) on the door at (x, y),
 // or on `box` there.
-export const pick_lock = (tool, x, y, box) => (!loaded.length ? undefined : ext_hook('pick_lock', {
-    tool: tool && views.object(tool), target: box ? 'box' : 'door', x, y, ...(box && { object: views.object(box) }) }));
-
-// door_message (API.md Section 3): `print(...args)` prints one of NetHack's
-// door lines about (x, y), or starts a booby trap's blast (b_trapped), whose
-// first pline() is the door line.  pline.js checks door_pending() and calls
-// door_message(), which clears `doorEvent` immediately so only that first
-// line is intercepted (leaving later blast/damage lines native).  Passing
-// `x === undefined` (e.g., a box lock or non-door dig line) disarms the hook, as
-// does clear_door() where the native line was never printed.
-let doorEvent = null;
-export function door(x, y, action, command, print, ...args) {
-    doorEvent = loaded.length && x !== undefined ? { x, y, level: level_id(), action, command } : null;
-    if (!print) return;
-    return (async () => { try { return await print(...args); } finally { doorEvent = null; } })();
-}
-// Bind only the command and square. Arm the hook when its message is due.
-export const doorAt = (x, y, command) => (action, ...args) => door(x, y, action, command, ...args);
-export const door_pending = () => doorEvent !== null;
-export const clear_door = () => { doorEvent = null; };
-export function door_message(message) {
-    const event = { ...doorEvent, message };
-    doorEvent = null;
-    return ext_hook('door_message', event);
-}
-
-function checkModuleExports(mod) {
-    if (typeof mod.install !== 'function') invalid('no install(api)');
-    if (mod.definition) check_definition(mod);
-    else if (mod.replaces) invalid('replaces requires definition');
-    const MAX_LEVEL_KEY_LENGTH = 31;
-    for (const [key, build] of entries(mod.levels ?? {}))
-        if (key.length > MAX_LEVEL_KEY_LENGTH || !/^[\w-]+$/.test(key) || typeof build !== 'function') invalid(`bad level "${key}"`);
-}
-
-export async function load() {
-    resetModules();
-    for (const id of game.ext.enabled)
-        if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
-    const enabledMods = enabled();
-    const { ext_api, checkImports, refuseUnknownApisInSourceBeforeInstall, views: apiViews } = enabledMods.length
-        ? await import('./ext_api.js') : {};
-    if (apiViews) views = apiViews;
-
-    for (const listed of enabledMods) {
-        try {
-            checkImports(listed);
-            const mod = { ...await import(module_entry_url(listed)), ...listed, listeners: {} };
-            checkModuleExports(mod);
-            refuseUnknownApisInSourceBeforeInstall(mod);
-            game.ext.state[mod.id] = { __host_enabled: true };
-            loaded.push(mod);
-            if (!branchMod && mod.definition) branchMod = mod;
-            mod.api = ext_api(mod);
-            mod.install(mod.api);
-
-            if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
-            const validTitle = isString(/^[ -~]{1,60}$/);
-            const validNoticeTextLines = isString(/^([ -~]{0,79}(\n|$))*$/);
-            for (const { title, text } of mod.notices ?? [])
-                if (!validTitle(title) || !validNoticeTextLines(text)) invalid(`bad notice "${title}"`);
-        } catch (error) {
-            throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
-        }
-    }
-
-    const rebuildObjectMonsterAndArtifactTypes = loaded.length > 0 || typesBuilt;
-    if (rebuildObjectMonsterAndArtifactTypes) {
-        const { ext_build_types } = await import('./ext_types.js');
-        typesBuilt = true;
-        try {
-            ext_build_types(loaded);
-        } catch (error) {
-            throw new ExtensionError(`extension: ${error.message}`);
-        }
-        typesBuilt = loaded.length > 0;
-    }
-}
+export const pick_lock = (tool, x, y, box) => {
+    if (!loaded.length) return;
+    return ext_hook('pick_lock', {
+        tool: tool && views.object(tool),
+        target: box ? 'box' : 'door',
+        x, y,
+        ...(box && { object: views.object(box) })
+    });
+};
 
 // The loaded modules' types (ext_types.js builds them): object and artifact
 // types by id, monster types by species index.
@@ -251,168 +402,33 @@ export const holdsNothing = obj => ext_obj(obj)?.holds === false;
 // Weight of one uneaten item before quantity, contents or special-case adjustments.
 export const unit_weight = (obj) => ext_obj(obj)?.weight ?? (OC_WEIGHT[obj.otyp | 0] | 0);
 
-// Tracks whether a prior session in this process added types to static tables,
-// so a subsequent ordinary game still truncates them back to vanilla in load().
-let typesBuilt = false;
-
-// A refusal of a module, at launch or when it is loaded; it names the module.
-export class ExtensionError extends Error {}
-
-export const exactKeys = (record, expected) => keys(record ?? {}).sort().join() === expected;
-// Definition, source and content errors acquire their module context in load().
-export function invalid(message) {
-    throw new Error(message);
-}
-export const distinct = values => new Set(values).size === values.length;
-export const idsOf = items => items.map(entry => entry.id);
-const find_listed = (id) => listing.find((m) => m.id === id);
-
-const SELECTOR_DESCRIPTION_WRAP_WIDTH = 72;
-export const wrap_passage = line => wrap_line(line, 76, 0);
-export const wrap_description = text => wrap_line(text, SELECTOR_DESCRIPTION_WRAP_WIDTH, 1).filter(Boolean);
-export function wrap_line(line, width, firstBreak) {
-    const rows = [];
-    while (line.length > width) {
-        const spaceUpToWidth = line.lastIndexOf(' ', width), breaksAtSpace = spaceUpToWidth >= firstBreak;
-        rows.push(line.slice(0, breaksAtSpace ? spaceUpToWidth : width));
-        line = line.slice(breaksAtSpace ? spaceUpToWidth + 1 : width);
-    }
-    return [...rows, line];
-}
-
-// Read the configured modules' listings; no module code runs.  A module that
-// breaks a rule refuses the launch, naming itself and the rule.
-export function ext_configure(jsModules = []) {
-    resetModules();
-    const seen = new Set();
-    listing = jsModules.map((record) => {
-        const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
-        const { id, entry, files } = record ?? {};
-        for (const field of keys(record ?? {}))
-            if (!['id', 'entry', 'files'].includes(field)) refuse(`bad record: unexpected field "${field}"`);
-        if (!exactKeys(record, 'entry,files,id') || !files || typeof files !== 'object' || isArray(files))
-            refuse('bad record');
-        for (const [path, text] of entries(files)) {
-            if (path !== 'module.json' && !MODULE_PATH.test(path)) refuse(`bad path ${path}`);
-            if (typeof text !== 'string') refuse(`bad text ${path}`);
+// door_message (API.md Section 3): `print(...args)` prints one of NetHack's
+// door lines about (x, y), or starts a booby trap's blast (b_trapped), whose
+// first pline() is the door line.  pline.js checks door_pending() and calls
+// door_message(), which clears `doorEvent` immediately so only that first
+// line is intercepted (leaving later blast/damage lines native).  Passing
+// `x === undefined` (e.g., a box lock or non-door dig line) disarms the hook, as
+// does clear_door() where the native line was never printed.
+let doorEvent = null;
+export function door(x, y, action, command, print, ...args) {
+    doorEvent = loaded.length && x !== undefined ? { x, y, level: level_id(), action, command } : null;
+    if (!print) return;
+    return (async () => {
+        try {
+            return await print(...args);
+        } finally {
+            doorEvent = null;
         }
-        if (typeof files[entry] !== 'string') refuse('missing entry');
-        let json;
-        try { json = JSON.parse(files['module.json']); } catch { /* checked below */ }
-        if (!json || typeof json !== 'object') refuse('bad module.json');
-        for (const [field, valid] of entries(MODULE_JSON))
-            if (!valid(json[field])) refuse(`bad module.json "${field}"` + (field === 'replaces' ? `: ${JSON.stringify(json[field])}` : ''));
-        for (const field of keys(json))
-            if (!hasOwn(MODULE_JSON, field)) refuse(`extra module.json "${field}"`);
-        if (json.id !== id || json.entry !== entry) refuse('id/entry mismatch');
-        if (seen.has(id)) refuse('duplicate id');
-        seen.add(id);
-        return { ...json, files };
-    });
+    })();
 }
-
-// A new game starts with the modules that are enabled by default.
-export function new_game() {
-    game.ext = { enabled: [], state: {}, reflect: {} };
-    enableKeepingFirstPerBranch(idsOf(listing.filter(m => m.defaultEnabled)));
-}
-
-export const list = () => listing.map((m) => ({ ...m, enabled: game.ext.enabled.includes(m.id) }));
-export const enabled = (items = list()) => items.filter(m => m.enabled);
-
-function enableKeepingFirstPerBranch(orderedIds, onConflict = () => {}) {
-    const chosen = [];
-    for (const id of orderedIds) {
-        const mod = find_listed(id);
-        const rival = mod.replaces && chosen.find(other => other.replaces === mod.replaces);
-        if (rival && rival !== mod) onConflict(mod, rival);
-        else chosen.push(mod);
-    }
-    game.ext.enabled = idsOf(listing.filter(m => chosen.includes(m)));
-}
-
-export function selector_accept(ids) {
-    const wasEnabled = id => game.ext.enabled.includes(id);
-    enableKeepingFirstPerBranch([...ids.filter(id => !wasEnabled(id)), ...ids.filter(wasEnabled)]);
-}
-
-export function mods_option(value, configError) {
-    const tokens = value.split(/[ +]+/).filter(Boolean);
-    if (!tokens.length) return new_game();
-    if (tokens.length === 1 && tokens[0].toLowerCase() === 'none') return enableKeepingFirstPerBranch([]);
-    const uniqueLowerIds = new Set(), ids = [];
-    for (const raw of tokens) {
-        const lowerId = raw.toLowerCase();
-        if (uniqueLowerIds.has(lowerId)) continue;
-        uniqueLowerIds.add(lowerId);
-        if (find_listed(lowerId)) ids.push(lowerId);
-        else configError(`mods: no extension named '${raw}'`);
-    }
-    enableKeepingFirstPerBranch(ids, (second, first) => configError(`mods: '${second.id}' replaces the same branch as '${first.id}'`));
-}
-
-const IMPORT_FROM = /(?<=^[ \t]*|;[ \t]*|\*\/[ \t]*)(?:(?:import\b|export\s*[*{])(?:\/\/.*|\/\*[\s\S]*?\*\/|[^'"`;/])*?\bfrom\s*(['"])(.+?)\1|import\s*(['"])(.+?)\3)/gm;
-let moduleLoad = 0;
-function module_entry_url({ files, entry }) {
-    const urls = new Map(), nonce = ++moduleLoad;
-    function url(path) {
-        if (urls.has(path)) return urls.get(path) ?? invalid(`${path} imports itself`);
-        urls.set(path, null);
-        const source = files[path].replace(IMPORT_FROM, (statement, q1, from, q2, bare) => {
-            const spec = from ?? bare;
-            const target = spec.startsWith('.') && new URL(spec, `module:/${path}`).pathname.slice(1);
-            if (!MODULE_PATH.test(target) || typeof files[target] !== 'string')
-                invalid(`${path} imports ${spec}, which is not a file of the module`);
-            return statement.replace(spec, () => url(target));
-        });
-        const code = encodeURI(source).replace(/%20/g, ' ')
-            .replace(/[#?']/g, c => '%' + c.charCodeAt(0).toString(16));
-        const result = `data:text/javascript,${code}#${nonce}/${path}`;
-        urls.set(path, result);
-        return result;
-    }
-    return url(entry);
-}
-
-// ── The replaced branch ───────────────────────────────────────────────────
-// What a `definition` and each of its levels may hold.
-const MAX_SOKOBAN_LEVELS = 5;
-const LEVEL_STATE_KEYS = 'completionState floatState stashState reflectionState'.split(' ');
-const branchId = isString(/^[a-z][a-z0-9-]{1,31}$/);
-const stateKey = isString(/^[a-z][a-z0-9_]{1,31}$/);
-const optional = test => value => value === undefined || test(value);
-const waterArea = a => isArray(a) && a.length === 4
-    && intRange(a[0], 0, 79) && intRange(a[2], a[0], 79) && intRange(a[1], 0, 20) && intRange(a[3], a[1], 20);
-const matchesSchema = (record, schema) => keys(record).every(field => hasOwn(schema, field))
-    && entries(schema).every(([field, valid]) => valid(record[field]));
-const LEVEL_SCHEMA = {
-    id: branchId, displayName: optional(branchTitle), build: value => typeof value === 'function',
-    completionState: stateKey, floatState: optional(stateKey), stashState: optional(stateKey), reflectionState: optional(stateKey),
-    waterNames: optional(names => isArray(names) && names.length > 0
-        && names.every(({ name, area }) => isString(/^[a-z][a-z ]{0,29}$/)(name) && optional(waterArea)(area))),
-};
-const BRANCH_SCHEMA = {
-    id: branchId, nativeRole: () => true, displayName: branchTitle, rulesName: optional(branchTitle), direction: value => value === 'up',
-    levels: levels => isArray(levels) && intRange(levels.length, 1, MAX_SOKOBAN_LEVELS) && distinct(idsOf(levels))
-        && LEVEL_STATE_KEYS.every(field => distinct(levels.map(level => level[field]).filter(key => key !== undefined)))
-        && levels.every(level => matchesSchema(level, LEVEL_SCHEMA)),
-    conducts: conducts => conducts == null || (isArray(conducts) && conducts.length <= 4
-        && distinct(conducts.map(conduct => conduct.state))
-        && conducts.every(({ state, text }) => stateKey(state) && isString(/^[ -~]{1,60}$/)(text))),
-};
-
-function check_definition({ definition: branch, replaces }) {
-    const levels = branch.levels ?? [];
-    const isNativeDungeonLevel = (id) => DUNGEON_LUA_TABLE.some((d) => d.levels.some((l) =>
-        id === l.name || Array.from({ length: l.nlevels ?? 0 }, (_, i) => `${l.name}-${i + 1}`).includes(id)));
-    const badBranch = 'its definition is not a valid one-to-five level branch';
-    const validBranch = matchesSchema(branch, BRANCH_SCHEMA);
-    if (isArray(levels) && levels.some(level => isNativeDungeonLevel(level.id)))
-        invalid(`${badBranch}: level id collides with native dungeon level (refused)`);
-    if (!validBranch)
-        invalid(badBranch);
-    if (branch.nativeRole !== (replaces ?? 'sokoban'))
-        invalid(`its definition replaces ${branch.nativeRole}, but module.json says ${replaces}`);
+// Bind only the command and square. Arm the hook when its message is due.
+export const doorAt = (x, y, command) => (action, ...args) => door(x, y, action, command, ...args);
+export const door_pending = () => doorEvent !== null;
+export const clear_door = () => { doorEvent = null; };
+export function door_message(message) {
+    const event = { ...doorEvent, message };
+    doorEvent = null;
+    return ext_hook('door_message', event);
 }
 
 // The modules this game plays with, as loaded: listing fields and exports.
@@ -480,11 +496,18 @@ export function stashes() {
         if (!Number.isSafeInteger(oid) || oid < 1) continue;
         const current = game.u.uz.dnum === dnum && game.u.uz.dlevel === dlevel;
         const owner = current ? game : game.levelStore?.get(game.dungeons[dnum].ledger_start + dlevel);
-        for (const [root, field] of [[owner, 'fobj'], [owner?.level, 'buriedobjlist'], [game, 'migrating_objs']])
-            for (let obj = root?.[field]; obj; obj = obj.nobj)
-                if (obj.o_id === oid && Is_container(obj)
-                    && (field !== 'migrating_objs' || (obj.ox === dnum && obj.oy === dlevel)))
-                    result.push({ obj, level: { dnum, dlevel }, owner: root, field, current });
+        for (const [root, field] of [
+            [owner, 'fobj'],
+            [owner?.level, 'buriedobjlist'],
+            [game, 'migrating_objs']
+        ]) {
+            for (let obj = root?.[field]; obj; obj = obj.nobj) {
+                if (obj.o_id !== oid || !Is_container(obj)) continue;
+                if (field === 'migrating_objs' && (obj.ox !== dnum || obj.oy !== dlevel))
+                    continue;
+                result.push({ obj, level: { dnum, dlevel }, owner: root, field, current });
+            }
+        }
     }
     return result;
 }

@@ -1,5 +1,6 @@
 import { sameJson, fitsText } from './livesnap-state.js';
 import assets from './game-assets-manifest.json' with {type:'json'};
+import { COLNO, ROWNO } from '../const.js';
 
 // Native names from dungeon.lua, including prototypes with numbered variants.
 const nativeLevels = new Set(('rogue oracle bigrm medusa castle valley sanctum juiblex baalz asmodeus '
@@ -43,7 +44,6 @@ const MAX_TITLE_LENGTH = 60;
 const MAX_NOTICE_LINE_LENGTH = 79;
 // s_level.proto holds 14 characters and a terminator.
 const MAX_LEVEL_PROTOTYPE_LENGTH = 14;
-const MAP_COLUMNS = 80, MAP_ROWS = 21;
 
 function checkDepth(depth) {
     if (depth > MAX_STATE_DEPTH) throw new TypeError('Extension state exceeds 256 levels');
@@ -95,7 +95,7 @@ function validWaterName(entry) {
     if (area === undefined) return true;
     if (!Array.isArray(area) || area.length !== 4 || !area.every(Number.isInteger)) return false;
     const [x1,y1,x2,y2] = area;
-    return x1 >= 0 && x1 <= x2 && x2 < MAP_COLUMNS && y1 >= 0 && y1 <= y2 && y2 < MAP_ROWS;
+    return x1 >= 0 && x1 <= x2 && x2 < COLNO && y1 >= 0 && y1 <= y2 && y2 < ROWNO;
 }
 
 // Rebuilt callback installations can share module data and restore each other's checkpoints.

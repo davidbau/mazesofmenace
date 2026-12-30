@@ -42,6 +42,9 @@ export const SAVE_SKIP_KEYS = new Set([
     // runtime environment (kept fresh by the restoring segment)
     'nhDisplay', '_preNhgetchHook', '_animationFrameHook', '_pendingDisplay', 'storage', 'datetime',
     'tzOffset', 'extensions',
+    // Extension state is already JSON. serializeGameState() keeps it and the exact
+    // module files outside the engine's pointer/skip-key codec.
+    'extensionModules', 'moduleState',
     // termcap.c's raw capture cursor belongs to this process, never its save.
     '_nomux_raw', 'early_raw_messages',
     '_nomux_raw_last',
@@ -107,9 +110,6 @@ export function serializeGameState(root) {
         } else {
             const o = {};
             for (const k of Object.keys(val)) {
-                // Extension state is already JSON. Keep it and the exact
-                // module files outside the engine's pointer/skip-key codec.
-                if (val === root && (k === 'extensionModules' || k === 'moduleState')) continue;
                 if (SAVE_SKIP_KEYS.has(k)) continue;
                 const e = enc(val[k]);
                 if (e !== undefined) o[k] = e;
@@ -121,7 +121,7 @@ export function serializeGameState(root) {
     }
 
     const r = enc(root);
-    if (!root?.extensionModules?.length)
+    if (!root.extensionModules?.length)
         return JSON.stringify({ root: r, nodes });
     const { extensionModules, moduleState } = root;
     return JSON.stringify({ root: r, nodes, extensionModules, moduleState });
@@ -219,7 +219,12 @@ export async function dosave0() {
     if (typeof storage.getItem === 'function' && storage.getItem(key) != null) {
         game._pending_message = ''; // clear_nhwindow(WIN_MESSAGE)
         await pline('There seems to be an old save file.');
-        if (await y_n('Overwrite the old file?', 'yn', 'n') === 'n') return 0;
+        // display.c suppress_map_output(): no map or status update while saving.
+        game.program_state.saving = 1;
+        const overwrite = await y_n('Overwrite the old file?', 'yn', 'n');
+        game.program_state.saving = 0;
+        delete game._screenBlank;
+        if (overwrite === 'n') return 0;
     }
     undo_startup_luck();
     try {
@@ -403,7 +408,7 @@ function abs_ts(ts) { return (game.moves | 0) + (ts | 0); }
 // game.billobjs, mon.minvent, obj.cobj, game.level.monsters, ...), but a few
 // are still real linked lists (game.stairs via mklev.js stairway_add).  Accept
 // either so a translated walk reads the same in both.
-function as_chain(v, nextfield) {
+export function as_chain(v, nextfield = 'next') {
     if (Array.isArray(v)) return v;
     const out = [];
     for (let p = v; p; p = p[nextfield]) out.push(p);
@@ -721,8 +726,7 @@ export function savemonchn(mtmp_list, mode) {
             /* UNPORTED: monsndx() (mon.c).  Monsters in this port carry the
                index on mon.data.pmidx, which is what monsndx() computes. */
             mtmp.mnum = mtmp.data?.pmidx ?? mtmp.mnum;
-            const hasInvent = mtmp.minvent && mtmp.minvent.length !== 0;
-            if (DEADMONSTER(mtmp) && hasInvent)
+            if (DEADMONSTER(mtmp) && mtmp.minvent?.length)
                 queue_impossible('Dead monster still has minvent');
             if (mtmp.ispriest) {
                 // C ref: save.c:893-894 savemonchn() — `if (mtmp->ispriest)
@@ -738,7 +742,7 @@ export function savemonchn(mtmp_list, mode) {
                 forget_temple_entry(mtmp);
             }
             recs.push(savemon(mtmp));
-            if (hasInvent) {
+            if (mtmp.minvent) {
                 const sub = saveobjchn(mtmp, 'minvent', mode);
                 if (sub) recs.push({ minvent: sub });
             }

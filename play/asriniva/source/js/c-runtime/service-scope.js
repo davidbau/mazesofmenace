@@ -3,7 +3,7 @@
 // without switching providers or reconstructing a binding environment.
 const scopes=new WeakMap();
 export function createServiceForwarder(state){
- const proxy=new Proxy(Object.create(null),{get:(_,key)=>Reflect.get(state.services,key,state.services)});
+ const proxy=new Proxy(Object.create(null),{get:(_,key)=>state.services[key]});
  scopes.set(proxy,state);return proxy;
 }
 export function serviceScopeFor(services){return scopes.get(services);}

@@ -22,16 +22,16 @@ import {
     MININTEGER,
     MAXINTEGER,
     luaValues,
+    LuaString,
     isLuaString,
     luaStringBytes,
     numberToString
 } from './lobject.js';
-import { LuaDebugState, luaFunctionLine } from './debug.js';
+import { LuaDebugState, luaFrameName, luaFunctionLine } from './debug.js';
 import {
     loadLuaChunk,
     dumpLuaChunk,
     decodeLuaInstruction,
-    luaCallName,
     LUA_OP as O
 } from './codegen.js';
 import { openBase, openTable } from './lbaselib.js';
@@ -84,6 +84,13 @@ function upvalue(registers, index, heap) {
         }
     };
 }
+
+// Nothing changes a compiled function, so checkpoints of its state can skip it.
+function freezePrototype(value) {
+    if (value === null || typeof value !== 'object' || value instanceof LuaString || Object.isFrozen(value)) return;
+    for (const child of Object.values(Object.freeze(value))) freezePrototype(child);
+}
+
 export class LuaBytecodeVM extends LuaVM {
     writeStackSlots(base, values, thread = this.currentThread) {
         let stack = this.bytecodeStacks.get(thread);
@@ -99,12 +106,9 @@ export class LuaBytecodeVM extends LuaVM {
         this.writeStackSlots(metadata.func + 1, values);
         return values;
     }
-    callName(thread) {
+    callSite(thread) {
         const parent = this.bytecodeDebug.thread(thread).frames.at(-1);
-        return parent?.prototype?.code && parent.pc >= 0 ? luaCallName(parent.prototype, parent.pc) : {
-            name: null,
-            namewhat: ''
-        };
+        return parent?.prototype?.code && parent.pc >= 0 ? { caller: parent.prototype, callerPc: parent.pc } : {};
     }
     constructor(options = {}) {
         super({
@@ -113,7 +117,7 @@ export class LuaBytecodeVM extends LuaVM {
         });
         this.bytecodeDebug = this.debug;
         this.bytecodeFrames = new Map();
-        this.bytecodeStacks = new WeakMap();
+        this.bytecodeStacks = new Map();
         this.bytecodeHostThreads = [];
         this.bytecodeInstructionLimit = options.instructionLimit ?? Infinity;
         this.bytecodeInstructions = 0;
@@ -163,6 +167,7 @@ export class LuaBytecodeVM extends LuaVM {
                 nativeCalls: this.currentThread?.nativeCalls ?? 0
             });
             const fn = result.closure;
+            freezePrototype(fn.prototype);
             if (fn.upvalues.length) fn.upvalues[0].value = this.globals;
             return fn;
         } catch (error) {
@@ -180,6 +185,7 @@ export class LuaBytecodeVM extends LuaVM {
             observer: this.heap?.allocationObserver?.(),
             vm: this
         });
+        freezePrototype(closure.prototype);
         if (closure.upvalues.length) closure.upvalues[0].value = this.globals;
         this.heap?.register(closure, 'closure');
         return closure;
@@ -224,7 +230,7 @@ export class LuaBytecodeVM extends LuaVM {
             if (typeof fn !== 'function' && !fn?.luaYieldable && !fn?.luaClosure && this.metamethod(fn,
                     '__call') === null) {
                 const value = fn,
-                    { name, namewhat } = this.callName(this.currentThread);
+                    { name, namewhat } = luaFrameName(this.callSite(this.currentThread));
                 fn = () => {
                     const detail = name && namewhat ? ` (${namewhat} '${name}')` : '',
                         error = new LuaError(this.debug.where(this.currentThread, 1) +
@@ -241,7 +247,7 @@ export class LuaBytecodeVM extends LuaVM {
                         fn,
                         args,
                         what: 'C',
-                        ...this.callName(thread)
+                        ...this.callSite(thread)
                     });
                 let result, error = true;
                 this.bytecodeHostThreads.push(thread);
@@ -453,7 +459,7 @@ export class LuaBytecodeVM extends LuaVM {
                         what: p.linedefined === 0 ? 'main' : 'Lua',
                         source: p.source,
                         deferCallHook: true,
-                        ...this.callName(thread)
+                        ...this.callSite(thread)
                     };
                     debugFrame = tail ? debug.frameTailcall(thread, debugFrame, details) : debug
                         .frameEnter(thread, details);

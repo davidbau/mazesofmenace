@@ -1,3 +1,5 @@
+import { CLICK_1, CLICK_2 } from '../const.js';
+import { member } from '../nethack/native/member.js';
 import { addHereActions, queueHereAction } from './here-actions.js';
 import { containerType } from './container.js';
 const EXTENSION_HANDLED_COMMAND = -1;
@@ -464,10 +466,11 @@ export function extcmd_initiator()
     return C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "extcmd_char").value;
 }
 
-export function can_do_extcmd(extcmd)
+export function can_do_extcmd(extcmd, skipBeforeHooks = false)
 {
     let ecflags = C.i32(C.field(extcmd, "ext_func_tab", "flags").value);
-    if (Number(!!(C.field(C.gl, "instance_globals_l", "luacore").value && C.cell((C.nhcb_counts + Number(C.NHCB_CMD_BEFORE) * 4), "int").value))) {
+    if (!skipBeforeHooks && member(C.gl, "instance_globals_l.luacore").value
+        && C.cell(C.nhcb_counts + Number(C.NHCB_CMD_BEFORE) * 4, "int").value) {
         C.lua_getglobal(C.field(C.gl, "instance_globals_l", "luacore").value, C.literal("nh_callback_run"));
         C.lua_pushstring(C.field(C.gl, "instance_globals_l", "luacore").value, C.cell((C.nhcb_name + Number(C.NHCB_CMD_BEFORE) * 8), "char *").value);
         C.lua_pushstring(C.field(C.gl, "instance_globals_l", "luacore").value, C.field(extcmd, "ext_func_tab", "ef_txt").value);
@@ -478,9 +481,11 @@ export function can_do_extcmd(extcmd)
         }
         C.lua_settop(C.field(C.gl, "instance_globals_l", "luacore").value, 0);
     }
-    const extension = C.extensionBeforeCommand?.(C.field(extcmd, "ext_func_tab", "ef_txt").value);
-    if (extension === false) return 0;
-    if (extension === 'handled') return EXTENSION_HANDLED_COMMAND;
+    if (!skipBeforeHooks) {
+        const extension = C.extensionBeforeCommand?.(member(extcmd, "ext_func_tab.ef_txt").value);
+        if (extension === false) return 0;
+        if (extension === 'handled') return EXTENSION_HANDLED_COMMAND;
+    }
     if (Number(!!(Number(!(C.field(C.flags, "flag", "debug").value)) && (C.i32((ecflags & 4)))))) {
         C.variadic(0, C.unavailcmd, C.field(extcmd, "ext_func_tab", "ef_txt").value);
         return (C.i8(0));
@@ -659,7 +664,7 @@ export function doextlist()
                 }
                 /* longest ef_txt at present is "wizrumorcheck" (13 chars);
                    2nd field will be "    " or " [A]" or " [m]" or "[mA]" */
-                C.variadic(6, buf, C.literal(C.menuTabSeparated() ? " %s\t%s\t%s" : " %-14s %4s %s"), C.field(efp, "ext_func_tab", "ef_txt").value, doc_extcmd_flagstr(menuwin, efp), cmd_desc);
+                C.variadic(6, buf, C.literal(C.menuTabSeparated() ? " %s\t%s\t%s" : " %-14s %4s %s"), member(efp, "ext_func_tab.ef_txt").value, doc_extcmd_flagstr(menuwin, efp), cmd_desc);
                 C.add_menu_str(menuwin, buf);
                 (n = C.i32((n + 1)));
             }
@@ -3194,10 +3199,10 @@ export function handler_rebind_keys_add(keyfirst)
             if (Number(!!(Number(!(key)) || Number(C.i32(key) == 27)))) return;
         }
         const prevbind = cmdbind_get(key);
-        const prevcmd = prevbind ? C.field(prevbind, "Cmd_bind", "cmd").value : 0;
+        const prevcmd = prevbind ? member(prevbind, "Cmd_bind.cmd").value : 0;
         if (bind_key(key, cmdstr, (C.i8(1)))) {
             if (Number(!!(prevcmd && Number(prevcmd != ec)))) {
-                C.variadic(48, C.literal("Changed key '%s' from \"%s\" to \"%s\"."), key2txt(key, buf2), C.field(prevcmd, "ext_func_tab", "ef_txt").value, cmdstr);
+                C.variadic(48, C.literal("Changed key '%s' from \"%s\" to \"%s\"."), key2txt(key, buf2), member(prevcmd, "ext_func_tab.ef_txt").value, cmdstr);
             } else if (!prevbind || (!prevcmd && ec)) {
                 C.variadic(49, C.literal("Bound key '%s' to \"%s\"."), key2txt(key, buf2), cmdstr);
             }
@@ -3518,11 +3523,11 @@ export function commands_init()
 
 export function keylist_func_has_key(extcmd, skip_keys_used)
 {
-    for (let bind = C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "cmdbinds").value;
-         bind; bind = C.field(bind, "Cmd_bind", "next").value) {
-        const key = C.field(bind, "Cmd_bind", "key").value;
+    for (let bind = member(member(C.gc, "instance_globals_c.Cmd").address, "cmd.cmdbinds").value;
+         bind; bind = member(bind, "Cmd_bind.next").value) {
+        const key = member(bind, "Cmd_bind.key").value;
         // Only the first binding for a key is active.
-        if (C.field(bind, "Cmd_bind", "cmd").value == extcmd && key
+        if (member(bind, "Cmd_bind.cmd").value == extcmd && key
             && !C.cell(skip_keys_used + key, "signed char").value && cmdbind_get(key) == bind)
             return C.i8(1);
     }
@@ -4199,7 +4204,10 @@ export function randomkey()
             (c = C.i8((C.i32((((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("cmd.c"), 3548, (C.literal("randomkey"))), C.rn2(C.i32((C.i32((90 - 65)) + 1))))) : C.rn2(C.i32((C.i32((90 - 65)) + 1))))) + (65))))));
         break;
         case (8):
-            (c = C.i8(C.field((C.extcmdlist + Number(C.u32((((C.cell(i, "unsigned int").value = C.u32((C.cell(i, "unsigned int").value + 1))) - 1) % C.u32(C.i32((C.u64((BigInt((C.sizes["struct ext_func_tab"] * 174)) / BigInt(C.sizes["struct ext_func_tab"]))))))))) * C.sizes["struct ext_func_tab"]), "ext_func_tab", "key").value));
+            const next = C.u32(C.cell(i, "unsigned int").value + 1);
+            C.cell(i, "unsigned int").value = next;
+            const index = C.u32((next - 1) % 174);
+            c = C.i8(member(C.extcmdlist + index * C.sizes["struct ext_func_tab"], "ext_func_tab.key").value);
         break;
         case (9):
             (c = C.i8(35));
@@ -4277,6 +4285,7 @@ export function rhack(key, commandInput)
     let cmdq_ec = 0;
     let prefix_seen = 0;
     let was_m_prefix = (C.i8(0));
+    let resumedBefore = commandInput?.resumedBefore;
     let func = C.functionPointer("dummyfunction");
     (C.field(C.iflags, "instance_flags", "menu_requested").value = (C.i8(0)));
     (C.field(C.field(C.svc, "instance_globals_saved_c", "context").address, "context_info", "nopick").value = C.i8(0));
@@ -4297,7 +4306,11 @@ export function rhack(key, commandInput)
            to the !*cmd handling which clears out the command-queue */
                 key = C.i32(queuedKey);
             } else if (firsttime) {
-                (key = parse(prefix_seen ? undefined : commandInput));
+                if (commandInput?.resumedKey !== undefined) {
+                    key = commandInput.resumedKey;
+                } else {
+                    (key = parse(prefix_seen ? undefined : commandInput));
+                }
                 commandInput = undefined;
                 /* parse() pushed a cmd but didn't return any key */
                 if (Number(!!(Number(!(key)) && cmdq_peek(C.CQ_CANNED)))) continue got_prefix_input;
@@ -4326,7 +4339,19 @@ export function rhack(key, commandInput)
                 else (tlist = (C.field(C.gc, "instance_globals_c", "cmd_bind").value ? C.field(C.field(C.gc, "instance_globals_c", "cmd_bind").value, "Cmd_bind", "cmd").value : 0));
             /* current - use key to directly index cmdlist array */
             if (Number(tlist != 0)) {
-                const allowed = can_do_extcmd(tlist);
+                let allowed;
+                if (resumedBefore !== undefined) {
+                    const ext = resumedBefore.result;
+                    resumedBefore = undefined;
+                    allowed = ext === false ? 0 : ext === 'handled' ? EXTENSION_HANDLED_COMMAND : can_do_extcmd(tlist, true);
+                } else {
+                    try { allowed = can_do_extcmd(tlist); }
+                    catch (error) {
+                        if (error?.canResumeBeforeCommand && !cmdqJoin && !prefix_seen && !cmdq_ec && firsttime)
+                            error.resumeCommandKey = key;
+                        throw error;
+                    }
+                }
                 if (!allowed) {
                     /* can_do_extcmd() already gave a message */
                     reset_cmd_vars((C.i8(1)));
@@ -4604,7 +4629,7 @@ export function getdir(s)
         if (cmdq) {
             if (Number(commandField(cmdq, "typ") == C.CMDQ_DIR)) {
                 if (Number(!(commandField(cmdq, "dirz")))) {
-                    (dirsym = C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "dirchars").value + Number(xytodir(Math.sign(commandField(cmdq, "dirx")), Math.sign(commandField(cmdq, "diry")))) * 1), "char").value);
+                    (dirsym = C.cell((member(member(C.gc, "instance_globals_c.Cmd").address, "cmd.dirchars").value + Number(xytodir(Math.sign(commandField(cmdq, "dirx")), Math.sign(commandField(cmdq, "diry")))) * 1), "char").value);
                 } else {
                     (dirsym = C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "dirchars").value + Number(((Number(C.i32(commandField(cmdq, "dirz")) > 0)) ? C.DIR_DOWN : C.DIR_UP)) * 1), "char").value);
                 }
@@ -4951,7 +4976,7 @@ export function dotherecmdmenu()
         (C.field(C.iflags, "instance_flags", "getdir_click").value = 0);
         return ((Number(!!(C.i32(ch) && Number(C.i32(ch) != 27)))) ? 1 : 0);
     }
-    (C.field(C.iflags, "instance_flags", "getdir_click").value = C.i32((1 | 2))); /* allow a far click in getdir */
+    member(C.iflags, "instance_flags.getdir_click").value = CLICK_1 | CLICK_2; /* allow a far click in getdir */
     (dir = getdir(0));
     (click = C.field(C.iflags, "instance_flags", "getdir_click").value);
     (C.field(C.iflags, "instance_flags", "getdir_click").value = 0);
@@ -5020,7 +5045,7 @@ export function there_cmd_menu_self(win, x, y, act)
         let otmp = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(x) * (8 * 21)) + Number(y) * 8), "struct obj *").value;
         C.variadic(105, buf, C.literal("Pick up %s"), (C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value ? C.literal("items") : C.doname(otmp)));
         (mcmd_addmenu(win, C.MCMD_PICKUP, buf), (K = C.i32((K + 1))));
-        if (containerType(C, C.field(otmp, "obj", "otyp").value)) {
+        if (containerType(C, member(otmp, "obj.otyp").value)) {
             C.variadic(106, buf, C.literal("Loot %s"), C.doname(otmp));
             (mcmd_addmenu(win, C.MCMD_LOOT, buf), (K = C.i32((K + 1))));
             C.variadic(107, buf, C.literal("Tip %s"), C.doname(otmp));
@@ -5435,11 +5460,11 @@ export function click_to_cmd(x, y, mod)
     mod = C.i32(mod);
     (C.field(C.field(C.gc, "instance_globals_c", "clicklook_cc").address, "nhcoord", "x").value = x);
     (C.field(C.field(C.gc, "instance_globals_c", "clicklook_cc").address, "nhcoord", "y").value = y);
-    const buttons = C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "mousebtn").address;
+    const buttons = member(member(C.gc, "instance_globals_c.Cmd").address, "cmd.mousebtn").address;
     const command = C.cell(buttons + C.i32(mod - 1) * 8, "struct ext_func_tab *").value;
     if (command) {
-        cmdq_add_ec(C.CQ_CANNED, C.field(command, "ext_func_tab", "ef_funct").value);
-        C.field(C.iflags, "instance_flags", "getdir_click").value = mod;
+        cmdq_add_ec(C.CQ_CANNED, member(command, "ext_func_tab.ef_funct").value);
+        member(C.iflags, "instance_flags.getdir_click").value = mod;
     }
 }
 
@@ -5476,7 +5501,7 @@ export function domouseaction()
                 cmdq_add_ec(C.CQ_CANNED, C.functionPointer("dodown"));
                 return 0;
             } else if (Number(((o = (C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(C.u, "you", "ux").value) * (8 * 21)) + Number(C.field(C.u, "you", "uy").value) * 8), "struct obj *").value))) != 0)) {
-                const loot = containerType(C, C.field(o, "obj", "otyp").value);
+                const loot = containerType(C, member(o, "obj.otyp").value);
                 cmdq_add_ec(C.CQ_CANNED, loot ? C.functionPointer("doloot") : C.functionPointer("dopickup"));
                 return 0;
             } else {
@@ -5632,15 +5657,17 @@ export function parse(commandInput)
     /* affects readchar() behavior for ESC iff 'altmeta' option is On;
        is always reset to otherInp by readchar() */
     (C.field(C.program_state, "sinfo", "input_state").value = C.commandInp);
-    if (Number(!!(Number(!(C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "num_pad").value))
-        || Number(((foo = C.i32(commandInput ? commandInput.read(readchar) : readchar()))) == C.i32(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "spkeys").address + Number(C.NHKF_COUNT) * 1), "char").value))))) {
+    const bindings = member(C.gc, "instance_globals_c.Cmd").address;
+    if (!member(bindings, "cmd.num_pad").value
+        || (foo = C.i32(commandInput ? commandInput.read(readchar) : readchar()))
+            == C.i32(C.cell(member(bindings, "cmd.spkeys").address + Number(C.NHKF_COUNT), "char").value)) {
         /* if 'num_pad' is On then readchar() has just reset input_state;
            set it back to commandInp, so that get_count() supports 'altmeta';
            otherwise "n<count>ESC<character>" becomes "n<count>ESC" (with
            <character> not read from keyboard yet) rather than intended count
            and meta keystroke "n<count>M-<character>" */
         (C.field(C.program_state, "sinfo", "input_state").value = C.commandInp);
-        (foo = C.i32(get_count(0, C.i8(0), C.i64(32767), C.field(C.gc, "instance_globals_c", "command_count").address, C.u32(0), commandInput, foo !== undefined)));
+        (foo = C.i32(get_count(0, C.i8(0), C.i64(32767), member(C.gc, "instance_globals_c.command_count").address, C.u32(0), commandInput, foo !== undefined)));
     }
     (C.field(C.gl, "instance_globals_l", "last_command_count").value = C.field(C.gc, "instance_globals_c", "command_count").value);
     if (Number(foo == C.i32(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "spkeys").address + Number(C.NHKF_ESC) * 1), "char").value))) {
@@ -5835,15 +5862,15 @@ export function dotravel()
         }
         if (selected < 0) return finishTravel({result: selected});
     }
-    return finishTravel({result: 0, x: C.field(cc, "nhcoord", "x").value, y: C.field(cc, "nhcoord", "y").value});
+    return finishTravel({result: 0, x: member(cc, "nhcoord.x").value, y: member(cc, "nhcoord.y").value});
     function finishTravel({result, x, y}) {
         if (result < 0) {
             /* user pressed ESC */
             (C.field(C.iflags, "instance_flags", "getloc_travelmode").value = (C.i8(0)));
             return 2;
         }
-        (C.field(C.field(C.iflags, "instance_flags", "travelcc").address, "nhcoord", "x").value = (C.field(C.u, "you", "tx").value = x));
-        (C.field(C.field(C.iflags, "instance_flags", "travelcc").address, "nhcoord", "y").value = (C.field(C.u, "you", "ty").value = y));
+        (member(member(C.iflags, "instance_flags.travelcc").address, "nhcoord.x").value = (member(C.u, "you.tx").value = x));
+        (member(member(C.iflags, "instance_flags.travelcc").address, "nhcoord.y").value = (member(C.u, "you.ty").value = y));
         return dotravel_target();
     }
     } finally {C.stackRestore(stackFrame); }

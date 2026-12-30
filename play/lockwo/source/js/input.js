@@ -53,6 +53,11 @@ export async function nhgetch() {
     if (game._toplin === 1) game._toplin = 2;
     game._toplinSoft = null;
     game._yn_need_more = false;
+    // C ref: getline.c xwaitforspace() `c == x`: an earlier ESC left dismiss_more == 1 (^A), so a
+    // menu accepts ^A after a digit. It only drops the menu's pending count, as ESC does there.
+    const counted = game._menuCount;
+    game._menuCount = k > 48 - !!counted && k <= 57 && game.nhDisplay.cursorRow > 0 && !/text|enlight|undefined/.test(game._modal_screen);
+    if (k === 1 && counted && game._dismissMore === 1) return 27;
     return k === 0 ? 27 : k === 13 ? 10 : k;
 }
 

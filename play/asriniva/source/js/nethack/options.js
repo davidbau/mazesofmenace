@@ -48,19 +48,13 @@ export function enableOptions(environment, layouts) {
         if (row.name === 'opt_set_in_config') bytes = L.OPTCOUNT;
         return environment.allocateGlobal('options.' + row.name, bytes);
     });
-    const localTarget = Object.create(services);
-    const local = new Proxy(localTarget, {
-        get: (o, k, r) => {
+    const local = new Proxy(Object.create(services), {
+        get: (o, k) => {
             if (k in o) return o[k];
-            if (typeof k === 'string') {
-                if (environment.hasFunction(k)) {
-                    const fn = environment.resolve(k);
-                    o[k] = fn;
-                    return fn;
-                }
-                return (...args) => environment.resolve(k)(...args);
-            }
-            return undefined;
+            if (typeof k !== 'string') return undefined;
+            // Cache functions that exist now. Others are looked up again on each call.
+            if (environment.hasFunction(k)) return o[k] = environment.resolve(k);
+            return (...args) => environment.resolve(k)(...args);
         }
     });
     const kinds = Object.keys(S.schema),

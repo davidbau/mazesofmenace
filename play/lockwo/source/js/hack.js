@@ -1805,6 +1805,8 @@ function terrain_description(x, y, full = false) {
     if (loc.remembered_glyph?.nothing
         && loc.disp_ch === loc.remembered_glyph.ch) return 'dark part of a room';
     if (!loc.seenv && loc.remembered_glyph == null) return 'unexplored area';
+    // pager.c lookat() tests the shown glyph: detection can remember stone that it does not show.
+    if (loc.disp_unexplored && loc.disp_ch === ' ') return 'unexplored area';
     // As in pager.c lookat(), a displayed trap is not the underlying terrain.
     const tm = game.iflags?.terrainmode | 0;
     const trap = t_at_hk(x, y);
@@ -2710,7 +2712,8 @@ async function getpos_render(message, cx, cy, hist = 'append', line = message) {
     // remember_topl()s then records them; 'append' means `message` already
     // includes the topline it was concatenated onto (`line` is the new one).
     if (hist !== 'append') remember_topl();
-    if (hist !== 'suppress') game._toplines = wrap_topl(message).join('\n');
+    // topl.c update_topl() stores the line that WIN_STOP hides; keep that one.
+    if (hist !== 'suppress' && !game._winStop) game._toplines = wrap_topl(message).join('\n');
     game._pending_message = message || '';
     // C ref: pline.c vpline():281-282 — every one of these is a vpline()
     // message, so it becomes gp.prevmsg and resets iflags.last_msg.
@@ -2962,6 +2965,12 @@ export async function getpos_menu(ccp, gloc, validfn = null, detectMode = false,
     return true;
 }
 
+// C ref: getpos.c `curs(WIN_MAP, cx, cy); flush_screen(0);`: the cursor stays after
+// the last status field or map glyph that the flush wrote, if there was one.
+async function getpos_flush(cx, cy) {
+    curs_map(cx, cy);
+    await flush_screen(0);
+}
 async function getpos_inner(goalText, startx, starty, validfn, force = false, verbose = false, detectMode = false, terrainMode = false, hilitefn = null) {
     const u = game.u;
     const pickChars = [NHKF.GETPOS_PICK, NHKF.GETPOS_PICK_Q,
@@ -3039,17 +3048,8 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
     if (verbose && game.flags?.verbose !== false) {
         await update_topl(`(For instructions type a '${cmd_visctrl(Cmd_spkey(NHKF.GETPOS_HELP))}')`);
         msgGiven = true;
-        if (!showGoal) {
-            const pend = pending_glyph_cursor();
-            await flush_screen(1);
-            if (pend) game.nhDisplay.setCursor(pend[0], pend[1]);
-            else curs_map(cx, cy);
-        }
-    } else if (!showGoal && !hilitefn) {
-        const pend = pending_glyph_cursor();
-        await flush_screen(0); // leaves the cursor on a pending glyph
-        if (!pend) curs_map(cx, cy);
-    }
+        if (!showGoal) await getpos_flush(cx, cy);
+    } else if (!showGoal && !hilitefn) await getpos_flush(cx, cy);
 
     // C: auto_describe(cx,cy) — see getpos_describe().
     const describe = (x, y, menuForm = false) =>
@@ -3079,32 +3079,14 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             if (msg != null) await getpos_render(msg, cx, cy, 'suppress');
             else {
                 // auto_describe() printed nothing, so the tty cursor stays where
-                // nxtc's flush_screen(0) left it: at the end of the last status
-                // row when bot() redrew pending fields (a getpos_menu() whose
-                // dismissal ran under bot_disabled), else on (cx,cy).
-                const botPending = !firstPass && !!(game.botl || game.botlx);
-                await flush_screen(1);
-                const disp = game.nhDisplay;
-                if (botPending && disp?.setCursor) {
-                    const lastRow = (disp.rows ?? 24) - 1;
-                    disp.setCursor(game._statusFinalx?.[lastRow] | 0, lastRow);
-                } else curs_map(cx, cy);
+                // nxtc's flush_screen(0) left it.
+                await getpos_flush(cx, cy);
             }
         } else if (!firstPass) {
             // C getpos.c `nxtc:` — curs(WIN_MAP, cx, cy) + flush_screen(0) after
             // EVERY key, so the cursor tracks the cell even with no message
             // drawn (autodescribe off via '#').
-            // flush_screen(0)'s bot() runs AFTER curs(): with disp.botl/botlx
-            // pending (a getpos_menu() whose dismissal ran under bot_disabled)
-            // it redraws the status fields and the tty cursor stays at the end
-            // of the last status row.
-            const botPending = !!(game.botl || game.botlx);
-            await flush_screen(1);
-            const disp = game.nhDisplay;
-            if (botPending && disp?.setCursor) {
-                const lastRow = (disp.rows ?? 24) - 1;
-                disp.setCursor(game._statusFinalx?.[lastRow] | 0, lastRow);
-            } else curs_map(cx, cy);
+            await getpos_flush(cx, cy);
         }
         firstPass = false;
         // C getpos.c:882 readchar_poskey() -- sets input_state=getposInp
@@ -3468,9 +3450,10 @@ async function terrain_menu() {
             item: { value: i + 1, selected: it.sel, count: -1 },
         })),
     ];
-    const { pick_command_menu } = await import('./invent.js');
-    const committed = await pick_command_menu(entries, { how: PICK_ONE });
+    const { select_command_menu, dismiss_invent_screen } = await import('./invent.js');
+    const committed = await select_command_menu(entries, { how: PICK_ONE });
     const sel = committed ? entries.filter((e) => e.item?.selected).map((e) => e.item.value) : [];
+    await dismiss_invent_screen();
     if (!committed) return -1;
     const n = sel.length;
     let which = (n === 0) ? 1 : sel[0];
@@ -3922,26 +3905,6 @@ function whatis_menu_overlay() {
     return (game.flags?.menu_overlay ?? game.iflags?.menu_overlay) !== false;
 }
 
-// C ref: pager.c do_screen_description() (the looked==TRUE path).  Build the
-// "<glyph><8 spaces><an(explain)>[ or ...] (<lookat firstmatch>)" string that
-// the '.'/',' pick reports on the top line, and the count of cmap/monster
-// matches (found).  Returns { text, firstmatch, found }.
-//   - hero '@'  => found 1, "a human or elf (<self>)"
-//   - a visible monster standing on the cell => found 1, "<class explain>
-//     (<specific name>)" (e.g. "a cat or other feline (tame kitten)"),
-//     C ref: pager.c lookat() glyph_is_monster() branch + the def_monsyms
-//     class-symbol match in do_screen_description()'s monster loop.
-//   - upstairs  => found 2, "a staircase up or a branch staircase up (...)"
-// Other squares reduce to the single terrain_description noun.
-// The displayed glyph char at <x,y> (DEC-mapped to the Unicode form the
-// recorder/decoder compares against), for the do_screen_description prefix.
-function look_prefix_char(loc) {
-    if (!loc || !loc.disp_ch) return '.';
-    // The recorded terminal decodes only the frozen DEC codes (display.js
-    // decgfxMapChar); a DEC '{' (S_altar) reaches the top line as a raw '{'.
-    return decgfxMapChar(loc.disp_ch, loc.disp_decgfx);
-}
-
 // C ref: pager.c:1919 / 1933 putmixed(WIN_MESSAGE, 0, out_str) -> windows.c
 // decode_mixed(): the farlook line passes through the backslash-escape decoder,
 // so a lone `\` of the text (a monster named "Kitty\n", an engraving) is
@@ -3962,259 +3925,9 @@ function look_pick_description(x, y) {
 }
 
 function look_pick_description_raw(x, y) {
-    const u = game.u;
-    // C ref: display.c newsym() `if (reg && ...) { show_region(); return; }` — a
-    // visible gas/vapor cloud is drawn over everything on its square (the hero
-    // included), so glyph_at() is S_poisoncloud/S_cloud and do_screen_description()
-    // lists every cmap sharing its '#'; lookat() then names the cloud, or self_lookat()
-    // ("..., in a cloud of poison gas") on the hero's own square.
-    const shown = game.level?.at(x, y);
-    if (shown?.disp_region || shown?.disp_reflection != null) {
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        return { text: text.s, firstmatch: firstmatch.s, found };
-    }
-    // C ref: pager.c do_screen_description() keys off glyph_at(), what is DRAWN on
-    // the hero's square: after wiz_map's map_trap() it is the trap glyph, and
-    // the farlook reads "^ a trap (human ... called ...)" -- the class lookup
-    // finds the trap while lookat() still appends self_lookat() (u_at && canspotself).
-    const heroDrawn = (() => {
-        const l = game.level?.at(x, y);
-        return !l || l.disp_ch == null || l.disp_ch === ' ' || l.disp_ch === hero_drawn_char();
-    })();
-    if (u && x === u.ux && y === u.uy && canspotself() && heroDrawn) {
-        // '@' matches S_HUMAN ("human or elf"); need_to_look => lookat() appends
-        // " (<self_lookat>)".  firstmatch becomes the self_lookat string.
-        // C ref: pager.c:1347-1353 — a hero whose race is NOT human/elf (and
-        // who isn't polymorphed) tacks on "or you", since '@' wouldn't
-        // otherwise ever refer to them.  Mirrors js/pager.js's own faithful
-        // (but, for this '/' command, unreached) do_screen_description port.
-        const self = self_lookat() + self_seen_suffix();
-        // C ref: pager.c do_screen_description() keys off the displayed symbol —
-        // a polymorphed hero is drawn as its monster class letter, so the class
-        // explanation is that class's, and "or you" is never tacked on (!Upolyd).
-        // C ref: showrace draws a non-polymorphed hero with its race's monster letter
-        // ('h' dwarf, 'G' gnome, 'o' orc), which keys the class lookup the same way
-        // (and `sym == def_monsyms[S_HUMAN].sym` for "or you" no longer holds).
-        // A visible steed's glyph is drawn on the hero's square (display.h
-        // maybe_display_usteed): its class letter, or while hallucinating the
-        // random species letter already on screen (hero_drawn_char() reads it
-        // back without re-rolling).
-        const steedShown = !!(u.usteed && mon_visible(u.usteed));
-        const heroSym = steedShown ? hero_drawn_char()
-            : u.Upolyd ? u.data?.mlet : (game.flags?.showrace ? hero_glyph().ch : '@');
-        if (heroSym && heroSym !== '@') {
-            const pcls = def_monsyms.filter((d) => d.sym === heroSym && d.explain);
-            if (pcls.length)
-                return {
-                    text: `${heroSym}        ${pcls.map((d) => an(d.explain)).join(' or ')} (${self})`,
-                    firstmatch: self,
-                    found: pcls.length,
-                };
-        }
-        const showsYou = !(game.urace?.mnum === 0 /* PM_HUMAN */
-                            || game.urace?.mnum === 1 /* PM_ELF */) && !u.Upolyd;
-        return {
-            text: `@        a human or elf${showsYou ? ' or you' : ''} (${self})`,
-            firstmatch: self,
-            found: 1,
-        };
-    }
-    // C ref: pager.c lookat() `else if (glyph_is_monster(glyph))` + do_screen_
-    // description()'s def_monsyms class-symbol loop.  A visible monster on the
-    // cell is matched by its display letter against def_monsyms[].sym to get
-    // the class explanation ("a cat or other feline"), then look_at_monster()
-    // supplies the specific "(tame kitten)" parenthetical.  Missing this check
-    // fell through to the bare terrain description for any farlooked monster.
-    // C ref: pager.c do_screen_description() restricted-vision arm: while
-    // swallowed only the 3x3 stomach is displayed, every other spot reads
-    // "unreconnoitered"; a stomach symbol is is_swallow_sym() ("the interior of
-    // a monster") plus whatever else is drawn with the same symbol, and
-    // lookat()'s u.uswallow arm supplies "(interior of <engulfer>)".
-    if (u.uswallow && !(x === u.ux && y === u.uy)) {
-        const swl = game.level?.at(x, y);
-        const dx = x - u.ux, dy = y - u.uy;
-        if (Math.abs(dx) > 1 || Math.abs(dy) > 1)
-            return { text: `${look_prefix_char(swl)}        unreconnoitered`,
-                     firstmatch: 'unreconnoitered', found: 1 };
-        const idx = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
-            .findIndex(([ddx, ddy]) => ddx === dx && ddy === dy);
-        const dec = !!swl?.disp_decgfx;
-        // other things shown with the stomach's symbol, in C's search order
-        // (objects, then defsyms[]): '/' wand; '\\' throne; '-' wall, open door;
-        // '|' wall, open door, grave; the DECgraphics edge cells only match
-        // S_vwall (ml/mr) or nothing (tc/bc).
-        const alts = (idx === 0 || idx === 7) ? ' or a wand'
-            : (idx === 2 || idx === 5) ? ' or an opulent throne'
-            : (idx === 1 || idx === 6) ? (dec ? '' : ' or a wall or an open door')
-            : (dec ? ' or a wall' : ' or a wall or an open door or a grave');
-        const look = lookat(x, y).buf;
-        return { text: `${look_prefix_char(swl)}        the interior of a monster${alts} (${look})`,
-                 firstmatch: look, found: 1 };
-    }
-    // C ref: pager.c do_screen_description() `submerged` arm: underwater (not on the
-    // Plane of Water) a non-adjacent spot is "unreconnoitered", and an adjacent
-    // non-water one is an unexplored glyph ("land"); pg_glyph_at() models the
-    // cls()ed display buffer under_water() leaves, so the generic port reads it.
-    if (u.uinwater && !Is_waterlevel(u.uz) && !(x === u.ux && y === u.uy)) {
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        return { text: text.s, firstmatch: firstmatch.s, found };
-    }
-    const mtmp = m_at(x, y);
-    const loc0 = game.level?.at(x, y);
-    // C ref: pager.c lookat() `glyph_is_monster(glyph)` with no monster here and
-    // Hallucination: "'monster' must actually be a statue" -> rndmonnam().  The
-    // class explanation comes from the displayed (random) monster letter.
-    if (!mtmp && loc0?.disp_hstatue) {
-        const scls = def_monsyms.find((d) => d.sym === loc0.disp_ch && d.explain);
-        if (scls) {
-            const specific = rndmonnam_dn().name;
-            return { text: `${loc0.disp_ch}        ${an(scls.explain)} (${specific})`,
-                     firstmatch: specific, found: 1 };
-        }
-    }
-    if (shows_mimic_object(mtmp, x, y) || shows_mimic_furniture(mtmp, x, y)) {
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        return { text: text.s, firstmatch: firstmatch.s, found };
-    }
-    // C ref: pager.c lookat() `glyph_is_monster(glyph_at(x, y))` -- the DISPLAYED
-    // glyph decides: a visible monster whose square was overpainted (map_trap()
-    // after wizard-mode ^F / trap detection) still reads as the trap until it is
-    // redrawn, exactly like the getpos autodescribe (loc.disp_monster).
-    if (mtmp && canspotmon(mtmp) && loc0?.disp_monster) {
-        // C ref: pager.c do_screen_description() -- a long worm's tail segment is
-        // drawn with the PM_LONG_WORM_TAIL glyph ('~', class S_WORM_TAIL), not the
-        // worm's own letter, so the class list is the tail's ("a long worm tail or
-        // a vibrating square") and the prefix is '~'; the generic port reads it.
-        if (mtmp.mx !== x || mtmp.my !== y) {
-            const text = { s: '' }, firstmatch = { s: '' };
-            const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-            return { text: text.s, firstmatch: firstmatch.s, found };
-        }
-        // A monster drawn with the blank symbol (ghost, shade) shares ' ' with
-        // S_stone, S_darkroom, "unexplored" and more: the generic port counts them.
-        /* a hallucinating hero sees a random monster glyph, which is blank when
-           the random pick lands on a ghost/shade class */
-        if ((mtmp.data?.mlet === ' ' || game.u?.uhallu) && loc0?.disp_ch === ' ') {
-            const text = { s: '' }, firstmatch = { s: '' };
-            const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-            return { text: text.s, firstmatch: firstmatch.s, found };
-        }
-        // C ref: pager.c do_screen_description() keys the class explanation off
-        // the DISPLAYED symbol (glyph_at), which is a random monster letter
-        // while the hero hallucinates, not the monster's own class letter.
-        const shownSym = (game.u?.uhallu && loc0?.disp_ch && loc0.disp_ch !== ' ')
-            ? loc0.disp_ch : mtmp.data?.mlet;
-        const cls = def_monsyms.find((d) => d.sym === shownSym && d.explain);
-        const classText = cls ? an(cls.explain) : an(mtmp.data?.mname || 'monster');
-        // C ref: pager.c lookat() calls look_at_monster() exactly once, so a
-        // hallucinating hero's random monster name (one rndmonnam() draw off the
-        // core rng) is picked once, not once per helper.
-        const lm = look_at_monster(mtmp, x, y, true);
-        const specific = lm.buf;
-        // C ref: pager.c do_screen_description() — the farlook pick appends
-        // " [seen: <how>]" (look_at_monster's monbuf) unless only normal vision.
-        const seen = lm.monbuf;
-        return {
-            text: `${shownSym || '?'}        ${classText} (${specific})`
-                + (seen ? ` [seen: ${seen}]` : ''),
-            firstmatch: specific,
-            found: 1,
-        };
-    }
-    // C ref: pager.c do_screen_description() `if (sym == DEF_INVISIBLE)` — the
-    // remembered-unseen-creature 'I' glyph names the creature, with no lookat()
-    // parenthetical (need_to_look stays false).
-    const unseen = unseen_creature_desc(x, y, false);
-    if (unseen)
-        return { text: `I        ${an(unseen)}`, firstmatch: unseen, found: 1 };
-    // C ref: do_screen_description()'s def_warnsyms loop — a drawn warning digit
-    // reads "<n>        <warning desc>" with no lookat() tail.
-    if (loc0?.disp_warning && def_warnsyms[Number(loc0.disp_ch)]) {
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        return { text: text.s, firstmatch: firstmatch.s, found };
-    }
-    const loc = game.level?.at(x, y);
-    const prefix = `${look_prefix_char(loc)}        `;
-    const floorObject = vobj_at(x, y);
-    // C ref: pager.c lookat() — a seen trap on the cell (no object on top of it)
-    // is described by the generic do_screen_description() port ("a trap (rust trap)").
-    const seenTrap = t_at_hk(x, y);
-    if (seenTrap && seenTrap.tseen && !floorObject) {
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        return { text: text.s, firstmatch: firstmatch.s, found };
-    }
-    // A hallucinated floor object is drawn as a random object glyph (display.h
-    // random_obj_to_glyph), so glyph_is_object() holds for it whatever the real
-    // object is; lookat() then names that glyph's otyp via object_from_map().
-    // Likewise a REMEMBERED object glyph (glyph_at() is the map memory) is an
-    // object glyph even when nothing of that kind lies there any more.
-    const hrem = loc?.remembered_glyph;
-    if ((floorObject && !covers_objects(loc)
-         && object_glyph(floorObject).ch === loc.disp_ch)
-        || (loc && !covers_objects(loc) && (hrem?.hallucotyp != null || hrem?.objotyp)
-            && hrem.ch === loc.disp_ch)) {
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        return { text: text.s, firstmatch: firstmatch.s, found };
-    }
-    // C ref: pager.c do_screen_description() dispatches on the DISPLAYED glyph:
-    // a seen trap or revealed engraving is drawn with its own cmap symbol
-    // ('^', '`'/'#'), so the symbol-sharing lists (and need_to_look) differ from
-    // the bare terrain's.
-    {
-        const _t = t_at_hk(x, y);
-        if (loc && ((_t && _t.tseen && !covers_objects(loc))
-                    || is_cmap_engraving_at(x, y))) {
-            const text = { s: '' }, firstmatch = { s: '' };
-            const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-            return { text: text.s, firstmatch: firstmatch.s, found };
-        }
-    }
-
-    // C ref: pager.c do_screen_description() — the sym fed into the cmap loop
-    // is glyphinfo.ttychar from the REMEMBERED/displayed glyph at <x,y>, never
-    // the real level.typ array.  A cell the hero has never seen or sensed
-    // (glyph_is_unexplored: no seenv, nothing remembered) always displays as
-    // blank S_stone, whose symbol is shared by every unlit cmap row, so found
-    // > 4 and lookat() reports "can be many things" regardless of what the
-    // real (still-unrevealed) terrain underneath happens to be.  Checking
-    // loc.typ directly here (the STAIRS/ROOM/ICE/DOOR/CORR/WALL branches
-    // below) wrongly described an unexplored room-floor square as "a doorway
-    // or the floor of a room..." instead of "can be many things".  This check
-    // MUST run before all of those typ-based branches.
-    if (!loc || (!loc.seenv && loc.remembered_glyph == null)) {
-        const look = terrain_description(x, y);
-        return {
-            text: `${prefix}can be many things (${look})`,
-            firstmatch: look,
-            found: 1,
-        };
-    }
-
-    // C ref: do_screen_description() — a square drawn BLANK is S_stone, whose
-    // symbol ' ' is shared by more than four cmap entries (every unlit/undrawn
-    // cmap row), so found > 4 and the line reads "can be many things".
-    if (look_prefix_char(loc) === ' ') {
-        const look = terrain_description(x, y);
-        return {
-            text: `${prefix}can be many things (${look})`,
-            firstmatch: look,
-            found: 1,
-        };
-    }
-
-    // Let the pager enumerate alternatives in the active symbol set.
     const text = { s: '' }, firstmatch = { s: '' };
     const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-    if (found) return { text: text.s, firstmatch: firstmatch.s, found };
-    // Fallback: single terrain description with the cmap symbol prefix.
-    const desc = terrain_description(x, y);
-    return { text: `${prefix}${an(desc)}`, firstmatch: desc, found: 1 };
+    return { text: text.s, firstmatch: firstmatch.s, found };
 }
 
 // C ref: objnam.c an() — prepend the indefinite article (just_an() exceptions).
@@ -4748,7 +4461,7 @@ async function do_look_all(nearby, do_mons) {
             const loc = game.level?.at(x, y);
             let lookbuf = '', sym = '';
             if (do_mons) {
-                if (x === u.ux && y === u.uy && canspotself() && !loc?.disp_region) {
+                if (x === u.ux && y === u.uy && canspotself() && !loc?.disp_region && !loc?.disp_trap) {
                     // canspotself: hero visible on their own square (an unseen
                     // hero's square shows terrain, so glyph_is_monster() fails).
                     lookbuf = self_lookat();

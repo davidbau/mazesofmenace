@@ -1,3 +1,5 @@
+import { ROWNO } from '../const.js';
+import { member } from '../nethack/native/member.js';
 import { C, bindAddress } from '../c-runtime/context.js';
 import { createNativeAddressNamespace } from '../nethack/native/address/detect.js';
 /* NetHack 5.0	detect.c	$NHDT-Date: 1763708572 2025/11/20 23:02:52 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.191 $ */
@@ -77,17 +79,17 @@ export function browse_map(ter_typ, ter_explain)
 export function map_monst(mtmp, showtail)
 {
     showtail = C.i8(showtail);
-    const symbol = C.def_monsyms + C.field(C.field(mtmp, "monst", "data").value, "permonst", "mlet").value * C.sizes["struct class_sym"];
-    const glyph = C.field(symbol, "class_sym", "sym").value === ' '.charCodeAt(0)
+    const symbol = C.def_monsyms + member(member(mtmp, "monst.data").value, "permonst.mlet").value * C.sizes["struct class_sym"];
+    const glyph = member(symbol, "class_sym.sym").value === ' '.charCodeAt(0)
         ? C.monsterGlyph(mtmp, C.GLYPH_DETECT_MALE_OFF, C.GLYPH_DETECT_FEM_OFF)
-        : C.field(mtmp, "monst", "mtame").value ? C.monsterGlyph(mtmp, C.GLYPH_PET_MALE_OFF, C.GLYPH_PET_FEM_OFF) : C.monsterGlyph(mtmp);
+        : member(mtmp, "monst.mtame").value ? C.monsterGlyph(mtmp, C.GLYPH_PET_MALE_OFF, C.GLYPH_PET_FEM_OFF) : C.monsterGlyph(mtmp);
     C.show_glyph(C.field(mtmp, "monst", "mx").value, C.field(mtmp, "monst", "my").value, glyph);
     if (Number(!!(C.i32(showtail)
         && Number(C.field(mtmp, "monst", "data").value == (C.mons + Number(C.PM_LONG_WORM) * C.sizes["struct permonst"]))))) C.detect_wsegs(mtmp, C.i8(0));
 }
 
 function isBox(obj) {
-    const type = C.field(obj, "obj", "otyp").value;
+    const type = member(obj, "obj.otyp").value;
     return type === C.LARGE_BOX || type === C.CHEST || !!C.extensionBox?.(type);
 }
 
@@ -119,17 +121,19 @@ export function trapped_chest_at(ttyp, x, y)
     if (Number(!!(C.sobj_at(C.CHEST, x, y) || C.sobj_at(C.LARGE_BOX, x, y)))) return (C.i8(1));
     /* in inventory, we need to find one which is actually trapped */
     if ((Number(!!(Number(C.i32((x)) == C.i32(C.field(C.u, "you", "ux").value)) && Number(C.i32((y)) == C.i32(C.field(C.u, "you", "uy").value)))))) {
-        for ((otmp = C.field(C.gi, "instance_globals_i", "invent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((isBox(otmp))
-            && C.i32(C.field(otmp, "obj", "otrapped").value)))) return (C.i8(1));
+        for (otmp = member(C.gi, "instance_globals_i.invent").value; otmp; otmp = member(otmp, "obj.nobj").value)
+            if (isBox(otmp) && member(otmp, "obj.otrapped").value) return 1;
 
         if (C.field(C.u, "you", "usteed").value) {
             /* steed isn't on map so won't be found by m_at() */
-            for ((otmp = C.field(C.field(C.u, "you", "usteed").value, "monst", "minvent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((isBox(otmp))
-                && C.i32(C.field(otmp, "obj", "otrapped").value)))) return (C.i8(1));
+            for (otmp = member(member(C.u, "you.usteed").value, "monst.minvent").value; otmp; otmp = member(otmp, "obj.nobj").value)
+                if (isBox(otmp) && member(otmp, "obj.otrapped").value) return 1;
         }
     }
-    if (Number(((mtmp = (C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "monsters").address + Number(x) * (8 * 21)) + Number(y) * 8), "struct monst *").value))) != 0)) for ((otmp = C.field(mtmp, "monst", "minvent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((isBox(otmp))
-        && C.i32(C.field(otmp, "obj", "otrapped").value)))) return (C.i8(1));
+    const monsters = member(member(C.svl, "instance_globals_saved_l.level").address, "dlevel_t.monsters").address;
+    mtmp = C.cell(monsters + (x * ROWNO + y) * 8, "struct monst *").value;
+    if (mtmp) for (otmp = member(mtmp, "monst.minvent").value; otmp; otmp = member(otmp, "obj.nobj").value)
+        if (isBox(otmp) && member(otmp, "obj.otrapped").value) return 1;
 
     return (C.i8(0));
 }
@@ -861,7 +865,7 @@ export function monster_detect(otmp, mclass)
                 (woken = (C.i8(1)));
             }
         }
-        if (!swallowed) C.show_glyph(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, C.heroDisplayGlyph());
+        if (!swallowed) C.show_glyph(member(C.u, "you.ux").value, member(C.u, "you.uy").value, C.heroDisplayGlyph());
         C.variadic(15, C.literal("sense the presence of monsters."));
         if (woken) C.variadic(16, C.literal("Monsters sense the presence of you."));
         if (Number(!!((Number(!!(otmp && C.i32(C.field(otmp, "obj", "blessed").value)))) && Number(!(unconstrained))))) {
@@ -955,9 +959,7 @@ export function detect_obj_traps(objlist, show_them, how, ft)
     for ((otmp = objlist); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) {
         (C.cell(xAddress, "short").value = (C.cell(yAddress, "short").value = C.i16(0)));
         /* lint suppression */
-        if (Number(!!((Number(!!((isBox(otmp))
-            && C.i32(C.field(otmp, "obj", "otrapped").value))))
-            || (Number(C.field((otmp), "obj", "cobj").value != 0))))) {
+        if ((isBox(otmp) && member(otmp, "obj.otrapped").value) || member(otmp, "obj.cobj").value) {
             /* !get_obj_location and !isok should both be impossible here */
             if (Number(!!(Number(!!(Number(!(C.get_obj_location(otmp, xAddress, yAddress, C.i32((2 | 1)))))
                 || Number(!(C.isok(C.cell(xAddress, "short").value, C.cell(yAddress, "short").value)))))
@@ -965,8 +967,7 @@ export function detect_obj_traps(objlist, show_them, how, ft)
                 && (Number(!!(Number(C.i32(C.cell(xAddress, "short").value) != C.i32(C.field(C.field(ft, "found_things", "ft_cc").address, "nhcoord", "x").value))
                 || Number(C.i32(C.cell(yAddress, "short").value) != C.i32(C.field(C.field(ft, "found_things", "ft_cc").address, "nhcoord", "y").value))))))))))) continue;
         }
-        if (Number(!!((isBox(otmp))
-            && C.i32(C.field(otmp, "obj", "otrapped").value)))) {
+        if (isBox(otmp) && member(otmp, "obj.otrapped").value) {
             (C.field(otmp, "obj", "tknown").value = C.u32(1));
             C.observe_object(otmp);
             (result = C.i32(result | ((Number(!!(Number(C.i32((C.cell(xAddress, "short").value)) == C.i32(C.field(C.u, "you", "ux").value))
@@ -1858,8 +1859,7 @@ export function openone(zx, zy, num)
     let num_p = num;
     if ((Number(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.cell(zxAddress, "short").value) * (8 * 21)) + Number(C.cell(zyAddress, "short").value) * 8), "struct obj *").value != 0))) {
         for ((otmp = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.cell(zxAddress, "short").value) * (8 * 21)) + Number(C.cell(zyAddress, "short").value) * 8), "struct obj *").value); otmp; (otmp = C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value)) {
-            if (Number(!!((isBox(otmp))
-                && C.i32(C.field(otmp, "obj", "olocked").value)))) {
+            if (isBox(otmp) && member(otmp, "obj.olocked").value) {
                 (C.field(otmp, "obj", "olocked").value = C.u32(0));
                 (((C.cell(num_p, "int").value) = C.i32(((C.cell(num_p, "int").value) + 1))) - 1);
             }
@@ -2032,7 +2032,7 @@ export function find_trap(trap)
         /* There's too much clutter to see your find otherwise */
         C.cls();
         C.map_trap(trap, 1);
-        C.show_glyph(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, C.heroDisplayGlyph());
+        C.show_glyph(member(C.u, "you.ux").value, member(C.u, "you.uy").value, C.heroDisplayGlyph());
         (cleared = (C.i8(1)));
     }
     C.set_msg_xy(C.field(trap, "trap", "tx").value, C.field(trap, "trap", "ty").value);
@@ -2289,7 +2289,7 @@ export function reveal_terrain_getglyph(x, y, swallowed, default_glyph, which_su
             && (Number(!!(Number(C.i32((x)) == C.i32(C.field(C.u, "you", "ux").value))
             && Number(C.i32((y)) == C.i32(C.field(C.u, "you", "uy").value)))))))
             && swallowed))) {
-            glyph = C.monsterGlyph(C.field(C.u, "you", "ustuck").value);
+            glyph = C.monsterGlyph(member(C.u, "you.ustuck").value);
         } else if (Number(!!((Number(!!(Number(!(keep_mons))
             && (Number(!!((Number(!!(Number(!!(Number(!!((Number(!!((Number(!!(Number((glyph) >= C.GLYPH_MON_MALE_OFF)
             && Number((glyph) < (C.i32((C.GLYPH_MON_MALE_OFF + C.NUMMONS)))))))

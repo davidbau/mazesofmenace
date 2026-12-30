@@ -2836,9 +2836,13 @@ function restore_stale_prompt(stale, prev0) {
  * brought up to date (phase2/extensions/API.md, "The end of a command"). */
 export async function end_turn_callbacks() {
     /* A command that already ran its world turn ran this end too (apply.js doapply). */
-    if (game._endTurnDone) return void (game._endTurnDone = false);
+    if (game._endTurnDone) {
+        game._endTurnDone = false;
+        return;
+    }
+    if (game._pendingDeath || game.program_state?.gameover) return;
     // An abandoned '#' is not a move; leave end-turn work for actual commands.
-    if (game._pendingDeath || game.program_state?.gameover || historyRequested()) return;
+    if (historyRequested()) return;
     await nh_callback_run(NHCB_END_TURN);
     const clean = game._redrawClean;
     /* An unknown command's line is shown outside gt.toplines (custompline

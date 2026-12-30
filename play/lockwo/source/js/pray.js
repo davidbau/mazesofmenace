@@ -11,7 +11,6 @@
 // including every discarded RNG draw, runs.
 
 import { game, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
 import { s_suffix } from './hacklib.js';
 import { rn2, rnz, rn1, rnl, rnd, d } from './rng.js';
 import { update_topl, y_n, newsym, see_monsters, impossible, You_feel, You_hear, set_mimic_blocking, verbalize } from './display.js';
@@ -321,10 +320,10 @@ export function can_pray_quiet() {
     pr.then((v) => { out = v; });
     return _canPraySync();
 }
+// Every reader calls can_pray() first, so undo has nothing to put back here.
 function _canPraySync() { return __canPrayLast; }
 let __canPrayLast = false;
 register_process_static(() => { __canPrayLast = false; });
-undo_vars(() => [__canPrayLast], (v) => [__canPrayLast] = v);
 async function can_pray(praying) {
     // in_trouble() reads near_capacity()/welded()/nohands() through the lazy
     // _inv import; before it resolved, a polymorphed handless hero (C

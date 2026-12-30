@@ -369,6 +369,7 @@ export class NethackGame {
         // from nethackrc BIND= lines (key char -> command name).  cmd.js rhack()
         // remaps a bound key to the command's default key before dispatch.
         g.keybind = opts.keybind || {};
+        g.autocomplete = opts.autocomplete;
         g.spkeys = opts.spkeys || {};
         // C ref: options.c add_menu_cmd_alias() — gm.mapped_menu_cmds/op.
         g.menu_cmd_alias = opts.menu_cmd_alias || [];
@@ -1574,10 +1575,9 @@ export class NethackGame {
         return null;
     }
 
-    async _extensionSelector(echo = '') {
+    async _extensionSelector() {
         const disp = game.nhDisplay;
         const saved = menu_screen_snapshot(), [col, row, visible] = disp.getCursor();
-        if (echo) disp.putstr(col, row, echo, NO_COLOR);
         // There is no status window during character selection.
         const defaults = {
             _statusClsBlank: true, _menuTruncCarry: null, _utf8Forget: null, _statusCuts: null,
@@ -1602,9 +1602,8 @@ export class NethackGame {
         });
         try {
             if (await select_command_menu(entries)) {
-                const chosen = entries.filter(e => e.item?.selected);
-                chosen.sort((a, b) => a.item.value.enabled - b.item.value.enabled);
-                selectExtensions(chosen.map(e => e.item.value.id));
+                const chosen = entries.flatMap(({ item }) => item?.selected ? item.value : []);
+                selectExtensions(chosen.sort((a, b) => a.enabled - b.enabled).map(c => c.id));
             }
         } finally {
             Object.assign(game, state);
@@ -1658,7 +1657,7 @@ export class NethackGame {
                 yn_prompt_history(`${prompt} `, key2txt(rawKey.charCodeAt(0)));
                 pick4u = rawKey.toLowerCase();
                 if (pick4u === '?' && game.extensions.choices.length) {
-                    await this._extensionSelector(rawKey);
+                    await this._extensionSelector();
                     continue;
                 }
                 if (pick4u === '\x1b' || pick4u === 'q') return; /* [q] */

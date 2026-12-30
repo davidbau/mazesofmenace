@@ -1,11 +1,10 @@
 // Persistent NetHack 5 regions are gas clouds. Keep their native table and roster order.
 import {
-    refId, entityLink, entityNumber, decodeNativeText, encodeNativeText, nativeLevel
+    refId, entityLink, entityNumber, readText, encodeNativeText, nativeLevel, nodes
 } from './livesnap-state.js';
 
 const monsterId = id => 'monster:' + id;
 const monsterNumber = id => entityNumber(id,'monster');
-const cloudSymbol = damage => damage ? 'poison cloud' : 'cloud';
 const messages = [['enterMessage','enter_msg'],['leaveMessage','leave_msg']];
 // A wire rectangle {lowX, lowY, highX, highY} in the C members lx, ly, hx, hy (with an optional prefix).
 export function rect(native,prefix='',source){
@@ -26,10 +25,10 @@ export function exportRegions(env, entities, ordering, inactive) {
         const region = {id, kind:'gas cloud', rectangles:cloud.rects.map(box=>rect(box)),
             attachment:cloud.attach_2_u ? {kind:'hero'} : cloud.attach_2_m ?
                 {kind:'monster', monster:entityLink('monsters',monsterId(cloud.attach_2_m))} : {kind:'none'},
-            displaySymbol:cloudSymbol(damage), damage,
+            displaySymbol:damage ? 'poison cloud' : 'cloud', damage,
             monsterRosterCapacity:inactive ? cloud.n_monst : cloud.max_monst};
         for (const [key,field] of messages)
-            if (cloud[field]) region[key]=decodeNativeText(env.memory.readString(Number(cloud[field])));
+            if (cloud[field]) region[key]=readText(env.memory,cloud[field]);
         if (cloud.ttl !== -1n) region.expirationMove = String(regionState.svm.moves + cloud.ttl);
         if (cloud.player_flags & regionState.REG_HERO_INSIDE) region.heroInside = true;
         if (!(cloud.player_flags & regionState.REG_NOT_HEROS)) region.blamedOnHero = true;
@@ -83,17 +82,17 @@ function planeKind(globals, here) {
 }
 
 export function exportBubbles(env, inactive) {
-    const globals = env.globals, kind = planeKind(globals, globals.u.uz);
+    const {globals} = env, kind = planeKind(globals, globals.u.uz);
     if (!kind) return;
-    const x = globals.svx, y = globals.svy, bubbles = {}, order = [];
-    const state = {kind, bounds:{lowX:x.xmin+1, highX:x.xmax-1, lowY:y.ymin+1, highY:y.ymax-1}, bubbles, order};
+    const {svx:{xmin,xmax}, svy:{ymin,ymax}} = globals, bubbles = {}, order = [];
+    const state = {kind, bounds:{lowX:xmin+1, highX:xmax-1, lowY:ymin+1, highY:ymax-1}, bubbles, order};
     const steering = !inactive && Number(env.memory.view.getBigUint64(env.requireGlobal('mkmaze.hero_bubble'), true));
-    for (let bubble = globals.svb.bbubbles; bubble; bubble = bubble.next) {
+    for (const bubble of nodes(globals.svb.bbubbles)) {
         if (bubble.cons) throw Error('Cannot save a moving plane bubble');
-        const id = 'bubble:' + (order.length + 1), width = bubble.bm[0], height = bubble.bm[1];
+        const id = 'bubble:' + (order.length + 1), [width,height,...rows] = Array.from(bubble.bm);
         order.push(id);
         bubbles[id] = {id, origin:[bubble.x,bubble.y], velocity:{dx:bubble.dx, dy:bubble.dy}, width, height,
-            rows:Array.from({length:height}, (_,i) => bubble.bm[i+2]), extensions:{}};
+            rows:rows.slice(0,height), extensions:{}};
         if (kind === 'water bubbles' && Number(bubble) === steering) state.heroSteeringBubble = id;
     }
     return state;
@@ -101,23 +100,19 @@ export function exportBubbles(env, inactive) {
 
 export function importBubbles(env, wire) {
     const state = wire.waterLevel, [dnum,dlevel] = nativeLevel(env,wire.levelId);
-    const globals = env.globals, kind = planeKind(globals, {dnum,dlevel});
+    const {globals} = env, kind = planeKind(globals, {dnum,dlevel});
     if (!kind || !state) return;
-    const views = env.views, order = state.order ?? [], registry = state.bubbles;
+    const {views} = env, order = state.order ?? [], registry = state.bubbles;
     const steering = state.heroSteeringBubble;
     const {lowX,highX,lowY,highY} = state.bounds;
-    const x = globals.svx, y = globals.svy;
-    x.xmin = lowX-1; x.xmax = highX+1; y.ymin = lowY-1; y.ymax = highY+1;
+    Object.assign(globals.svx, {xmin:lowX-1, xmax:highX+1});
+    Object.assign(globals.svy, {ymin:lowY-1, ymax:highY+1});
     globals.gw.wportal = 0; // movebubbles locates the portal in the restored trap chain.
     let previous = 0, head = 0, heroBubble = 0;
     for (const id of order) {
-        const row = registry[id], [bx,by] = row.origin;
-        const bubble = views.allocate('struct bubble');
-        bubble.x = bx; bubble.y = by;
-        bubble.dx = row.velocity.dx; bubble.dy = row.velocity.dy;
-        bubble.bm[0] = row.width; bubble.bm[1] = row.height;
-        row.rows.forEach((bits,i) => { bubble.bm[i+2] = bits; });
-        bubble.prev = previous;
+        const {origin:[x,y], velocity:{dx,dy}, width, height, rows} = registry[id];
+        const bubble = Object.assign(views.allocate('struct bubble'), {x, y, dx, dy, prev:previous});
+        [width,height,...rows].forEach((bits,i) => { bubble.bm[i] = bits; });
         if (previous) previous.next = bubble;
         else head = bubble;
         if (id === steering) heroBubble = Number(bubble);

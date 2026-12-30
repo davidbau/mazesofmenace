@@ -73,7 +73,7 @@ export function createVisionEnvironment(services,layout){
     // Arrays carry their actual descriptor, including primitive multidimensional strides.
     env.arrayAddress=(o,...ix)=>{let d=o.descriptor,at=o.address;for(const i of ix){const child=d.a.length===1?d.e:{a:d.a.slice(1),e:d.e};at+=i*width(child);d=child;}return at;};
     let seenv;const globalRead=(d,p)=>workspace&&d===globals[11].d?(seenv??=workspace.seenv(p)):read(d,p);
-    CAdapter.installDescriptorGlobals(globals,env,services,globalRead,write,addr,Boolean(nativeState.nativeArena&&services.nativeGlobalBindings===true));
+    CAdapter.installDescriptorGlobals(globals,env,services,globalRead,write,addr,Boolean(nativeState.nativeArena&&services.nativeGlobalBindings===true),nativeState.nativeArena);
 
 
     privateStorage.forEach((g,i)=>Object.defineProperty(env,g.name,workspace?.descriptors[g.name]??{get:()=>read(g.d,addr(services.storage(i))),set:v=>write(g.d,addr(services.storage(i)),v)}));

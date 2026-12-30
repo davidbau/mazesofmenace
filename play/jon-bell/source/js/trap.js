@@ -1350,13 +1350,12 @@ export async function maketrap(x, y, typ) {
             break;
         }
         case TELEP_TRAP: {
-            const lp = game.gl?.launchplace;
-            if (lp?.teledest || isok(lp?.x, lp?.y)) {
+            const lpx = game.gl && game.gl.launchplace ? game.gl.launchplace.x : undefined;
+            const lpy = game.gl && game.gl.launchplace ? game.gl.launchplace.y : undefined;
+            if (isok(lpx, lpy)) {
                 const xstart = (game.gx && game.gx.xstart) | 0;
                 const ystart = (game.gy && game.gy.ystart) | 0;
-                const dest = { x: xstart + lp.x, y: ystart + lp.y };
-                if (!isok(dest.x, dest.y)) break;
-                ttmp.teledest = dest;
+                ttmp.teledest = { x: xstart + lpx, y: ystart + lpy };
                 if (ttmp.teledest.x === x && ttmp.teledest.y === y) {
                     await trap_impossible('making fixed-dest tele trap pointing to itself');
                 }

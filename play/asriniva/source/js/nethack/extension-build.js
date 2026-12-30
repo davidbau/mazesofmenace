@@ -1,4 +1,5 @@
 import { setMapDescription } from './map-descriptions.js';
+import { COLNO, ROWNO } from '../const.js';
 
 const desNames = ['door','engraving','exclusion','feature','ladder','level_flags','level_init','levregion',
     'map','map_description','monster','non_diggable','non_passwall','object','region','stair','teleport_region','terrain','trap'];
@@ -10,7 +11,6 @@ const runtimeNames = desNames
     .filter(name => name !== 'trap' && name !== 'map_description' && !placements.includes(name))
     .concat(placements);
 const selections = new WeakMap();
-const MAP_COLUMNS = 80, MAP_ROWS = 21;
 const LEVEL_ENTRY_PREFIX = 'level:';
 function luaArgument(value) {
     if (selections.has(value)) return '(...)';
@@ -110,7 +110,7 @@ export function runtimeDes(env,globals,op) {
         const size = env.ctypes.size('struct sp_coder'), coder = env.transport.stackAlloc(size);
         env.services.memset(coder,0,size);
         try {
-            [gc.coder,gx.xstart,gx.xsize,gy.ystart,gy.ysize] = [coder,0,MAP_COLUMNS,0,MAP_ROWS];
+            [gc.coder,gx.xstart,gx.xsize,gy.ystart,gy.ysize] = [coder,0,COLNO,0,ROWNO];
             if (!entityMethod(op.name) && !op.hasContents)
                 return executeLua(env,L,op.source,op.name,op);
             // This coder expires before a JS callback can finish. Journal a portable

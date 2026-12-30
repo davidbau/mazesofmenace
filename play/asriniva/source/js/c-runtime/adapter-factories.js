@@ -1,6 +1,7 @@
 // Shared C binding construction; transport/profile decisions remain caller supplied.
 import * as Crt from './adapter-memory.js';
 import { createRecordStore, createArrayView } from './records.js';
+import { serviceScopeFor } from './service-scope.js';
 export function callWithStack(services, fn, ...args) {
     const saved = services.stackSave();
     try {
@@ -64,6 +65,13 @@ export function installDescriptorGlobals(globals, env, services, read, write, ad
         }
         let ready = false,
             provider, projection;
+        if (stableInline && arena && (g.d.s || g.d.a)) {
+            Object.defineProperty(env, g.name, {
+                get: () => projection ??= read(g.d, addr(services.global(i))),
+                set: v => write(g.d, addr(services.global(i)), v)
+            });
+            return;
+        }
         const get = stableInline && (g.d.s || g.d.a) ? () => {
             const current = services.global;
             if (!ready || current !== provider) {
@@ -521,6 +529,18 @@ export function localStatics(services, schema, ptr, unit, initialize) {
     };
 }
 
+// Truncating casts named by signedness and width. Every generated field access uses one.
+const integerCasts = {
+    i8: v => Number.isFinite(v) ? v << 24 >> 24 : Crt.narrowInteger('i', 8, v),
+    u8: v => Number.isFinite(v) ? v & 255 : Crt.narrowInteger('u', 8, v),
+    i16: v => Number.isFinite(v) ? v << 16 >> 16 : Crt.narrowInteger('i', 16, v),
+    u16: v => Number.isFinite(v) ? v & 65535 : Crt.narrowInteger('u', 16, v),
+    i32: v => Number.isFinite(v) ? v | 0 : Crt.narrowInteger('i', 32, v),
+    u32: v => Number.isFinite(v) ? v >>> 0 : Crt.narrowInteger('u', 32, v),
+    i64: v => Crt.narrowInteger('i', 64, v),
+    u64: v => Crt.narrowInteger('u', 64, v)
+};
+
 export function createScalarAdapter(services, layout, schema, ptr, options) {
     const {
         profile,
@@ -532,18 +552,12 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
     if (!['signed-enum', 'cached-fields', 'declared-enum', 'address-cells', 'abi-globals'].includes(profile))
         throw new TypeError('Unknown C scalar transport profile: ' + profile);
     const types = createScalarTypes(),
-        env = createScalarEnvironment(services, layout, ptr);
-    for (const signed of ['i', 'u'])
-        for (const bits of [8, 16, 32, 64]) env[signed + bits] = v => {
-            if (bits !== 64 && typeof v === 'number' && Number.isFinite(v)) {
-                if (bits === 32) return signed === 'i' ? v | 0 : v >>> 0;
-                return signed === 'i' ? v << (32 - bits) >> (32 - bits) : (v >>> 0) & (2 ** bits - 1);
-            }
-            return Crt.narrowInteger(signed, bits, v);
-        };
+        env = Object.assign(createScalarEnvironment(services, layout, ptr), integerCasts),
+        // A forwarder's scope names its current provider without a proxy lookup.
+        scope = serviceScopeFor(services) ?? { services };
     let dataView;
     const memory = 'dataView' in services ? () => services.dataView() : () => {
-        const buffer = services.heap().buffer;
+        const buffer = scope.services.heap().buffer;
         if (dataView?.buffer !== buffer) dataView = new DataView(buffer);
         return dataView;
     };
@@ -740,8 +754,16 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
     schema.globals.forEach((g, i) => {
         const bound = globalName === 'global' && services.nativeFixedProvider === true && Object
             .hasOwn(services, 'bindGlobal') ? services.bindGlobal(i) : undefined;
+        let provider, at;
         Object.defineProperty(env, g.name, {
-            get: bound ?? (() => globalAddress(services[globalName](i)))
+            get: bound ?? (() => {
+                // A linked C global never moves, but each provider resolves its own.
+                if (provider !== scope.services) {
+                    at = globalAddress(scope.services[globalName](i));
+                    provider = scope.services;
+                }
+                return at;
+            })
         });
     });
     return { env, types, memory, type, decode, kinds };

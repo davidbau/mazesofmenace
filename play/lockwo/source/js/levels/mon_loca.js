@@ -67,11 +67,10 @@ export async function makemaz_mon_loca() {
     await mkmap({ bg: STONE, fg: ROOM, smoothed: true, joined: true, lit: 1, walled: true });
     if (g.level?.flags) g.level.flags.is_maze_lev = true;
 
-    const floor = selection_do_grow(selection_match('.'));
-    selection_iterate(floor, (x, y) => sel_set_ter(x, y, { ter: ROOM, tlit: 1 }));
+    const terrain = (squares, ter, tlit) => selection_iterate(squares, (x, y) => sel_set_ter(x, y, { ter, tlit }));
+    terrain(selection_do_grow(selection_match('.')), ROOM, 1);
     // selection.rect(0,0,78,20) draws only the perimeter, relative to (1,0).
-    const edges = l_selection_rect(null, 1, 0, COLNO - 1, ROWNO - 1);
-    selection_iterate(edges, (x, y) => sel_set_ter(x, y, { ter: STONE, tlit: SET_LIT_NOCHANGE }));
+    terrain(l_selection_rect(null, 1, 0, COLNO - 1, ROWNO - 1), STONE, SET_LIT_NOCHANGE);
     quest_region_light(0, 0, 78, 20, true);
     vly_non_diggable(0, 0, 75, 20);
 

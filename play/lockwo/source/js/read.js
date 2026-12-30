@@ -238,7 +238,7 @@ export async function seffects(sobj) {
     const otyp = sobj.otyp;
     if (scroll_is_magic(otyp))
         exercise(A_WIS, true);
-    if (sobj.oclass === SCROLL_CLASS && objects[otyp]?.mod_id) {
+    if (objects[otyp]?.mod_id) {   /* a scroll: no spell is cast from a module's book */
         await read_extension_scroll(sobj);
         return false; // doread consumes a scroll, irrespective of the hook's answer
     }

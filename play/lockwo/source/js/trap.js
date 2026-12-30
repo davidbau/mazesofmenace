@@ -78,7 +78,7 @@ import {
     is_pool_or_lava, is_pool, is_lava, is_ice
 } from './const.js';
 import {
-    Is_container, is_lockbox_otyp as Is_box_otyp,
+    is_container_obj as Is_container_otyp, is_lockbox_otyp as Is_box_otyp,
     objects, mksobj, weight, place_object, BOULDER, STATUE as STATUE_OTYP, CORPSE,
     LARGE_BOX, CHEST,
     mkcorpstat, add_to_container, ROCK, ARROW,
@@ -902,9 +902,6 @@ async function splash_lit(obj) {
 const LARGE_BOX_OTYP = 214, CHEST_OTYP = 215, ICE_BOX_OTYP = 216,
       OILSKIN_SACK_OTYP = 218, BAG_OF_TRICKS_OTYP = 220,
       TOWEL_OTYP = 234, CAN_OF_GREASE_OTYP = 240;
-function Is_container_otyp(o) {
-    return Is_container(o.otyp);
-}
 function Waterproof_container(o) {
     return o.otyp === OILSKIN_SACK_OTYP || o.otyp === ICE_BOX_OTYP
         || Is_box_otyp(o.otyp);
@@ -4570,8 +4567,7 @@ export async function float_down(hmask = 0, emask = 0) {
         game.vision_full_recalc = 1; /* in case the hero moved. */
     }
     /* check for falling into pool - added by GAN 10/20/86 */
-    const pool = is_pool(u.ux, u.uy);
-    const supported = pool && extension_water_support_at(u.ux, u.uy);
+    const supported = is_pool(u.ux, u.uy) && extension_water_support_at(u.ux, u.uy);
     let no_msg = false;
     if (!Flying_fu()) {
         if (!u.uswallow && u.ustuck) {
@@ -4584,7 +4580,8 @@ export async function float_down(hmask = 0, emask = 0) {
         /* drown() and lava_effects() supply their own landing messages */
         if (supported)
             await set_uinwater(0);
-        else if (pool && !Wwalking_fu() && !Swimming_fu() && !u.uinwater)
+        else
+        if (is_pool(u.ux, u.uy) && !Wwalking_fu() && !Swimming_fu() && !u.uinwater)
             no_msg = await drown();
         if (is_lava(u.ux, u.uy) && !game._in_lava_effects) {
             await lava_effects();

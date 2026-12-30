@@ -1117,7 +1117,7 @@ export async function doread() {
      * 0 is the empty string and assign_candy_wrapper (already ported at the top
      * of this file) skips it, so the `!*wrapper` arm is C's own bullet-proofing
      * for a candy bar that never got one. */
-    if (scroll && !scroll.mod_id && (scroll.otyp | 0) === CANDY_BAR) {
+    if (scroll && (scroll.otyp | 0) === CANDY_BAR) {
         const wrapper = candy_wrappers[(scroll.spe | 0) % candy_wrappers.length];
         if (_Blind()) {
             await You_cant(FIND_ANY_BRAILLE);
@@ -1549,18 +1549,17 @@ async function read_scroll(scroll) {
     }
     /* C read.c:635: if (!seffects(scroll)) { ...learnscroll...; useup(scroll); } */
     const handled = await seffects(scroll);
-    if (!handled) {
+    if (handled) return;
+    if (!moduleScroll && !_oc_name_known(otyp)) {
         /* C read.c:636-645: if scroll type not yet known, learnscroll (when
          * gk.known) else trycall.  gk.known is set TRUE by the seffects that
          * self-identify (light, magic mapping, confuse monster); doread resets
          * it to FALSE on entry (read.c:354). */
-        if (!moduleScroll && !_oc_name_known(otyp)) {
-            if (g._gk_known) learnscroll(scroll);
-            else await trycall(scroll);
-        }
-        scroll.in_use = false;
-        if (moduleScroll || otyp !== SCR_BLANK_PAPER) await useup_cmd(scroll);
+        if (g._gk_known) learnscroll(scroll);
+        else await trycall(scroll);
     }
+    scroll.in_use = false;
+    if (moduleScroll || otyp !== SCR_BLANK_PAPER) await useup_cmd(scroll);
 }
 
 function _can_chant() {
@@ -2515,7 +2514,8 @@ export async function seffects(sobj) {
     if (_scroll_oc_magic(otyp))
         exercise(A_WIS, true); /* read.c:2200 — rn2(19) */
     if (ext.obj(sobj)) { /* object_used "read" (read.c:2201); doread() uses the scroll up */
-        if (!await ext.object_hook('object_used', sobj, { how: 'read' })) await _strange_feeling(null, null);
+        const listenerAnswer = await ext.object_hook('object_used', sobj, { how: 'read' });
+        if (!listenerAnswer) await _strange_feeling(null, null);
         return 0;
     }
     switch (otyp) {

@@ -1,3 +1,4 @@
+import { member } from '../nethack/native/member.js';
 import { containerType } from './container.js';
 import { C } from '../c-runtime/context.js';
 /* NetHack 5.0	muse.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.241 $ */
@@ -1536,6 +1537,7 @@ export function mbhitm(mtmp, otmp)
     let reveal_invis = (C.i8(0));
     let learnit = (C.i8(0));
     let hits_you = C.i8((Number(mtmp == C.field(C.gy, "instance_globals_y", "youmonst").address)));
+    if (!hits_you && 'moduleAttack' in C && C.moduleAttack(mtmp, 'magic:wand') === false) return 0;
     if (Number(!!(Number(!(hits_you)) && Number(C.i32(C.field(otmp, "obj", "otyp").value) != C.WAN_UNDEAD_TURNING)))) {
         (C.field(mtmp, "monst", "msleeping").value = C.u32(0));
         if (C.field(mtmp, "monst", "m_ap_type").value) C.seemimic(mtmp);
@@ -2138,15 +2140,12 @@ export function find_misc(mtmp)
             (C.field(C.field(C.gm, "instance_globals_m", "m").address, "musable", "has_misc").value = 9);
         }
         if (Number(C.field(C.field(C.gm, "instance_globals_m", "m").address, "musable", "has_misc").value == (10))) continue;
-        if (Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!((containerType(C, C.i32(C.field((obj), "obj", "otyp").value)))
-            && Number(C.i32(C.field(obj, "obj", "otyp").value) != C.BAG_OF_TRICKS)))
-            && Number(!(((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("muse.c"), 2235, (C.literal("find_misc"))), C.rn2(5))) : C.rn2(5)))))))
-            && Number(!((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) == C.LARGE_BOX)
-            && Number(C.i32(C.field((obj), "obj", "spe").value) == 1))))))))
-            && Number(!(C.field(C.field(C.gm, "instance_globals_m", "m").address, "musable", "has_misc").value))))
-            && (Number(C.field((obj), "obj", "cobj").value != 0))))
-            && Number(!(C.field(obj, "obj", "olocked").value))))
-            && Number(!(C.field(obj, "obj", "otrapped").value))))) {
+        const type = member(obj, "obj.otyp").value;
+        if (containerType(C, type) && type !== C.BAG_OF_TRICKS
+            && !(C.i32(C.rng_log_enabled()) ? (C.rng_log_set_caller(C.literal("muse.c"), 2235, C.literal("find_misc")), C.rn2(5)) : C.rn2(5))
+            && !(type === C.LARGE_BOX && member(obj, "obj.spe").value === 1)
+            && !member(member(C.gm, "instance_globals_m.m").address, "musable.has_misc").value
+            && member(obj, "obj.cobj").value && !member(obj, "obj.olocked").value && !member(obj, "obj.otrapped").value) {
             (C.field(C.field(C.gm, "instance_globals_m", "m").address, "musable", "misc").value = obj);
             (C.field(C.field(C.gm, "instance_globals_m", "m").address, "musable", "has_misc").value = 10);
         }
@@ -2649,11 +2648,9 @@ export function searches_for_item(mon, obj)
         if (Number(!!(Number(typ == C.FROST_HORN)
             || Number(typ == C.FIRE_HORN)))) return C.i8((Number(!!(Number(C.i32(C.field(obj, "obj", "spe").value) > 0)
             && C.i32(C.can_blow(mon))))));
-        if (Number(!!(Number(!!((containerType(C, C.i32(C.field((obj), "obj", "otyp").value)))
-            && Number(!((Number(!!((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) == C.BAG_OF_HOLDING)
-            || Number(C.i32(C.field((obj), "obj", "otyp").value) == C.BAG_OF_TRICKS))))
-            && C.i32(C.field(obj, "obj", "cursed").value))))))))
-            && Number(!(C.field(obj, "obj", "olocked").value))))) return (C.i8(1));
+        if (containerType(C, typ)
+            && !((typ === C.BAG_OF_HOLDING || typ === C.BAG_OF_TRICKS) && member(obj, "obj.cursed").value)
+            && !member(obj, "obj.olocked").value) return 1;
         if (Number(typ == C.EXPENSIVE_CAMERA)) return C.i8((Number(C.i32(C.field(obj, "obj", "spe").value) > 0)));
         break;
         case (C.FOOD_CLASS):

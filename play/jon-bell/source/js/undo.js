@@ -4,6 +4,8 @@ import { captureState, applyState } from './runtime.js';
 const undoRedoEnabled = () => game.iflags.undo !== false;
 
 const CANCEL_EXTCMD = Symbol('cancel-extcmd'), CANCEL_EXTCMD_REPEAT = Symbol('cancel-extcmd-repeat');
+export const NO_SEEK = null;
+const RESTORE_CURRENT_POINT = 0;
 let seekRequest = null, seekCount = 1;
 
 export function stripSeekCountOrLeaveUnknown(line) {
@@ -16,7 +18,7 @@ export function stripSeekCountOrLeaveUnknown(line) {
 }
 
 export function requestSeek(func) {
-    const moves = undoRedoEnabled() ? seekCount : 0;
+    const moves = undoRedoEnabled() ? seekCount : RESTORE_CURRENT_POINT;
     seekRequest = func === 'doundo' ? -moves : moves;
     if (game._cmdRepeatNoKey && seekRequest >= 0)
         seekRequest = CANCEL_EXTCMD_REPEAT;
@@ -31,6 +33,7 @@ export const historyRequested = () => seekRequest !== null;
 export const clearHistoryRequest = () => { seekRequest = null; };
 
 export const PHASE_COMMAND = 'command';
+export const inputPhase = () => game.program_state?.command_boundary ? PHASE_COMMAND : 'prompt';
 const undoRedoObservation = (turn, screen) => ({ phase: PHASE_COMMAND, turn, screen, rng: [], animationFrames: [] });
 
 const MIN_HISTORY_LIMIT = 1, DEFAULT_HISTORY_LIMIT = 100, MAX_HISTORY_LIMIT = 250, INITIAL_BOUNDARY_POINT = 1;
@@ -75,8 +78,9 @@ export class UndoHistory {
             return PASS_THROUGH_TO_GAME;
         }
         this.countBuf = MID_COMMAND_KEYS_GO_TO_GAME;
-        if (code !== undoKey || (countPrefix && !game._readingCount))
-            return PASS_THROUGH_TO_GAME;
+        if (code !== undoKey) return PASS_THROUGH_TO_GAME;
+        const atBoundaryOrCountPrompt = !countPrefix || game._readingCount;
+        if (!atBoundaryOrCountPrompt) return PASS_THROUGH_TO_GAME;
         const typedDigits = countPrefix.replace('n', '');
         if (!typedDigits) return BARE_UNDO_IS_ONE_MOVE;
         const positiveCount = Number(typedDigits);
@@ -84,8 +88,8 @@ export class UndoHistory {
     }
 
     get requestedSeek() {
-        if (seekRequest === CANCEL_EXTCMD) return this.hasTail ? 0 : null;
-        if (seekRequest === CANCEL_EXTCMD_REPEAT) return null;
+        if (seekRequest === CANCEL_EXTCMD) return this.hasTail ? RESTORE_CURRENT_POINT : NO_SEEK;
+        if (seekRequest === CANCEL_EXTCMD_REPEAT) return NO_SEEK;
         return seekRequest;
     }
 
@@ -100,7 +104,7 @@ export class UndoHistory {
         const cancelledExtcmdAtTip = seekRequest === CANCEL_EXTCMD && !this.hasTail;
         const seekMoves = this.requestedSeek;
         clearHistoryRequest();
-        if (seekMoves !== null) return this.seek(seekMoves);
+        if (seekMoves !== NO_SEEK) return this.seek(seekMoves);
 
         if (!cancelledExtcmdAtTip) this.commitMoveAndDiscardRedo(storage);
         const { screen, turn } = observation;

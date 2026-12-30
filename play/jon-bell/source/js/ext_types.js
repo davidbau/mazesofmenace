@@ -50,71 +50,34 @@ import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN, OC_NAME, MKOBJ_OC_CLASS, OC_COST } from './objnam.js';
 import './artifact.js';
 
-const NUM_OBJECTS = 481, NUMMONS = 383, NROFARTIFACTS = 33, NO_COLOR = 8;
-
 export const MATERIAL_NAMES = ['mysterious', 'liquid', 'wax', 'organic', 'flesh', 'paper',
     'cloth', 'leather', 'wooden', 'bone', 'dragonhide', 'iron',
     'metal', 'copper', 'silver', 'gold', 'platinum', 'mithril',
     'plastic', 'glass', 'gemstone', 'stone'];
 const MATERIAL = Object.fromEntries(MATERIAL_NAMES.map((k, i) => [k, i]));
 const SPBOOK_CLASS = 10, COIN_CLASS = 12, BALL_CLASS = 15, CHAIN_CLASS = 16, VENOM_CLASS = 17;   // objclass.h
-const MAX_TYPE_NAME_LEN = 40;
-const isTypeName = value => typeof value === 'string' && value.length >= 1 && value.length <= MAX_TYPE_NAME_LEN
-    && /^[ -9;-~]+$/.test(value);
-const isIdSegment = isString(/^[a-z][a-z0-9_]{1,31}$/);
-const inSpecLimits = (spec, limits) => Object.entries(limits).every(([field, [low, high]]) =>
-    spec[field] === undefined || intRange(spec[field], low, high));
-
-// Every per-species parallel table, with the row builder for a module species;
-// `type` is the finished spec and `like` is the native template's mndx.
-// Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
-// for every gender; has_weap_atk is derived from the overridden `mattk`.
-const inherited = table => [table, (type, like) => table[like]];
-const column = (table, field) => [table, (type, like) => type[field] ?? table[like]];
-const MONSTER_COLUMNS = [
-    [MONS, t => t.row],
-    column(MONS_AC, 'ac'),
-    column(MONS_MR, 'magic_resistance'),
-    inherited(MONS_MSIZE),
-    inherited(MONS_MCONVEYS),
-    [MONS_MATTK, t => t.mattk],
-    [MON_HAS_WEAP_ATK, t => Number(t.mattk.some(a => a.aatyp === ATTACK_TYPE.weapon))],
-    column(MONS_MSOUND, 'sound'),
-    [MONS_PMNAMES, t => [null, null, t.name]],
-    [corpsePack.names, t => t.name],
-    column(corpsePack.cwt, 'weight'),
-    column(corpsePack.cnutrit, 'nutrition'),
-];
-const type_error = id => invalid(`${id} has a field out of range or a name in use`);
-const unknownName = (word, what) => invalid(`no ${what} "${word}"`);
-const named = (table, word, what) => Object.hasOwn(table, word) ? table[word] : unknownName(word, what);
-const color_of = (name) => colornames.find((entry) => entry.name === name && entry.color !== NO_COLOR)?.color
-    ?? unknownName(name, 'color');
-
-export const monster_named = id => Object.values(types.monsters).find(type => type.id === id);
-
-// C bitmasks (monflag.h) and tuple indexes inside makemon_mons.json rows.
-// DIET occupies the top 3 bits of mflags1 (0xe0000000), so writes use `>>> 0`.
-const G_UNIQ = 4096, G_NOGEN = 512, G_GENO = 32, G_NOCORPSE = 16;
-const M1_FLY = 1, M1_BREATHLESS = 1024, M1_DIET = 0xe0000000;
-const DIET = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
-const LEVEL = 1, DIFFICULTY = 2, GENO = 3, ALIGNMENT = 4, RESISTS = 5, FLAGS1 = 6, MMOVE = 9;
-
-// The spec words of API.md, in the order of the C enums they name.
-const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7, spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
-const ATTACK_DAMAGE_TYPE = { physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4, shock: 6, poison: 7, acid: 8,
-    blind: 11, stun: 12, slow: 13, paralyze: 14, drain_life: 15, drain_energy: 16, wound_legs: 17,
-    stick: 19, rust: 24, confuse: 25, drain_dexterity: 30, drain_constitution: 31,
-    disease: 33, decay: 34, hallucinate: 36, corrode: 42 };
-const DEFAULT_ATTACK_DAMAGE_TYPE = 'physical';
-const RESISTANCE = { fire: 0, cold: 1, sleep: 2, disintegration: 3, shock: 4, poison: 5, acid: 6, stone: 7 };
-const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk: 7, chirp: 8,
-    hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
-const NATTK = 6;
 
 const REFUSED_OBJECT_CLASSES = [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS];
 
-const defaultTypeName = id => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
+// An object type is `like` one of NetHack's own, written as the game prints
+// it: its oc_name, or "<class word> of <oc_name>".
+// An artifact follows NetHack's own in artilist[]: never generated, never
+// made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
+// 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
+const ARTIFACT_LIMITS = { cost: [0, 100000] };
+function registerArtifact(modId, spec) {
+    const { id, name, object: objectId, cost, identified } = spec;
+    const object = types.objects[objectId];
+    if (!object || !object.mods.has(modId)) unknownName(objectId, 'object type of the module');
+    const type = { ...spec, identified: Boolean(identified), object, index: ARTILIST.length + 1 };
+    if (!isTypeName(name) || !inSpecLimits(spec, ARTIFACT_LIMITS)
+        || ARTILIST.some((other) => other.name.toLowerCase() === name.toLowerCase()))
+        type_error(id);
+    ARTILIST.push({ name, otyp: object.like, mod_id: object.id,
+        cost: BigInt(cost ?? object.cost ?? OC_COST[object.like]) });
+    ARTI_NOGEN.add(type.index);
+    return type;
+}
 const OBJECT_LIMITS = { weight: [0, 30000], cost: [0, 30000] };
 function object_type(spec) {
     const validPickupRefusal = isString(/^[ -~]{1,80}$/);
@@ -136,11 +99,30 @@ function object_type(spec) {
     return type;
 }
 
+const defaultTypeName = id => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
+const MAX_TYPE_NAME_LEN = 40;
+const isTypeName = value => typeof value === 'string' && value.length >= 1 && value.length <= MAX_TYPE_NAME_LEN
+    && /^[ -9;-~]+$/.test(value);
+const inSpecLimits = (spec, limits) => Object.entries(limits).every(([field, [low, high]]) =>
+    spec[field] === undefined || intRange(spec[field], low, high));
+const type_error = id => invalid(`${id} has a field out of range or a name in use`);
+const unknownName = (word, what) => invalid(`no ${what} "${word}"`);
+
 const MAX_MMOVE = 60;
 const MONSTER_LIMITS = {
     level: [0, 49], speed: [0, MAX_MMOVE], ac: [-40, 10], magic_resistance: [0, 100],
     alignment: [-20, 20], weight: [0, 30000], nutrition: [0, 30000],
 };
+
+// C bitmasks (monflag.h) and tuple indexes inside makemon_mons.json rows.
+// DIET occupies the top 3 bits of mflags1 (0xe0000000), so writes use `>>> 0`.
+const G_UNIQ = 4096, G_NOGEN = 512, G_GENO = 32, G_NOCORPSE = 16;
+const M1_FLY = 1, M1_BREATHLESS = 1024, M1_DIET = 0xe0000000;
+const DIET = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
+const LEVEL = 1, DIFFICULTY = 2, GENO = 3, ALIGNMENT = 4, RESISTS = 5, FLAGS1 = 6, MMOVE = 9;
+const named = (table, word, what) => typeof word === 'string' && Object.hasOwn(table, word) ? table[word] : unknownName(word, what);
+const color_of = (name) => colornames.find((entry) => entry.name === name && entry.color !== NO_COLOR)?.color
+    ?? unknownName(name, 'color');
 function monster_type(spec) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
     if (typeof spec.like !== 'string') invalid('bad like');
@@ -155,10 +137,18 @@ function monster_type(spec) {
     for (const [field, index] of [['level', LEVEL], ['speed', MMOVE], ['alignment', ALIGNMENT]])
         row[index] = spec[field] ?? row[index];
     row[GENO] = (row[GENO] & ~G_GENO) | G_NOGEN;
-    for (const [index, bit, on] of [[GENO, G_NOCORPSE, spec.no_corpse],
-        [FLAGS1, M1_FLY, spec.flying], [FLAGS1, M1_BREATHLESS, spec.breathless]])
-        if (on !== undefined) row[index] = (on ? row[index] | bit : row[index] & ~bit) >>> 0;
-    if (spec.diet !== undefined) row[FLAGS1] = ((row[FLAGS1] & ~M1_DIET) | named(DIET, spec.diet, 'diet')) >>> 0;
+    for (const [index, bit, on] of [
+        [GENO, G_NOCORPSE, spec.no_corpse],
+        [FLAGS1, M1_FLY, spec.flying],
+        [FLAGS1, M1_BREATHLESS, spec.breathless]
+    ]) {
+        if (on === undefined) continue;
+        row[index] = (on ? row[index] | bit : row[index] & ~bit) >>> 0;
+    }
+    if (spec.diet !== undefined) {
+        const otherFlags = row[FLAGS1] & ~M1_DIET;
+        row[FLAGS1] = (otherFlags | named(DIET, spec.diet, 'diet')) >>> 0;
+    }
     const { resistances, attacks } = spec;
     if (resistances !== undefined) {
         if (!Array.isArray(resistances) || !distinct(resistances))
@@ -171,38 +161,43 @@ function monster_type(spec) {
     const none = { aatyp: 0, adtyp: 0, damn: 0, damd: 0 };
     if (attacks !== undefined && (!Array.isArray(attacks) || attacks.length > NATTK))
         invalid(`${spec.id} has too many attacks`);
-    type.mattk = !attacks ? MONS_MATTK[like] : Array.from({ length: NATTK }, (unused, slot) => {
+    if (!attacks) {
+        type.mattk = MONS_MATTK[like];
+        return type;
+    }
+    const MAX_DICE_OR_SIDES = 100;
+    type.mattk = Array.from({ length: NATTK }, (unused, slot) => {
         if (slot >= attacks.length) return none;
         const attack = attacks[slot];
-        if (!Object.hasOwn(attacks, slot) || !attack || ![Object.prototype, null].includes(Object.getPrototypeOf(attack)))
-            invalid('bad attack');
-        if (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100))
+        if (!Object.hasOwn(attacks, slot) || !attack) invalid('bad attack');
+        if (!intRange(attack.dice, 0, MAX_DICE_OR_SIDES)
+            || !intRange(attack.sides, 0, MAX_DICE_OR_SIDES))
             invalid(`${spec.id} has an attack out of range`);
-        return { aatyp: named(ATTACK_TYPE, attack.type, 'attack type'),
-            adtyp: named(ATTACK_DAMAGE_TYPE, attack.damage ?? DEFAULT_ATTACK_DAMAGE_TYPE, 'damage type'), damn: attack.dice, damd: attack.sides };
+        const { type: attackType, damage = DEFAULT_ATTACK_DAMAGE_TYPE } = attack;
+        return {
+            aatyp: named(ATTACK_TYPE, attackType, 'attack type'),
+            adtyp: named(ATTACK_DAMAGE_TYPE, damage, 'damage type'),
+            damn: attack.dice,
+            damd: attack.sides
+        };
     });
     return type;
 }
 
-// An object type is `like` one of NetHack's own, written as the game prints
-// it: its oc_name, or "<class word> of <oc_name>".
-// An artifact follows NetHack's own in artilist[]: never generated, never
-// made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
-// 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
-const ARTIFACT_LIMITS = { cost: [0, 100000] };
-function registerArtifact(modId, spec) {
-    const { id, name, object: objectId, cost, identified } = spec;
-    const object = types.objects[objectId];
-    if (!object || !object.mods.has(modId)) unknownName(objectId, 'object type of the module');
-    const type = { ...spec, identified: Boolean(identified), object, index: ARTILIST.length + 1 };
-    if (!isTypeName(name) || !inSpecLimits(spec, ARTIFACT_LIMITS)
-        || ARTILIST.some((other) => other.name.toLowerCase() === name.toLowerCase()))
-        type_error(id);
-    ARTILIST.push({ name, otyp: object.like, mod_id: object.id,
-        cost: BigInt(cost ?? object.cost ?? OC_COST[object.like]) });
-    ARTI_NOGEN.add(type.index);
-    return type;
-}
+// The spec words of API.md, in the order of the C enums they name.
+const ATTACK_TYPE = { claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6, hug: 7, spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254 };
+const ATTACK_DAMAGE_TYPE = { physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4, shock: 6, poison: 7, acid: 8,
+    blind: 11, stun: 12, slow: 13, paralyze: 14, drain_life: 15, drain_energy: 16, wound_legs: 17,
+    stick: 19, rust: 24, confuse: 25, drain_dexterity: 30, drain_constitution: 31,
+    disease: 33, decay: 34, hallucinate: 36, corrode: 42 };
+const DEFAULT_ATTACK_DAMAGE_TYPE = 'physical';
+const RESISTANCE = { fire: 0, cold: 1, sleep: 2, disintegration: 3, shock: 4, poison: 5, acid: 6, stone: 7 };
+const SOUND = { silent: 0, bark: 1, mew: 2, roar: 3, growl: 5, squeak: 6, squawk: 7, chirp: 8,
+    hiss: 9, buzz: 10, grunt: 11, neigh: 12, moo: 13, wail: 14 };
+const NATTK = 6;
+const isIdSegment = isString(/^[a-z][a-z0-9_]{1,31}$/);
+
+export const monster_named = id => Object.values(types.monsters).find(type => type.id === id);
 
 // Build every loaded module's types, in module order: objects, then monsters,
 // then artifacts.  Identical specs with the same id across modules share one
@@ -229,18 +224,23 @@ export function ext_build_types(loaded) {
                     } else create({ ...spec, mods: new Set([mod.id]), specText: text });
                 }
             };
-            addAll(objects, (id) => types.objects[id], (s) => {
-                types.objects[s.id] = { ...object_type(s), otyp: NUM_OBJECTS + Object.keys(types.objects).length };
+            addAll(objects, (id) => types.objects[id], (spec) => {
+                types.objects[spec.id] = {
+                    ...object_type(spec),
+                    otyp: NUM_OBJECTS + Object.keys(types.objects).length
+                };
             });
-            addAll(monsters, monster_named, (s) => {
-                const mndx = MONS.length, type = { ...monster_type(s), mndx };
-                for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);
+            addAll(monsters, monster_named, (spec) => {
+                const mndx = MONS.length;
+                const type = { ...monster_type(spec), mndx };
+                for (const [table, row] of MONSTER_COLUMNS)
+                    table[mndx] = row(type, type.like);
                 type.row[DIFFICULTY] = mstrength(mndx);
                 types.monsters[mndx] = type;
             });
-            addAll(artifacts, (id) => types.artifacts[id], (s) => {
-                const type = registerArtifact(mod.id, s);
-                types.artifacts[s.id] = types.artifactsByIndex[type.index] = type;
+            addAll(artifacts, (id) => types.artifacts[id], (spec) => {
+                const type = registerArtifact(mod.id, spec);
+                types.artifacts[spec.id] = types.artifactsByIndex[type.index] = type;
             });
         }
         for (const table of [types.objects, types.monsters, types.artifacts]) {
@@ -254,9 +254,35 @@ export function ext_build_types(loaded) {
     }
 }
 
+const NUM_OBJECTS = 481, NUMMONS = 383, NROFARTIFACTS = 33, NO_COLOR = 8;
+
+// Every per-species parallel table, with the row builder for a module species;
+// `type` is the finished spec and `like` is the native template's mndx.
+// Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
+// for every gender; has_weap_atk is derived from the overridden `mattk`.
+const inherited = table => [table, (type, like) => table[like]];
+const column = (table, field) => [table, (type, like) => type[field] ?? table[like]];
+const MONSTER_COLUMNS = [
+    [MONS, t => t.row],
+    column(MONS_AC, 'ac'),
+    column(MONS_MR, 'magic_resistance'),
+    inherited(MONS_MSIZE),
+    inherited(MONS_MCONVEYS),
+    [MONS_MATTK, t => t.mattk],
+    [MON_HAS_WEAP_ATK, t => Number(t.mattk.some(a => a.aatyp === ATTACK_TYPE.weapon))],
+    column(MONS_MSOUND, 'sound'),
+    [MONS_PMNAMES, t => [null, null, t.name]],
+    [corpsePack.names, t => t.name],
+    column(corpsePack.cwt, 'weight'),
+    column(corpsePack.cnutrit, 'nutrition'),
+];
+
 // Back to NetHack's own species, for the next game of this process.
 function ext_forget_types() {
     for (const [table] of MONSTER_COLUMNS) table.length = NUMMONS;
-    while (ARTILIST.length > NROFARTIFACTS) ARTI_NOGEN.delete(ARTILIST.length), ARTILIST.pop();
+    while (ARTILIST.length > NROFARTIFACTS) {
+        ARTI_NOGEN.delete(ARTILIST.length);
+        ARTILIST.pop();
+    }
     Object.assign(types, emptyTypes());
 }

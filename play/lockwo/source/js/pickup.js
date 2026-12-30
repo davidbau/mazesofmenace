@@ -16,7 +16,7 @@ import { display_nhwindow_message } from './display.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
 import {
-    OBJ_FREE, OBJ_ONBILL, OBJ_DELETED, Sokoban,
+    OBJ_FREE, OBJ_ONBILL, Sokoban,
     isok, is_pit, is_hole, TT_PIT,
     SLT_ENCUMBER, MOD_ENCUMBER, HVY_ENCUMBER, EXT_ENCUMBER,
     UNENCUMBERED, OVERLOADED,
@@ -25,7 +25,7 @@ import {
     ROT_CORPSE, REVIVE_MON, SHRINK_GLOB, OMONST,
     is_pool, is_lava, A_WIS, HAND } from './const.js';
 import {
-    Is_container as is_container_otyp, Is_box,
+    is_container_obj as Is_container, Is_box,
     COIN_CLASS, MAXOCLASSES, CORPSE, STATUE, BOULDER, LOADSTONE, GOLD_PIECE,
     SCR_SCARE_MONSTER, WAN_CANCELLATION, AMULET_OF_YENDOR, BELL_OF_OPENING,
     LARGE_BOX, CHEST, ICE_BOX, BAG_OF_HOLDING, BAG_OF_TRICKS, HORN_OF_PLENTY,
@@ -52,7 +52,6 @@ import {
 import { setuwep as setuwep_c } from './wield.js';
 import { touch_artifact } from './artifact.js';
 import { monster_by_pmidx, add_to_minv } from './makemon.js';
-import { name_to_pmidx } from './makemon.js';
 import { mflags1_of, mflags2_of, M1_NOTAKE, M1_NOHANDS, M1_NOLIMBS,
          M2_ROCKTHROW, hides_under_flag } from './monflags_data.js';
 import { makesingular } from './plural.js';
@@ -154,9 +153,6 @@ function chain_to_array(list, by_nexthere = false) {
 }
 
 function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
-function Is_container(obj) {
-    return is_container_otyp(obj?.otyp);
-}
 function Is_mbag(obj) {
     return obj?.otyp === BAG_OF_HOLDING || obj?.otyp === BAG_OF_TRICKS;
 }
@@ -453,9 +449,9 @@ export function u_safe_from_fatal_corpse(obj, tests) {
    corpse; a golem hero becomes a stone golem instead. */
 export async function fatal_corpse_mistake(obj, remotely) {
     if (u_safe_from_fatal_corpse(obj, st_all) || remotely) return false;
-    const { poly_when_stoned } = await import('./mondata.js');
+    const { poly_when_stoned } = await import('./mondata.js'); /* false when stone golems are genocided */
     if (poly_when_stoned(youmonst_data())
-        && await (await import('./polyself.js')).polymon(name_to_pmidx('stone golem'))) {
+        && await (await import('./polyself.js')).polymon(257 /* PM_STONE_GOLEM */)) {
         await display_nhwindow_message(); /* --More-- */
         return false;
     }
@@ -2183,8 +2179,8 @@ export async function tipcontainer(box, targetbox = null) {
 // API.md: a module box reports a completed look inside with 'loot',
 // unless the box has left play.
 export async function mod_box_looted(box) {
-    if (objects[box.otyp]?.mod_box && box.where !== OBJ_FREE
-        && box.where !== OBJ_ONBILL && box.where !== OBJ_DELETED)
+    if (objects[box.otyp]?.mod_box
+        && box.where > OBJ_FREE && box.where < OBJ_ONBILL)
         await extensionObjectEvent(box, 'loot');
 }
 

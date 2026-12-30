@@ -1,5 +1,4 @@
 import { livelog_printf, LL_ARTIFACT } from './livelog.js';
-import { S_cloud } from './symbols.js';
 // fountain.js - fountain interactions (dip / dry up).
 // C ref: fountain.c dipfountain()/dryup().  Faithful port of the branches a
 // non-polymorphed contest hero reaches (potion/food/other dip, curse/uncurse,
@@ -734,10 +733,8 @@ export async function dryup(x, y, isyou) {
     // C ref: fountain.c:225 — the message is gated on cansee(x, y) (and on the
     // square not being hidden under a cloud glyph).
     if (cansee(x, y)) {
-        /* C ref: fountain.c:224-227 — glyph_at(x, y) is the displayed glyph */
-        const { pg_glyph_at } = await import('./pager.js');
-        const { kind, cmap } = pg_glyph_at(x, y);
-        const cloud_shown = kind === 'cmap' && cmap === S_cloud;
+        /* C ref: fountain.c:224-227 — glyph_at(x, y), the displayed glyph, is S_cloud (display.js show_region()) */
+        const cloud_shown = loc.disp_region === 'vapor';
         if (!cloud_shown) await update_topl('The fountain dries up!');
     }
     // replace the fountain with ordinary floor

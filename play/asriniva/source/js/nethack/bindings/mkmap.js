@@ -62,8 +62,8 @@ export function createMkmapEnvironment(services, layout) {
     function terrain(x, y) {
         return new Terrain(global(0) + layout.levlOffset + (x * layout.ROWNO + y) * layout.terrainSize);
     }
-    const column = x => indexed(layout.ROWNO, y => terrain(x, y));
-    const columns = Array.from({length: layout.COLNO}, (_, x) => column(x));
+    // The level map is fixed storage in a global, so its cell views last all game.
+    let columns, locations;
     function coord(value) {
         const at = address(value);
         return {
@@ -89,9 +89,13 @@ export function createMkmapEnvironment(services, layout) {
     const gn = {
         get new_locations() {
             const at = pointer(global(1) + layout.newLocations);
-            return at ? indexed((layout.WIDTH + 1) * layout.HEIGHT,
-                index => view().getInt8(at + index),
-                (index, value) => view().setInt8(at + index, value), at) : 0;
+            if (!at) return 0;
+            const { buffer } = view();
+            if (locations?.address !== at || locations.buffer !== buffer) {
+                locations = new Int8Array(buffer, at, (layout.WIDTH + 1) * layout.HEIGHT);
+                locations.address = at;
+            }
+            return locations;
         },
         set new_locations(value) {
             view().setBigUint64(global(1) + layout.newLocations, BigInt(address(value)), true);
@@ -136,7 +140,10 @@ export function createMkmapEnvironment(services, layout) {
             services.heap().copyWithin(address(destination), at, at + layout.roomSize);
         },
         newLocIndex(i, j) { return j * (layout.WIDTH + 1) + i; },
-        levl: indexed(layout.COLNO, x => columns[x] ?? column(x)),
+        get levl() {
+            return columns ??= Array.from({ length: layout.COLNO }, (_, x) =>
+                Array.from({ length: layout.ROWNO }, (_, y) => terrain(x, y)));
+        },
         gn,
         gm,
         svn: {

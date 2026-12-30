@@ -28,6 +28,8 @@ export const LUA_GCSTOP = 0,
     LUA_GCISRUNNING = 9,
     LUA_GCGEN = 10,
     LUA_GCINC = 11;
+// An allocation is replaced, never edited, so frozen records tell checkpoints to skip it.
+const allocated = (pointer, size) => Object.freeze({ pointer, size });
 export class LuaHeap {
     constructor(vm, options = {}) {
         this.vm = vm;
@@ -102,7 +104,7 @@ export class LuaHeap {
                 logical: this.nativeStringStorage
             });
         if (pointer !== null) {
-            this.fixed.set('stringtable', { pointer, size });
+            this.fixed.set('stringtable', allocated(pointer, size));
             this.stringTableSize = slots;
         }
     }
@@ -145,7 +147,7 @@ export class LuaHeap {
                     const previous = blocks.get(key),
                         pointer = heap.memoryTracker.realloc(previous?.pointer ?? null, oldBytes,
                             newBytes);
-                    if (newBytes) blocks.set(key, { pointer, size: newBytes });
+                    if (newBytes) blocks.set(key, allocated(pointer, newBytes));
                     else blocks.delete(key);
                 } else heap.reserve(blocks, key, newBytes);
             },
@@ -376,7 +378,7 @@ export class LuaHeap {
         if (oldSize === size) return;
         const pointer = this.memoryTracker.realloc(previous?.pointer ?? null, previous ? oldSize : tag,
             size, options);
-        if (size) blocks.set(name, { pointer, size });
+        if (size) blocks.set(name, allocated(pointer, size));
         else blocks.delete(name);
     }
     releaseBlocks(blocks) {
@@ -397,7 +399,7 @@ export class LuaHeap {
                 size = arraySize * this.layout.value;
             const pointer = this.memoryTracker.realloc(previous?.pointer ?? null, previous?.size ?? 0,
                 size);
-            if (size) info.blocks.set('array', { pointer, size });
+            if (size) info.blocks.set('array', allocated(pointer, size));
             else info.blocks.delete('array');
             const oldNodes = info.blocks.get('nodes');
             if (oldNodes) this.memoryTracker.realloc(oldNodes.pointer, oldNodes.size, 0);
@@ -524,10 +526,7 @@ export class LuaHeap {
             const pointer = this.memoryTracker.realloc(previous?.pointer ?? null, previous?.size ?? 0, (
                 size + 5) * this.layout.value, { retry: false, safe });
             if (pointer === null) return false;
-            info.blocks.set('stack', {
-                pointer,
-                size: (size + 5) * this.layout.value
-            });
+            info.blocks.set('stack', allocated(pointer, (size + 5) * this.layout.value));
             info.stackSlots = size + 5;
             if (needed > 1000000) {
                 if (!safe) return false;
@@ -584,10 +583,10 @@ export class LuaHeap {
         info.callinfo ??= [];
         while (info.callinfo.length < (info.frames?.size ?? 0) + 2) {
             // Finalization can wait. Do not trigger emergency collection from inside GC.
-            const key = { callinfo: info.callinfo.length }, size = this.layout.callinfo;
+            const key = Object.freeze({ callinfo: info.callinfo.length }), size = this.layout.callinfo;
             const pointer = this.memoryTracker.realloc(null, 0, size, { safe: false, retry: false });
             if (pointer === null) return false;
-            info.blocks.set(key, { pointer, size });
+            info.blocks.set(key, allocated(pointer, size));
             info.callinfo.push(key);
         }
         const top = this.getStackTop(thread);
@@ -610,7 +609,7 @@ export class LuaHeap {
                 token ? 0 : n), slots));
             info.frames.set(token, slots);
             if (depth >= info.callinfo.length) {
-                const key = { callinfo: depth };
+                const key = Object.freeze({ callinfo: depth });
                 this.reserve(info.blocks, key, this.layout.callinfo);
                 info.callinfo.push(key);
             }
@@ -648,10 +647,7 @@ export class LuaHeap {
             const pointer = this.memoryTracker.realloc(previous.pointer, previous.size, (next + 5) * this
                 .layout.value, { safe: false, retry: false });
             if (pointer !== null) {
-                info.blocks.set('stack', {
-                    pointer,
-                    size: (next + 5) * this.layout.value
-                });
+                info.blocks.set('stack', allocated(pointer, (next + 5) * this.layout.value));
                 info.stackSlots = next + 5;
             }
         }
@@ -1168,6 +1164,8 @@ export class LuaHeap {
         if (value instanceof LuaUserdata && value.onFree) value.onFree(value.value);
         this.releaseRecordStorage(info);
         value.luaFreed = true;
+        if (value instanceof LuaThread)
+            for (const owned of [this.vm.bytecodeStacks, this.vm.debug?.threads]) owned?.delete(value);
     }
     collect(emergency = false) {
         if (this.scheduler) {

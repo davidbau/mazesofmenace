@@ -71,7 +71,9 @@ export function createNativeAddressFields(env, services, schema, decode, convert
             }
             return value;
         };
-        addresses[id] = at => baseOf(addressRaw(baseOf(at)));
+        const offset = owner?.nativeArena ? plan?.offset : undefined;
+        addresses[id] = offset === undefined ? at => baseOf(addressRaw(baseOf(at))) :
+            at => (typeof at === 'number' && Number.isSafeInteger(at) && at >= 0 ? at : baseOf(at)) + offset;
     }));
     const compound = (get, set, at, op, rhs) => {
         const before = get(at);
@@ -151,6 +153,97 @@ export function createNativeAddressFields(env, services, schema, decode, convert
     return { readers, writers, addresses, compound, update };
 }
 
+// The low bits of a stored integer do not depend on its sign or C width.
+const integer = value => typeof value === 'number' && Number.isInteger(value) ? value : Number(BigInt.asUintN(32, BigInt(value)));
+
+const FAST_ACCESS = {
+    pointer: (locate, arena, checked, memory) => ({
+        read(base) {
+            const p = locate(base);
+            if (p < 16) memory.bounds(p, 8);
+            return arena.pointer(p);
+        },
+        write(base, value) {
+            const p = locate(base);
+            if (p < 16) memory.bounds(p, 8);
+            arena.storePointer(p, typeof value === 'number' && Number.isInteger(value) ? value : BigInt.asUintN(64, BigInt(value)));
+            return value;
+        }
+    }),
+    Int8: (locate, arena, checked) => ({
+        read(base) {
+            const p = locate(base), value = p >= 16 ? arena.Int8[p] : undefined;
+            return value === undefined ? checked.read(p) : value;
+        },
+        write(base, value) {
+            const p = locate(base), index = p, view = arena.Int8;
+            if (p >= 16 && index < view.length) view[index] = integer(value);
+            else checked.write(p, integer(value));
+            return value;
+        }
+    }),
+    Uint8: (locate, arena, checked) => ({
+        read(base) {
+            const p = locate(base), value = p >= 16 ? arena.Uint8[p] : undefined;
+            return value === undefined ? checked.read(p) : value;
+        },
+        write(base, value) {
+            const p = locate(base), index = p, view = arena.Uint8;
+            if (p >= 16 && index < view.length) view[index] = integer(value);
+            else checked.write(p, integer(value));
+            return value;
+        }
+    }),
+    Int16: (locate, arena, checked) => ({
+        read(base) {
+            const p = locate(base), value = p >= 16 && (p & 1) === 0 ? arena.Int16[p >>> 1] : undefined;
+            return value === undefined ? checked.read(p) : value;
+        },
+        write(base, value) {
+            const p = locate(base), index = p >>> 1, view = arena.Int16;
+            if (p >= 16 && (p & 1) === 0 && index < view.length) view[index] = integer(value);
+            else checked.write(p, integer(value));
+            return value;
+        }
+    }),
+    Uint16: (locate, arena, checked) => ({
+        read(base) {
+            const p = locate(base), value = p >= 16 && (p & 1) === 0 ? arena.Uint16[p >>> 1] : undefined;
+            return value === undefined ? checked.read(p) : value;
+        },
+        write(base, value) {
+            const p = locate(base), index = p >>> 1, view = arena.Uint16;
+            if (p >= 16 && (p & 1) === 0 && index < view.length) view[index] = integer(value);
+            else checked.write(p, integer(value));
+            return value;
+        }
+    }),
+    Int32: (locate, arena, checked) => ({
+        read(base) {
+            const p = locate(base), value = p >= 16 && (p & 3) === 0 ? arena.Int32[p >>> 2] : undefined;
+            return value === undefined ? checked.read(p) : value;
+        },
+        write(base, value) {
+            const p = locate(base), index = p >>> 2, view = arena.Int32;
+            if (p >= 16 && (p & 3) === 0 && index < view.length) view[index] = integer(value);
+            else checked.write(p, integer(value));
+            return value;
+        }
+    }),
+    Uint32: (locate, arena, checked) => ({
+        read(base) {
+            const p = locate(base), value = p >= 16 && (p & 3) === 0 ? arena.Uint32[p >>> 2] : undefined;
+            return value === undefined ? checked.read(p) : value;
+        },
+        write(base, value) {
+            const p = locate(base), index = p >>> 2, view = arena.Uint32;
+            if (p >= 16 && (p & 3) === 0 && index < view.length) view[index] = integer(value);
+            else checked.write(p, integer(value));
+            return value;
+        }
+    })
+};
+
 // Resolve immutable field declarations once, rather than on every engine read.
 export function compileNativeFieldPlans(environment, schema, ctypes = environment.ctypes) {
     const { memory } = environment, scalarMethods = {
@@ -198,19 +291,22 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
             const field = definition.fields[declaration.name];
             if (!field) throw Error('Unmeasured native field ' + row.ctype + '.' + declaration
                 .name);
+            const offset = field.offset, defSize = definition.size;
             const address = base => {
                 if (field.bits !== undefined) throw Error('C bitfields have no address');
-                return at(base) + field.offset;
+                return at(base) + offset;
             };
             const shared = owner.sharedTypes.has(row.ctype) || owner.sharedTypes.has(
                 'struct ' + row.ctype);
-            const offset = field.offset, defSize = definition.size;
+            const locate = base => {
+                if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
+                if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
+                return base + offset;
+            };
             const nativeReader = (bytes, read) => {
                 if (!arena) return;
                 return base => {
-                    if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                    if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                    const p = base + offset;
+                    const p = locate(base);
                     if (p < 16) memory.bounds(p, bytes);
                     return read(p);
                 };
@@ -218,11 +314,9 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
             const nativeWriter = (bytes, write) => {
                 if (!arena) return;
                 return (base, value) => {
-                    if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                    if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
                     const v = typeof value === 'number' && Number.isInteger(value) ?
                         value : BigInt.asUintN(64, BigInt(value));
-                    const p = base + offset;
+                    const p = locate(base);
                     if (p < 16) memory.bounds(p, bytes);
                     write(p, v);
                     return value;
@@ -309,6 +403,7 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
                     .size : ctypes.size(type));
                 return {
                     address,
+                    offset,
                     read: base => {
                         const p = at(base) + field.offset;
                         if (!field.record) memory.bounds(p, size());
@@ -319,163 +414,41 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
             }
             if (type.startsWith('enum ')) return {
                 address,
+                offset,
                 read: base => ctypes.load(type, at(base) + field.offset),
                 write: (base, v) => ctypes.store(type, at(base) + field.offset, v)
             };
             const method = pointer ? 'BigUint64' : scalarMethods[type],
-                bytes = Number(method.match(/\d+/)[0]) / 8,
-                shift = bytes === 1 ? 0 : bytes === 2 ? 1 : bytes === 4 ? 2 : 3,
-                alignMask = bytes - 1,
-                isUint = method.startsWith('Uint'),
-                isFloat = method.startsWith('Float');
-            let nativeRead;
-            if (arena) {
-                if (pointer) {
-                    nativeRead = base => {
-                        if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                        if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                        const p = base + offset;
-                        if (p < 16) memory.bounds(p, 8);
-                        return arena.pointer(p);
-                    };
-                } else if (littleHost && !isFloat && bytes <= 4) {
-                    if (method === 'Int8') {
-                        nativeRead = base => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const p = base + offset;
-                            if (p >= 16) { const v = arena.Int8[p]; if (v !== undefined) return v; }
-                            memory.bounds(p, 1);
-                            return memory.view.getInt8(p);
-                        };
-                    } else if (method === 'Uint8') {
-                        nativeRead = base => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const p = base + offset;
-                            if (p >= 16) { const v = arena.Uint8[p]; if (v !== undefined) return v; }
-                            memory.bounds(p, 1);
-                            return memory.view.getUint8(p);
-                        };
-                    } else if (method === 'Int16') {
-                        nativeRead = base => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const p = base + offset;
-                            if (p >= 16 && (p & 1) === 0) { const v = arena.Int16[p >>> 1]; if (v !== undefined) return v; }
-                            memory.bounds(p, 2);
-                            return memory.view.getInt16(p, true);
-                        };
-                    } else if (method === 'Uint16') {
-                        nativeRead = base => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const p = base + offset;
-                            if (p >= 16 && (p & 1) === 0) { const v = arena.Uint16[p >>> 1]; if (v !== undefined) return v; }
-                            memory.bounds(p, 2);
-                            return memory.view.getUint16(p, true);
-                        };
-                    } else if (method === 'Int32') {
-                        nativeRead = base => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const p = base + offset;
-                            if (p >= 16 && (p & 3) === 0) { const v = arena.Int32[p >>> 2]; if (v !== undefined) return v; }
-                            memory.bounds(p, 4);
-                            return memory.view.getInt32(p, true);
-                        };
-                    } else if (method === 'Uint32') {
-                        nativeRead = base => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const p = base + offset;
-                            if (p >= 16 && (p & 3) === 0) { const v = arena.Uint32[p >>> 2]; if (v !== undefined) return v; }
-                            memory.bounds(p, 4);
-                            return memory.view.getUint32(p, true);
-                        };
-                    }
-                } else if (!isFloat && bytes <= 4) {
-                    nativeRead = nativeReader(bytes, p => {
-                        memory.bounds(p, bytes);
-                        return memory.view['get' + method](p, true);
-                    });
+                bytes = Number(method.match(/\d+/)[0]) / 8;
+            // Name each typed array directly. The engine calls these for every field it reads.
+            const fast = arena && littleHost && FAST_ACCESS[pointer ? 'pointer' : method]?.(locate, arena, {
+                read(p) { memory.bounds(p, bytes); return memory.view['get' + method](p, true); },
+                write(p, v) { memory.bounds(p, bytes); memory.view['set' + method](p, v, true); }
+            }, memory);
+            const nativeRead = fast ? fast.read : pointer ? nativeReader(bytes, p => arena.pointer(p)) : bytes <=
+                4 && !method.startsWith('Float') ? nativeReader(bytes, p => {
+                    const value = littleHost ? arena[method][p / bytes] : undefined;
+                    if (value !== undefined) return value;
+                    memory.bounds(p, bytes);
+                    return memory.view['get' + method](p, true);
+                }) : undefined;
+            const nativeWrite = fast ? fast.write : pointer ? nativeWriter(bytes, (p, v) => arena.storePointer(p,
+                v)) : !method.startsWith('Float') ? nativeWriter(bytes, (p, v) => {
+                if (bytes === 8) {
+                    if (typeof v !== 'bigint') v = BigInt(v);
+                } else if (typeof v === 'bigint') v = Number(BigInt[method.startsWith(
+                    'Uint') ? 'asUintN' : 'asIntN'](bytes * 8, v));
+                const index = p / bytes;
+                if (littleHost && Number.isInteger(index) && index >= 0 && index <
+                    arena[method].length) arena[method][index] = v;
+                else {
+                    memory.bounds(p, bytes);
+                    memory.view['set' + method](p, v, true);
                 }
-            }
-            let nativeWrite;
-            if (arena) {
-                if (pointer) {
-                    nativeWrite = (base, value) => {
-                        if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                        if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                        const v = typeof value === 'number' && Number.isInteger(value) ? value : BigInt.asUintN(64, BigInt(value));
-                        const p = base + offset;
-                        if (p < 16) memory.bounds(p, 8);
-                        arena.storePointer(p, v);
-                        return value;
-                    };
-                } else if (littleHost && !isFloat && bytes <= 4) {
-                    const asBig = isUint ? BigInt.asUintN : BigInt.asIntN;
-                    const bits = bytes * 8;
-                    if (method === 'Int8' || method === 'Uint8') {
-                        const isU = method === 'Uint8';
-                        nativeWrite = (base, value) => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const v = typeof value === 'number' && Number.isInteger(value) ? value : Number(asBig(8, BigInt(value)));
-                            const p = base + offset;
-                            const view = isU ? arena.Uint8 : arena.Int8;
-                            if (p >= 16 && p < view.length) { view[p] = v; return value; }
-                            memory.bounds(p, 1);
-                            if (isU) memory.view.setUint8(p, v); else memory.view.setInt8(p, v);
-                            return value;
-                        };
-                    } else if (method === 'Int16' || method === 'Uint16') {
-                        const isU = method === 'Uint16';
-                        nativeWrite = (base, value) => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const v = typeof value === 'number' && Number.isInteger(value) ? value : Number(asBig(16, BigInt(value)));
-                            const p = base + offset;
-                            const view = isU ? arena.Uint16 : arena.Int16;
-                            if (p >= 16 && (p & 1) === 0) { const idx = p >>> 1; if (idx < view.length) { view[idx] = v; return value; } }
-                            memory.bounds(p, 2);
-                            if (isU) memory.view.setUint16(p, v, true); else memory.view.setInt16(p, v, true);
-                            return value;
-                        };
-                    } else {
-                        const isU = method === 'Uint32';
-                        nativeWrite = (base, value) => {
-                            if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0) base = at(base);
-                            if (shared && base >= 16 && base + defSize > memory.byteLength) memory.bounds(base, defSize);
-                            const v = typeof value === 'number' && Number.isInteger(value) ? value : Number(asBig(32, BigInt(value)));
-                            const p = base + offset;
-                            const view = isU ? arena.Uint32 : arena.Int32;
-                            if (p >= 16 && (p & 3) === 0) { const idx = p >>> 2; if (idx < view.length) { view[idx] = v; return value; } }
-                            memory.bounds(p, 4);
-                            if (isU) memory.view.setUint32(p, v, true); else memory.view.setInt32(p, v, true);
-                            return value;
-                        };
-                    }
-                } else if (!isFloat) {
-                    nativeWrite = nativeWriter(bytes, (p, v) => {
-                        if (bytes === 8) {
-                            if (typeof v !== 'bigint') v = BigInt(v);
-                        } else if (typeof v === 'bigint') v = Number(BigInt[isUint ? 'asUintN' : 'asIntN'](bytes * 8, v));
-                        const view = arena[method];
-                        if (littleHost && p >= 16 && (p & alignMask) === 0) {
-                            const index = bytes === 8 ? p / 8 : p >>> shift;
-                            if (index >= 0 && index < view.length) {
-                                view[index] = v;
-                                return;
-                            }
-                        }
-                        memory.bounds(p, bytes);
-                        memory.view['set' + method](p, v, true);
-                    });
-                }
-            }
+            }) : undefined;
             return {
                 address,
+                offset,
                 nativeRead,
                 nativeWrite,
                 read: base => {

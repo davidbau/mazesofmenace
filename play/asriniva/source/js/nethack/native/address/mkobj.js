@@ -174,6 +174,14 @@ const RC2=C.readUint8At,WC2=C.writeUint8At;
 const RC3=C.readInt16At,WC3=C.writeInt16At;
 const RC5=C.readInt32At,WC5=C.writeInt32At;
 const RC9=C.readBigUint64At,WC9=C.writeBigUint64At;
+const read_monst_minvent = R68;
+const read_obj_corpsenm = R111;
+const read_obj_nobj = R72;
+const read_obj_oeaten = R113;
+const read_obj_otyp = R78;
+const read_obj_owt = R79;
+const write_obj_oeaten = W113;
+const write_obj_owt = W79;
 
 /* NetHack 5.0	mkobj.c	$NHDT-Date: 1764044196 2025/11/24 20:16:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.326 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -1480,14 +1488,14 @@ function shrink_glob(arg,expire_time)
             /* not required; accurately reflects obj's state */
             shrinking_glob_gone(obj);
         } else {
-            const oldWeight = R79(obj);
+            const oldWeight = read_obj_owt(obj);
             const newWeight = oldWeight - Number(delta);
-            W79(obj, newWeight);
-            const nutrition = R113(obj);
+            write_obj_owt(obj, newWeight);
+            const nutrition = read_obj_oeaten(obj);
             if (nutrition) {
                 const percent = 100 - Math.trunc((Math.imul(newWeight, 100) >>> 0) / oldWeight);
                 const reduction = Math.trunc(((Math.imul(percent, nutrition) + 50) >>> 0) / 100);
-                if (reduction <= nutrition) W113(obj, nutrition - reduction);
+                if (reduction <= nutrition) write_obj_oeaten(obj, nutrition - reduction);
             }
             /* when contained, update container's weight (recursively if
                nested); won't be in a container carried by hero (since
@@ -1794,11 +1802,12 @@ function weight(obj)
            general initialization is benignly redundant for globs] */
         return C.i32(R79(obj));
     }
-    const type =R78(obj);
+    const type =read_obj_otyp(obj);
     if(type ===C.STATUE || containerType(C, type)) {
         let contents;
         let cwt;
-        if(Number(!!(Number(C.i32(R78(obj))==C.STATUE)&&(Number(!!(Number((R111(obj))>=C.LOW_PM)&&Number((R111(obj))<C.NUMMONS || !!C.extensionMonster?.(R111(obj))))))))) {
+        if (type === C.STATUE && read_obj_corpsenm(obj) >= C.LOW_PM
+            && (read_obj_corpsenm(obj) < C.NUMMONS || C.extensionMonster?.(read_obj_corpsenm(obj)))) {
             let msize=C.i32(R148(C.mons+Number(R111(obj))*C.sizes["struct permonst"])); let minwt=C.i32(((C.i32((C.i32((msize+msize))+1)))*100));
             /* 0..7 */
             /* default statue weight is 1.5 times corpse weight */
@@ -1835,7 +1844,8 @@ function weight(obj)
         /* uncursed */
         return C.i32((wt+cwt));
     }
-    if(Number(!!(Number(C.i32(R78(obj))==C.CORPSE)&&(Number(!!(Number((R111(obj))>=C.LOW_PM)&&Number((R111(obj))<C.NUMMONS || !!C.extensionMonster?.(R111(obj))))))))) {
+    if (read_obj_otyp(obj) === C.CORPSE && read_obj_corpsenm(obj) >= C.LOW_PM
+        && (read_obj_corpsenm(obj) < C.NUMMONS || C.extensionMonster?.(read_obj_corpsenm(obj)))) {
         let long_wt=C.i64((R80(obj)*C.i64(R146(C.mons+Number(R111(obj))*C.sizes["struct permonst"]))));
         (wt=((Number(long_wt>C.i64(32767)))?32767:C.i32(long_wt)));
         if(R113(obj)) (wt=C.eaten_stat(wt,obj));
@@ -2465,7 +2475,7 @@ function add_to_minv(mon,obj)
     let otmpAddress=C.stackAlloc(8);
     if(Number(C.i32(R84(C.cell(objAddress,"struct obj *").value))!=0)) C.variadic(25,C.literal("add_to_minv: obj where=%d, not free"),C.i32(R84(C.cell(objAddress,"struct obj *").value)));
     /* merge if possible */
-    for((C.cell(otmpAddress,"struct obj *").value=R68(mon));C.cell(otmpAddress,"struct obj *").value;(C.cell(otmpAddress,"struct obj *").value=R72(C.cell(otmpAddress,"struct obj *").value))) if(C.merged(otmpAddress,objAddress)) {
+    for((C.cell(otmpAddress,"struct obj *").value=read_monst_minvent(mon));C.cell(otmpAddress,"struct obj *").value;(C.cell(otmpAddress,"struct obj *").value=read_obj_nobj(C.cell(otmpAddress,"struct obj *").value))) if(C.merged(otmpAddress,objAddress)) {
         C.builderInventoryMerge?.(obj, C.cell(otmpAddress,"struct obj *").value);
         return 1;
     }
@@ -2516,7 +2526,7 @@ function add_to_migration(obj)
     (W89(obj,C.u32(0)));
     /* was only relevant while inside a shop */
     /* lock picking context becomes stale if it's for this object */
-    const type = R78(obj);
+    const type = read_obj_otyp(obj);
     if (containerType( C,type)) C.maybe_reset_pick(obj);
     (W84(obj,C.i8(5)));
     (W72(obj,R38(C.gm)));

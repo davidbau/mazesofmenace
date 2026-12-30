@@ -1,4 +1,4 @@
-import layouts from '../wasm/tu-layouts.json' with {type:'json'};
+import { layouts, nodes } from './livesnap-state.js';
 import { colors } from './livesnap-menu-options.js';
 
 const fields=['primaryCustomGlyphOverrides','rogueCustomGlyphOverrides'];
@@ -12,14 +12,16 @@ function replaceSlot(env,slot,value){
 
 function nativeValues(env,slot){
     const lists=env.globals.gs.sym_customizations[slot],rows=new Map();
-    for(const [kind,key] of [[2,'codePoint'],[3,'color']]){
-        for(let node=lists[kind].details;node;node=node.next){
-            const data=node.content, glyph=data.ccolor.glyphidx;
+    const collect=(customizationType,key,valueOf)=>{
+        for(const node of nodes(lists[customizationType].details)){
+            const {content}=node, glyph=content.ccolor.glyphidx;
             const rule=rows.get(glyph)??{};
-            rule[key]=kind===2?data.urep.u.utf32ch:data.ccolor.nhcolor;
+            rule[key]=valueOf(content);
             rows.set(glyph,rule);
         }
-    }
+    };
+    collect(2,'codePoint',content=>content.urep.u.utf32ch);
+    collect(3,'color',content=>content.ccolor.nhcolor);
     return rows;
 }
 
@@ -59,7 +61,7 @@ function apply(env,slot,base,rules){
             try{
                 for(const {glyph,codePoint,color} of rules){
                     const spec='G_'+glyph.slice(2)+(codePoint?':U+'+codePoint.toString(16):'')+(color?'/'+color:'');
-                    env.invoke('glyphrep_to_custom_map_entries', env.services.literal(spec),0);
+                    env.invoke('glyphrep_to_custom_map_entries',env.services.literal(spec),0);
                 }
             }finally{delete cache.restoringBase;}
         });
@@ -92,7 +94,7 @@ function omitGlyphDefaults(env,section,rules,glyphs){
     const inspect={glyphs:[...byNumber.keys()],match(number,found){
         const base=byNumber.get(number);
         if(!base)return;
-        if(found.unicode_val)base.codePoint=env.invoke('unicode_val', found.unicode_val);
+        if(found.unicode_val)base.codePoint=env.invoke('unicode_val',found.unicode_val);
         if(found.color)base.color=savedColor(Number(found.color));
     }};
     const glyphsModule=env.enableGlyphs(layouts);
@@ -133,11 +135,11 @@ function parseSavedGroups(env,rules,name){
 }
 
 export function loadSymbolSet(env,slot,name){
-    if(!env.invoke('load_symset', env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
+    if(!env.invoke('load_symset',env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
 }
 
 export function transferCustomGlyphs(env,display,importing){
-    const gs=env.globals.gs;
+    const {gs}=env.globals;
     let changed=false;
     for(const [slot,field] of fields.entries()){
         const state=env.customGlyphPreferences?.[slot],namePointer=gs.symset[slot].name;
@@ -165,7 +167,7 @@ export function transferCustomGlyphs(env,display,importing){
             changed=true;
         }else if(activate(env,slot,name,state?.base??new Map(),pending))changed=true;
     }
-    if(changed)env.invoke('apply_customizations', env.globals.gc.currentgraphics,
+    if(changed)env.invoke('apply_customizations',env.globals.gc.currentgraphics,
         layouts.glyphs.do_custom_colors|layouts.glyphs.do_custom_symbols);
     return changed;
 }

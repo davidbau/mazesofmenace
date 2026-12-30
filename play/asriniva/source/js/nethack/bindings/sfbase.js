@@ -8,13 +8,14 @@ export function createSfbaseEnvironment(services,layout,{fixed=false}={}) {
     const signed={"aligntyp":1,"boolean":1,"coordxy":1,"int":1,"int16":1,"int32":1,"int64":1,"long":1,"schar":1,"short":1,"size_t":0,"time_t":1,"uchar":0,"uint16":0,"uint32":0,"uint64":0,"ulong":0,"unsigned":0,"ushort":0,"xint16":1,"xint8":1,"char":1};
     for(const [name,expected]of Object.entries(signed))if(layout['signed_'+name]!==expected)throw new Error('Review changed sfbase signed scalar: '+name);
     const address=value=>Number(value?.address??value??0),raw=value=>BigInt(value?.address??value??0);
-    const memory=()=>CAdapter.currentDataView(services),cache=new Map();
+    const memory='dataView' in services?()=>services.dataView():()=>CAdapter.currentDataView(services),cache=new Map();
     const fileFields=[['mode','Int32'],['fnidx','Int32'],['structlevel','Int8'],['eof','Int8'],['fplog','BigUint64'],['rcount','BigInt64'],['wcount','BigInt64'],['nhfpconvert','BigUint64']];
     if(fixed)fileFields.push(['fd','Int32']);
     function nhfile(value){const at=address(value);if(!at)return 0;if(cache.has(at))return cache.get(at);const obj={address:at};cache.set(at,obj);
         for(const [field,kind]of fileFields){
             if(layout['nhf_'+field+'_size']!==Number(kind.match(/\d+/)[0])/8)throw new Error('Review changed sfbase NHFILE field: '+field);
-            Object.defineProperty(obj,field,{get(){const result=memory()['get'+kind](at+layout['nhf_'+field],true);return field==='nhfpconvert'?nhfile(result):field==='fplog'?Number(result):result;},set(value){memory()['set'+kind](at+layout['nhf_'+field],kind.startsWith('Big')?raw(value):Number(value),true);}});
+            const load='get'+kind,pos=at+layout['nhf_'+field];
+            Object.defineProperty(obj,field,{get(){const result=memory()[load](pos,true);return field==='nhfpconvert'?nhfile(result):field==='fplog'?Number(result):result;},set(value){memory()['set'+kind](at+layout['nhf_'+field],kind.startsWith('Big')?raw(value):Number(value),true);}});
         }return obj;}
     const indexed=(get,set)=>new Proxy({}, {get(obj,key){return typeof key==='string'&&/^-?\d+$/.test(key)?get(Number(key)):Reflect.get(obj,key);},set(obj,key,value){if(typeof key==='string'&&/^-?\d+$/.test(key)){set(Number(key),value);return true;}return Reflect.set(obj,key,value);}});
     const procNames=["arti_info","nhrect","branch","bubble","cemetery","context_info","nhcoord","damage","dest_area","dgn_topology","dungeon","d_level","ebones","edog","egd","emin","engr","epri","eshk","fe","flag","fruit","gamelog_line","kinfo","levelflags","ls_t","linfo","mapseen_feat","mapseen_flags","mapseen_rooms","mkroom","monst","mvitals","obj","objclass","q_score","rm","spell","stairway","s_level","trap","you","any","aligntyp","boolean","coordxy","int","int16","int32","int64","long","schar","short","size_t","time_t","uchar","uint16","uint32","uint64","ulong","unsigned","ushort","xint16","xint8","bitfield","char","genericptr","version_info"];
@@ -64,7 +65,8 @@ export function createOptimizedSfbaseEnvironment(services,layout) {
         const original=env[name];
         const slots=Object.create(null);
         for(let index=0;index<layout.NUM_SAVEFORMATS;index++)slots[index]=original[index];
-        env[name]=new Proxy(original,{get:(table,index)=>Object.hasOwn(slots,index)?slots[index]:Reflect.get(table,index)});
+        // Entries read the live table, and assignments copy into it.
+        env[name]=new Proxy(original,{get:(table,index)=>slots[index]??Reflect.get(table,index)});
     }
     return env;
 }

@@ -6,7 +6,7 @@ import { DEC_TO_UNICODE } from './js/terminal.js';
 let livesnap;
 const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
 import { ext_configure, ExtensionError, resetState, stateRoot } from './js/runtime.js';
-import { UndoHistory, historyRequested, clearHistoryRequest } from './js/undo.js';
+import { UndoHistory, historyRequested, clearHistoryRequest, inputPhase, NO_SEEK } from './js/undo.js';
 
 let liveSession = null;
 
@@ -23,7 +23,6 @@ export async function importLivesnap(record, config, context = {}) {
 async function openSession(config, context, record = null) {
     ({ NethackGame, moveloop_core, getRngLog } = await import('./js/jsmain.js'));
     await liveSession?.close();
-    clearHistoryRequest();
     const session = liveSession = new Session(config, context.storage, record);
     await session.advance();
     if (record ? session.crash : session.crash instanceof ExtensionError) throw session.crash;
@@ -65,14 +64,17 @@ function decodeRow(line, startStyle) {
                     const end = Math.min(col + advanceCols, COLS);
                     if (end - col >= MIN_FILLED_SKIP_COLS) cells.fill(styledCell(' ', color, attr), col, end);
                     col = end;
-                } else if (final === 'm') for (const part of params.split(';')) {
-                    const code = Number(part);
-                    if (code === 0) { color = DEFAULT_COLOR; attr = 0; }
-                    else if (code === 39) color = DEFAULT_COLOR;
-                    else if (code >= 30 && code <= 37) color = code - 30;
-                    else if (code >= 90 && code <= 97) color = code - 82;
-                    else attr |= SGR_ATTR[code] ?? 0;
-                }
+                } else if (final === 'm')
+                    for (const part of params.split(';')) {
+                        const code = Number(part);
+                        if (code === 0) {
+                            color = DEFAULT_COLOR;
+                            attr = 0;
+                        } else if (code === 39) color = DEFAULT_COLOR;
+                        else if (code >= 30 && code <= 37) color = code - 30;
+                        else if (code >= 90 && code <= 97) color = code - 82;
+                        else attr |= SGR_ATTR[code] ?? 0;
+                    }
                 i = CSI.lastIndex - 1;
                 continue;
             }
@@ -99,13 +101,21 @@ function decodeScreen(text, cursor) {
         let cached = previousRows[r];
         if (cached?.line !== line || cached.startStyle !== rowStyle) {
             const decoded = decodeRow(line, rowStyle);
-            cached = previousRows[r] = { line, startStyle: rowStyle, cells: decoded.cells, endStyle: decoded.endStyle };
+            cached = previousRows[r] = {
+                line,
+                startStyle: rowStyle,
+                cells: decoded.cells,
+                endStyle: decoded.endStyle
+            };
         }
         cells[r] = cached.cells;
         rowStyle = cached.endStyle;
     }
     const row = cursor?.[1] | 0, col = cursor?.[0] | 0;
-    return Object.freeze({ cells: Object.freeze(cells), cursor: Object.freeze({ row, col, visible: true }) });
+    return Object.freeze({
+        cells: Object.freeze(cells),
+        cursor: Object.freeze({ row, col, visible: true })
+    });
 }
 
 class Session {
@@ -147,7 +157,7 @@ class Session {
                 history.captureFullGameSnapshot(this.finishImportAtPrompt);
             };
             for (;;) {
-                if (history.live && history.requestedSeek !== null) {
+                if (history.live && history.requestedSeek !== NO_SEEK) {
                     game.program_state.command_boundary = true;
                     await this.display.readKey();
                 }
@@ -172,8 +182,7 @@ class Session {
             else log[i] = '^';
         }
         this.rngSeen = end;
-        const phase = this.ended ? 'terminal'
-            : game.program_state?.command_boundary ? 'command' : 'prompt';
+        const phase = this.ended ? 'terminal' : inputPhase();
         const turn = Math.max(game._moreMoves ?? game.moves ?? 0, 0);
         return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
     }
@@ -202,7 +211,7 @@ class Session {
         await new Promise(resolve => setTimeout(resolve, 0));
     }
 
-    constructor(config, storage, record = null) {
+    constructor(config, storage, record) {
         this.config = config;
         this.record = record;
         this.storage = storage ? journalUndoStorage(storage) : null;
@@ -249,7 +258,10 @@ class Session {
         this.building = !!this.record;
         await this.nhGame.start();
         if (!this.record) return;
-        if (this.storage?.position) { this.storage.seek(0); this.storage.discardRedo(); }
+        if (this.storage?.position) {
+            this.storage.seek(0);
+            this.storage.discardRedo();
+        }
         const finishImport = await livesnap.importPortableSave(this.record);
         const presentation = structuredClone(this.record.game.parts.presentation);
         game._importedPresentation = presentation;
@@ -261,7 +273,8 @@ class Session {
             game._prevLevelFlushFrame = null;
             const screen = finishImport();
             const screens = this.nhGame._screens;
-            if (screen !== undefined) screens[screens.length - 1] = screen.replace(/[\x80-\xff]/g, '\x1b[1C');
+            if (screen !== undefined)
+                screens[screens.length - 1] = screen.replace(/[\x80-\xff]/g, '\x1b[1C');
             if (game._rawCursorFrozen)
                 this.nhGame._cursors[this.nhGame._cursors.length - 1] = game._rawCursorFrozen.slice();
             this.rngSeen = getRngLog().length;

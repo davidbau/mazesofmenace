@@ -12,7 +12,7 @@
 // A missing wire value imports as zero, false (true for trueFlags) or the enum's first
 // native value. With `omitZero`, export also skips zero numbers and choices, and a
 // missing choice imports as native zero.
-import { enumIndex, enumKey } from './livesnap-state.js';
+import { entityNumber, enumIndex, enumKey } from './livesnap-state.js';
 
 // 64-bit C members read back as BigInt. The wire carries them as strings.
 export function store(native, field, value) {
@@ -20,13 +20,9 @@ export function store(native, field, value) {
 }
 
 export function record(native, row, {numbers = {}, int64 = {}, flags = {}, trueFlags = {}, choices = {}}, importing, omitZero = false) {
-    for (const [key, field] of Object.entries(numbers)) {
+    for (const [fields, encode] of [[numbers, Number], [int64, String]]) for (const [key, field] of Object.entries(fields)) {
         if (importing) store(native, field, row[key] ?? 0);
-        else if (!omitZero || native[field]) row[key] = Number(native[field]);
-    }
-    for (const [key, field] of Object.entries(int64)) {
-        if (importing) store(native, field, row[key] ?? 0);
-        else if (!omitZero || native[field]) row[key] = String(native[field]);
+        else if (!omitZero || native[field]) row[key] = encode(native[field]);
     }
     for (const [key, field] of Object.entries(flags)) {
         if (importing) native[field] = Number(!!row[key]);
@@ -40,6 +36,12 @@ export function record(native, row, {numbers = {}, int64 = {}, flags = {}, trueF
         if (importing) native[field] = omitZero && row[key] == null ? 0 : enumIndex(group, row[key]);
         else if (!omitZero || native[field]) row[key] = enumKey(group, native[field]);
     }
+}
+
+// A native ID number, zero for none, that the wire spells 'kind:number' or omits.
+export function transferId(importing, native, field, row, key, kind) {
+    if (importing) native[field] = entityNumber(row[key], kind);
+    else if (native[field]) row[key] = kind + ':' + native[field];
 }
 
 // A wire [x, y] pair stored in two C members.

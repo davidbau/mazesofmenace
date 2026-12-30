@@ -1,3 +1,4 @@
+import { member } from '../nethack/native/member.js';
 import { containerType } from './container.js';
 import { QBUFSZ } from '../const.js';
 import { C, bindAddress } from '../c-runtime/context.js';
@@ -2538,8 +2539,8 @@ export function reroll_menu()
 export function set_cknown_lknown(obj)
 {
     obj = C.ptr(obj);
-    const type = C.field(obj, "obj", "otyp").value;
-    if (containerType(C, type) || type === C.STATUE) (C.field(obj, "obj", "cknown").value = (C.field(obj, "obj", "lknown").value = C.u32(1)));
+    const type = member(obj, "obj.otyp").value;
+    if (containerType(C, type) || type === C.STATUE) (member(obj, "obj.cknown").value = (member(obj, "obj.lknown").value = C.u32(1)));
  else if (Number(C.i32(C.field(obj, "obj", "otyp").value) == C.TIN)) (C.field(obj, "obj", "cknown").value = C.u32(1));
     /* TODO? cknown might be extended to candy bar, where it would mean that
        wrapper's text was known which in turn indicates candy bar's content */
@@ -3113,7 +3114,7 @@ export function display_pickinv(lets, xtra_choice, query, allowxtra, want_reply,
         if (Number(!!(Number(C.field((sortedinvent.value + Number(0) * C.sizes["struct sortloot_item"]), "sortloot_item", "obj").value == inuse_fakeobj)
             && Number(!(C.field((sortedinvent.value + Number(1) * C.sizes["struct sortloot_item"]), "sortloot_item", "obj").value))))) (C.field((sortedinvent.value + Number(0) * C.sizes["struct sortloot_item"]), "sortloot_item", "obj").value = 0);
     }
-    const corpseName = C.corpseMenuNames?.(C.field(C.gi, "instance_globals_i", "invent").value);
+    const corpseName = C.corpseMenuNames?.(member(C.gi, "instance_globals_i.invent").value);
     C.callback(25, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(menu_behavior));
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
     if (wizid) {
@@ -4119,7 +4120,7 @@ export function look_here(obj_cnt, lookhere_flags)
                 C.callback(56, (C.field(C.windowprocs, "window_procs", "win_putstr").value), tmpwin, 0, buf);
                 break;
             }
-            C.callback(57, (C.field(C.windowprocs, "window_procs", "win_putstr").value), tmpwin, 0, corpseName?.(otmp, true) ?? C.doname_with_price(otmp));
+            C.callback(57, (member(C.windowprocs, "window_procs.win_putstr").value), tmpwin, 0, corpseName?.(otmp, true) ?? C.doname_with_price(otmp));
         }
         C.callback(58, (C.field(C.windowprocs, "window_procs", "win_display_nhwindow").value), tmpwin, (C.i8(1)));
         C.callback(59, (C.field(C.windowprocs, "window_procs", "win_destroy_nhwindow").value), tmpwin);
@@ -5168,7 +5169,7 @@ export function cinv_doname(obj)
        rather than the beginning and we don't have access to that;
        assume that there is at least QBUFSZ available when reusing it */
     // doname already includes the trap adjective for an identified box.
-    if (C.field(obj, "obj", "otrapped").value && !C.boxTrapNamed(obj)
+    if (member(obj, "obj.otrapped").value && !C.boxTrapNamed(obj)
         && C.strlen(result) + BigInt("trapped ".length + 1) <= BigInt(QBUFSZ)) {
         /* obj->lknown has been set before calling us so either "locked" or
            "unlocked" should always be present (for a trapped container) */

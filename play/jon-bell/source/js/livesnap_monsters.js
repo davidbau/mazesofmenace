@@ -5,25 +5,6 @@ import { depth, ledger_no } from './dungeon.js';
 import { game, listNodes, stateRoot } from './runtime.js';
 import { permonstTemplate } from './makemon.js';
 
-export const levelAddress = {
-    enc: value => value?.dlevel
-        ? { levelId: C.levelId.enc(value), dungeon: C.dungeonName(value.dnum), depth: depth(value), ledger: ledger_no(value) }
-        : null,
-    dec: wire => C.levelId.dec(wire?.levelId ?? null),
-};
-export const arrival = C.vocabulary.arrivalMode;
-const MIGR_LEFTOVERS = 8192, FCSIZ = 101, MTSZ = 4;
-export const I_SPECIAL = 536870912;
-const GEAR_RECHECK = I_SPECIAL;
-const MSLOW = 1, MFAST = 2;
-const monsterSpeed = C.choicePairs([['slowed', MSLOW], ['normal', 0], ['fast', MFAST]], 0);
-// mon.mstate bits: where the monster is, then what it is doing on the way.
-export const MON_DETACH = 2, MON_MIGRATING = 4, MON_LIMBO = 8;
-const MON_BUBBLEMOVE = 16, MON_ENDGAME_FREE = 32, MON_ENDGAME_MIGR = 64, MON_OBLITERATE = 128, MON_STILL_ARRIVING = 256;
-const transit = C.bitFlags([
-    ["bubbleMoving", MON_BUBBLEMOVE], ["endgameFree", MON_ENDGAME_FREE], ["endgameMigrating", MON_ENDGAME_MIGR],
-    ["obliterate", MON_OBLITERATE], ["stillArriving", MON_STILL_ARRIVING],
-]);
 // mon.m_ap_type: an index into APPEARANCE_KINDS, plus the DKNOWN bit.
 const M_AP_TYPMASK = 7, M_AP_F_DKNOWN = 8, M_AP_OBJECT = 2;
 // Module objects share a native otyp. Keep their disguise identity separately,
@@ -78,7 +59,10 @@ export const appearance = {
         const kind = APPEARANCE_KINDS.indexOf(name);
         mon.m_ap_type = kind | (descriptionKnown && M_AP_F_DKNOWN);
         const type = kind === M_AP_OBJECT && C.moduleObjectTypeByKey(value);
-        mon.mappearance = type ? type.like : kind === 0 ? 0 : APPEARANCE_VALUES[kind].dec(value) ?? 0;
+        const M_AP_SELF = 0;
+        if (type) mon.mappearance = type.like;
+        else if (kind === M_AP_SELF) mon.mappearance = 0;
+        else mon.mappearance = APPEARANCE_VALUES[kind].dec(value) ?? 0;
         if (type) {
             const entries = (game.ext.mimicAppearances ??= []);
             let entry = entries.find(e => e.mon === mon);
@@ -178,6 +162,7 @@ const BONES = C.fieldsOf(C.flag, {
     demigod: true,
     crowned: true,
 });
+const MIGR_LEFTOVERS = 8192, FCSIZ = 101, MTSZ = 4;
 /** A fake-corridor cell: where it is and the terrain and flags the guard will put back. */
 const fakeCorridorCell = C.record({
     position: ["", C.coord('fx', 'fy')],
@@ -211,27 +196,6 @@ const EXTRA = C.fields({
     pet: extraRecord("edog", PET),
     bones: extraRecord("ebones", BONES),
 }, 'mextra');
-const PLACEMENT_BITS = {
-    floor: 0, following: 0, migrating: MON_MIGRATING,
-    limbo: MON_LIMBO | MON_MIGRATING, detached: MON_DETACH, deleted: MON_DETACH,
-};
-function placementOf(mon, ctx) {
-    if (mon.mstate & MON_LIMBO) return 'limbo';
-    if (mon.mstate & MON_MIGRATING) return 'migrating';
-    if (mon.mstate & MON_DETACH) return mon.mhp > 0 ? 'detached' : 'deleted';
-    return ctx.following?.has(mon) ? 'following' : 'floor';
-}
-const isMigratingOrLimbo = mon => !!(mon.mstate & MON_MIGRATING);
-const trackSlots = fill => Array.from({ length: MTSZ }, fill);
-const migratingOrLimbo = (path, codec, wireDefault) => [path, {
-    enc: (val, ctx, mon) => isMigratingOrLimbo(mon) ? codec.enc(val, ctx, mon) : undefined,
-    dec: (wire, ctx, mon, cur) => wire !== undefined && isMigratingOrLimbo(mon) ? codec.dec(wire, ctx, mon, cur) : undefined,
-}, wireDefault];
-const levelPair = (codec, dungeon, level) => ({
-    enc: target => codec.enc({ dnum: target?.[dungeon], dlevel: target?.[level] }),
-    dec: (wire, ctx, owner, target) => { ({ dnum: target[dungeon], dlevel: target[level] } = codec.dec(wire)); },
-});
-export const levelAt = (dungeon, level) => levelPair(levelAddress, dungeon, level);
 
 const MONSTER_STATUSES = C.recordOf(C.flag, {
     female: true,
@@ -264,6 +228,31 @@ const MONSTER_STATUSES = C.recordOf(C.flag, {
     wandExperienced: "mwandexp",
     generatedWithLevel: "mgenmklev",
 });
+export const levelAddress = {
+    enc: value => value?.dlevel
+        ? { levelId: C.levelId.enc(value), dungeon: C.dungeonName(value.dnum), depth: depth(value), ledger: ledger_no(value) }
+        : null,
+    dec: wire => C.levelId.dec(wire?.levelId ?? null),
+};
+const levelPair = (codec, dungeon, level) => ({
+    enc: target => codec.enc({ dnum: target?.[dungeon], dlevel: target?.[level] }),
+    dec: (wire, ctx, owner, target) => { ({ dnum: target[dungeon], dlevel: target[level] } = codec.dec(wire)); },
+});
+export const levelAt = (dungeon, level) => levelPair(levelAddress, dungeon, level);
+export const arrival = C.vocabulary.arrivalMode;
+export const I_SPECIAL = 536870912;
+const GEAR_RECHECK = I_SPECIAL;
+const MSLOW = 1, MNORMAL = 0, MFAST = 2;
+const monsterSpeed = C.choicePairs([
+    ['slowed', MSLOW],
+    ['normal', MNORMAL],
+    ['fast', MFAST]
+], MNORMAL);
+const isMigratingOrLimbo = mon => !!(mon.mstate & MON_MIGRATING);
+const migratingOrLimbo = (path, codec, wireDefault) => [path, {
+    enc: (val, ctx, mon) => isMigratingOrLimbo(mon) ? codec.enc(val, ctx, mon) : undefined,
+    dec: (wire, ctx, mon, cur) => wire !== undefined && isMigratingOrLimbo(mon) ? codec.dec(wire, ctx, mon, cur) : undefined,
+}, wireDefault];
 
 // Stateful fields (mstate, misc_worn_check, and the migrating vs on-level split
 // on mux/muy/mtrack) are encoded in wire order here and restored explicitly in
@@ -278,11 +267,15 @@ export const MONSTER = C.fieldsOf(C.int, {
     }, null],
     believedHeroPosition: ["", {
         enc: mon => isMigratingOrLimbo(mon) ? [0, 0] : [mon.mux | 0, mon.muy | 0],
-        dec: (wire, ctx, mon) => { if (wire !== undefined && !isMigratingOrLimbo(mon)) [mon.mux, mon.muy] = wire; },
+        dec: (wire, ctx, mon) => {
+            if (wire !== undefined && !isMigratingOrLimbo(mon)) [mon.mux, mon.muy] = wire;
+        },
     }],
     track: ["mtrack", {
-        enc: (track, ctx, mon) => isMigratingOrLimbo(mon) ? [] : trackSlots((_, i) => C.point.enc(track?.[i])),
-        dec: (wire, ctx, mon) => wire !== undefined && !isMigratingOrLimbo(mon) ? wire.map(C.point.dec) : undefined,
+        enc: (track, ctx, mon) => isMigratingOrLimbo(mon)
+            ? [] : trackSlots((_, i) => C.point.enc(track?.[i])),
+        dec: (wire, ctx, mon) => wire !== undefined && !isMigratingOrLimbo(mon)
+            ? wire.map(C.point.dec) : undefined,
     }, []],
     goal: ["mgoal", C.point],
     hitPoints: "mhp",
@@ -303,10 +296,7 @@ export const MONSTER = C.fieldsOf(C.int, {
         enc: value => String(value < 0 ? value >>> 0 : value ?? 0),
         dec: Number,
     }],
-    trapKnowledge: ["mtrapseen", {
-        enc: mask => mask === -1 ? '-1' : C.int64.enc(mask),
-        dec: C.int64.dec,
-    }],
+    trapKnowledge: ["mtrapseen", C.int64],
     transitState: ["", C.derived(mon => transit.enc(mon.mstate))],
     intrinsicResistances: ["mintrinsics", C.int64],
     extrinsicResistances: ["mextrinsics", C.int64],
@@ -357,6 +347,34 @@ export const MONSTER = C.fieldsOf(C.int, {
 });
 
 const carriedWorn = mon => listNodes(mon.minvent, 'nobj').reduce((mask, obj) => mask | obj.owornmask, 0);
+// mon.mstate bits: where the monster is, then what it is doing on the way.
+export const MON_DETACH = 2, MON_MIGRATING = 4, MON_LIMBO = 8;
+const MON_BUBBLEMOVE = 16, MON_ENDGAME_FREE = 32, MON_ENDGAME_MIGR = 64, MON_OBLITERATE = 128, MON_STILL_ARRIVING = 256;
+const transit = C.bitFlags([
+    ["bubbleMoving", MON_BUBBLEMOVE], ["endgameFree", MON_ENDGAME_FREE], ["endgameMigrating", MON_ENDGAME_MIGR],
+    ["obliterate", MON_OBLITERATE], ["stillArriving", MON_STILL_ARRIVING],
+]);
+const PLACEMENT_BITS = {
+    floor: 0, following: 0, migrating: MON_MIGRATING,
+    limbo: MON_LIMBO | MON_MIGRATING, detached: MON_DETACH, deleted: MON_DETACH,
+};
+function placementOf(mon, ctx) {
+    if (mon.mstate & MON_LIMBO) return 'limbo';
+    if (mon.mstate & MON_MIGRATING) return 'migrating';
+    if (mon.mstate & MON_DETACH) return mon.mhp > 0 ? 'detached' : 'deleted';
+    return ctx.following?.has(mon) ? 'following' : 'floor';
+}
+const trackSlots = fill => Array.from({ length: MTSZ }, fill);
+
+export const MONSTER_SHELL = { nmon: null, minvent: null, mw: null, mextra: null, mtrack: null };
+
+export function restoreMonster(wire, ctx, mon = { ...MONSTER_SHELL }) {
+    mon.mstate = wire.unmodeledState.mstate ?? (PLACEMENT_BITS[wire.placement] | transit.dec(wire.transitState));
+    if (isMigratingOrLimbo(mon)) mon.mtrack = trackSlots(() => ({ x: 0, y: 0 }));
+    C.decode(MONSTER, mon, wire, ctx);
+    mon.data = permonstTemplate(mon.mnum);
+    return mon;
+}
 export const W_WEP = 256, W_QUIVER = 512, W_SWAPWEP = 1024;
 const W_ARMOR = 127, W_ART = 4096, W_ARTI = 8192;
 const W_AMUL = 65536, W_RINGL = 131072, W_RINGR = 262144, W_TOOL = 524288;
@@ -367,8 +385,9 @@ const objectOnlyFlags = BigInt(W_WEP | W_QUIVER | W_SWAPWEP | W_ART | W_ARTI
 const OBJECT_WORN_MASK = monsterAggregateFlags | objectOnlyFlags;
 
 export function validatePortableWornMasks(parts) {
-    const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
-    const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
+    const rules = C.registry.bitsets;
+    const flags = new Map(rules.objectWornMask.flags.map(flag => [flag.key, BigInt(flag.value)]));
+    const bits = names => names.reduce((total, name) => total | flags.get(name), 0n);
     const mask = object => BigInt(object?.wornMask ?? 0);
     const { global } = parts;
     for (const hero of [global.hero, global.tutorial?.suspension?.hero].filter(Boolean)) {
@@ -382,7 +401,9 @@ export function validatePortableWornMasks(parts) {
         for (const monster of Object.values(body.entities?.monsters ?? {})) {
             const inventory = (monster.inventory ?? []).map(id => body.entities.objects[id]);
             checkSlots({ primaryWeapon: monster.wielded }, { primaryWeapon: ['primary weapon'] }, inventory, part);
-            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & monsterAggregateFlags), 0n))
+            if (mask(monster) !== inventory.reduce(
+                (bits, object) => bits | (mask(object) & monsterAggregateFlags), 0n
+            ))
                 C.refuse('monster worn aggregate differs');
         }
     }
@@ -397,15 +418,5 @@ export function validatePortableWornMasks(parts) {
             }
         }
     }
-}
-
-export const MONSTER_SHELL = { nmon: null, minvent: null, mw: null, mextra: null, mtrack: null };
-
-export function restoreMonster(wire, ctx, mon = { ...MONSTER_SHELL }) {
-    mon.mstate = wire.unmodeledState.mstate ?? (PLACEMENT_BITS[wire.placement] | transit.dec(wire.transitState));
-    if (isMigratingOrLimbo(mon)) mon.mtrack = trackSlots(() => ({ x: 0, y: 0 }));
-    C.decode(MONSTER, mon, wire, ctx);
-    mon.data = permonstTemplate(mon.mnum);
-    return mon;
 }
 

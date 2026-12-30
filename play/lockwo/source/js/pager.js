@@ -788,7 +788,9 @@ export function whatis_menu_items() {
 // when nothing was picked).
 export async function whatis_menu_pick(render) {
     const items = whatis_menu_items();
+    game._modal_screen = 'menu';
     const picked = await menu_select_pick_one(items, render);
+    delete game._modal_screen;
     if (!picked) return 'q';
     const hit = items.find((it) => it.ch === picked);
     return (hit && hit.a_char) ? hit.a_char : picked;
@@ -981,6 +983,7 @@ function showsym(idx, fallback) {
     if (idx === SYM_OFF_P + S_darkroom)
         return (game.flags?.dark_room ?? true) && game.iflags?.use_color
             ? showsym(SYM_OFF_P + S_room, defsyms[S_room].sym) : ' ';
+    if (idx === SYM_UNEXPLORED + SYM_OFF_X) return symOverrideChar('S_unexplored') || ' ';
     // dat/symbols DECgraphics remaps these cmap entries to VT100 line-drawing
     // codes; no plain map character can equal them.
     if (idx >= SYM_OFF_P && idx < SYM_OFF_P + MAXPCHARS) {
@@ -1079,19 +1082,8 @@ export function pg_glyph_at(x, y) {
        monster on the square lookat() names it via rndmonnam() */
     if (loc.disp_hstatue && !m_at(x, y)) return { kind: 'monster', mon: null, sym, x, y };
     const mon = m_at(x, y);
-    if (mon && sym === (mon.data?.mlet ?? '\0')
-        && pg_M_AP_TYPE(mon) !== M_AP_OBJECT && pg_M_AP_TYPE(mon) !== M_AP_FURNITURE)
-        return { kind: 'monster', mon, sym, x, y };
-    /* display.c display_monster()'s worm_tail arm: a long worm's tail square is
-       drawn with the PM_LONG_WORM_TAIL glyph, whose class symbol ('~') is not the
-       worm's own letter, so the symbol comparison above never matches it */
-    if (mon && (mon.mx !== x || mon.my !== y) && loc.disp_monster)
-        return { kind: 'monster', mon, sym, x, y };
-    /* while hallucinating, the glyph drawn for a seen monster is a random one
-       whose symbol need not be the monster's own class letter */
-    if (mon && Hallucination_u() && canseemon_shared(mon)
-        && (pg_M_AP_TYPE(mon) === 0 || pg_M_AP_TYPE(mon) === M_AP_MONSTER))
-        return { kind: 'monster', mon, sym, x, y };
+    // glyph_is_monster(glyph_at()): the glyph drawn there decides, not its letter.
+    if (mon && loc.disp_monster) return { kind: 'monster', mon, sym, x, y };
     if (mon && mon.mappearance != null && pg_M_AP_TYPE(mon) === M_AP_OBJECT) {
         const { otyp, glyph: og } = mimic_object_glyph(mon);
         if (og && og.ch === sym)
@@ -1151,7 +1143,8 @@ export function pg_glyph_at(x, y) {
     }
     if (!loc.seenv && loc.remembered_glyph == null)
         return { kind: 'unexplored', sym: ' ', x, y };
-    if (sym === ' ') return { kind: 'nothing', sym, x, y };
+    if (remembered?.nothing && remembered.ch === sym) return { kind: 'nothing', sym, x, y };
+    if (sym === ' ' && !remembered) return { kind: 'cmap', sym, cmap: S_stone, x, y };
     // C ref: display.c _map_location — a revealed engraving is drawn with its own
     // cmap glyph (S_engroom/S_engrcorr) above the bare terrain.
     if (is_cmap_engraving_at(x, y) && sym === engraving_glyph(loc).ch)
@@ -1238,7 +1231,7 @@ function cmap_index_for(loc, x, y) {
     if (loc.remembered_glyph?.ch === loc.disp_ch) {
         const cmap = glyph_to_cmap(loc.glyph);
         if (is_cmap_drawbridge(cmap) || (cmap >= S_ndoor && cmap < S_bars)
-            || cmap === S_pool || cmap === S_lava) return cmap;
+            || cmap === S_stone || cmap === S_pool || cmap === S_lava) return cmap;
     }
     if (t === STONE || t === SCORR) return S_stone;
     if (t === DBWALL) return loc.horizontal ? S_hcdbridge : S_vcdbridge;
@@ -2004,6 +1997,9 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
 
     if (looked) {
         glyph = pg_glyph_at(cc.x, cc.y);
+        // An engulfed hero's cls() left every square but the nearest unexplored.
+        if (glyph.kind === 'unexplored' || (u.uswallow && !pg_next2u(cc.x, cc.y)))
+            glyph = { ...glyph, kind: 'unexplored', sym: showsym(SYM_UNEXPLORED + SYM_OFF_X, ' ') };
         // API.md §4 map_description: map_glyphinfo() draws a landmark's symbol,
         // and that symbol picks the things it can stand for.
         const landmark = glyph.kind === 'cmap' && mapDescAt(cc.x, cc.y);

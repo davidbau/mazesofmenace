@@ -4,36 +4,39 @@ import { nativeStateFor, messageTimers } from './native/state-bridge.js';
 import { wishState } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
-// Keep untouched spans together. Split changed spans at 384-byte boundaries in a single pass.
+const CHECKPOINT_PAGE_BYTES = 384;
+const ACCESS_MODE = 3; // zero means read-only
+const CHRONICLE = 0; // position in the copied arrays
+
+// Keep untouched spans together. Split changed spans at page boundaries in a single pass.
 function captureHeapRange(memory, start, end, previous = []) {
     // The heap only grows between restores. Restoring also reinstalls its page lists.
     if (start === end) return previous;
     // Every prior span contributes at least one page. Splits and new bytes append more.
     const pages = Array(previous.length), heap = memory.HEAPU8;
-    let i = 0;
+    let count = 0;
     for (let p = 0; p < previous.length; p++) {
-        const page = previous[p], n = page.length;
-        if (n <= 384) {
-            pages[i++] = memory.matches(start, page) ? page : heap.slice(start, start + n);
-            start += n;
+        const page = previous[p], size = page.length;
+        if (size <= CHECKPOINT_PAGE_BYTES) {
+            pages[count++] = memory.matches(start, page) ? page : heap.slice(start, start + size);
+            start += size;
             continue;
         }
         let pos = 0;
-        while (pos < n) {
-            const diff = memory.firstDiff(start, page, pos, n);
-            if (diff < 0) {
-                pages[i++] = pos === 0 ? page : page.subarray(pos);
+        while (pos < size) {
+            const changed = memory.firstDiff(start, page, pos, size);
+            if (changed < 0) {
+                pages[count++] = pos === 0 ? page : page.subarray(pos);
                 break;
             }
-            const cleanEnd = Math.floor(diff / 384) * 384;
-            if (cleanEnd > pos) pages[i++] = page.subarray(pos, cleanEnd);
-            const dirtyEnd = Math.min(cleanEnd + 384, n);
-            pages[i++] = heap.slice(start + cleanEnd, start + dirtyEnd);
-            pos = dirtyEnd;
+            const cleanEnd = changed - changed % CHECKPOINT_PAGE_BYTES;
+            if (cleanEnd > pos) pages[count++] = page.subarray(pos, cleanEnd);
+            pos = Math.min(cleanEnd + CHECKPOINT_PAGE_BYTES, size);
+            pages[count++] = heap.slice(start + cleanEnd, start + pos);
         }
-        start += n;
+        start += size;
     }
-    if (start < end) pages[i] = heap.slice(start, end);
+    if (start < end) pages[count] = heap.slice(start, end);
     return pages;
 }
 
@@ -67,6 +70,27 @@ function trackAllocations(memory, live) {
     return memory.allocationLog = { live, added: new Set(), resized: new Map() };
 }
 
+// live is [blocks shared with other checkpoints, later blocks], each a flat list of block and size.
+function restoreAllocations(memory, live) {
+    const {live:prior, added, resized} = memory.allocationLog ?? {};
+    if (prior?.[0] === live[0]) {
+        for (const address of added) memory.live.delete(address);
+        for (const [block, size] of resized) block.size = size;
+        added.clear();
+        resized.clear();
+        if (prior === live) return;
+        // The common prefix is in Map order. Replace only the old suffix.
+        for (let i = 0; i < prior[1]?.length; i += 2)
+            memory.live.delete(prior[1][i].address);
+    } else memory.live = new Map();
+    for (const part of live) if (part !== prior?.[0]) for (let i = 0; i < part.length; i += 2) {
+        const block = part[i];
+        memory.live.set(block.address, block);
+        block.size = part[i + 1];
+    }
+    trackAllocations(memory, live);
+}
+
 // Mutable containers need a fresh copy on every restore. Other fields retain identity.
 const identity = value => value;
 function field(object, key, copy = identity) {
@@ -76,7 +100,7 @@ function field(object, key, copy = identity) {
 
 // Only the append-only chronicle can identify its prefix by the final entry.
 // Preserve holes in message and wish rings even when the value is undefined.
-function snapshot(array, prior, chronicle) {
+function snapshot(array, prior, isChronicle) {
     if (array.length !== prior?.length) return array.slice();
     if (ArrayBuffer.isView(array)) {
         for (let i = array.length - 1; i >= 0; i--)
@@ -85,7 +109,7 @@ function snapshot(array, prior, chronicle) {
     }
     for (let i = array.length - 1; i >= 0; i--) {
         if (array[i] !== prior[i] || (i in array) !== (i in prior)) return array.slice();
-        if (chronicle) break;
+        if (isChronicle) break;
     }
     return prior;
 }
@@ -130,7 +154,7 @@ export function captureCommand(program) {
     // Splits and merges replace range objects. Only saved lists share storage.
     const pages = memory.commandPages = {
         before, after, randomState, base:live[0], free:snapshot(memory.available, last?.free),
-        copies:arrays.map((array, i) => snapshot(array, last?.copies[i], !i))
+        copies:arrays.map((array, i) => snapshot(array, last?.copies[i], i === CHRONICLE))
     };
     const restoreStack = env.transport.captureStackChunks();
     resets.push(program.stdio.commandCheckpoint());
@@ -149,7 +173,8 @@ export function captureCommand(program) {
         if (streams.length !== descriptors.size) {
             if (!discardReadFile || descriptors.size !== streams.length + 1) return false;
             extra = descriptors.entries().find(([fd]) => !streams.some(([key]) => key === fd));
-            if (extra[1].node.type !== 'file' || (extra[1].flags & 3)) return false;
+            const {node, flags} = extra[1];
+            if (node.type !== 'file' || (flags & ACCESS_MODE)) return false;
         }
         const applyLua = restoreLua?.();
         if ((restoreLua && !applyLua) || !restoreStack()) return false;
@@ -173,24 +198,7 @@ export function captureCommand(program) {
             heap.set(bytes, at);
         }
         for (const reset of resets) reset?.();
-        const {live:prior, added, resized} = memory.allocationLog ?? {};
-        if (prior?.[0] === live[0]) {
-            for (const address of added) memory.live.delete(address);
-            for (const [block, size] of resized) block.size = size;
-            added.clear();
-            resized.clear();
-            // The common prefix is in Map order. Replace only the old suffix.
-            if (prior !== live) for (let i = 0; i < prior[1]?.length; i += 2)
-                memory.live.delete(prior[1][i].address);
-        } else memory.live = new Map();
-        if (prior !== live) {
-            for (const part of live) if (part !== prior?.[0]) for (let i = 0; i < part.length; i += 2) {
-                const block = part[i];
-                memory.live.set(block.address, block);
-                block.size = part[i + 1];
-            }
-            trackAllocations(memory, live);
-        }
+        restoreAllocations(memory, live);
         memory.available = pages.free.slice();
         Object.assign(rng, copyRngState(randomState));
         wishes.wish_history_idx = cursor;
@@ -198,7 +206,7 @@ export function captureCommand(program) {
             const saved = pages.copies[i];
             if (Array.isArray(array)) array.length = saved.length;
             for (let j = saved.length - 1; j >= 0; j--) {
-                if (!i && array[j] === saved[j]) break;
+                if (i === CHRONICLE && array[j] === saved[j]) break;
                 if (j in saved) array[j] = saved[j];
                 else delete array[j];
             }

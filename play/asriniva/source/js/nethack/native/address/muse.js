@@ -170,6 +170,14 @@ const R164=NF.readers[164],W164=NF.writers[164],A164=NF.addresses[164];
 const RC0=C.readInt8At,WC0=C.writeInt8At;
 const RC2=C.readUint8At,WC2=C.writeUint8At;
 const RC3=C.readInt16At,WC3=C.writeInt16At;
+const addr_instance_globals_m_m = A30;
+const read_musable_has_misc = R94;
+const read_obj_cobj = R101;
+const read_obj_cursed = R111;
+const read_obj_olocked = R118;
+const read_obj_otrapped = R119;
+const read_obj_otyp = R104;
+const read_obj_spe = R107;
 
 /* NetHack 5.0	muse.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.241 $ */
 /*      Copyright (C) 1990 by Ken Arromdee                         */
@@ -1924,7 +1932,12 @@ function find_misc(mtmp)
             (W94(A30(C.gm),9));
         }
         if(Number(R94(A30(C.gm))==(10))) continue;
-        if(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!((containerType(C, C.i32(R104(obj))))&&Number(C.i32(R104(obj))!=C.BAG_OF_TRICKS)))&&Number(!(((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("muse.c",2235,"find_misc"),C.rn2(5))):C.rn2(5)))))))&&Number(!((Number(!!(Number(C.i32(R104(obj))==C.LARGE_BOX)&&Number(C.i32(R107(obj))==1))))))))&&Number(!(R94(A30(C.gm))))))&&(Number(R101(obj)!=0))))&&Number(!(R118(obj)))))&&Number(!(R119(obj)))))) {
+        const type = read_obj_otyp(obj);
+        if (containerType(C, type) && type !== C.BAG_OF_TRICKS
+            && !(C.i32(C.rng_log_enabled()) ? (C.nativeRngCaller("muse.c",2235,"find_misc"), C.rn2(5)) : C.rn2(5))
+            && !(type === C.LARGE_BOX && read_obj_spe(obj) === 1)
+            && !read_musable_has_misc(addr_instance_globals_m_m(C.gm))
+            && read_obj_cobj(obj) && !read_obj_olocked(obj) && !read_obj_otrapped(obj)) {
             (W91(A30(C.gm),obj));
             (W94(A30(C.gm),10));
         }
@@ -2339,7 +2352,9 @@ function searches_for_item(mon,obj)
             if(Number(typ==C.PICK_AXE)) return C.i8((Number((C.u64((R130(R45(mon))&C.u64(64n))))!=C.u64(0n))));
         if(Number(typ==C.UNICORN_HORN)) return C.i8((Number(!!(Number(!!(Number(!(R111(obj)))&&Number(!((Number(!!(Number(C.i32(R126(R45(mon)))==C.S_UNICORN)&&(Number((C.u64((R131(R45(mon))&C.u64(536870912n))))!=C.u64(0n))))))))))&&Number(R45(mon)!=(C.mons+Number(C.PM_KI_RIN)*C.sizes["struct permonst"]))))));
         if(Number(!!(Number(typ==C.FROST_HORN)||Number(typ==C.FIRE_HORN)))) return C.i8((Number(!!(Number(C.i32(R107(obj))>0)&&C.i32(C.can_blow(mon))))));
-        if(Number(!!(Number(!!((containerType(C, C.i32(R104(obj))))&&Number(!((Number(!!((Number(!!(Number(C.i32(R104(obj))==C.BAG_OF_HOLDING)||Number(C.i32(R104(obj))==C.BAG_OF_TRICKS))))&&C.i32(R111(obj)))))))))&&Number(!(R118(obj)))))) return (C.i8(1));
+        if (containerType(C, typ)
+            && !((typ === C.BAG_OF_HOLDING || typ === C.BAG_OF_TRICKS) && read_obj_cursed(obj))
+            && !read_obj_olocked(obj)) return 1;
         if(Number(typ==C.EXPENSIVE_CAMERA)) return C.i8((Number(C.i32(R107(obj))>0)));
         break;
         case (C.FOOD_CLASS):

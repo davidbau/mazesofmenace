@@ -62,13 +62,9 @@ export function callbackArguments(args, depth) {
     if (!args.length) return '';
     // Builders have already validated and normalized their operations.
     if (depth === undefined) return stringify(args);
-    if (args.length === 2) {
-        const x = args[0], y = args[1];
-        if (typeof x === 'number' && (x | 0) === x && x >= 0 && x < 80
-            && typeof y === 'number' && (y | 0) === y && y >= 0 && y < 21
-            && (x !== 0 || 1 / x > 0) && (y !== 0 || 1 / y > 0))
-            return y * 80 + x;
-    }
+    const [x, y] = args;
+    if (args.length === 2 && integer(x) && integer(y) && x >= 0 && x < 80 && y >= 0 && y < 21)
+        return y * 80 + x;
     // The outer list consumes one level before the method-specific depth.
     return encode(args, depth + 1);
 }

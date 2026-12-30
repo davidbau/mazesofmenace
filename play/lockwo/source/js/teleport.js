@@ -382,26 +382,6 @@ export function rloc_mklev(mtmp) {
     set_apparxy(mtmp);
     return true;
 }
-// The rest of rloc(): 50 random tries, then every accessible unoccupied spot,
-// shuffled here instead of by collect_coords().
-function random_rloc_spot(mtmp) {
-    for (let trycount = 0; trycount < 50; ++trycount) {
-        const x = rnd(COLNO - 1), y = rn2(ROWNO);
-        if (rloc_pos_ok(x, y, mtmp)) return { x, y };
-    }
-    let cc_flags = CC_INCL_CENTER | CC_UNSHUFFLED | CC_SKIP_MONS;
-    if (!passes_walls_flag(mtmp.data)) cc_flags |= CC_SKIP_INACCS;
-    const candy = collect_coords(Math.trunc(COLNO / 2), Math.trunc(ROWNO / 2), 0, cc_flags, null);
-    let backup = null;
-    for (let i = 0; i < candy.length; ++i) {
-        const j = i + rn2(candy.length - i);
-        [candy[i], candy[j]] = [candy[j], candy[i]];
-        const { x, y } = candy[i];
-        if (rloc_pos_ok(x, y, mtmp)) return candy[i];
-        if (goodpos(x, y, mtmp, 0)) backup ??= candy[i];
-    }
-    return backup;
-}
 hooks.rloc_mklev = rloc_mklev;
 
 export async function rloc(mtmp, rlocflags) {
@@ -447,6 +427,42 @@ export async function rloc(mtmp, rlocflags) {
     }
     await rloc_to_core(mtmp, x, y, rlocflags);
     return true;
+}
+
+// The rest of rloc(): 50 random tries, then every free spot.
+function random_rloc_spot(mtmp) {
+    let x = 0, y = 0, found = false;
+    for (let trycount = 0; !found && trycount < 50; ++trycount) {
+        x = rnd(COLNO - 1);        /* 1..COLNO-1 */
+        y = rn2(ROWNO);            /* 0..ROWNO-1 */
+        if (rloc_pos_ok(x, y, mtmp)) found = true;
+    }
+    if (!found) {
+        /* try harder: every accessible unoccupied spot, shuffled here
+           instead of by collect_coords() */
+        let cc_flags = CC_INCL_CENTER | CC_UNSHUFFLED | CC_SKIP_MONS;
+        if (!passes_walls_flag(mtmp.data)) cc_flags |= CC_SKIP_INACCS;
+        const candy = collect_coords(Math.trunc(COLNO / 2), Math.trunc(ROWNO / 2),
+                                     0, cc_flags, null);
+        const candycount = candy.length;
+        let bx = 0, by = 0;
+        for (let i = 0; i < candycount; ++i) {
+            const j = rn2(candycount - i);
+            if (j > 0) {
+                const t = candy[i];
+                candy[i] = candy[i + j];
+                candy[i + j] = t;
+            }
+            x = candy[i].x; y = candy[i].y;
+            if (rloc_pos_ok(x, y, mtmp)) { found = true; break; }
+            if (!bx && goodpos(x, y, mtmp, 0)) { bx = x; by = y; }
+        }
+        if (!found) {
+            if (!bx) return false; /* level full of monsters or faulty */
+            x = bx; y = by;
+        }
+    }
+    return { x, y };
 }
 
 // C ref: teleport.c:2263 u_teleport_mon(): a hero-induced teleport does not

@@ -73,7 +73,7 @@ import { mkgold, mksobj, mksobj_at, set_corpsenm, obj_resists_rng,
          GEM_CLASS, COIN_CLASS, stop_object_timer,
          start_object_timer, start_level_timer, stamp_fobj } from './mkobj.js';
 import { monster_by_pmidx, name_to_pmidx, makemon,
-         canonicalMonsterName,
+         nativeMonsterName,
          mkclass, mkclass_aligned, mm_mon_at, mongets_pub,
          name_gender_hint, MGEND_NEUTRAL, MM_ASLEEP, MM_NOGRP,
          set_mimic_sym, propagate, mpickobj, set_malign,
@@ -216,7 +216,6 @@ import { sobj_at, stackobj, obj_extract_self, obfree } from './invent.js';
 import { flip_worm_segs_vertical, flip_worm_segs_horizontal } from './worm.js';
 import { does_block, block_point, vision_reset } from './vision.js';
 import { walkfrom, create_maze } from './mkmaze.js';
-import { pick_vibrasquare_location } from './mkmaze.js';
 import { resists_ston,
          Protection_from_shape_changers } from './mon.js';
 import { m_dowear } from './worn.js';
@@ -3369,10 +3368,9 @@ export function flip_level(flp, extras = false) {
         if (flp & 1) e.engr_y = FlipY(e.engr_y);
         if (flp & 2) e.engr_x = FlipX(e.engr_x);
     }
-    // rooms
-    for (let i = 0; i < (map.nroom || 0); i++) {
-        const r = map.rooms[i];
-        if (!r || r.hx < 0) continue;
+    // rooms in use (sp_lev.c:697), and every exclusion rectangle (sp_lev.c:893)
+    const rooms = map.rooms.slice(0, map.nroom | 0).filter((room) => room && !(room.hx < 0));
+    for (const r of [...rooms, ...(g.exclusion_zones || [])]) {
         if (flp & 1) {
             r.ly = FlipY(r.ly); r.hy = FlipY(r.hy);
             if (r.ly > r.hy) { const t = r.ly; r.ly = r.hy; r.hy = t; }
@@ -3416,12 +3414,6 @@ export function flip_level(flp, extras = false) {
     // timed effects — C ref: sp_lev.c:862-874, MELT_ICE_AWAY timers flip with
     // the map (arg is the packed (x << 16 | y) location).
     hooks.flip_melt_ice_timers?.(flp, FlipX, FlipY);
-
-    // sp_lev.c:893: mirror the exclusion rectangles with the terrain.
-    for (const ez of g.exclusion_zones || []) {
-        if (flp & 1) [ez.ly, ez.hy] = [FlipY(ez.ly), FlipY(ez.hy)].sort((a, b) => a - b);
-        if (flp & 2) [ez.lx, ez.hx] = [FlipX(ez.lx), FlipX(ez.hx)].sort((a, b) => a - b);
-    }
 
     // C ref: sp_lev.c:898-912, active-level flips move the hero too.
     if (extras) {
@@ -3834,14 +3826,13 @@ export function splev_table_spe(otmp, { historic = 0, male = 0, female = 0, mont
     const t = otmp.otyp;
     if (t === STATUE || t === CORPSE || t === otyp_by_name('figurine')) {
         const rolled = otmp.spe;
-        otmp.spe = (historic ? CORPSTAT_HISTORIC : 0)
-            | (male ? CORPSTAT_MALE : 0) | (female ? CORPSTAT_FEMALE : 0);
+        otmp.spe = (historic && CORPSTAT_HISTORIC) | (male && CORPSTAT_MALE) | (female && CORPSTAT_FEMALE);
         if (montype) otmp.spe |= montype_gender(montype);
         else otmp.spe ||= rolled;
     }
     else if (t === otyp_by_name('egg')) otmp.spe = laid_by_you ? 1 : 0;
-    else if (t === otyp_by_name('tin'))
-        otmp.spe = montype === 'spinach' ? 1 : 0;
+    else if (t === otyp_by_name('tin') || t === otyp_by_name('figurine'))   /* a figurine never gets here */
+        otmp.spe = (t === otyp_by_name('tin') && montype === 'spinach') ? 1 : 0;
     return otmp;
 }
 
@@ -4273,7 +4264,7 @@ const EXT_NAMES = [
     'topologize', 'makecorridors', 'mkstairs', 'level_finalize_topology',
     'makeroguerooms', 'induced_align', 'stairway_add', 'wallification',
     'mineralize', 'create_room', 'create_subroom', 'dig_corridor',
-    'mktrap', 'add_door',
+    'mktrap', 'pick_vibrasquare_location', 'add_door',
     // not ported anywhere in js/ yet
     'mkmap', 'mk_roamer', 'mk_mplayer', 'mdrop_special_objs',
     'remove_monster', 'place_monster', 'mongone', 'poly_when_stoned',
@@ -4286,7 +4277,6 @@ const EXT_NAMES = [
     'back_to_glyph', 'glyph_is_cmap', 'count_level_features', 'fixup_special',
     'makemap_prepost', 'oinit', 'clear_level_structures', 'load_lua',
     'In_W_tower',
-    'set_wall_state',
     'defsyms_explanation',
 ];
 const EXT = {};
@@ -4902,12 +4892,12 @@ export function get_free_room_loc(c, croom, pos) {
 
 // C ref: sp_lev.c:1811 create_trap(spltrap *t, struct mkroom *croom).
 // t: { type, coord, spider_on_web, seen, novictim }.
-export async function create_trap(t, croom) {
+export function create_trap(t, croom) {
     const c = { x: -1, y: -1 };
     let mktrap_flags = MKTRAP_MAZEFLAG;
 
     if (t.type === VIBRATING_SQUARE) {
-        pick_vibrasquare_location();
+        EXT.pick_vibrasquare_location();
         return maketrap(game.inv_pos.x, game.inv_pos.y, VIBRATING_SQUARE);
     } else if (croom) {
         get_free_room_loc(c, croom, t.coord);
@@ -6227,7 +6217,7 @@ export async function lspo_object(...args) {
                 pm = mkclass(EXT.def_char_to_monclass(montype.charCodeAt(0)),
                              G_NOGEN_FLAG | G_IGNORE);
             } else {
-                const name = canonicalMonsterName(montype);
+                const name = nativeMonsterName(montype) ?? montype;
                 pm = monster_by_pmidx(name_to_pmidx(name));
                 lflags = montype_gender(name);
                 if (!lflags) tmpobj.spe = 0;

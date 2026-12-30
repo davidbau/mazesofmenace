@@ -19,6 +19,7 @@ export class Location {
 
 // A single map cell. Mirrors C's struct rm.
 export function makeLocation() {
+    // `__proto__` in the literal instead would make every map square slow to read.
     return Object.assign(new Location(), {
         typ: STONE,      // terrain type (STONE, ROOM, CORR, DOOR, etc.)
         roomno: 0,        // room number (0 = not in a room)

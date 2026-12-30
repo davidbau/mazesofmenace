@@ -3313,7 +3313,7 @@ function _gp_is_exclusion_zone(type, x, y) {
  * closed_door()/accessible() are spelled closed_door_mv/accessible_mv here.
  * ---------------------------------------------------------------------------
  */
-export function goodpos(x, y, mtmp, gpflags, deterministic = false) {
+export function goodpos(x, y, mtmp, gpflags) {
     let mdat = null;
     const ignorewater = ((gpflags & MM_IGNOREWATER) !== 0),
           ignorelava = ((gpflags & MM_IGNORELAVA) !== 0),
@@ -3361,7 +3361,7 @@ export function goodpos(x, y, mtmp, gpflags, deterministic = false) {
                           || (!_gp_Is_waterlevel()
                               && !_gp_is_waterwall(x, y)
                               && _gp_m_in_air(mtmp)));
-        } else if ((mdat?.mlet | 0) === _GP_S_EEL && (deterministic || rn2(13)) && !ignorewater) {
+        } else if ((mdat?.mlet | 0) === _GP_S_EEL && rn2(13) && !ignorewater) {
             return false;
         } else if (is_lava(x, y) && !ignorelava) {
             /* 3.6.3: floating eye can levitate over lava but it avoids

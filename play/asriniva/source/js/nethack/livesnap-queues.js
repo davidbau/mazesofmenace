@@ -1,9 +1,10 @@
-import { refId, entityLink, lookup, writeList, enumKey, enumIndex, invalid } from './livesnap-state.js';
+import { refId, entityLink, lookup, writeList, enumKey, enumIndex, invalid, nodes } from './livesnap-state.js';
 
-const maxTimerId = 0xffffffffffffffffn;
+const maxTimerId=0xffffffffffffffffn;
+const LIGHT_FROM_OBJECT=1, LIGHT_FROM_MONSTER=2;
 
 // Bones preserve native IDs. A repeated ID needs its own directory key in a portable save.
-export function collectTimers(global,batches) {
+export function collectTimers(global,batches){
     let reserved, candidate=maxTimerId;
     for(const {timers} of batches)for(const timer of timers){
         const directory=global.entities.timers??={};
@@ -19,58 +20,58 @@ export function collectTimers(global,batches) {
 }
 
 // A shop-bill item, and anything inside it, travels in its referenced shopkeeper's level file.
-function shopBillLevels(parts, objects, billIds) {
-    const billed = new Map();
-    const resolveShopkeeper = object => {
-        const ref = object?.placement?.kind === 'shop-bill' ? object.placement.shopkeeper?.$ref : null;
-        if (typeof ref !== 'string') invalid('bill object shopkeeper');
-        const [scope, id] = ref.split('#/entities/monsters/');
-        const level = scope && parts[scope];
-        const monster = id && level?.format === 'nethack-livesnap-level-1' ? level.entities?.monsters?.[id] : null;
-        if (!monster?.statuses?.shopkeeper) invalid('bill object shopkeeper ' + ref);
+function shopBillLevels(parts,objects,billIds){
+    const billed=new Map();
+    const resolveShopkeeper=object=>{
+        const ref=object?.placement?.kind==='shop-bill' ? object.placement.shopkeeper?.$ref : null;
+        if(typeof ref!=='string')invalid('bill object shopkeeper');
+        const [scope,id]=ref.split('#/entities/monsters/');
+        const level=scope && parts[scope];
+        const monster=id && level?.format==='nethack-livesnap-level-1' ? level.entities?.monsters?.[id] : null;
+        if(!monster?.statuses?.shopkeeper)invalid('bill object shopkeeper ' + ref);
         return level;
     };
-    for (const id of billIds) billed.set(id, resolveShopkeeper(objects[id]));
-    for (const object of Object.values(objects))
-        if (object.placement?.kind === 'shop-bill' && !billed.has(object.id))
-            billed.set(object.id, resolveShopkeeper(object));
-    for (const [id, level] of billed)
-        for (const child of objects[id]?.contents ?? []) billed.set(child, level);
+    for(const id of billIds)billed.set(id,resolveShopkeeper(objects[id]));
+    for(const object of Object.values(objects))
+        if(object.placement?.kind==='shop-bill' && !billed.has(object.id))
+            billed.set(object.id,resolveShopkeeper(object));
+    for(const [id,level] of billed)
+        for(const child of objects[id]?.contents ?? [])billed.set(child,level);
     return billed;
 }
 
 // A level file has its own lists. Global targets share the current level's
 // lists, in wire order even when deadlines or native timer IDs coincide.
-export function queueBatches(parts, levels, currentLevel) {
-    const {global} = parts, objects = global.entities.objects ?? {};
-    const batches = new Map(levels.map(level => [level.levelId, {timers:[],lights:[],sources:[],billObjects:[],billRecords:{}}]));
-    const batchFor = part => batches.get(part === global ? currentLevel : part.levelId);
-    const billIds = global.ordering.billObjects ?? [];
-    const billed = shopBillLevels(parts, objects, billIds);
-    for (const id of billIds) batchFor(billed.get(id)).billObjects.push(id);
-    for (const object of Object.values(objects))
-        batches.get(billed.get(object.id)?.levelId ?? currentLevel).billRecords[object.id] = object;
-    const timers = global.entities.timers ?? {};
-    for (const id of global.scheduler.timerQueue ?? []) {
-        const timer = timers[id];
-        const owner = timer.kind === 'object' ? parts[timer.target.$ref.split('#/entities/objects/')[0] || 'global']
+export function queueBatches(parts,levels,currentLevel){
+    const {global}=parts, objects=global.entities.objects ?? {};
+    const batches=new Map(levels.map(level=>[level.levelId, {timers:[],lights:[],sources:[],billObjects:[],billRecords:{}}]));
+    const batchFor=part=>batches.get(part===global ? currentLevel : part.levelId);
+    const billIds=global.ordering.billObjects ?? [];
+    const billed=shopBillLevels(parts,objects,billIds);
+    for(const id of billIds)batchFor(billed.get(id)).billObjects.push(id);
+    for(const object of Object.values(objects))
+        batches.get(billed.get(object.id)?.levelId ?? currentLevel).billRecords[object.id]=object;
+    const timers=global.entities.timers ?? {};
+    for(const id of global.scheduler.timerQueue ?? []){
+        const timer=timers[id];
+        const owner=timer.kind==='object' ? parts[timer.target.$ref.split('#/entities/objects/')[0] || 'global']
             : parts[timer.target.level];
         batchFor(owner).timers.push(timer);
     }
-    for (const ref of global.ordering.lightSources ?? []) {
-        const [scope, id] = ref.$ref.split('#/entities/lightSources/'), part = parts[scope || 'global'];
+    for(const ref of global.ordering.lightSources ?? []){
+        const [scope,id]=ref.$ref.split('#/entities/lightSources/'), part=parts[scope || 'global'];
         // Inactive floors keep wire references for export. Installation needs the resolved records.
-        const queue = batchFor(part);
+        const queue=batchFor(part);
         queue.lights.push(ref);
         queue.sources.push(part.entities.lightSources[id]);
     }
     return batches;
 }
 
-export function exportQueues(env,{levelId,entities,ordering},data,levelOnly) {
-    const globals=env.globals,views=env.views,timers=[],lights=[];
+export function exportQueues(env,{levelId,entities,ordering},data,levelOnly){
+    const {globals,views}=env, timers=[], lights=[];
     const objectId=ptr=>'object:'+views.record('struct obj',env.address(ptr)).o_id;
-    for(let timer=globals.gt.timer_base;timer;timer=timer.next){
+    for(const timer of nodes(globals.gt.timer_base)){
         const kind=enumKey('timerKind',timer.kind), id='timer:'+timer.tid;
         let target;
         if(kind==='level'){
@@ -83,12 +84,12 @@ export function exportQueues(env,{levelId,entities,ordering},data,levelOnly) {
         }
         timers.push({id,kind,deadline:String(timer.timeout),action:enumKey('timerAction',timer.func_index),target});
     }
-    for(let light=globals.gl.light_base;light;light=light.next){
+    for(const light of nodes(globals.gl.light_base)){
         let kind,actor;
-        if(light.type===1){
+        if(light.type===LIGHT_FROM_OBJECT){
             kind='objects';
             actor=objectId(light.id.a_void);
-        } else if(light.type===2){
+        } else if(light.type===LIGHT_FROM_MONSTER){
             const mon=views.record('struct monst',env.address(light.id.a_void));
             kind='monsters';
             if(mon.address!==globals.gy.youmonst.address)actor='monster:'+mon.m_id;
@@ -103,8 +104,8 @@ export function exportQueues(env,{levelId,entities,ordering},data,levelOnly) {
     return {timers,lights};
 }
 
-export function importQueues(env,actors,{timers,sources}) {
-    const globals=env.globals,views=env.views;
+export function importQueues(env,actors,{timers,sources}){
+    const {globals,views}=env;
     globals.gt.timer_base=writeList(views,'struct fe',timers,(node,timer)=>{
         node.tid=BigInt(timer.id.slice(6));
         node.timeout=BigInt(timer.deadline);
@@ -112,14 +113,18 @@ export function importQueues(env,actors,{timers,sources}) {
         node.func_index=enumIndex('timerAction',timer.action);
         if(timer.kind==='level')node.arg.a_long=(BigInt(timer.target.position[0])<<16n)|BigInt(timer.target.position[1]);
         else {
-            node.arg.a_void=lookup(actors.objects,refId(timer.target)).address;
+            const target=lookup(actors.objects,refId(timer.target));
+            node.arg.a_void=target.address;
+            target.timed++;
         }
     });
     globals.gl.light_base=writeList(views,'struct ls_t',sources,(node,light)=>{
-        const mon=light.heroAttached||light.target.$ref.includes('/monsters/');
-        const actor=light.heroAttached?globals.gy.youmonst:lookup(mon?actors.monsters:actors.objects,refId(light.target));
-        node.type=mon?2:1;node.id.a_void=actor.address;node.range=light.radius;
+        const monster=light.heroAttached||light.target.$ref.includes('/monsters/');
+        const actor=light.heroAttached?globals.gy.youmonst:lookup(monster?actors.monsters:actors.objects,refId(light.target));
+        node.type=monster?LIGHT_FROM_MONSTER:LIGHT_FROM_OBJECT;
+        node.id.a_void=actor.address;
+        node.range=light.radius;
         const coord=name=>env.ctypes.fieldAddress('struct ls_t',node.address,name);
-        env.resolve(mon?'get_mon_location':'get_obj_location')(actor.address,coord('x'),coord('y'),0);
+        env.resolve(monster?'get_mon_location':'get_obj_location')(actor.address,coord('x'),coord('y'),0);
     });
 }
