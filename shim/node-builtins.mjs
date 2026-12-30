@@ -12,9 +12,9 @@
 const fail = (name) => () => {
     throw new Error(
         `${name} was called in the browser. This fork uses Node-only APIs ` +
-        `that aren't available here. The judge runs your fork under Node, ` +
-        `where these work; the in-browser Play view and Session Viewer ` +
-        `cannot. Open this fork on GitHub or test under Node locally.`
+        `that aren't available here. The contest rules require a ` +
+        `submission to run both in the browser and under Node, so the ` +
+        `fork needs a browser-safe path for this call.`
     );
 };
 

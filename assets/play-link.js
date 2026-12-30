@@ -31,7 +31,7 @@ export async function markPlayStatus(root = document) {
         span.setAttribute('aria-disabled', 'true');
         span.tabIndex = 0;
         span.title = `This build does not run in a browser: ${entry.reason ?? 'it failed to start'} `
-            + `It is judged under Node, where it may run normally.`;
+            + `The contest rules require a submission to run both in the browser and under Node.`;
         a.replaceWith(span);
     }
 }

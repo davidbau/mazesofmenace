@@ -395,8 +395,8 @@ async function loadAndCompute(sessionData, name) {
             const m = msg.match(/specifier ["']([^"']+)["']/);
             const bad = m ? m[1] : '?';
             hint = `this fork imports "${bad}" which the browser can't resolve. ` +
-                   `It probably uses Node-only or npm modules — those work in ` +
-                   `the judge's Node sandbox but not in the in-browser viewer. ` +
+                   `It probably uses Node-only or npm modules, which a browser can't load; ` +
+                   `the contest rules require a submission to run in the browser as well as under Node. ` +
                    (HUB_MODE
                     ? `Try the GitHub link above to read the source directly.`
                     : `Run with ?js=<url> pointing at a browser-compatible build.`);
