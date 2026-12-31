@@ -384,7 +384,7 @@ export async function kick_door(x, y, avrg_attrib) {
             if (game.flags?.verbose !== false) await pline('You kick the door.');
             await exercise(A_STR, false);
             maploc.doormask = D_NODOOR;
-            await b_trapped('door', true, {x, y, command: 'kick'});
+            await b_trapped('door', true, extensionDoorLine(x, y, 'kick'));
         } else if (ACURR(A_STR) > 18 && rn2(5) === 0 && !shopdoor) {
             action = 'shattered';
             await pline('As you kick the door, it shatters to pieces!');
@@ -438,7 +438,7 @@ export async function kick_nondoor(x, y, avrg_attrib) {
             exercise(A_DEX, true);
             if (maploc.doormask & D_TRAPPED) {
                 maploc.doormask = D_NODOOR;
-                await b_trapped('door', true, {x, y, command: 'kick'});
+                await b_trapped('door', true, extensionDoorLine(x, y, 'kick'));
             } else if (maploc.doormask !== D_NODOOR
                        && !(maploc.doormask & D_LOCKED)) {
                 maploc.doormask = D_ISOPEN;

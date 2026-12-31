@@ -1557,7 +1557,8 @@ export function requeue_global_timers() {
 }
 
 function requeue_timers(timers) {
-    timers.sort((a, b) => a.when - b.when || (b.seq ?? 0) - (a.seq ?? 0));
+    // Both timer constructors and Livesnap's importTimers assign queue positions.
+    timers.sort((a, b) => a.when - b.when || b.seq - a.seq);
     for (const t of timers)
         t.seq = next_timer_seq();
 }
@@ -1602,7 +1603,7 @@ export async function run_object_timers() {
     for (const mon of (Array.isArray(game.mydogs) ? game.mydogs : []))
         scan(mon.minvent);
     due.sort((a, b) => a.timer.when - b.timer.when
-        || (b.timer.seq ?? 0) - (a.timer.seq ?? 0));
+        || b.timer.seq - a.timer.seq);
     for (const { obj, timer, level_timer } of due) {
         if (level_timer) {
             /* melt_ice_away may already have cancelled it via spot_stop_timers */
@@ -1938,7 +1939,8 @@ const CLASS_OC_WEIGHT = Object.freeze({
 // C ref: shk.c getprice() reads objects[obj->otyp].oc_cost directly; the table is
 // js/objcost_data.js, generated from the recorder's compiled objects[].
 export function base_oc_cost(otyp) {
-    return objects[otyp]?.mod_id ? objects[otyp].oc_cost : native_oc_cost(otyp);
+    // Only module rows carry the cost inline. Zero is a valid price.
+    return objects[otyp]?.oc_cost ?? native_oc_cost(otyp);
 }
 
 // C ref: objnam.c:98 GemStone(typ) — the gem types whose *name* carries a

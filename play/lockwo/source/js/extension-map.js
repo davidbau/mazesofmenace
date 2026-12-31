@@ -12,6 +12,7 @@ import * as mklev from './mklev.js';
 
 const launchPoints = trap => [trap.launch, trap.launch2, trap.teledest];
 const index = (x, y) => y * C.COLNO + x;
+export const onMap = (x, y) => Number.isInteger(x) && Number.isInteger(y) && C.isok(x, y);
 
 export async function permuteRectangles(rectangles, order, options = {}) {
     const { slides, delta } = planSlides(rectangles, order);
@@ -35,7 +36,7 @@ export async function permuteRectangles(rectangles, order, options = {}) {
 }
 
 function planSlides(rectangles, order) {
-    if (!isList(rectangles, 1) || !isList(order, rectangles.length, rectangles.length)
+    if (!isList(rectangles, 1, Infinity) || !isList(order, rectangles.length)
         || new Set(order).size !== order.length)
         invalid('rectangle permutation');
     for (const n of order) if (!inRange(n, 1, order.length))
@@ -43,8 +44,8 @@ function planSlides(rectangles, order) {
     const { width, height } = rectangles[0] || {};
     for (const r of rectangles) {
         checkRecord(r, { x: [], y: [], width: [], height: [] }, 'rectangle', typeError, 4);
-        if (![r.x, r.y, width, height].every(Number.isInteger) || r.width !== width || r.height !== height
-            || width < 1 || height < 1 || !C.isok(r.x, r.y) || !C.isok(r.x + width - 1, r.y + height - 1))
+        if (r.width !== width || r.height !== height || !onMap(r.x, r.y)
+            || !inRange(width, 1, C.COLNO - r.x) || !inRange(height, 1, C.ROWNO - r.y))
             invalid('rectangle dimensions');
     }
     const at = [];
@@ -58,10 +59,7 @@ function planSlides(rectangles, order) {
             const loc = game.level.at(x, y), hero = C.u_at(x, y);
             slide.moving ||= target !== r && loc.typ !== C.STONE;
             slide.hero ||= hero;
-            // shown: the show_glyph_cell() arguments after x, y that draw this
-            // square's current image anywhere, keeping its color.
-            slide.cells.push({ x, y, loc, open: !hero && displaysOpenGround(loc), shown: [loc.disp_ch ?? ' ',
-                loc.disp_color, loc.disp_decgfx, loc.disp_attr, true, loc.disp_dark, loc.disp_pile] });
+            slide.cells.push({ x, y, loc, open: !hero && displaysOpenGround(loc), shown: display.displayed_cell(loc) });
         }
         return slide;
     });
@@ -144,7 +142,7 @@ async function animateSlides(slides, delta, { weights, total, step }) {
     function paint(image, dx, dy, pass) {
         for (const c of image.cells) if (c.open === pass) {
             const x = c.x + dx, y = c.y + dy;
-            display.show_glyph_cell(x, y, ...c.shown);
+            display.show_map_cell(x, y, c.shown);
             previous.add(index(x, y));
         }
     }
@@ -158,7 +156,7 @@ async function animateSlides(slides, delta, { weights, total, step }) {
         for (const k of previous) {
             const x = k % C.COLNO, y = Math.floor(k / C.COLNO);
             // API.md section 5 "blank stone" is show_glyph(S_stone), not an unexplored square.
-            if (delta(x, y).moving) display.show_glyph_cell(x, y, ...landing[k] ?? [display.symOverrideChar('S_stone') || ' ']);
+            if (delta(x, y).moving) display.show_map_cell(x, y, landing[k] ?? { ch: display.symOverrideChar('S_stone') || ' ' });
             else {
                 // A slide never queries live objects when restoring the backdrop.
                 const loc = game.level.at(x, y);

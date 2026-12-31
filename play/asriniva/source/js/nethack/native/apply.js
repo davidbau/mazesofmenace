@@ -148,7 +148,7 @@ obj=Q0(obj);
             return C.ECMD_TIME;
         case 1:
             if (!C.ublindf) {
-                old = C.u.ucreamed;
+                old = C.long(C.u.ucreamed);
                 C.u.ucreamed += (C.rngSource(137, 2), (C.rn2(10) + (3)));
                 C.pline("Yecch!  Your %s %s gunk on it!", C.body_part(C.FACE),
                       (old ? "has more" : "now has"));

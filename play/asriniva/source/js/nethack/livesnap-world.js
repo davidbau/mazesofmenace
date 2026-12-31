@@ -5,7 +5,6 @@ import { G_GENOD, LFILE_EXISTS, MV_KNOWS_EGG, VISITED } from '../const.js';
 import { transferSpecies, typeIndex, typeKey } from './livesnap-entities.js';
 import { transferCemetery } from './livesnap-level.js';
 import { record, choice, slots, transferId } from './livesnap-codec.js';
-import { extensionFloor } from './native/dungeon-window-callbacks.js';
 import {
     transferList, writeList, entityNumber, roomIndex, charText, charByte, defs, nativeSpelling, enums, objectTypes, enumKey,
     enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel, globalRecord, nodes, readText
@@ -417,12 +416,6 @@ function transferOverview(env, {knowledge, extensions}, branchPointers, importin
         const wire = importing ? knowledge.levelOverview[id] : {level:id, features:{}, flags:{}};
         record(item.feat, wire.features, overviewFields, importing);
         record(item.flags, wire.flags, memoryFlags, importing);
-        // A replacement floor is solved when its module completion state says so (extensions/API.md),
-        // which is what #overview shows; native sokosolved only tracks the Sokoban boulder rules.
-        const floor = !importing && item.lev.dnum === svd.dungeon_topology.d_sokoban_dnum
-            && extensionFloor(env, item.lev.dlevel);
-        if (floor?.solved) wire.flags.sokobanSolved = true;
-        else if (floor) delete wire.flags.sokobanSolved;
         transferCemetery(env, importing, item, 'final_resting_place', wire, 'finalRestingPlaces', extensions ?? {}, id);
         if (importing) {
             transferLevel(env, item.lev, wire, 'level', true);

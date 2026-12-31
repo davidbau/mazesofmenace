@@ -85,7 +85,8 @@ export const {enums} = ruleset;
 const masks = (...keys) => keys.map((key,i) => ({key, cValue:i ? 2 ** (i-1) : 0}));
 const enumTables = Object.fromEntries(Object.entries({
     ...enums,
-    alignmentMask: masks('unaligned','chaotic','neutral','lawful'),
+    // Align2amask(noncoalignment()) rolls once per use, so a quest altar can hold 3. Amask2align() reads that as lawful.
+    alignmentMask: [{key:'lawful', cValue:3}, ...masks('unaligned','chaotic','neutral','lawful')],
     arrivalMask: masks('ordinary','stairs','falling','portal'),
     doorMask: masks('doorway','broken','open','closed','locked')
 }).map(([group, rows]) => [group, {

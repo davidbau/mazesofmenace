@@ -188,10 +188,23 @@ const DUNGEON_FILE = [
     },
 ];
 
-export function nativeSpecialLevel(id) {
-    return DUNGEON_FILE.some(dungeon => dungeon.lvlfill === id || dungeon.levels?.some(({ name, nlevels }) =>
-        id === name || [...Array(nlevels ?? 0).keys()].some(i => id === `${name}-${i + 1}`)
-        || roles.some(role => id === name.replace(/^x-/, `${role.filecode.toLowerCase()}-`))));
+// Extension ids cannot shadow native prototypes or their variants. A wizard
+// load needs an actual script: bigrm-1 exists, bigrm does not, and each
+// quest has two filler scripts in addition to the three named levels.
+export function nativeSpecialLevel(id, script = false) {
+    if (roles.some(role => id.startsWith(role.filecode.toLowerCase() + '-')))
+        return [X_START, X_LOCATE, X_GOAL].includes('x' + id.slice(3))
+            || script && ['fila', 'filb'].includes(id.slice(4));
+    for (const dungeon of DUNGEON_FILE) {
+        if (dungeon.lvlfill === id) return true;
+        for (const { name, nlevels } of dungeon.levels) {
+            if (id === name)
+                return !script || !(nlevels || name === 'rogue' || name === 'dummy' || name.startsWith('x-'));
+            for (let variant = 1; variant <= nlevels; ++variant)
+                if (id === `${name}-${variant}`) return true;
+        }
+    }
+    return false;
 }
 
 const flagstrs2i = {
@@ -919,15 +932,6 @@ function special_display_name(slev) {
     return game.extensions?.builders.get(slev.proto)?.displayName || slev.proto;
 }
 
-// The dungeon model with each dungeon and special level under the name the
-// player sees (a replaced Sokoban's display names), for the level-teleport and
-// overview lists.  Not for looking levels up: a module may display a level
-// under a native name such as "dummy".
-function display_model(M = pd_model()) {
-    return { ...M, dungeons: M.dungeons.map((d) => d && { ...d, dname: dungeon_display_name(d) }),
-        sp_levchn: M.sp_levchn.map((slev) => ({ ...slev, proto: special_display_name(slev) })) };
-}
-
 // ── print_dungeon level-teleport menu (C ref: dungeon.c print_dungeon) ──
 //
 // The wizard ^V "? for a menu" path.  Renders the "Level teleport to where:"
@@ -976,7 +980,7 @@ function unplaced_floater(M, dnum) {
 function unreachable_level(M, dlev, unplaced) {
     if (unplaced) return true;
     if (In_endgame_dg(game.u?.uz) && !In_endgame_dg(dlev)) return true;
-    const dummy = pd_model().sp_levchn.find((l) => l.proto === 'dummy');
+    const dummy = M.native.sp_levchn.find((l) => l.proto === 'dummy');
     if (dummy && dummy.dlevel.dnum === dlev.dnum
         && dummy.dlevel.dlevel === dlev.dlevel)
         return true;
@@ -987,7 +991,6 @@ function unreachable_level(M, dlev, unplaced) {
 // the given dungeon model M.  Each entry is a heading (non-selectable) or a
 // selectable level.
 function build_levtport_menu(M) {
-    M = display_model(M);
     const entries = [{ text: 'Level teleport to where:', ...menuHeadStyle() }, { text: '' }];
     let menuletter = 'a';
     const advance = () => {
@@ -1067,7 +1070,7 @@ function build_levtport_menu(M) {
 // chr_u_on_lvl(), nothing is skipped for being unreachable, and the floating
 // branches / invocation-or-portal tail is appended.  No RNG.
 export function print_dungeon_lines() {
-    const M = display_model();
+    const M = pd_model();
     const lines = [];
 
     // C ref: print_branch(win, dnum, lower, upper, FALSE, ...) — the bymenu
@@ -1140,7 +1143,7 @@ export function print_dungeon_lines() {
         let buf = '';
         if (trap) {
             buf = `Portal @ (${trap.tx},${trap.ty}), hero @ (${game.u?.ux ?? 0},${game.u?.uy ?? 0})`;
-        } else if (pd_portal_expected(pd_model(), uz)) {
+        } else if (pd_portal_expected(M.native, uz)) {
             buf = 'No portal found.';
         }
         if (buf) { lines.push(''); lines.push(buf); }
@@ -1179,11 +1182,11 @@ export function Invocation_lev(lev) {
     return lev.dlevel === (dun.num_dunlevs - 1);
 }
 
-// Resolve the dungeon model: gameplay sessions stub g.dungeons down to a single
-// dnum-0 level for level generation, but allmain.newgame() stashes the complete
-// model (built by init_dungeons) in g._full_dungeon.
+// The teleport menu, dungeon listing and overview all show a replacement
+// branch's display names. Keep the native model for identity checks: a
+// module may display a level under a native name such as "dummy".
 function pd_model() {
-    return game._full_dungeon || {
+    const native = game._full_dungeon || {
         dungeons: game.dungeons,
         branches: game.branches,
         sp_levchn: game.sp_levchn,
@@ -1191,24 +1194,17 @@ function pd_model() {
         tune: game.tune,
         knox_level: game.knox_level,
         stronghold_level: game.stronghold_level,
+    };
+    return {
+        ...native, native,
+        dungeons: native.dungeons.map((d) => d && { ...d, dname: dungeon_display_name(d) }),
+        sp_levchn: native.sp_levchn.map((slev) => ({ ...slev, proto: special_display_name(slev) })),
     };
 }
 
 export async function print_dungeon(bymenu, _rlev, _rdgn) {
     if (!bymenu) return 0;
-    // Resolve the dungeon model: gameplay sessions stub g.dungeons down to a
-    // single dnum-0 level for level generation, but allmain.newgame() stashes
-    // the complete model (built by init_dungeons) in g._full_dungeon.  Fall
-    // back to the live game state when the full model wasn't captured.
-    const M = game._full_dungeon || {
-        dungeons: game.dungeons,
-        branches: game.branches,
-        sp_levchn: game.sp_levchn,
-        n_dgns: game.n_dgns,
-        tune: game.tune,
-        knox_level: game.knox_level,
-        stronghold_level: game.stronghold_level,
-    };
+    const M = pd_model();
 
     const entries = build_levtport_menu(M);
     const { select_command_menu } = await import('./invent.js');
@@ -1391,7 +1387,7 @@ export async function build_overview_lines(final = 0, how = 0) {
     // for the current level before anything is listed.  (goto_level() already
     // ran it for every level the hero has left.)
     await recalc_mapseen();
-    const M = display_model();
+    const M = pd_model();
     const u = game.u;
     const uzLedger = u && u.uz ? `${u.uz.dnum}:${u.uz.dlevel}` : null;
 

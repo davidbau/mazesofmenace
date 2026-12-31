@@ -12,12 +12,12 @@ import { undo_vars } from './undo.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { nhgetch } from './input.js';
 import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
-import { mklev, l_nhcore_init, u_on_upstairs, makelevel_fill_and_mineralize } from './mklev.js';
+import { mklev, l_nhcore_init, u_on_upstairs } from './mklev.js';
 import { makedog } from './dog.js';
 import { update_mlstmv } from './dog.js';
 import { rhack, domove, dosearch, dosearch0, donull, monster_nearby, finish_do_repeat } from './cmd.js';
 import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, update_topl, have_warning, m_at, status_hold, bot_snapshot } from './display.js';
-import { disp_cell_color } from './display.js';
+import { cliparound } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
 import { init_objects } from './o_init.js';
@@ -37,11 +37,12 @@ import { age_spells } from './spell.js';
 import { newuhs } from './eat.js';
 import { reset_eat } from './eat.js';
 import { adj_erinys } from './makemon.js';
-import { find_ac, u_init_skills_discoveries, moveloop_preamble_startup,
+import { find_ac, u_init_skills_discoveries,
          race_attrmin, race_attrmax, u_init_inventory_attrs } from './u_init.js';
 import { newhp, newpw, adjabil } from './exper.js';
 import { com_pager_legacy } from './questpgr.js';
-import { roles, races, aligns, genders, Hello, rankName, ROLE_PRIEST, randrole, quest_monster_fixups_for_role, align_str, plname_is_generic, plnamesuffix } from './role.js';
+import { roles, races, aligns, genders, Hello, rank_of, ROLE_PRIEST, randrole, quest_monster_fixups_for_role,
+         align_str, validate_role_selection } from './role.js';
 import { Unaware,
          ROLE_MALE, ROLE_FEMALE, NORMAL_SPEED, A_STR, A_WIS, A_INT, A_DEX, A_CON,
     SLT_ENCUMBER, MOD_ENCUMBER, HVY_ENCUMBER, EXT_ENCUMBER,
@@ -49,7 +50,7 @@ import { Unaware,
     Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC, WRITING,
     is_pool } from './const.js';
 import { near_capacity, reroll_menu, setnotworn, freeinv, clear_splitobjs, worn_extrinsic, Slow_digestion, paintMenuLine, Breathless_hero } from './invent.js';
-import { describe_decor } from './invent.js';
+import { describe_decor, dismiss_invent_screen, menu_page_pending } from './invent.js';
 import { menuHeadStyle } from './menuattr.js';
 import { exercise, acurr_eff, change_luck } from './attrib.js';
 import { settrack } from './track.js';
@@ -62,8 +63,9 @@ import { check_special_room } from './shkroom.js';
 import { runtime_info_init } from './mdlib.js';
 import { map_menu_cmd, mapped_menu_cmds, default_menu_cmds } from './options.js';
 import { rcfile_mention_decor } from './options.js';
-import { save_currentstate, run_deferred_lvltport, deferred_goto } from './do.js';
-import { runmode_delay_output, stop_occupation } from './hack.js';
+import { save_currentstate } from './do.js';
+import { post_command_goto, runmode_delay_output, stop_occupation,
+         notice_mon_off, notice_mon_on, notice_all_mons } from './hack.js';
 
 // C ref: allmain.c mvl_change is process-local, not part of saved context.
 let mvl_change = 0;
@@ -152,7 +154,7 @@ export async function newgame() {
     const g = game;
     // C ref: allmain.c newgame() `notice_mon_off()` — welcome messages come
     // before any monster is noticed; notice_mon_on() follows welcome(TRUE).
-    (game.a11y || (game.a11y = {})).mon_notices_blocked = ((game.a11y || {}).mon_notices_blocked || 0) + 1;
+    notice_mon_off();
 
     // C ref: mons[] is pristine at process start in C, and restore.c:727 calls
     // adj_erinys(u.ualign.abuse) when reloading a save.  This port runs many
@@ -164,13 +166,9 @@ export async function newgame() {
     // C ref: allmain.c newgame() init_objects(), role_init(), init_dungeons(),
     // u_init_misc(), in C's order.
     init_objects();
-    /* role_init() -> plnamesuffix(): a generic name (typed at the first
-       askname()) is blanked and asked for again */
-    if (plname_is_generic() && game._askname) {
-        game.plname = '';
-        await game._askname();      /* no second genericusers test: do/while */
-        plnamesuffix(true);
-    }
+    // role.c role_init checks the name again after init_objects. Portable
+    // imports already have their final name and facets and pass no prompt.
+    if (game._askname) await validate_role_selection(g);
     role_init();
     // C ref: dungeon.c init_dungeons() -> nhl_init() loads nhlib.lua, whose
     // shuffle of its alignment table is rn2(3) then rn2(2) before the dungeon
@@ -209,7 +207,7 @@ export async function newgame() {
     // u.ualign.type BEFORE mklev(), and makemon()'s peace_minded() reads all
     // three: u.ualign.type/.record are the sgn test and the rn2(16 + record)
     // modulus, and gu.urace supplies race_peaceful/race_hostile's love/hate
-    // masks.  They used to be assigned AFTER makelevel_fill_and_mineralize(), so
+    // masks.  They used to be assigned after room generation, so
     // every room-fill monster saw ual=0 and a human hero: an orc Wizard's goblin
     // hit the human hatemask (M2_GNOME|M2_ORC) and returned hostile with NO
     // RNG, where C draws rn2(16) and rn2(5).  That one missing pair shifted the
@@ -255,13 +253,7 @@ export async function newgame() {
     // and survive sit.c attrcurse()'s `H... &= ~INTRINSIC`.
     (await import('./polyself.js')).set_uasmon(false);
 
-    // Real mklev generates the level with correct room positions
-    // Structural phase consumes RNG for rooms/corridors/doors/stairs
     await mklev();
-
-    // C ref: mklev.c mklev(): getbones() returns before makelevel() and its
-    // fill/mineralize phase when it loaded a legacy level.
-    if (!g._bones_loaded) await makelevel_fill_and_mineralize();
 
     // C ref: dog.c makedog() - create the starting pet after level fill.
     await u_on_upstairs();
@@ -285,38 +277,38 @@ export async function newgame() {
     await newgame_real();
 }
 
-// Game start for roles whose real u_init ran (wizard/knight): render
-// the real role/attrs/HP/Pw/AC, the legacy legend (if enabled) and the
-// welcome line.  C ref: allmain.c newgame() lines ~815-843.
-async function newgame_real() {
-    const g = game;
+// role.c role_init: publish the role before asking quest_info for the
+// corresponding monster numbers. A restore can select a different role.
+export function set_role_and_race(g) {
     const mnum = gameRoleMnum();
     const role = roles[game.initrole];
-
-    // C ref: u_init.c u_init() — flags.initgend is copied to flags.female
-    // BEFORE anything reads a rank title.  It used to be set ~30 lines below
-    // the urole assignment, so `rankName(role, flags.female)` always saw
-    // undefined and every female hero got the male rank ("Plunderer" for an orc
-    // Barbarian where C says "Plunderess").
-    g.flags = g.flags || {};
-    g.flags.mention_decor = false;
-    if (g.flags.female === undefined) g.flags.female = (game.initgend === 1);
-
-    // Wire up urole/urace/ualign and level for the status line.
     g.urole = { name: { m: role?.name?.m, f: role?.name?.f },
                 // C ref: role.c roles[].allow (gender/race/alignment mask),
                 // read by insight.c background_enlightenment().
                 allow: role?.allow,
-                rank: { m: rankName(game.initrole, !!g.flags?.female) },
+                rank: { m: rank_of(g.u.ulevel, g.initrole, g.flags.female) },
                 mnum,
                 // C ref: role.c roles[] spell-statistics block; drives
                 // spell.c percent_success().
-                spel: role?.spel,
-                // C ref: role.c roles[] ldrnum/guardnum/neminum — read by
-                // domonnoise/mon.c quest-guardian code through gu.urole.
-                ldrnum: hooks.quest_info?.(36), guardnum: hooks.quest_info?.(38),
-                neminum: hooks.quest_info?.(37) };
+                spel: role?.spel };
+    g.urole.ldrnum = hooks.quest_info?.(36);
+    g.urole.guardnum = hooks.quest_info?.(38);
+    g.urole.neminum = hooks.quest_info?.(37);
     g.urace = { ...(races[game.initrace] || races[0]) };
+    return role;
+}
+
+// C ref: allmain.c newgame() lines ~815-843.
+async function newgame_real() {
+    const g = game;
+
+    // C ref: u_init.c u_init() copies initgend to female before reading a
+    // rank title ("Plunderess" for a female Barbarian, not "Plunderer").
+    g.flags = g.flags || {};
+    g.flags.mention_decor = false;
+    if (g.flags.female === undefined) g.flags.female = (game.initgend === 1);
+
+    const role = set_role_and_race(g);
     const alignType = aligns[game.initalign]?.value ?? 0;
     // C ref: attrib.c init_align — u.ualign.record = gu.urole.initrecord; and
     // u_init.c u_init_misc — u.ublesscnt = 300 (no prayers just yet), u.uluck =
@@ -335,7 +327,7 @@ async function newgame_real() {
     g.u.ugangr = g.u.ugangr ?? 0;
     g.u.ulevel = 1; g.u.ulevelmax = 1; g.u.uexp = 0;
     g.u.uz = g.u.uz || { dnum: 0, dlevel: 1 };
-    g.u.umonnum = ROLE_PM_BASE + mnum;
+    g.u.umonnum = ROLE_PM_BASE + g.urole.mnum;
     g.moves = 1;
     g.flags = g.flags || {};
     if (g.flags.female === undefined)
@@ -398,7 +390,6 @@ async function newgame_real() {
     // own --More-- ONLY when it actually has something to announce — see
     // hack.js — so this call is a no-op, including its screen effects, for
     // every session that doesn't set spot_monsters.)
-    const { notice_all_mons, notice_mon_on } = await import('./hack.js');
     notice_mon_on();
     /* C: `if (a11y.glyph_updates) dolookaround(); else notice_all_mons(TRUE);`
        (glyph_updates is the `mention_map` boolean) */
@@ -412,112 +403,20 @@ async function newgame_real() {
     // is never empty": the very first gamelog line.
     livelog_printf(LL_ACHIEVE, `${welcomePlname()} the${welcomeBuf()} entered the dungeon`);
 
-    // C ref: allmain.c moveloop_preamble() — runs right after newgame().
-    // The moon-phase / Friday-the-13th greeting is the first thing printed
-    // after welcome(); because the welcome line is still on the top line,
-    // printing it forces a "--More--" on the welcome message first.
-    const preambleShownMore = await moveloop_preamble_messages();
-
-    // C ref: allmain.c moveloop_preamble() — the new-game-only rndencode/
-    // seer_turn rolls fire right after the moon-phase/Friday-13th messages
-    // (still inside moveloop_preamble(), before maybe_do_tutorial()/
-    // moveloop_core()'s first real command read).
-    await moveloop_preamble_startup();
-
-    // C ref: allmain.c moveloop_preamble():74 — `reset_justpicked(gi.invent);
-    // (void) pickup(1);` (autopickup at the initial location).  It sits between
-    // the rnd(9000) and rnd(30) rolls in C but draws nothing itself on the
-    // start square, so it goes after moveloop_preamble_startup() alongside the
-    // other RNG-free tail of that routine.  Not calling it at all was invisible
-    // while every recorded rc had mention_decor off AND nothing under the start
-    // square; with 'mention_decor' this is what prints the "There is a
-    // staircase up out of the dungeon here." that pages the moon-phase line.
-    {
-        const { pickup, reset_justpicked } = await import('./pickup.js');
-        const { inventoryArray } = await import('./invent.js');
-        reset_justpicked(inventoryArray());
-        await pickup(1);
-    }
-    initrack(); // moveloop_preamble(): forget the tracks that a bones level brought
-
-    // C ref: allmain.c moveloop_preamble():91-110 — everything after the
-    // new-game pickup(1) and BEFORE moveloop() calls maybe_do_tutorial():
-    // encumber_msg() in case autopickup grabbed something heavy, a deferred
-    // see_monsters(), u.uz0.dlevel = u.uz.dlevel (so u_on_newpos() stops treating
-    // every move as a level change), context.move = 0 and in_moveloop = 1
-    // (o_init.c discover_object()'s gem_learned() price hook and
-    // dog.c initedog()'s first-pet livelog read it).
-    // C ref: allmain.c moveloop_preamble() `disp.botlx = TRUE;` (for STATUS_HILITES):
-    // the first moveloop_core() bot() is a full update (it is also where
-    // botl.c's rndencode/update_all hack for the gold field fires).
-    game.botlx = true;
-    if (game.disp) game.disp.botlx = true;
-    {
-        const { encumber_msg } = await import('./invent.js');
-        await encumber_msg();
-    }
-    if (game.defer_see_monsters) {
-        game.defer_see_monsters = false;
-        const { see_monsters } = await import('./display.js');
-        await see_monsters();
-    }
-    game.u.uz0.dlevel = game.u.uz.dlevel;
-    game.context.move = 0;
-    game.program_state = game.program_state || {};
-    game.program_state.in_moveloop = 1;
-
-    // C ref: allmain.c moveloop() -> maybe_do_tutorial().  When the tutorial
-    // wasn't disabled in the rc, a menu asking "Do you want a tutorial?" is
-    // displayed; showing that menu flushes the pending top-line message,
-    // which forces its "--More--" first (if not already acknowledged).
-    await maybe_do_tutorial(preambleShownMore);
+    // unixmain.c wd_message() precedes the calendar messages.
+    if (g.flags.explore || g.flags.discover || g.flags.playmode === 'explore')
+        await pline('You are in non-scoring explore/discovery mode.');
+    await moveloop_preamble(false);
+    await maybe_do_tutorial();
     await rcfile_mention_decor(); // allmain.c:601
 }
 
-// C ref: allmain.c moveloop_preamble() — the new-game moon-phase /
-// Friday-13th messages.  These are the second message after welcome(), so
-// they trigger the welcome line's "--More--" prompt before being shown.
-async function moveloop_preamble_messages() {
-    const g = game;
-    g.flags = g.flags || {};
-    let shown = false;
-    // unixmain.c prints the explore banner before moveloop_preamble().
-    if (g.flags.explore || g.flags.discover || g.flags.playmode === 'explore') {
-        await pline('You are in non-scoring explore/discovery mode.');
-        shown = true;
-    }
-    // C ref: allmain.c:56-67. Luck changes after each pline returns, so a
-    // pager still sees the state from before the message it interrupts.
-    g.flags.moonphase = phase_of_the_moon();
-    if (g.flags.moonphase === FULL_MOON) {
-        await pline('You are lucky!  Full moon tonight.');
-        change_luck(1);
-        shown = true;
-    } else if (g.flags.moonphase === NEW_MOON) {
-        await pline('Be careful!  New moon tonight.');
-        shown = true;
-    }
-    g.flags.friday13 = friday_13th();
-    if (g.flags.friday13) {
-        await pline('Watch out!  Bad things can happen on Friday the 13th.');
-        change_luck(-1);
-        shown = true;
-    }
-    return shown;
-}
-
 // C ref: allmain.c maybe_do_tutorial() + options.c ask_do_tutorial().
-// When the tutorial option wasn't set in the rc, a NHW_MENU asking the
-// player is displayed.  Our recorded sessions all answer "no".
-async function maybe_do_tutorial(preambleShownMore) {
+async function maybe_do_tutorial() {
     const g = game;
-    if (g.tutorial_set_in_config) {
-        // C ref: options.c ask_do_tutorial() — a tutorial option set in the rc,
-        // on or off, is obeyed without asking.  "OPTIONS=!tutorial" => no
-        // prompt and no tutorial; "OPTIONS=tutorial" => no prompt, straight to
-        // the deferred "Entering the tutorial." goto.
-        if (g.flags.tutorial) await do_tutorial_goto();
-    } else {
+    // options.c ask_do_tutorial(): an explicit rc setting skips the menu.
+    let dotut = g.flags.tutorial;
+    if (!g.tutorial_set_in_config) {
         // Showing the menu flushes the pending top-line message.  If the moon
         // phase preamble already paged the welcome line, the message currently
         // on the top line is the preamble; otherwise it's the welcome line, or
@@ -528,18 +427,11 @@ async function maybe_do_tutorial(preambleShownMore) {
         // `cw->flags & WIN_CANCELLED` (== WIN_STOP) test returns before more()
         // when ESC dismissed the welcome line's --More--.
         if (game._pending_message && !game._winStop) await topl_more();
-        await ask_do_tutorial();
+        dotut = await ask_do_tutorial();
     }
 
-    // C ref: maybe_do_tutorial() tutorial-yes branch — ask_do_tutorial() set up
-    // game._tutorial_level via do_tutorial_goto().  Page the deferred-goto
-    // "Entering the tutorial." message (over the previous level), then swap in
-    // the tutorial level and present its arrival.
-    if (g._tutorial_pending_enter) {
-        g._tutorial_pending_enter = false;
-        // Step-13 screen: "Entering the tutorial.--More--" over the previous
-        // level (game.level not yet swapped).
-        await pline('Entering the tutorial.');
+    if (dotut) {
+        await do_tutorial_goto();
         // C: the --More-- comes from the docrt()/cls() of goto_level() finding
         // toplin == NEED_MORE.  After an ESC'd --More-- (WIN_STOP) the message
         // is silently accumulated, toplin stays empty, and no --More-- shows.
@@ -595,6 +487,7 @@ async function enter_tutorial_level() {
     [g.updest, g.dndest] = g._tutorial_dests;
     g.fmon = g.level.monsters;
     g._in_tutorial = true;
+    (await import('./botl.js')).check_gold_symbol();
 
     // Now u.uz officially becomes the tutorial level (status -> "Tutorial:1").
     const dest = g._tutorial_dest || { dnum: g.tutorial_dnum, dlevel: 1 };
@@ -624,7 +517,10 @@ async function enter_tutorial_level() {
     mark_level_saved(true);
 
     // Hero placement: teleport_region {9,3} (Lua) -> abs cell {12,6}.
-    g.u.ux = g.u.ux0 = 12; g.u.uy = g.u.uy0 = 6; // dungeon.c:1624 u_on_newpos() on a new level
+    g.u.ux = 12; g.u.uy = 6;
+    // dungeon.c:1624 u_on_newpos() on a new level
+    g.u.ux0 = g.u.ux;
+    g.u.uy0 = g.u.uy;
     g.u.dx = 0; g.u.dy = 0;
     // C ref: dungeon.c u_on_newpos() — a new level leaves iflags.terrain_typ
     // unclassified (MAX_TYPE) so the arrival re-runs classify_terrain().
@@ -633,15 +529,17 @@ async function enter_tutorial_level() {
     // C ref: do.c:1633,1994 goto_level() check_special_room(TRUE), then
     // (FALSE): the room lists restart on the tutorial level.
     await check_special_room(true);
-    await check_special_room(false);
 
-    // Reset vision for the new level and redraw.  C ref: goto_level() ->
-    // vision_reset(); docrt(); flush_screen(-1).
+    // do.c goto_level(): docrt does the first recalc with notices blocked.
+    // Catch up on monsters (not map glyphs) before room entry and pickup.
     vision_reset();
-    vision_recalc(0);
+    notice_mon_off();
     await docrt();
     await bot();      // status line now shows "Tutorial:1" (In_tutorial true).
     await flush_screen(1);
+    notice_mon_on();
+    await notice_all_mons(true);
+    await check_special_room(false);
 
     // C ref: arrival on an engraved square reads the engraving aloud: first
     // "Something is engraved here on the floor.", then "You read: <text>." —
@@ -735,7 +633,7 @@ async function ask_do_tutorial() {
                 const loc = game.level.at(x, 0);
                 if (!loc?.disp_ch || loc.disp_ch === ' ') continue;
                 const ch = loc.disp_decgfx ? (DEC_TO_UNICODE[loc.disp_ch] || loc.disp_ch) : loc.disp_ch;
-                disp.setCell(x - 1, 1, ch, disp_cell_color(loc), loc.disp_attr ?? 0);
+                disp.setCell(x - 1, 1, ch, loc.disp_color ?? NO_COLOR, loc.disp_attr ?? 0);
             }
         }
         // Overlay the menu: each row, cl_end() clears from offx (the leading
@@ -752,6 +650,17 @@ async function ask_do_tutorial() {
         disp.setCursor(offx + 7, endRow);
     };
     let menuOffx = 0, menuEndRow = 0;
+    // options.c ask_do_tutorial() destroys each menu, even on an empty
+    // pick. A full-screen dismissal's docrt can announce monsters before
+    // the next menu or the deferred transfer.
+    const dismissMenu = async () => {
+        game._pending_message = '';
+        if (menuOffx === 0) {
+            game._menuOffx = menuOffx;
+            game._modal_screen = 'commandmenu';
+            await dismiss_invent_screen();
+        }
+    };
 
     // C ref: getline.c hooked_tty_getlin() ends with
     // clear_nhwindow(WIN_MESSAGE) ("clean up after ourselves"), which wipes the
@@ -775,7 +684,7 @@ async function ask_do_tutorial() {
     const ITEMS = [{ sel: 'y', str: 'y - Yes, do a tutorial' },
                    { sel: 'n', str: 'n - No, just start play' }];
 
-    let pass = 0;
+    let dotut = false, pass = 0;
     renderMenu(pass++);
     let counting = false, count = 0, reset_count = true;
     for (;;) {
@@ -792,7 +701,7 @@ async function ask_do_tutorial() {
             c = ch.charCodeAt(0);
         }
         if (idx >= 0 && idx < SELECTORS.length) { // MENU_EXPLICIT_CHOICE
-            if (ch === 'y') { game._tutorial_yes = true; await do_tutorial_goto(); }
+            dotut = ch === 'y';
             break;
         }
         if (ch >= '0' && ch <= '9') {
@@ -805,6 +714,8 @@ async function ask_do_tutorial() {
             continue;
         }
         if (c === 32 || c === 13 || c === 10) { // commit with nothing selected
+            await dismissMenu();
+            await menu_page_pending();
             renderMenu(pass++);                 // select_menu() returned 0
             continue;
         }
@@ -815,7 +726,7 @@ async function ask_do_tutorial() {
             const searchbuf = '*' + tmpbuf + '*';
             const hit = ITEMS.find((it) => pmatchi(searchbuf, it.str));
             if (hit) {                          // PICK_ONE finishes on first hit
-                if (hit.sel === 'y') { game._tutorial_yes = true; await do_tutorial_goto(); }
+                dotut = hit.sel === 'y';
                 break;
             }
             continue;
@@ -823,21 +734,17 @@ async function ask_do_tutorial() {
         // The remaining default_menu_cmds are page moves on a one-page menu or
         // PICK_ANY-only bulk selections: no-ops here.
     }
-    game._pending_message = '';
+    await dismissMenu();
+    return dotut;
 }
 
-// C ref: allmain.c maybe_do_tutorial() tutorial-yes branch:
-//   assign_level(&u.ucamefrom, &u.uz); iflags.nofollowers = TRUE;
-//   schedule_goto(&sp->dlevel, ...); deferred_goto(); ...
-// Generates the tut-1 special level (consuming its full PRNG sequence) and
-// schedules entry.  The level swap + hero placement + "Something is engraved
-// here" message are deferred to the --More-- acknowledgement (see
-// enter_tutorial_level), so the recorded step-13 screen still shows the
-// previous level under the "Entering the tutorial." top-line message.
+// allmain.c maybe_do_tutorial() -> do.c deferred_goto(): the pre-message
+// can page a pending welcome or map notice before any draws for tut-1.
 async function do_tutorial_goto() {
     const g = game;
     const u = g.u;
     g.u.ucamefrom = { dnum: u.uz?.dnum ?? 0, dlevel: u.uz?.dlevel ?? 1 };
+    await pline('Entering the tutorial.');
 
     // C ref: goto_level() sets u.uz to the destination BEFORE mklev() runs, so
     // level-relative state (dungeon_alignment for align_shift, level_difficulty)
@@ -886,10 +793,6 @@ async function do_tutorial_goto() {
     // real once that --More-- is acknowledged.
     g.u.uz = { dnum: g.u.uz0.dnum, dlevel: g.u.uz0.dlevel };
     g._tutorial_dest = { dnum: dest.dnum, dlevel: dest.dlevel };
-
-    // Deferred goto: the message paging + level swap + hero placement all
-    // happen back in maybe_do_tutorial() (enter_tutorial_level).
-    game._tutorial_pending_enter = true;
 }
 
 // C ref: youprop.h HFast & INTRINSIC; adjabil() stores role grants here too.
@@ -1950,13 +1853,6 @@ export async function moveloop_input_redraw() {
     }
 }
 
-// The command's deferred travel precedes its end_turn listeners. Travel
-// queued by those listeners belongs to the following pass.
-export async function post_command_goto() {
-    if (game._lvltport_dest) await run_deferred_lvltport();
-    if (game.u.utotype) await deferred_goto();
-}
-
 // C ref: allmain.c:558 — `if (gl.luacore && nhcb_counts[NHCB_END_TURN])
 // nh_callback_run("end_turn")`, the last thing every moveloop_core() iteration
 // does.  hack.js's inline run/travel loops take one iteration per step, so they
@@ -1965,7 +1861,7 @@ export async function post_command_goto() {
 export async function end_turn_callbacks() {
     const g = game;
     finish_do_repeat();
-    if (g.extensions?.modules.length) await post_command_goto();
+    await post_command_goto();
     g._end_turn_cb_ran = true;
     // allmain.c:541 — `if (gv.vision_full_recalc) vision_recalc(0)` follows
     // every domove()/rhack() and precedes the NEXT iteration's turn work, so a
@@ -1982,6 +1878,9 @@ export async function end_turn_callbacks() {
            monsters of the following turn have moved. */
         if (g._noticeQueue?.length) await hooks.flushNotices();
     }
+    // allmain.c:547. A listener can move the hero away from the edge
+    // before the next flush, but the map has already scrolled.
+    cliparound(g.u.ux, g.u.uy);
     // C ref: allmain.c:549-557 — "when running in non-tport mode, this gets
     // done through domove()": otherwise every 7th step of a multi-turn action
     // (gm.multi % 7, or svm.moves % 7 while traveling) flushes the map, and a
@@ -1997,18 +1896,6 @@ export async function end_turn_callbacks() {
         await (await import('./extensions.js')).extensionEvent('end_turn', { timeSpent: !!g.context.move });
         await flush_screen(1);
     }
-}
-
-// C ref: cmd.c rhack(): a queued command that took time ends its own
-// moveloop_core() pass, then monsters answer it. The next queued command, if
-// nothing dropped it, has its own pass to end.
-export async function queued_command_turn() {
-    if (game.extensions?.modules.length) {
-        game.context.move = 1;
-        await end_turn_callbacks();
-    }
-    await moveloop_turn();
-    if (game._cmdq_canned?.length) game._end_turn_cb_ran = false;
 }
 
 // C ref: end.c done() -> really_done() -> nh_terminate(): once the hero has
@@ -2136,6 +2023,7 @@ async function moveloop_core_body() {
     // over the PREVIOUS frame's pet position).
     if (!((g.multi ?? 0) > 0 && !g.context?.run)
         && (g.multi ?? 0) >= 0
+        && !g._cmdq_canned?.length // a queued command skips parse()
         && !(await import('./hack.js')).occupation_active())
         // rhack() flushes again as parse() does, and a reflection's
         // hallucinated image is rolled once per C flush.
@@ -2150,7 +2038,7 @@ async function moveloop_core_body() {
     // an extra rn2(NORMAL_SPEED) that C does not (seed0103 divergence @ #2533).
     if (g.u) g.u.umoved = false;
 
-    const helpless = (g.multi ?? 0) < 0;
+    const helpless = g.multi < 0;
     // Runs the active occupation for one turn (C's go.occupation, one flag per
     // activity here).  True when there was none, so a command can be read.
     const run_occupation = async () => {
@@ -2169,6 +2057,7 @@ async function moveloop_core_body() {
             g.context.move = 1;
             g._pendingTurn = true;
             if (!busy) g._force_box = null;
+            if (!busy && g.xlock) g.xlock.usedtime = 0; // lock.c forcelock()
             return;
         }
 
@@ -2186,6 +2075,7 @@ async function moveloop_core_body() {
             g.context.move = 1;
             g._pendingTurn = true;
             if (!busy) g._picklock_box = null;
+            if (!busy && g.xlock) g.xlock.usedtime = 0; // lock.c picklock()
             return;
         }
 
@@ -2415,13 +2305,13 @@ async function moveloop_core_body() {
     // (i.e. after its own nhgetch returns), so a free-action message such as
     // dolook's "You see no objects here." survives onto the captured screen.
     g._end_turn_cb_ran = false;
+    if (g._cmdq_canned?.length) cmd_key = 0; // rhack() pops a queued command before the counted one
     if (countedWalk) await domove(g.u.dx, g.u.dy, false);
     else await rhack(cmd_key);
 
     // History navigation and a cancelled # prompt aren't moves. In particular
     // they must not run a deferred transfer or ask for input from end_turn.
     if (g.historyRequest) return;
-    if (!g.extensions?.modules.length) await post_command_goto();
 
     // C ref: allmain.c:541 — `if (gv.vision_full_recalc) vision_recalc(0);`
     // right after rhack()/deferred_goto(), before the next iteration's redraw.
@@ -2465,20 +2355,8 @@ export async function moveloop(resuming) {
 }
 
 // ===========================================================================
-// allmain.c: the remaining top-level functions, translated.  APPEND-ONLY —
-// nothing above this line calls anything below it, and nothing below mutates
-// state the live loop reads.  Heavy modules are pulled in with dynamic
-// import() rather than a new static edge: display.js statically imports this
-// file, so a static import back would flip ESM eval order.
-//
-// STRUCTURAL MISMATCH (reported, deliberately not rewired): C drives every
-// multi-turn activity through the single `go.occupation` function pointer plus
-// `ga.afternmv`, and moveloop_core() polls exactly that one slot.  This port
-// instead polls named per-subsystem slots (game._wait_occupation, the
-// _lvltport_dest scheduler, invent.js start_occupation(), ...).  The
-// moveloop_preamble() below is therefore a faithful translation of C's model
-// and NOT a drop-in for the live loop's decomposition
-// (moveloop_preamble_messages() + u_init.js moveloop_preamble_startup()).
+// allmain.c: initialization and the preamble shared by new and restored games.
+// Heavy modules are loaded on demand to preserve module initialization order.
 // ===========================================================================
 
 // C ref: allmain.c:33 early_init(argc, argv) — the pre-option-parsing globals
@@ -2581,13 +2459,12 @@ export async function moveloop_preamble(resuming) {
         /* give hero initial movement points; new game only--for restore,
            pending movement points were included in the save file */
         u.umovement = NORMAL_SPEED;
-        {
-            const { initrack } = await import('./track.js');
-            initrack();
-        }
+        initrack();
     }
-    g.disp = g.disp || {};
-    g.disp.botlx = true; /* for STATUS_HILITES */
+    // The live bot() reads botlx directly. Keep the legacy status mirror
+    // in sync when present, but do not shadow later writes by creating one.
+    g.botlx = true;
+    if (g.disp) g.disp.botlx = true;
     if (resuming) { /* restoring old game */
         {   /* subset of pickup() */
             const { read_engr_at } = await import('./engrave.js');

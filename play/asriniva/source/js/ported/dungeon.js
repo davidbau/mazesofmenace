@@ -2720,8 +2720,11 @@ export function recalc_mapseen()
         }
     }
     (C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "knownbones").value = C.u32(0));
-    (C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "sokosolved").value = C.u32(Number(!!((Number(C.i32(C.field((C.field(C.u, "you", "uz").address), "d_level", "dnum").value) == C.i32((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_sokoban_dnum").value))))
-        && Number(!(C.field(C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "flags").address, "levelflags", "sokoban_rules").value))))));
+    const here = member(C.u, "you.uz").address;
+    const inSokoban = member(here, "d_level.dnum").value === member(member(C.svd, "instance_globals_saved_d.dungeon_topology").address, "dgn_topology.d_sokoban_dnum").value;
+    member(member(mptr, "mapseen.flags").address, "mapseen_flags.sokosolved").value = Number(inSokoban
+        && (C.extensionFloor?.(member(here, "d_level.dlevel").value)?.solved
+            ?? !member(member(member(C.svl, "instance_globals_saved_l.level").address, "dlevel_t.flags").address, "levelflags.sokoban_rules").value));
     /* mptr->flags.bigroom retains previous value when hero can't see */
     if (Number(!((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
         || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))

@@ -2482,6 +2482,8 @@ export async function m_detach(mtmp, mptr, due_to_death) {
         const { relobj } = await import('./dogmove.js');
         /* drop mtmp->minvent onto the map and issue newsym(mx,my) */
         await relobj(mtmp, 1, false);
+        // C ref: display.c show_glyph() prints a mention_map message inside newsym().
+        await hooks.flushNotices();
     }
 
     /* C ref: mon.c:2782-2785 — reset theft-in-progress data, and revert a dead

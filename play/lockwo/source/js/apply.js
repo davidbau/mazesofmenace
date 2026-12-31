@@ -1643,88 +1643,14 @@ function find_poleable_mon(pos, min_range, max_range) {
 }
 
 // C ref: dig.c use_pick_axe():1100 and apply.c use_pole():3441 — a weapon-tool
-// that had to be wielded first re-queues its own command:
-//     cmdq_add_ec(CQ_CANNED, doapply); cmdq_add_key(CQ_CANNED, obj->invlet);
-//     return ECMD_TIME;
-// rhack() returns, moveloop_core() spends the turn the wield cost, and the next
-// rhack() dispatches the queued command without reading a key — so the whole
-// thing is ONE input boundary for the player.  invent.js dofire() models the
-// same cmdq_add_ec pair this way.
+// that had to be wielded first re-queues its own command.  moveloop_core() spends
+// the turn the wield cost, and the next rhack() pops the command without reading a
+// key, unless an interruption in that turn cleared the queue.
 async function reapply_after_wield(obj, command = doapply) {
-    const { moveloop_turn, moveloop_input_redraw } = await import('./allmain.js');
-    const extended = !!game.extensions?.modules.length;
-    game.context = game.context || {};
-    game.context.move = extended ? 1 : 0;
-    // C ref: cmd.c rhack(). The wield returned ECMD_TIME from a command
-    // other than dokick, so the kicked location resets before monsters move.
-    game.kickedloc = { x: 0, y: 0 };
-    game._cmdqAbandonRetry = false;
-    // C ref: dig.c use_pick_axe() `cmdq_add_ec(CQ_CANNED, doapply);
-    // cmdq_add_key(CQ_CANNED, obj->invlet)`: both sit in CQ_CANNED while the
-    // wield turn runs, so a getlin() reached in that turn drains them.
     const CM = await import('./cmd.js');
     CM.cmdq_add_ec(CQ_CANNED, command);
     _invent.cmdq_add_key(CQ_CANNED, obj.invlet);
-    // The command that wielded the tool spent time. Finish its pass before
-    // monsters move, while the retry and its item letter are still queued.
-    if (extended) await (await import('./allmain.js')).end_turn_callbacks();
-    await moveloop_turn();
-    // C ref: allmain.c moveloop_core():473-479 — in the next iteration, AFTER the
-    // once-per-input redraw (a hallucinating hero's see_monsters()/see_objects()
-    // display-RNG draws), `if (disp.botl || disp.botlx) { bot(); curs_on_u(); }
-    // else if (disp.time_botl) { timebot(); curs_on_u(); }`; curs_on_u() is
-    // flush_screen(1).  A message printed during the turn already flushed at
-    // vpline() time, before the pet or monster finished moving, and the queued
-    // command never reaches parse()'s flush_screen(1).  So the map a later
-    // --More-- freezes is the one painted here, redrawn cells included.
-    const flush_if_status_dirty = async () => {
-        if (game.botl || game.botlx
-            || game.time_botl)
-            await _display.flush_screen(1);
-    };
-    if (game._cmdqAbandonRetry) {
-        await flush_if_status_dirty();
-        if (extended && game.multi < 0) return ECMD_TIME; // next pass is helpless
-        return ECMD_OK;
-    }
-    // C ref: the queued command is the next moveloop_core() iteration, whose
-    // once-per-input redraw runs after the monster phase and before rhack().
-    // When the queue was abandoned (the hero died/was interrupted during the
-    // wield turn) the caller's own iteration head runs that redraw instead;
-    // doing it here too would draw the display RNG twice.
-    await moveloop_input_redraw();
-    await flush_if_status_dirty();
-    // C ref: windows.c getlin() reached during the turn (a monster read an
-    // unidentified scroll: docall "Call a scroll labeled ...") pops the
-    // queued doapply (any non-KEY entry ends its drain) and leaves the invlet
-    // KEY behind, which rhack() then runs as a fresh command key ('e' = eat).
-    const head = game._cmdq_canned?.[0];
-    // Only a dispatched entry starts another command pass. Otherwise the
-    // wield's callback already finished the last pass for the outer loop.
-    if (extended && head) game._end_turn_cb_ran = false;
-    if (!(head && head.typ === CMDQ_EXTCMD && head.ec_entry === CM.ext_func_tab_from_func(command))) {
-        const cq = _invent.cmdq_pop(CQ_CANNED);
-        if (cq && cq.typ === CMDQ_KEY) {
-            await CM.rhack(cq.key);
-            // rhack() dispatches ECMD_TIME by setting context.move rather than
-            // returning a value.  Propagate that result through this inline
-            // wield-turn seam so the following action still gets its turn.
-            return game.context?.move ? ECMD_TIME : ECMD_OK;
-        }
-        _invent.cmdq_clear(CQ_CANNED);
-        return ECMD_OK;
-    }
-    _invent.cmdq_pop(CQ_CANNED); /* rhack() pops the queued command */
-    const override = await CM.cmd_before(head.ec_entry.ef_txt, true);
-    // The enclosing rhack must not put the vetoed retry back on CQ_REPEAT.
-    if (override === ECMD_OK) game.context._getobj_cancelled = true;
-    // The function wasn't called, so its invlet remains the next canned key.
-    if (override !== null) return override;
-    // C ref: cmd.c:3731-3735 rhack() records the queued command alone on
-    // CQ_REPEAT; getobj()'s cmdq fast path pops this invlet without recording
-    // it (invent.c:2050), so only its later prompts' keys follow.
-    await _invent.record_canned_repeat(command);
-    return await command();
+    return ECMD_TIME;
 }
 
 // C ref: apply.c use_pole(obj, autohit) — reached from dofire() as
@@ -1772,21 +1698,7 @@ export async function use_pole(obj, autohit) {
         cc.x = hitm.mx; cc.y = hitm.my;
     }
     if (!autohit) {
-        // C ref: apply.c:3463 — getpos_sethilite(display_polearm_positions,
-        // get_valid_polearm_position) then getpos(&cc, TRUE, "the spot to
-        // hit").  Without this the targeting keystrokes fell through to the
-        // command parser and ran phantom turns.  getpos_sethilite() forces a
-        // redraw of every valid position (display_polearm_positions' box is
-        // -3..3), which leaves the FIRST frame's cursor one past the last
-        // redrawn cell, exactly as hack.js jump_hilite_first_cursor() models
-        // for #jump.
-        const { getpos, jump_hilite_first_cursor } = await import('./hack.js');
-        const TIP_GETPOS = 1 << 3; /* 1 << const.js TIP_GETPOS */
-        if (!game.flags?.tips || ((game.context?.tips || 0) & TIP_GETPOS)) {
-            const hc = jump_hilite_first_cursor(
-                (x, y) => valid_polearm_position(x, y, min_range, max_range), 3, false);
-            if (hc && game.nhDisplay?.setCursor) game.nhDisplay.setCursor(hc[0], hc[1]);
-        }
+        const { getpos } = await import('./hack.js');
         const picked = await getpos('the spot to hit', cc.x, cc.y,
                                     (x, y) => valid_polearm_position(
                                         x, y, min_range, max_range),

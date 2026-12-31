@@ -256,6 +256,7 @@ const RC1=C.readInt8At,WC1=C.writeInt8At;
 const RC3=C.readInt16At,WC3=C.writeInt16At;
 const RC5=C.readInt32At,WC5=C.writeInt32At;
 const RC8=C.readBigInt64At,WC8=C.writeBigInt64At;
+const addr_dlevel_t_flags = A70;
 const addr_dlevel_t_locations = A66;
 const addr_instance_globals_saved_d_dungeon_topology = A96;
 const addr_instance_globals_saved_l_level = A101;
@@ -268,10 +269,12 @@ const read_d_level_dlevel = R26;
 const read_d_level_dnum = R25;
 const read_dgn_topology_d_sokoban_dnum = R56;
 const read_flag_debug = R88;
+const read_levelflags_sokoban_rules = R120;
 const read_mapseen_flags_sokosolved = R145;
 const read_rm_typ = R189;
 const write_exclusion_zone_next = W87;
 const write_instance_globals_saved_e_exclusion_zones = W98;
+const write_mapseen_flags_sokosolved = W145;
 
 /* NetHack 5.0	dungeon.c	$NHDT-Date: 1737343478 2025/01/19 19:24:38 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.228 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -2759,7 +2762,11 @@ function recalc_mapseen()
         }
     }
     (W143(A126(mptr),C.u32(0)));
-    (W145(A126(mptr),C.u32(Number(!!((Number(C.i32(R25(A248(C.u)))==C.i32((R56(A96(C.svd))))))&&Number(!(R120(A70(A101(C.svl))))))))));
+    const here = addr_you_uz(C.u);
+    const inSokoban = read_d_level_dnum(here) === read_dgn_topology_d_sokoban_dnum(addr_instance_globals_saved_d_dungeon_topology(C.svd));
+    write_mapseen_flags_sokosolved(addr_mapseen_flags(mptr),Number(inSokoban
+        && (C.extensionFloor?.(read_d_level_dlevel(here))?.solved
+            ?? !read_levelflags_sokoban_rules(addr_dlevel_t_flags(addr_instance_globals_saved_l_level(C.svl))))));
     /* mptr->flags.bigroom retains previous value when hero can't see */
     if(Number(!((Number(!!((Number(!!(R179(A252(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R177(A252(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R178(A252(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))))) (W146(A126(mptr),C.u32(((Number(!!((Number(!!(C.i32(R26(A36(A96(C.svd))))||C.i32(R25(A36(A96(C.svd)))))))&&C.i32(on_level(A248(C.u),A36(A96(C.svd)))))))))));
  else if(R142(A126(mptr))) (W146(A126(mptr),C.u32(0)));

@@ -27,7 +27,7 @@ import { name_to_mon } from './polyself.js';
 // pline()/impossible() for the same section: C's interactive option handlers
 // report through them.  display.js is likewise already evaluated (pickup.js).
 import { pline, impossible } from './display.js';
-import { flush_screen } from './display.js';
+import { flush_screen, gold_symbol } from './display.js';
 import { makeplural } from './plural.js';
 // fruitadd()'s 127-fruit overflow fallback is `return rnd(127)`.
 import { rnd } from './rng.js';
@@ -957,8 +957,7 @@ function spcfn_misc_menu_cmd(midx, negated, opts, result) {
 // which is what makes parsebindings() report "Unknown key binding command".
 function bind_key(key, command, result) {
     if (strcmpi_eq(command, 'nothing')) {
-        delete result.keybind[key];
-        result.keyunbind.push(key);
+        result.keybind[key] = 'nothing';
         return true;
     }
     let buf = command, param = null;
@@ -2042,6 +2041,10 @@ function optfn_number_pad(o, negated, opts, op, result) {
         }
         keep(o, op, result);
     }
+    // reset_commands() replaces movement bindings and captures the prompt
+    // character. Record the BINDs since the last reset, to apply before it.
+    (result.padChanges ??= []).push({ bindings: result.keybind, mode: result.flags.number_pad });
+    result.keybind = {};
     return OPTN_OK;
 }
 
@@ -2562,7 +2565,7 @@ export async function handler_compound_getlin(name) {
     if (abuf[0] === '\x1b') return null;
     const result = { flags: {}, iflags: {}, msgtypes: [], menucolors: [],
                      status_hilites: [], conds: {}, apelist: [], keybind: {}, symoverride: {},
-                     warnsyms: [], menu_cmd_alias: [], keyunbind: [],
+                     warnsyms: [], menu_cmd_alias: [],
                      spkeys: {}, mousebtn: {}, autocomplete: {} };
     const errors = [];
     inGameErrors = errors;
@@ -2591,6 +2594,7 @@ export async function handler_compound_getlin(name) {
 export async function handler_statuslines() {
     const answer = await getlin('Set statuslines to what?');
     if (answer[0] === '\x1b') return null;
+    game.opt_initial = false;
     const result = { flags: {}, iflags: {} };
     const errors = [];
     inGameErrors = errors;
@@ -2605,6 +2609,7 @@ export async function handler_statuslines() {
     if (status !== OPTN_OK) return false;
     game.iflags = game.iflags || {};
     game.iflags.wc2_statuslines = result.iflags.wc2_statuslines;
+    opt_need_redraw = true;
     return true;
 }
 
@@ -4006,6 +4011,9 @@ let using_alias = false;
 // C ref: options.c parseoptions() — one element of a comma-separated OPTIONS
 // list, or the whole list (it splits and recurses itself).
 function parseoptions(optstr, tinitial, result) {
+    // options.c:503. The mention_decor rc reread in moveloop() sets this
+    // even for an ignored option. A menu handler need not call parseoptions.
+    game.opt_initial = tinitial;
     let opts = optstr;
     let retval = true;
 
@@ -4120,8 +4128,10 @@ function parseoptions(optstr, tinitial, result) {
         // Is it a symbol?  C requires BOTH the "S_" prefix and a successful
         // parsesymbols(); a name loadsyms[] does not carry falls through to
         // "Unknown option", which is a screen.
-        if (opts.startsWith('S_') && parsesymbols(opts, PRIMARYSET, result))
+        if (opts.startsWith('S_') && parsesymbols(opts, PRIMARYSET, result)) {
+            result.iflags.invis_goldsym = gold_symbol(result) <= ' ';
             optresult = OPTN_OK;
+        }
     }
 
     if (optresult === OPTN_SILENTERR
@@ -4413,7 +4423,7 @@ export async function parseNethackrc(rc, reread = false) {
         // gm.mapped_menu_op, gc.Cmd.spkeys, gc.Cmd.mousebtn, extcmdlist[].flags
         // AUTOCOMPLETE bit, gp.plinemsg_types, gm.menu_colorings, the
         // 'thresholds' lists and condtests[].enabled.
-        menu_cmd_alias: [], keyunbind: [], spkeys: {},
+        menu_cmd_alias: [], spkeys: {},
         mousebtn: {}, autocomplete: {}, msgtypes: [], menucolors: [],
         status_hilites: [], conds: {},
     };
@@ -4439,6 +4449,9 @@ export async function parseNethackrc(rc, reread = false) {
     const rcLines = rc.split('\n');
     if (rcLines[rcLines.length - 1] === '') rcLines.pop();
     for (const [lineIndex, rawLine] of rcLines.entries()) {
+        // During the deferred rc reread a diagnostic may page before a later
+        // CHOOSE consumes its roll. Startup diagnostics still use the raw tty.
+        if (reread) await show_rc_errors();
         // C ref: cfgfiles.c:1668,1702: fgets has a 4*BUFSZ buffer.
         // Reject before config_error_nextline(), so the error belongs to
         // the preceding line, and discard the rest of this physical line.
@@ -4492,6 +4505,8 @@ export async function parseNethackrc(rc, reread = false) {
         }
     }
     config_error_done();
+    if (reread) await show_rc_errors();
+    else game.opt_initial = false; // initoptions_finish()
     // C ref: sys/unix/unixmain.c process_options() case 'u', which runs after
     // initoptions(): the command line overrides whatever the rc set.  The
     // recording harness derives it from the rc's OPTIONS=name: value and
@@ -4516,14 +4531,18 @@ export async function parseNethackrc(rc, reread = false) {
     return result;
 }
 
-export async function rcfile_mention_decor() {
-    const { flags, config_error_raw } = await parseNethackrc(playerRc, true);
-    Object.assign(game.flags, flags);
+async function show_rc_errors() {
     const in_lua = game.flags.legacy !== false && !game._in_tutorial;
-    if (!in_lua) for (const text of config_error_raw || []) {
+    if (!in_lua) for (const text of raw_stream) {
         if (typeof text === 'string') await pline(text);
         else await flush_screen(0);
     }
+    raw_stream.length = 0;
+}
+
+export async function rcfile_mention_decor() {
+    const { flags } = await parseNethackrc(playerRc, true);
+    Object.assign(game.flags, flags);
 }
 
 // ---------------------------------------------------------------------------
@@ -5073,14 +5092,12 @@ async function getlin(prompt) {
 //   adjust_menu_promptstyle()   -- ditto (it restyles WIN_INVEN's header).
 //   perm_invent_toggled()       -- ditto.
 //   check_tty_wincap()          -- tty_procs.wincap lacks WC_PERM_INVENT.
-//   number_pad()/reset_commands() -- js/cmd.js owns key dispatch and rebuilds
-//                                  it from game.flags on the next command.
+//   number_pad()                -- the tty has no keypad mode of its own.
 function update_inventory() { }
 function adjust_menu_promptstyle(_win, _ca) { }
 function perm_invent_toggled(_negated) { }
 function check_tty_wincap(_bit) { return false; }
 function number_pad(_state) { }
-function reset_commands(_initial) { }
 
 // ---------------------------------------------------------------------------
 // The static tables options.c's handlers display.  ALLOPT and the optfn_*
@@ -5285,6 +5302,9 @@ export async function handler_align_misc(optidx) {
 export async function handler_autounlock(optidx, giveMessages) {
     let tmpwin, chngd, i, n, presel, buf;
     game.flags = game.flags || {};
+    // The simple menu is silent. Even the full menu can have feedback
+    // disabled by an earlier idlecheckpoint choice.
+    giveMessages &&= !game.flags.give_opt_msg_off;
     // C ref: options.c:1074 optfn_autounlock(do_init).
     game.flags.autounlock ??= AUTOUNLOCK_APPLY_KEY;
     const oldflags = game.flags.autounlock | 0;
@@ -5319,7 +5339,6 @@ export async function handler_autounlock(optidx, giveMessages) {
     }
     destroy_nhwindow(tmpwin);
     chngd = (game.flags.autounlock !== oldflags);
-    // doset_simple suppresses give_opt_msg; the full menu allows feedback.
     if ((chngd || game.flags.verbose) && giveMessages) {
         buf = autounlock_val();
         await pline(`'${optname}' ${chngd ? 'changed to' : 'is still'} `
@@ -5566,18 +5585,8 @@ export async function handler_number_pad() {
                  ATR_NONE, clr, npchoices[i], MENU_ITEMFLAGS_NONE);
     end_menu(tmpwin, 'Select number_pad mode:');
     if (await select_menu(tmpwin, PICK_ONE, mode_pick) > 0) {
-        // C ref: options.c:2574 optfn_number_pad()'s do_set path stores this
-        // same mode number into iflags.num_pad/num_pad_mode AND is the value
-        // reset_commands()/js/cmd.js's numpad_iflags() decodes back out of
-        // `flags.number_pad` (js/cmd.js:361).  The rc-file path (optfn_number_pad
-        // above, via keep()) already writes game.flags.number_pad verbatim; this
-        // interactive handler was only writing game.iflags, leaving
-        // game.flags.number_pad — the value js/cmd.js's numpad_cmd() actually
-        // keys its (memoised) rebuild on — stale, so the movement-key rebind
-        // never took effect ([[duplicate-reimplementation-shadows-faithful-port]]
-        // family: reset_commands()/number_pad() below are genuine no-ops for
-        // this build per the comment at their definition, but calling them was
-        // never enough without this write).
+        // cmd.js rebuilds the bindings from flags.number_pad. As with
+        // optfn_number_pad, this also refreshes the prompt character.
         const NUMPAD_MODE = [0, 1, 2, 3, 4, -1];
         switch (mode_pick[0].item.a_int - 1) {
         case 0:
@@ -5606,8 +5615,7 @@ export async function handler_number_pad() {
             game.iflags.num_pad_mode = 1;
             break;
         }
-        game.flags.number_pad = NUMPAD_MODE[mode_pick[0].item.a_int - 1];
-        reset_commands(false);
+        (await import('./cmd.js')).reset_number_pad(NUMPAD_MODE[mode_pick[0].item.a_int - 1]);
         number_pad(game.iflags.num_pad ? 1 : 0);
     }
     destroy_nhwindow(tmpwin);
@@ -5785,7 +5793,7 @@ export async function handler_petattr() {
         game.iflags.hilite_pet = (game.iflags.wc2_petattr !== ATR_NONE);
         /* the port's readers (display.js, doset.js) use game.flags.hilite_pet */
         (game.flags = game.flags || {}).hilite_pet = game.iflags.hilite_pet;
-        if (!opt_initial) opt_need_redraw = true;
+        if (!game.opt_initial) opt_need_redraw = true;
     }
     return OPTN_OK;
 }
@@ -5928,13 +5936,12 @@ export async function handler_symset(optidx) {
     return reslt;
 }
 
-// C ref: decl.h go.opt_initial / go.opt_need_redraw / the other
-// go.opt_* visual-reset flags reset_needed_visuals() consumes.
-let opt_initial = false, opt_need_redraw = false, opt_need_glyph_reset = false,
+// C ref: decl.h go.opt_* visual-reset flags reset_needed_visuals() consumes.
+let opt_need_redraw = false, opt_need_glyph_reset = false,
     opt_reset_customcolors = false, opt_reset_customsymbols = false,
     opt_update_basic_palette = false, opt_need_promptstyle = false;
 register_process_static(() => {
-    opt_initial = false; opt_need_redraw = false; opt_need_glyph_reset = false;
+    opt_need_redraw = false; opt_need_glyph_reset = false;
     opt_reset_customcolors = false; opt_reset_customsymbols = false;
     opt_update_basic_palette = false; opt_need_promptstyle = false;
 });
@@ -5962,7 +5969,7 @@ function opt_result_shim() {
         name: '', role: -1, race: -1, gender: -1, align: -1,
         flags: {}, iflags: {}, keybind: {}, symoverride: {}, apelist: [],
         warnsyms: [],
-        menu_cmd_alias: [], keyunbind: [], spkeys: {},
+        menu_cmd_alias: [], spkeys: {},
         mousebtn: {}, autocomplete: {}, msgtypes: [], menucolors: [],
         status_hilites: [], conds: {},
     };
@@ -6553,8 +6560,8 @@ export async function reset_needed_visuals() {
         if (opt_need_redraw) {
             delete game._glyphmapUseColor;
             (await import('./botl.js')).check_gold_symbol();
-            disp.reglyph_darkroom();
         }
+        disp.reglyph_darkroom(opt_need_redraw);
         await disp.docrt();
     }
     if (opt_need_promptstyle)
@@ -6606,28 +6613,31 @@ export async function toggle_bool_option(p) {
                 continue;
             }
             applyBooleanToggle(name, turnOn);
-            switch (name) {
-            case 'color': case 'showrace': case 'use_inverse': case 'hilite_pile':
-            case 'perm_invent': case 'ascii_map': case 'tiled_map':
-                opt_need_glyph_reset = opt_need_redraw = true;
-                break;
-            case 'hilite_pet':
-                opt_need_redraw = true;
-                break;
-            case 'hitpointbar':
-                opt_need_redraw = true;
-                game.botl = game.botlx = game._statusUpdateAll = true;
-                break;
-            case 'customcolors': opt_reset_customcolors = true; break;
-            case 'customsymbols': opt_reset_customsymbols = true; break;
-            case 'menucolors': case 'guicolor': opt_need_promptstyle = true; break;
-            }
             if (!game.flags.give_opt_msg_off)
                 await pline(`'${name}' option toggled ${turnOn ? 'on' : 'off'}.`);
             ret = ECMD_OK;
             await reset_needed_visuals();
         }
     return ret;
+}
+
+// options.c optfn_boolean(): menus and bound toggles set the same flags.
+// Customizations trigger docrt(), but not check_gold_symbol or reglyph_darkroom.
+export function toggle_visual_flags(name) {
+    switch (name) {
+    case 'wizmgender':
+    case 'color': case 'showrace': case 'use_inverse': case 'hilite_pile':
+    case 'perm_invent': case 'ascii_map': case 'tiled_map':
+        opt_need_glyph_reset = opt_need_redraw = true;
+        break;
+    case 'hilite_pet':
+    case 'hitpointbar':
+        opt_need_redraw = true;
+        break;
+    case 'customcolors': opt_reset_customcolors = true; break;
+    case 'customsymbols': opt_reset_customsymbols = true; break;
+    case 'menucolors': case 'guicolor': opt_need_promptstyle = true; break;
+    }
 }
 
 import { ECMD_OK, ECMD_FAIL } from './const.js';
@@ -7081,7 +7091,7 @@ export function optfn_palette(o, negated, opts, op, result) {
             config_error_add(`Error in palette parameter '${op}'`);
             return OPTN_ERR;
         }
-        if (!opt_initial) opt_update_basic_palette = true;
+        if (!game.opt_initial) opt_update_basic_palette = true;
     }
     return OPTN_OK;
 }
@@ -7509,7 +7519,7 @@ export function initoptions_finish() {
     }
 
     /* #ifdef ENHANCED_SYMBOLS apply_customizations() -- js/symbols.js */
-    opt_initial = false;
+    game.opt_initial = false;
     return;
 }
 

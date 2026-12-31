@@ -8,11 +8,11 @@
 import { Levitation_hero, Swimming_hero, Passes_walls_hero, uteetering_at_seen_pit, uescaped_shaft, Fumbling_hero } from './youprop.js';
 import { worm_cross } from './worm.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
-import { extensionBump, extensionDoorMessage, extensionDoorLine, extensionStep, extensionPickLock, extensionEvent } from './extensions.js';
+import { extensionDoorLine, extensionPickLock, extensionEvent, stepPayload } from './extensions.js';
 import { branchWaterName, sokoName, extension_water_support_at } from './extension-branch.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
-import { newsym_force, trap_to_glyph, pline as print, put_topl_line, expand_utf8_markers, utf8_symhandling } from './display.js';
+import { newsym_force, pline as print, put_topl_line, expand_utf8_markers, utf8_symhandling, show_map_cell } from './display.js';
 import { newsym, flush_screen, pline, m_at, update_topl, y_n, topl_more, wrap_topl, see_nearby_objects, map_invisible, unmap_object, map_object, canseemon_shared, wall_shows_as_stone, feel_location, stairway_at, stairs_go_down, known_branch_stairs, docrt, docrt_flags, trap_glyph, feel_newsym, covers_objects, show_glyph_cell, hero_glyph, display_nhwindow_message, remember_topl, yn_prompt_history, key2txt, is_cmap_engraving_at, remembered_glyph_sig, displayed_glyph_sig, You_feel, You_hear } from './display.js';
 import { vision_recalc, cansee, recalc_block_point, block_point, Blind, vision_reset } from './vision.js';
 import { hliquid, Some_Monnam, m_monnam, YMonnam, y_monnam } from './do_name.js';
@@ -160,12 +160,6 @@ function maybe_smudge_engr(x1, y1, x2, y2) {
     }
 }
 
-// Direction deltas: y u k
-//                   h . l
-//                   b j n
-const DIR_DX = { h: -1, l: 1, j: 0, k: 0, y: -1, u: 1, b: -1, n: 1 };
-const DIR_DY = { h: 0, l: 0, j: 1, k: -1, y: -1, u: -1, b: 1, n: 1 };
-
 function isMovementKey(ch) {
     return 'hjklyubn'.includes(ch);
 }
@@ -192,31 +186,6 @@ const CMD_DEFAULT_KEY = {
     whatis: '/', wield: 'w', zap: 'z',
 };
 
-// C ref: cmd.c cmdbind_get(key) — is this key bound to any command at all?
-// An unbound key (space with rest_on_space Off, most punctuation) makes rhack
-// fall straight through to bad_command, skipping the g/G/F prefix handling.
-// A digit is a count prefix (eaten by parse()), ESC/NUL never reach the table.
-function is_bound_key(key) {
-    key &= 0xff;
-    if (key === 0 || key === 0x1b || key === 0xff) return true;
-    if (key >= 0x30 && key <= 0x39) return true;
-    const bind = cmdbind_get(key);
-    return bind != null && bind.cmd != null;
-}
-
-// C ref: cmd.c reset_commands() — with number_pad off the movement keys bind
-// three ways per direction: the plain letter -> walk (do_move, run==0), the
-// capitalized letter -> run (do_run, run==1, handled by isRunKey), and
-// C(<letter>) i.e. Ctrl+letter -> rush (do_rush, run==3).  Map each of the 8
-// direction control codes (letter & 0x1f) to its direction letter so the rush
-// binding is faithful.  C('j') == 10 (LF) is caught earlier with Return, so it
-// isn't listed here.
-const CTRL_RUSH_DIR = (() => {
-    const m = {};
-    for (const letter of 'hklyubn') // 'j' -> 10 handled with Return
-        m[letter.charCodeAt(0) & 0x1f] = letter;
-    return m;
-})();
 
 // ── number_pad: the C command table ────────────────────────────────────────
 // C ref: cmd.c commands_init() + reset_commands().  With number_pad set, the
@@ -263,7 +232,7 @@ function visctrl_code(k) {
     return s + String.fromCharCode(c);
 }
 
-// Resolution target for numpad_resolve(): the commands
+// Resolution target for rhack(): the commands
 // whose default key the dispatch chain below actually branches on.
 // CMD_DEFAULT_KEY omits '#', whose dispatch branch does exist.
 const EXTCMD_DISPATCH_KEY = { ...CMD_DEFAULT_KEY, '#': '#' };
@@ -302,8 +271,7 @@ function numpad_cmd() {
     return gc_Cmd;
 }
 
-// The dispatch name this port's rhack() chain uses for the command bound to
-// `key`: movement commands come back as "move:<i>"/"run:<i>"/"rush:<i>" (i
+// For direction prompts, movement keys come back as "move:<i>"/"run:<i>"/"rush:<i>" (i
 // indexes sdir[]), every other command as its ef_txt; undefined when unbound.
 function live_bind_name(key) {
     const bind = cmdbind_get(key & 0xff);
@@ -402,26 +370,6 @@ export function getpos_rushdir(key) {
 export function getpos_hint_chars() {
     const dc = numpad_cmd().dirchars;
     return [dc[0], dc[6], dc[2], dc[4]]; // west, south, north, east
-}
-
-// C ref: cmd.c rhack() `gc.cmd_bind = cmdbind_get(key & 0xFF)` — resolve the
-// pressed key through the (number_pad-aware) command table and report it as the
-// default character our dispatch chain branches on.  `ch` is null when the key
-// is unbound (rhack's bad_command); `ext` names a command that has no key our
-// chain handles, so it runs through its extcmdlist function instead.
-function numpad_resolve(Cmd, key) {
-    const name = live_bind_name(key);
-    if (!name) return { ch: null, ext: null, name: null };
-    const m = /^(move|run|rush):(\d)$/.exec(name);
-    if (m) {
-        // Report movement in the alphabetic form the dispatch chain expects.
-        const c = SDIR.charCodeAt(Number(m[2]));
-        const code = m[1] === 'move' ? c : m[1] === 'run' ? kHighc(c) : kC(c);
-        return { ch: String.fromCharCode(code), ext: null, name };
-    }
-    const dflt = EXTCMD_DISPATCH_KEY[name];
-    if (dflt !== undefined) return { ch: dflt, ext: null, name };
-    return { ch: null, ext: name, name };
 }
 
 // C ref: hack.c — check if a cell blocks movement
@@ -855,7 +803,6 @@ async function get_count(inkey) {
     let cnt = 0;
     let key = inkey;
     let backspaced = false, showzero = true;
-    let echoed = false;
     for (;;) {
         // C readchar() sees commandInp even for the first key after 'n'.
         if (key === 27 && game.iflags?.altmeta)
@@ -883,7 +830,7 @@ async function get_count(inkey) {
         // frame is captured by the next nhgetch() below, so set the message +
         // cursor before reading.
         if (cnt > 9 || backspaced) {
-            echoed = true;
+            game._parse_cleared_topl = true; // cmd.c:5192 clears WIN_MESSAGE after the count
             // C get_count(): custompline(SUPPRESS_HISTORY, "Count: %d") --
             // whatever was on the top line goes to the ^P history, the echo does not.
             if (backspaced && !cnt && !showzero) {
@@ -909,8 +856,6 @@ async function get_count(inkey) {
     // arrives, then hand the count to the move loop via gm.multi.
     if (game._toplinStale !== game._pending_message)
         game._pending_message = '';
-    // cmd.c:5192 clears WIN_MESSAGE; wintty.c:1051 homes a nonempty topline.
-    if (echoed) game.nhDisplay?.setCursor?.(0, 0);
     game.command_count = cnt;
     game.multi = cnt;
     if (game.multi) game.multi -= 1;
@@ -924,12 +869,11 @@ function ecmd_note(res) {
     if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
     return res;
 }
-export { ecmd_note };
+export { ecmd_note, xytodir_cmd };
 
 // API.md §3: both direct keys and extended commands pass through this gate.
 // null leaves the command to NetHack; otherwise this is its ECMD result.
-// `requeued`: a retry inside a command that may itself have a prefix.
-export async function cmd_before(name, requeued = false) {
+export async function cmd_before(name) {
     if (!game.extensions?.listeners.has('cmd_before')) return null;
     const answer = game._tutorial_active && name === 'save'
         ? false : await extensionEvent('cmd_before', name);
@@ -940,7 +884,7 @@ export async function cmd_before(name, requeued = false) {
     }
     if (answer !== 'handled') return null;
     // No native move will consume a pending run or fight prefix.
-    if (game.context._prefix_seen && !requeued) reset_cmd_vars(false);
+    if (game.context._prefix_seen) reset_cmd_vars(false);
     if (name !== 'kick') game.kickedloc = { x: 0, y: 0 };
     game.context.move = 1;
     return ECMD_TIME;
@@ -948,20 +892,19 @@ export async function cmd_before(name, requeued = false) {
 
 // C ref: cmd.c rhack — main command dispatcher
 export async function rhack(key) {
-    canned_kick_ran = false;
-    // A nonzero key is moveloop_core's count repeat of the previous command.
-    const countRepeat = key !== 0;
+    const repeatKey = key; // 0 for fresh input, gc.cmd_key for a counted repeat
     const repeatingCommand = !!game.in_doagain;
     // A #travel/#retravel that picked a destination returned ECMD_TIME in C, so rhack() runs no
     // reset_cmd_vars() (forcefight survives) even when its first step was refused ("Pardon me").
     let travelTimed = false;
     // C ref: cmd.c rhack() was_m_prefix, which got_prefix_input() hands to the next key.
+    const prefix = game.context?._prefix_seen;
     const mPrefixSeen = !!game.context?._m_seen;
     if (game.context) game.context._m_seen = false;
     // C ref: cmd.c rhack() head — `iflags.menu_requested = FALSE;
     // svc.context.nopick = 0;` sit ABOVE the `got_prefix_input:` label, so a
     // PREFIXCMD's re-entry keeps them but every FRESH command starts clean.
-    // Our prefixes re-enter via a recursive rhack(0) with _prefix_seen set,
+    // Our prefixes re-enter via a recursive rhack() with _prefix_seen set,
     // so a fresh call is the only place either flag may be dropped.
     if (game.context && !game.context._prefix_seen) {
         game.context.nopick = 0;
@@ -973,6 +916,8 @@ export async function rhack(key) {
         // context.move = 0) would wrongly reset_cmd_vars(): multi = 0 loses savelife()'s
         // multi = -1 and the pending "You survived that attempt on your life.".
         game.context._getobj_cancelled = false;
+        game.context._cmdq_reset = false;
+        delete game.context._savelife_run; // a run cut short by savelife() in the last command
         /* C ref: cmd.c:5103 parse() — `svc.context.move = TRUE; assume next
            command will take game time`; dokick's recoil tests it mid-command. */
         game.context.move = 1;
@@ -980,6 +925,7 @@ export async function rhack(key) {
             game.iflags.menu_requested = false;
         }
     }
+    let queued; // the extended command this call took from a queue
     if (key === 0) {
         // Read key from input.  The flush renders the *previous* command's
         // top-line message so it is captured for that command's screen; once
@@ -1004,19 +950,12 @@ export async function rhack(key) {
         // heavy to balance yourself for a kick") is popped as the NEXT command,
         // which does nothing and clears both queues.  Left in place it ate the
         // following kick's own canned command.
-        if (!game.in_doagain) {
-            // Let the opening command finish its pass before a module observes the queued kick.
-            if (game.extensions?.modules.length && await run_canned_kick(true)) return;
-            const stale = cmdq_peek(CQ_CANNED);
-            if (stale && stale.typ !== CMDQ_KEY && stale.typ !== CMDQ_EXTCMD) {
-                cmdq_pop(CQ_CANNED);
-                reset_cmd_vars(true);
-                return;
-            }
+        const canned = !game.in_doagain; // which queue feeds this call
+        const replay = cmdq_pop(canned ? CQ_CANNED : CQ_REPEAT);
+        if (replay && replay.typ !== CMDQ_KEY && replay.typ !== CMDQ_EXTCMD) {
+            reset_cmd_vars(true);
+            return;
         }
-        const canned = !game.in_doagain && cmdq_peek(CQ_CANNED)?.typ === CMDQ_KEY
-            ? cmdq_pop(CQ_CANNED) : null;
-        const replay = game.in_doagain ? cmdq_pop(CQ_REPEAT) : canned;
         if (!replay) await flush_screen(1);
         // C ref: cmd.c rhack() `if ((cmdq = cmdq_pop()) != 0) { ...; key =
         // cq.key; }` — do_repeat() (^A) sets game.in_doagain and re-enters
@@ -1028,7 +967,8 @@ export async function rhack(key) {
         // g/G/m prefix is that command's continuation, not a new command, and
         // one read while a modal window still shows is C's menu or text-window
         // read (wintty.c process_menu_window(), dmore()), a prompt.
-        if (!replay) game.awaiting_command = !game.context._prefix_seen && !game._modal_screen;
+        if (!replay) game.awaiting_command = !prefix && !game._modal_screen;
+        queued = replay?.ec_entry; // a queued command has no key
         key = replay ? replay.key : await nhgetch();
         // C ref: cmd.c readchar_core() ALTMETA arm — with rc `altmeta` on, a
         // bare ESC read at the START of a fresh top-level command combines
@@ -1066,28 +1006,15 @@ export async function rhack(key) {
                 game._toplCells = null;
             }
             // The keystroke acknowledged the top line: wintty.c:1080 toplin =
-            // TOPLINE_EMPTY. _yn_need_more stands in for NEED_MORE at the
-            // getobj/yn prompt sites, so it ends with the command too.
+            // TOPLINE_EMPTY. nhgetch already acknowledged _yn_need_more.
             game._toplin = 0;
-            game._yn_need_more = false;
         }
         if (replay && !canned && game._parse_cleared_topl) {
             if (!game._pending_message) {
-                await flush_screen(1);
+                await flush_screen(1, false);
                 game.nhDisplay?.setCursor?.(0, 0);
             }
         }
-        // C ref: cmd.c rhack() `cq.typ == CMDQ_EXTCMD ... goto do_cmdq_extcmd` --
-        // a queued extended command (#repeat of a '#'-typed command) runs
-        // directly.
-        if (replay && replay.typ === CMDQ_EXTCMD && replay.ec_entry) {
-            const { run_extcmd_txt } = await import('./extcmd-handlers.js');
-            const res = await run_extcmd_txt(replay.ec_entry.ef_txt);
-            if (replay.ec_entry.flags & PREFIXCMD)
-                return got_prefix_input(replay.ec_entry, res);
-            return;
-        }
-
         // C ref: cmd.c parse(): `if (!Cmd.num_pad || (foo = readchar()) ==
         // Cmd.spkeys[NHKF_COUNT]) foo = get_count(...);` — with number_pad
         // Off the first command key routes through get_count(), so a leading
@@ -1144,6 +1071,7 @@ export async function rhack(key) {
         // command without reading another key.
         if (!replay) game._cmd_key = key;
         // parse() clears WIN_MESSAGE only after reading any command count.
+        // wintty.c:1051 homes the cursor for a nonempty top line.
         if (!replay && game._parse_cleared_topl)
             game.nhDisplay?.setCursor(0, 0);
     }
@@ -1179,26 +1107,29 @@ export async function rhack(key) {
     // command table a keystroke no longer means what the alphabetic dispatch
     // below assumes, so resolve it through the table first: `npExt` is a
     // command with no key of its own, `npBad` an unbound key headed for
-    // bad_command, and `npBound` replaces is_bound_key() for the prefix
-    // bookkeeping.
+    // bad_command.
     const Cmd = numpad_cmd();
-    let npExt = null, npBad = null, npBound = null;
+    let npExt, npBad;
     if (!game._modal_screen && key !== 27)
         game.cmd_bind = cmdbind_get(key & 0xff);
-    const bound = !game._modal_screen && key !== 27 && game.cmd_bind?.cmd;
-    // Dispatch uses e.g. "move:4" internally. Extensions see ext_func_tab's "moveeast".
+    // C ref: cmd.c rhack() do_cmdq_extcmd: a queued command needs no key.
+    const bound = queued ?? (!game._modal_screen && key !== 27 && game.cmd_bind?.cmd);
+    // Both the hook and movement dispatch use the ext_func_tab name, e.g. "moveeast".
+    const name = bound?.ef_txt;
     if (bound) {
-        const result = await cmd_before(bound.ef_txt);
+        const result = await cmd_before(name);
         if (result !== null) {
-            if (result && !repeatingCommand && bound.ef_funct !== 'doextcmd'
-                && bound.ef_funct !== 'do_repeat' && !(bound.flags & PREFIXCMD))
+            // With the swap or wield handled, dofire() would queue it again, a turn each time.
+            if (cmdq_of(CQ_CANNED).some(({ ec_entry }) => ec_entry?.ef_funct === 'dofire')) cmdq_clear(CQ_CANNED);
+            if (result && !/^(doextcmd|do_repeat)$/.test(bound.ef_funct) && !(bound.flags & PREFIXCMD))
                 record_command(bound);
             return;
         }
         if (bound.flags & PREFIXCMD)
-            return got_prefix_input(bound, await run_extcmd_by_name(bound.ef_txt));
+            return got_prefix_input(bound, await run_extcmd_by_name(name));
+        // These keys have no arm of their own below.
+        if (/^(droptype|engrave|save)$/.test(name)) bindExt = name;
     }
-    const commandName = live_bind_name(key & 0xff);
 
     // C rhack() returns for !key / 0377 / ESC before it ever calls
     // cmdbind_get(); a modal window consumes its keys in the window code.
@@ -1208,22 +1139,15 @@ export async function rhack(key) {
     // so it must resolve through the table even when number_pad is off
     // (reachable via readchar_core()'s altmeta ESC-combining, or a literal
     // Meta keypress).
-    // C ref: cmd.c:2772 commands_init() bind_key('-', "fight", FALSE) — '-' is
-    // the #fight prefix in BOTH number_pad modes and reset_commands() never
-    // rebinds it, so it must resolve through the table here too; the alphabetic
-    // chain below has no '-' branch and answered "Unknown command '-'.".
-    if ((numpad_active(Cmd) || (key & 0x80) !== 0 || key === 0x2d)
-        && !game._modal_screen && npExt === null && npBad === null
-        && key !== 0 && key !== 27 && key !== 0xff) {
-        const res = numpad_resolve(Cmd, key);
-        npBound = res.name != null;
-        npExt = res.ext;
-        if (res.ch != null) {
-            ch = res.ch;
+    if (queued || (numpad_active(Cmd) || (key & 0x80) !== 0)
+        && !game._modal_screen && key !== 27) {
+        ch = EXTCMD_DISPATCH_KEY[name];
+        if (ch) {
             key = ch.charCodeAt(0);
         } else {
             // Unbound (bad_command) or a #command with no key of its own:
             // either way no alphabetic branch below may claim this keystroke.
+            npExt = name;
             if (!npExt) npBad = visctrl_code(key & 0xff);
             ch = '\0';
             key = 0;
@@ -1231,14 +1155,14 @@ export async function rhack(key) {
     }
 
     // C ref: cmd.c rhack():3680-3722 for a command that follows a prefix.
-    if (game.context._prefix_seen
-        && bound
-        && !(bound.flags & (mPrefixSeen ? CMD_M_PREFIX : CMD_gGF_PREFIX))) {
+    if (prefix && bound && !(bound.flags & (mPrefixSeen ? CMD_M_PREFIX : CMD_gGF_PREFIX))) {
         if (await can_do_extcmd(bound)) {
-            const which = cmd_visctrl(cmd_from_func(game.context._prefix_seen));
+            const prefixKey = cmd_from_func(prefix.ef_funct);
+            const which = prefixKey !== '\0' ? cmd_visctrl(prefixKey)
+                : prefix.ef_funct === 'do_reqmenu' ? 'move-no-pickup or request-menu' : prefix.ef_txt;
             const updown = (ch === '<' || ch === '>') ? ' other than up or down' : '';
             if (mPrefixSeen) {
-                await pline(`The ${cmdbind_get(key & 0xff)?.cmd?.ef_txt ?? commandName} command does not accept '${which}' prefix.`,
+                await pline(`The ${name} command does not accept '${which}' prefix.`,
                             { suppressHistory: true });
             } else
                 await pline(`The '${which}' prefix should be followed by a movement command${updown}.`);
@@ -1246,13 +1170,14 @@ export async function rhack(key) {
         reset_cmd_vars(true);
         return;
     }
-    // C ref: cmd.c set_move_cmd() leaves svc.context.run alone while a prefix, or a residue of
+    // C ref: cmd.c:3729-3808. A movement command is recorded, runs and returns: no reset
+    // follows, and set_move_cmd() leaves svc.context.run alone while a prefix, or a residue of
     // one (an unbound key or a timed command keeps it), has gd.domove_attempting set.
-    const staleRush = game.domove_attempting;
-    const staleRun = staleRush && svc_context_run();
-    const moveCmd = !game._modal_screen && !game.context.forcefight
-        && (isMovementKey(ch) || isRunKey(ch));
-    if (moveCmd && !game.context.forcefight) game.context.run_leftover8 = 0;
+    if (bound?.flags & MOVEMENTCMD) {
+        record_command(bound);
+        await run_extcmd_by_name(name);
+        return;
+    }
     let badCommand = false;
     // C ref: wintty.c process_menu_window()/process_text_window() — a key read
     // while a menu/text window is up is consumed by that window inside the
@@ -1314,7 +1239,7 @@ export async function rhack(key) {
             await dismiss_invent_screen();
             game.context.move = 0;
             windowKey = true;
-        } else if (key === 32 && !game._modal_screen && game._restOnSpaceBound) {
+        } else if (key === 32 && name === 'wait') {
             // C ref: cmd.c update_rest_on_space() — with 'rest_on_space' On,
             // <space> is bound to a clone of extcmdlist['.'] (donull, "wait",
             // f_text "waiting"), so it rests exactly like the '.' key below
@@ -1330,18 +1255,6 @@ export async function rhack(key) {
             // the rhack() head already armed for this unbound key.
             await pline(`Unknown command '${ch}'.`, { suppressHistory: true });
             game.context.move = 0;
-        } else if ((key === 13 || key === 10) && !game._modal_screen) {
-            // <return> at top level drives a south run in the recorded debug
-            // sessions (e.g. seed0398/seed0030): the hero runs south, stopping
-            // adjacent to a doorway and "That door is closed."-ing on the next
-            // press.  Modelled as the C 'G'-style run (set_move_cmd(DIR_S, 3)).
-            // C ref: cmd.c set_move_cmd() — `if (iflags.menu_requested)
-            // svc.context.nopick = 1`, so an m-prefixed <return> rush skips pickup.
-            game.context.nopick = game.iflags?.menu_requested ? 1 : 0;
-            game.iflags && (game.iflags.menu_requested = false);
-            // C ref: cmd.c:1396-1399 set_move_cmd() preserves an armed rush,
-            // including run == 0 after nomul(), rather than replacing it with 3.
-            await do_run_prefixed(0, 1, (staleRun || staleRush) ? staleRun : 3);
         } else {
             game.context.move = 0;
         }
@@ -1476,23 +1389,6 @@ export async function rhack(key) {
         // ECMD_CANCEL (ESC at the direction prompt) clears CQ_REPEAT.
         ecmd_note(await doidtrap());
         game.context.move = 0;
-    } else if (ch === 'S') {
-        // C ref: cmd.c { 'S', "save", ..., dosave, ... } -> save.c dosave().
-        // Clears the message window, asks y_n("Really save?"); 'n' declines (no
-        // game turn), 'y' writes the save to the shared storage handle and
-        // terminates the segment with "Be seeing you..." (a later segment's
-        // restore reads the save back).
-        // C ref: cmd.c rhack() -> can_do_extcmd(tlist): inside the tutorial the
-        // NHCB_CMD_BEFORE callback (nhlib.lua tutorial_cmd_before) vetoes the
-        // blacklisted "save" command, so 'S' silently does nothing — no prompt,
-        // no time (reset_cmd_vars(TRUE); res = ECMD_OK).
-        if (game.u?.uz?.dnum === game.tutorial_dnum) {
-            game.context.move = 0;
-            game.context._getobj_cancelled = true; /* reset_cmd_vars(TRUE) clears CQ_REPEAT */
-        } else {
-            const { dosave } = await import('./save.js');
-            await dosave();
-        }
     } else if (ch === '\x18') { // ^X
         await doattributes();
         game.context.move = 0;
@@ -1544,7 +1440,6 @@ export async function rhack(key) {
         // C ref: cmd.c doopen -> lock.c doopen_indir(0,0): open an adjacent
         // door (reads a direction).  Sets the turn flag from doopen's result.
         game.context.move = ((await doopen_indir(0, 0)) & ECMD_TIME) ? 1 : 0;
-        await run_canned_kick();
     } else if (ch === 'c') {
         // C ref: cmd.c doclose -> lock.c doclose(): close an adjacent door
         // (reads a direction).  ECMD_CANCEL (cancelled direction) and ECMD_OK
@@ -1590,7 +1485,7 @@ export async function rhack(key) {
         // so "You survived that attempt on your life." is never announced and the hero can
         // act at once.  ECMD_CANCEL/ECMD_FAIL clear both command queues.
         if (res & (ECMD_CANCEL | ECMD_FAIL)) reset_cmd_vars(true);
-        else if (!travelTimed) reset_cmd_vars(game.multi < 0);
+        else if (!(res & ECMD_TIME)) reset_cmd_vars(game.multi < 0);
     } else if (key === 4) { // ^D — kick (dokick.c dokick())
         // C ref: cmd.c keymap C('d') = dokick.  Reads a direction, then resolves
         // the kicked square (monster / object / terrain).  Sets the turn flag
@@ -1755,19 +1650,6 @@ export async function rhack(key) {
         // dropped, so the turn elapses and monsters move).
         // ECMD_FAIL ("You cannot drop something you are wearing.") clears CQ_REPEAT.
         game.context.move = (ecmd_note(await dodrop()) & ECMD_TIME) ? 1 : 0;
-    } else if (ch === 'D') {
-        // C ref: cmd.c { 'D', "droptype", doddrop } -> do.c doddrop(): the
-        // multi-item drop.  Under the default menustyle:Full it opens the
-        // query_category() "Drop what type of items?" menu, then the item
-        // menu; ECMD_TIME only when something actually left the pack.
-        // doddrop() returns the NUMBER of items dropped in traditional mode, and
-        // rhack() reads that count as ECMD_* bits (1 TIME, 2 CANCEL, 4 FAIL):
-        // dropping two items "cancels" (reset_cmd_vars, no game time), three is
-        // TIME|CANCEL (time passes, but the pending g/G prefix is wiped).
-        const rD = await doddrop();
-        game.context.move = 0;
-        game.context._cmdq_reset = (rD & 6) !== 0;
-        if ((rD & 1) !== 0) game.context.move = 1;
     } else if (ch === '!') {
         // C ref: cmd.c { '!', "shell", dosh_core, IFBURIED | GENERALCMD | NOFUZZERCMD }.
         await dosh_core();
@@ -1850,20 +1732,6 @@ export async function rhack(key) {
     } else if (ch === 'Z') {
         // C ref: cmd.c — 'Z' cast a spell.
         game.context.move = (ecmd_note(await docast()) & ECMD_TIME) ? 1 : 0;
-    } else if (ch === 'E') {
-        // C ref: cmd.c — 'E' (#engrave) -> engrave.c doengrave(): write/engrave
-        // on the floor.  doengrave sets up the engraving (garble loop +
-        // make_engr_at) and runs it as a one-action occupation; we model the
-        // single-action completion inline and pass a turn (ECMD_TIME) so
-        // monsters move once.
-        // A cancelled or failed engrave clears CQ_REPEAT (cmd.c rhack():3810).
-        game.context.move = ecmd_note(await doengrave()) === 1 ? 1 : 0;
-        // C ref: cmd.c rhack():3814-3816 — doengrave() returns ECMD_OK (the
-        // engrave occupation is only set up), so reset_cmd_vars(gm.multi < 0)
-        // runs and its `gm.multi = 0` cancels a multi = -1 left by savelife()
-        // when the engraving wand's wish killed and revived the hero; the
-        // pending nomovemsg is never announced by unmul().
-        if (!game.context.move) game.multi = 0;
     } else if (ch === 'r') {
         // C ref: cmd.c — 'r' read a scroll or spellbook.
         game.context.move = (ecmd_note(await doread()) & ECMD_TIME) ? 1 : 0;
@@ -1941,108 +1809,6 @@ export async function rhack(key) {
         // full whatis command (menu + verbose farlook).  No game time passes.
         await do_look_full();
         game.context.move = 0;
-    } else if (isRunKey(ch)) {
-        // Capital-letter run: do_run_west/east/... -> set_move_cmd(dir, 1).
-        // Run until something interesting is seen.  hack.js drives the whole
-        // multi-turn run inline and leaves game.context.move = 0 (every
-        // elapsed turn was already taken), so the moveloop does not schedule
-        // another per-turn pass.  C ref: cmd.c do_run_*(), hack.c domove().
-        // A still-armed g/G prefix wins: set_move_cmd() leaves context.run at
-        // the prefix's value when gd.domove_attempting is already set.
-        // C ref: cmd.c rhack():3777-3781 — a grid bug's diagonal run/rush is refused
-        // ("You can't get there from here...") before domove(), ahead of any
-        // Overloaded check; set_move_cmd() has already cleared context.travel.
-        game.u.dx = RUN_DX[ch];
-        game.u.dy = RUN_DY[ch];
-        game.u.dz = 0; // movecmd(), not domove(), clears the vertical direction
-        if (!dxdy_moveok()) {
-            await pline("You can't get there from here...");
-            reset_cmd_vars(true);
-            return;
-        }
-        game.context.nopick = game.iflags?.menu_requested ? 1 : 0; // set_move_cmd()
-        game.iflags && (game.iflags.menu_requested = false);
-        if (staleRush)
-            await do_run_prefixed(RUN_DX[ch], RUN_DY[ch], staleRun);
-        else
-            await do_run(RUN_DX[ch], RUN_DY[ch]);
-    } else if (CTRL_RUSH_DIR[key] !== undefined) {
-        // C ref: cmd.c reset_commands() — Ctrl+<direction letter> is bound to
-        // the rush movement (do_rush_*, set_move_cmd(dir, 3)).  Rush goes until
-        // something interesting (following corridors past forks differently from
-        // a plain run); e.g. C('l') / '\f' rushes east.  hack.js drives the
-        // whole multi-turn rush inline and leaves game.context.move = 0.
-        const rdir = CTRL_RUSH_DIR[key];
-        game.u.dx = DIR_DX[rdir];
-        game.u.dy = DIR_DY[rdir];
-        if (!dxdy_moveok()) {
-            await pline("You can't get there from here...");
-            reset_cmd_vars(true);
-            return;
-        }
-        game.context.nopick = game.iflags?.menu_requested ? 1 : 0; // set_move_cmd()
-        await do_run_prefixed(DIR_DX[rdir], DIR_DY[rdir],
-                              (staleRun || staleRush) ? staleRun : 3);
-    } else if (isMovementKey(ch)) {
-        // C ref: cmd.c rhack() — `else if ((gd.domove_attempting & (DOMOVE_RUSH |
-        // DOMOVE_WALK)) && !svc.context.travel && !dxdy_moveok())`: a grid-bug
-        // hero (NODIAG) refuses a diagonal walk/rush/run before domove(), so
-        // even an Overloaded one says this instead of "You collapse".  No time
-        // passes: reset_cmd_vars() clears context.move and the command queues.
-        game.u.dx = DIR_DX[ch];
-        game.u.dy = DIR_DY[ch];
-        game.u.dz = 0; // travel and continuation steps retain the previous dz
-        if (!game.context.travel && !dxdy_moveok()) {
-            await pline("You can't get there from here...");
-            reset_cmd_vars(true);
-            return;
-        }
-        // run_movement() takes C's DOMOVE_WALK arm (F) before its DOMOVE_RUSH one.
-        if (staleRush) {
-            // C ref: cmd.c set_move_cmd() — `if (iflags.menu_requested)
-            // svc.context.nopick = 1;` runs for the RUSH/RUN movement commands
-            // too, and rhack() cleared nopick on entry.  Without this the flag
-            // stayed set from an earlier 'm'-prefixed step, so pickup() took its
-            // `autopickup && nopick` early return for every step of the run: no
-            // check_here(), hence no "You see here ..." and no nomul(0), and the
-            // run sailed past the pile C halts on (wave4 rc-explore step 154).
-            game.context.nopick = game.iflags?.menu_requested ? 1 : 0;
-            game.iflags && (game.iflags.menu_requested = false);
-            // C ref: cmd.c rhack():3729-3735 — the movement command is recorded as
-            // #repeat's target BEFORE the DOMOVE_RUSH arm runs it, so this early
-            // return must record too (for example `g <space> u ^A`).
-            if (!game.in_doagain) {
-                if (!game.context._prefix_seen && !mPrefixSeen) cmdq_of(CQ_REPEAT).length = 0;
-                cmdq_add_key(CQ_REPEAT, origKey);
-            }
-            await do_run_prefixed(DIR_DX[ch], DIR_DY[ch], staleRun);
-            return;
-        }
-        // C ref: cmd.c set_move_cmd() — the 'm' (reqmenu) prefix disables
-        // autopickup AND (via swim_move_danger) lets the hero intentionally
-        // step into water/lava for this one move.
-        game.context.nopick = game.iflags?.menu_requested ? 1 : 0;
-        /* C set_move_cmd() leaves iflags.menu_requested set until the next rhack() */
-        // domove() sets game.context.move itself: 1 when the hero actually
-        // moves (time passes), 0 when the move is blocked (bump a wall — no
-        // turn elapses).  C ref: hack.c domove() / rhack().  Do NOT override
-        // it here, or blocked moves would wrongly advance the turn counter.
-        // A counted walk's later steps are C's moveloop_core context.mv arm
-        // (allmain.c:523-526): domove() called directly with
-        // domove_attempting already 0, so no smudge/bubble nudge.
-        // C ref: cmd.c set_move_cmd() `if (!gd.domove_attempting && !u.dz) svc.context.run = run;` -- a
-        // plain walk replaces any run left live by an earlier command (a travel's run == 8 that an F-prefixed
-        // dig kept, see above), while an F prefix left domove_attempting set, so its step keeps the run.
-        game.context.run = game.domove_attempting ? svc_context_run() : 0;
-        // C ref: cmd.c rhack():3785-3788 DOMOVE_WALK arm — `if (gm.multi)
-        // svc.context.mv = TRUE; domove();`.  A counted walk's later steps are
-        // then moveloop_core()'s context.mv arm (js/allmain.js), not rhack().
-        if (game.multi) game.context.mv = true;
-        await domove(DIR_DX[ch], DIR_DY[ch], !countRepeat);
-        game.iflags && (game.iflags.menu_requested = false);
-        // C ref: cmd.c rhack() DOMOVE_WALK branch — forcefight is cleared right
-        // after domove() so the 'F' prefix only affects this one step.
-        game.context.forcefight = 0;
     } else if (ch === '>') {
         // C ref: cmd.c { '>', "down", dodown } — descend a down staircase.
         // dodown returns ECMD_TIME (1) when the hero actually descends (a turn
@@ -2084,7 +1850,8 @@ export async function rhack(key) {
     // cmd.c:3729-3735. Each prefix and a command handled by cmd_before
     // are queued by function. A prefix already on CQ_REPEAT stays there.
     function record_command(command) {
-        if (!game.context._prefix_seen) cmdq_of(CQ_REPEAT).length = 0;
+        if (repeatingCommand) return;
+        if (!prefix) cmdq_of(CQ_REPEAT).length = 0;
         cmdq_add_ec(CQ_REPEAT, command.ef_funct);
     }
 
@@ -2092,20 +1859,21 @@ export async function rhack(key) {
     // sets was_m_prefix. For #reqmenu the outer command is doextcmd.
     async function got_prefix_input(command, res, via_ext = false) {
         if (res & ECMD_CANCEL) return reset_cmd_vars(true);
-        if (!game.in_doagain) record_command(command);
-        const savedSeen = game.context._prefix_seen;
-        game.context._prefix_seen = command.ef_funct;
+        record_command(command);
+        game.context._prefix_seen = command;
         if (mPrefixSeen || (!via_ext && command.ef_funct === 'do_reqmenu'))
             game.context._m_seen = true;
-        await rhack(0);
-        game.context._prefix_seen = savedSeen;
+        // C's firsttime survives goto got_prefix_input: a counted '#'
+        // still has that key, so a prefix it chose does not read another.
+        await rhack(repeatKey);
+        game.context._prefix_seen = prefix;
     }
 
     // A missing binding is C's bad_command even if a dispatch branch
     // printed "Unknown command" without setting badCommand.
     // Record the key AS TYPED: number_pad:-1 rewrites z to y, whose own
     // binding can be another command (or none).
-    const repeatBind = cmdbind_get(origKey & 0xff)?.cmd;
+    const repeatBind = queued ?? cmdbind_get(origKey & 0xff)?.cmd;
     const repeatName = npExt || bindExt || repeatBind?.ef_funct;
     // C ref: cmd.c rhack():3810-3813 — a command returning ECMD_CANCEL/
     // ECMD_FAIL runs reset_cmd_vars(TRUE), clearing CQ_REPEAT the same as
@@ -2127,6 +1895,7 @@ export async function rhack(key) {
     if (windowKey) {
         // Consumed by the open window: CQ_REPEAT still holds its command.
     } else if (badCommand || !repeatName || getobjCancelled || game.context._cmdq_reset) {
+        cmdq_clear(CQ_CANNED);
         cmdq_of(CQ_REPEAT).length = 0;
         // C ref: cmd.c rhack():3810-3816's reset_cmd_vars() (ECMD_CANCEL/
         // ECMD_FAIL, or a cancelled getobj pick) and the bad_command tail
@@ -2143,8 +1912,9 @@ export async function rhack(key) {
         // "5 " before a real `s` search ate 's','i','l','v' as dismissals,
         // so the search itself, and every command after it, never ran).
         game.multi = 0;
-    } else if (!repeatingCommand && !itemactionRepeat) {
+    } else if (itemactionRepeat) {
         // A canned item action has already recorded its own command and answers.
+    } else if (!repeatingCommand) {
         // C ref: cmd.c rhack() — a PREFIXCMD (F/m/g/G) goes `goto
         // got_prefix_input` BEFORE the recording block, so it never reaches
         // it; only the command it eventually prefixes gets recorded.
@@ -2156,17 +1926,13 @@ export async function rhack(key) {
             const mid = cmdq_of(CQ_REPEAT).splice(0);
             mid.push(...midRepeat);
             if (game._ext_tlist) {
-                cmdq_add_ec(CQ_REPEAT, commandByName(game._ext_tlist).ef_funct);
+                record_command(commandByName(game._ext_tlist));
                 cmdq_of(CQ_REPEAT).push(...mid);
             }
         } else if (repeatName !== 'do_repeat' && !isPrefixCmd) {
-            if (!game.context._prefix_seen && !mPrefixSeen) cmdq_of(CQ_REPEAT).length = 0;
             // C queues the function, not the bound parameter. Re-resolving a
             // parameterized key here would incorrectly reuse its argument on ^A.
-            if (repeatBind?.flags & CMD_PARAM)
-                cmdq_add_ec(CQ_REPEAT, repeatBind.ef_funct);
-            else
-                cmdq_add_key(CQ_REPEAT, origKey);
+            record_command(repeatBind);
             cmdq_of(CQ_REPEAT).push(...midRepeat);
         } else if (isPrefixCmd) {
             // C ref: cmd.c rhack():3733-3737 — a PREFIXCMD ('m') recorded itself on
@@ -2175,15 +1941,14 @@ export async function rhack(key) {
         }
     }
 
-    game.context._cmdq_reset = false;
-
     // C ref: cmd.c rhack(): the run == 8 a finished travel leaves behind (see
     // hack.js travel_walk) survives bad_command and ECMD_TIME commands; a
     // no-time command (reset_cmd_vars) or a movement command (set_move_cmd's
     // `svc.context.run = run`) replaces it.
+    // Preserve the fresh marker for do_repeat() until the outer command finishes.
     if (game.context.run_leftover8 === 2)
-        game.context.run_leftover8 = 1; // left by THIS (travel) command: it survives
-    else if (!badCommand && repeatName && ((!game.context.move && !travelTimed) || isMovementKey(ch) || isRunKey(ch)))
+        game.context.run_leftover8 = repeatingCommand ? 2 : 1;
+    else if (!badCommand && repeatName && (!game.context.move || isMovementKey(ch) || isRunKey(ch)))
         game.context.run_leftover8 = 0;
 
     // C ref: cmd.c rhack():3814-3816 — a command that returns ECMD_OK without
@@ -2197,21 +1962,18 @@ export async function rhack(key) {
     // A run cut short by savelife() is not this command's result: in C the
     // run went on in moveloop_core() long after rhack() returned, and
     // savelife()'s context.move = 0 must not look like ECMD_OK here.
-    if (!badCommand && !npBad && repeatName && !game.context.move) {
+    if (!badCommand && !npBad && repeatName && !game.context.move)
+        game.travelmap = null;
+    // reset_cmd_vars() clears the pending fight or rush after a no-time command.
+    if (!badCommand && !npBad && repeatName && !game.context.move && !travelTimed
+        && !(repeatBind?.flags & (PREFIXCMD | MOVEMENTCMD))) {
         if (!game.context._savelife_run) {
-            game.travelmap = null;
-            if (!travelTimed && !isMovementKey(ch) && !isRunKey(ch) && !(repeatBind?.flags & PREFIXCMD)) {
-                game.context.mv = false;
-                game.context.run = 0;
-            }
+            game.context.mv = false;
+            game.context.run = 0;
         }
-        // reset_cmd_vars() clears the pending fight or rush after a no-time command.
-        if (!travelTimed && !(repeatBind?.flags & (PREFIXCMD | MOVEMENTCMD))) {
-            game.context.forcefight = 0;
-            game.domove_attempting = 0;
-        }
+        game.context.forcefight = 0;
+        game.domove_attempting = 0;
     }
-    delete game.context._savelife_run;
     if (!badCommand && !npBad && repeatName && !game.context.move
         && (game.multi ?? 0) > 0 && !game._wait_occupation
         && !isMovementKey(ch) && !isRunKey(ch)
@@ -2233,9 +1995,8 @@ export async function rhack(key) {
     // hack.c domove() clears it unconditionally on its own, even for a
     // blocked step that elapses no time.  isok({0,0}) is false, so this
     // disables the avoidance.
-    if (game.context?.move && key !== 4 && !canned_kick_ran)
+    if (game.context?.move && key !== 4)
         game.kickedloc = { x: 0, y: 0 };
-    return travelTimed;
 }
 
 const LENSES_CMD = 232;  // objects[] LENSES (mkobj.js)
@@ -2290,23 +2051,19 @@ export async function find_trap(trap) {
             for (let y = 0; y < ROWNO; y++)
                 show_glyph_cell(x, y, ' ', NO_COLOR, false);
         const tg = trap_glyph(trap);
-        show_glyph_cell(trap.tx, trap.ty, tg.ch, tg.color, tg.dec);
+        show_map_cell(trap.tx, trap.ty, tg);
         // C: map_trap(trap, 1) also stamps the square's map memory with the trap,
         // which is what docrt() repaints for a blind hero (nothing is in sight to
         // newsym() the object back on top).  levl[x][y].glyph is replaced, so a
         // remembered 'I' is gone: the next search's mfind0() then finds the
         // still-unseen monster again ("You feel an unseen monster!").
         if (game.level?.flags?.hero_memory && loc) {
-            loc.glyph = trap_to_glyph(trap);
+            loc.glyph = tg.glyph;
             loc.remembered_glyph = { ch: tg.ch, color: tg.color, decgfx: tg.dec };
-            loc.mapped_trap_ttyp = trap.ttyp;
             loc.invisMon = false;
         }
         const u = game.u;
-        if (u?.ux > 0) {
-            const hg = hero_glyph();
-            show_glyph_cell(u.ux, u.uy, hg.ch, hg.color, false, hg.attr, hg.keepColor);
-        }
+        if (u?.ux > 0) show_map_cell(u.ux, u.uy, hero_glyph());
     }
     set_msg_xy(trap.tx, trap.ty); // detect.c:1955
     await update_topl(`You find ${an(trapname(trap.ttyp, false))}.`);
@@ -2518,12 +2275,12 @@ export async function wake_nearby(petcall) {
 // make_stunned() draws nothing but sets HStun, which makes the hero impaired —
 // so every following move runs confdir()'s rn2(8) redirect.  Leaving all of
 // that out (the old "not modelled here" comment) desynchronises from the very
-// first trapped door a session opens or kicks.
-export async function b_trapped(item, hasBodypart, door) {
+// first trapped door a session opens or kicks. A door of the map passes its
+// extensionDoorLine.
+export async function b_trapped(item, hasBodypart, doorLine = (action, message) => pline(message)) {
     const lvl = level_difficulty();
     const dmg = rnd(5 + (lvl < 5 ? lvl : 2 + Math.trunc(lvl / 2)));
-    const line = `KABOOM!!  The ${item} was booby-trapped!`;
-    await update_topl(door ? await extensionDoorMessage(door.x, door.y, 'trapped', door.command, line) : line);
+    await doorLine('trapped', `KABOOM!!  The ${item} was booby-trapped!`);
     await wake_nearby(false);
     const u = game.u;
     const { losehp, Maybe_Half_Phys } = await import('./zap.js');
@@ -2634,14 +2391,13 @@ export async function getdir(s) {
         return getdir(s);
     }
     game._pending_message = '';
-    game._toplin = 0; // TEST: topl.c:544 clean_up -> TOPLINE_NON_EMPTY
+    game._toplin = 0;
     // C ref: cmd.c:4028 clear_nhwindow(WIN_MESSAGE) homes the tty cursor.
     disp?.setCursor(0, 0);
-    yn_prompt_history(`${prompt} `, key2txt(key));
     // C ref: cmd.c getdir() `if (!gi.in_doagain) cmdq_add_key(CQ_REPEAT,
     // dirsym);` — queue this answer (valid or not) behind the command key so
     // a LATER #repeat replays it instead of re-prompting.
-    if (!game.in_doagain) cmdq_add_key(CQ_REPEAT, key, true);
+    if (!game.in_doagain) cmdq_add_key(CQ_REPEAT, key);
     return getdir_answer(key, s);
 }
 
@@ -2800,6 +2556,7 @@ async function help_dir_window(msg, sym = 0) {
     // full-screen (offx == 0) text window is erased with docrt(), a full
     // vision shutdown/recalc and redraw (display-RNG draws while hallucinating).
     await docrt();
+    await flush_screen(1);
 }
 
 // C ref: attrib.c acurrstr() — map the encoded A_STR (3..125; 18/01 stored as
@@ -2841,8 +2598,8 @@ export async function stumble_on_door_mimic(x, y) {
 }
 
 export async function doopen_indir(x, y) {
-    let doorAction, doorLine;
-    const pline = (message) => doorAction ? doorLine(doorAction, message) : print(message);
+    let doorAction;
+    const pline = message => doorAction ? extensionDoorLine(cx, cy, 'open')(doorAction, message) : print(message);
     const u = game.u;
     // C ref: lock.c:788 — refused BEFORE getdir(), so no direction key is read.
     if (nohands_youmonst()) {
@@ -2897,7 +2654,6 @@ export async function doopen_indir(x, y) {
     // open at yourself with no closed door here -> doloot() (containers under
     // the hero are not opened from here in this port).
     const door = game.level?.at(cx, cy);
-    doorLine = extensionDoorLine(cx, cy, 'open');
     // C ref: lock.c:830-838 — observing new terrain (including the locked
     // door's orientation) costs a turn even when opening cannot proceed.
     if (door) {
@@ -2983,7 +2739,7 @@ export async function doopen_indir(x, y) {
             // C ref: lock.c:908 — b_trapped("door", FINGER) BEFORE the doormask
             // is cleared: rnd(level-scaled damage) + two exercise() rn2(2)s +
             // a stun timer, none of which used to be drawn here.
-            await b_trapped('door', true, {x: cx, y: cy, command: 'open'});
+            await b_trapped('door', true, extensionDoorLine(cx, cy, 'open'));
             door.doormask = D_NODOOR;
             if (in_rooms(cx, cy, SHOPBASE)[0])
                 await add_damage(cx, cy, SHOP_DOOR_COST);
@@ -3008,25 +2764,6 @@ function canned_kick_queued() {
     return !!kq && kq.typ === CMDQ_EXTCMD
         && kq.ec_entry === ext_func_tab_from_func('dokick');
 }
-// The queued kick is the very next command: run it now (dokick's getdir()
-// consumes the queued direction) and set the turn flag from its result.
-// C's rhack() epilogue only resets gk.kickedloc when `func != dokick`; the
-// canned kick runs inside THIS port rhack() call, so rhack()'s own epilogue
-// must know it was the kick that ran (canned_kick_ran).
-let canned_kick_ran = false;
-register_process_static(() => { canned_kick_ran = false; });
-async function run_canned_kick(queuedPass = false) {
-    if (!queuedPass && game.extensions?.modules.length) return false;
-    if (!canned_kick_queued()) return false;
-    cmdq_pop(CQ_CANNED);
-    const override = await cmd_before('kick', true);
-    if (override === ECMD_OK) return true;
-    const res = override ?? await dokick();
-    canned_kick_ran = true;
-    game.context.move = (res & ECMD_TIME) ? 1 : 0;
-    return true;
-}
-
 // C ref: lock.c:926 obstructed(x, y, quietly) — TRUE when a monster or a floor
 // object is in the doorway, which makes #close/#open refuse WITHOUT spending a
 // turn.  An M_AP_FURNITURE mimic is ignored (it reads as the door itself) and an
@@ -3062,7 +2799,7 @@ export async function obstructed(x, y, quietly) {
 // is exactly what seed5002 exercises after the #search safety-block).
 export async function doclose() {
     let doorAction;
-    const pline = (message) => doorAction ? doorLine(doorAction, message) : print(message);
+    const pline = message => doorAction ? extensionDoorLine(x, y, 'close')(doorAction, message) : print(message);
     const u = game.u;
     // C ref: lock.c:964 — refused BEFORE the pit test and BEFORE getdir().
     if (nohands_youmonst()) {
@@ -3080,7 +2817,6 @@ export async function doclose() {
     if (!dir) return ECMD_CANCEL; // invalid/ESC direction, no turn
 
     const x = u.ux + dir.dx, y = u.uy + dir.dy;
-    const doorLine = extensionDoorLine(x, y, 'close');
     // u_at(x,y) && !Passes_walls: "You are in the way!" (ECMD_TIME).  dx=dy=0
     // ('.'/'s') targets the hero's own square.
     if (x === u.ux && y === u.uy && !hero_passes_walls()) {
@@ -3247,7 +2983,8 @@ async function pick_lock_door(pick, cx, cy, door) {
     if (c !== 'y') return 0;
     if (pick?.oartifact && !await touch_artifact(pick, game.u)) return PICKLOCK_DID_SOMETHING;
 
-    if (!await extensionPickLock(pick, null, cx, cy)) return PICKLOCK_DID_NOTHING;
+    if (!await extensionPickLock(pick, null, cx, cy))
+        return PICKLOCK_DID_NOTHING;
     const isRogue = (game.urole?.mnum === PM_ROGUE);
     let chance;
     pick ??= dummypick;
@@ -3700,9 +3437,6 @@ async function domove_bump_mon(mtmp, x, y) {
 export async function domove(dx, dy, attemptTracked = true) {
     const result =
         await domove_core(dx, dy, attemptTracked);
-    // C ref: hack.c:2990 — domove_core()'s last statement (reached only by a
-    // completed move, which is when u.umoved holds) is runmode_delay_output().
-    if (game.u?.umoved) await runmode_delay_output();
     // C ref: hack.c:2706, travel also consumes the pending movement attempt,
     // without clearing forcefight (only rhack's WALK arm clears that).
     game.domove_attempting = 0;
@@ -3714,18 +3448,19 @@ export async function domove(dx, dy, attemptTracked = true) {
     // it?" is NOT run inside domove(): it is the next rhack() command, so
     // domove()'s clear above lands BEFORE the kick and dokick()'s
     // gk.kickedloc survives into this turn's monster-move phase.
-    await run_canned_kick();
     return result; // false distinguishes a hero_step veto from a native travel refusal
 }
 
-// test_move's own messages precede the observation. A level transfer
-// requested by a bump listener still takes a turn on the arrival level.
-// The refused square is C's test_move(x, y): u.ux + u.dx, u.uy + u.dy, unless
-// something since has turned the hero's direction (a confused autodig).
-async function refused_step(x = game.u.ux + game.u.dx, y = game.u.uy + game.u.dy) {
-    await extensionBump(x, y);
-    game.context.move = game.context.extensionTransfer ? 1 : 0;
-    nomul(0);
+// API.md §3 hero_step: whether the step goes on. A refused one takes no time,
+// and a listener that moved the hero has replaced it.
+async function extensionStep(x, y) {
+    const { ux, uy } = game.u;
+    if (await extensionEvent('hero_step', stepPayload(x, y)) === false) {
+        game.context.move = 0;
+        nomul(0);
+        return false;
+    }
+    return cmd_u_at(ux, uy);
 }
 
 async function domove_core(dx, dy, attemptTracked) {
@@ -3740,7 +3475,6 @@ async function domove_core(dx, dy, attemptTracked) {
     // hero command and set TRUE only when the hero's position changes
     // (hack.c:2968).  u_calc_moveamt() reads it to decide whether a riding
     // hero rolls mcalcmove(usteed).
-    const _umoved_ux0 = u.ux, _umoved_uy0 = u.uy;
     u.umoved = false;
 
     // C ref: hack.c domove_core():19 carrying_too_much() — an overloaded hero,
@@ -3883,7 +3617,7 @@ async function domove_core(dx, dy, attemptTracked) {
     }
 
     // ── bump into a monster ──  C ref: hack.c domove_core mtmp handling.
-    let displaceu = false, evadedForcefight = false;
+    let displaceu = false;
     if (mtmp) {
         if (!is_safemon(mtmp) || game.context.forcefight) {
             const { nomul } = await import('./hack.js');
@@ -3907,208 +3641,80 @@ async function domove_core(dx, dy, attemptTracked) {
         const attackmon = game.context.forcefight || !mtmp.mundetected || sensemon(mtmp)
             || ((hides_under_flag(mtmp.data) || mtmp.data?.mlet === ';') && !is_safemon(mtmp));
         if (attackmon && !displaceu && await do_attack(mtmp)) {
-            // The hero stays put; preserve whether the attack consumed time.
             return;
         }
-        // C ref: hack.c:2796-2810 — domove_attackmon_at() returned FALSE (the
-        // target evaded, e.g. a leprechaun's "You miss wildly and stumble
-        // forwards.").  With the 'F' prefix `!displaceu` then runs
-        // domove_fight_empty() regardless of `mtmp`, which ends the move with
-        // "You attack thin air." instead of stepping onto the square.
-        evadedForcefight = !displaceu && !!game.context.forcefight;
     }
-    // C ref: hack.c:2843 test_move(DO_MOVE) runs BEFORE domove_swap_with_pet(), and
-    // its closed_door() branch (autoopen / bump / "That door is closed.") applies
-    // to a pet that flowed under the door just as to an empty door square.  Let
-    // that case fall through to the walk-into-a-closed-door block below instead
-    // of swapping onto the still-shut door.
-    const petOnClosedDoor = !!mtmp && !displaceu && !hero_passes_walls() && (() => {
-        const t = game.level?.at(newx, newy);
-        return !!t && IS_DOOR(t.typ) && !!(t.doormask & (D_CLOSED | D_LOCKED));
-    })();
-    if (mtmp && !evadedForcefight && !petOnClosedDoor) {
-        // Monster evaded; if we can't actually move there, stop. C ref:
-        // hack.c domove_core() — do_attack() returning FALSE falls through to
-        // test_move(DO_MOVE), including the testdiag/out-of-doorway rules
-        // (hack.c:1140-1150, 1208-1214). Running only the weak blocksMove()
-        // here made blocksDiagonalDoor() below UNREACHABLE whenever a monster
-        // stood on the target square: a diagonal step out of an intact
-        // doorway swapped with the pet instead of being refused. Found via
-        // NHOBJDUMP+NHMAPDUMP on a recorded game: hero on
-        // a DOOR at (43,7), key `u` (diagonal) — C doesn't move, no turn; ours
-        // swapped to (44,6) (the dump also disproved a guess that C's kitten
-        // was asleep: msleep=0, mcanmove=1, mfrozen=0).
-        // C ref: hack.c:2823-2828 — paranoid_confirm:trap is asked after
-        // domove_attackmon_at() lets a safe pet through and BEFORE test_move()
-        // and domove_swap_with_pet(), so a pet standing on a known trap still
-        // triggers "Really step into that pit?".
-        if (!displaceu && (u.dx || u.dy) && u.usteed
-            && await (await import('./steed.js')).stucksteed(false)) {
-            nomul(0);
-            game.context.move = 1;
+
+    // hack.c:2802. A safe pet or an evading monster leaves the same
+    // step to test as an empty square. Only involuntary swaps bypass it.
+    if (!displaceu) {
+        if (!await domove_can_step(newx, newy)) return;
+
+        // hack.c:2843. Only a failed DO_MOVE test is a hero_bump.
+        // Its own messages precede the listener, the door check follows.
+        if (!await test_move(newx, newy)) {
+            await extensionEvent('hero_bump', stepPayload(newx, newy));
+            if (!game.context.door_opened) {
+                game.context.move = 0;
+                nomul(0);
+            }
+            if (game.context.extensionTransfer) game.context.move = 1;
             return;
         }
-        if (!displaceu && await u_rooted()) { game.context.move = 1; return; }
-        if (!displaceu && await avoid_trap_andor_region(newx, newy)) return;
-        // C ref: hack.c:2830 — a trapped hero reaches trapmove() even when the
-        // target holds a pet (do_attack() returned FALSE); a still-stuck hero
-        // never gets to domove_swap_with_pet().
-        if (u.utrap) {
-            const moved = await trapmove(newx, newy);
-            if (!u.utrap) {
-                game.botl = true;
-                /* reset_utrap(TRUE): might resume levitation or flight */
-                await (await import('./trap.js')).reset_utrap(true);
-            }
-            if (!moved) {
-                game.context.move = 1;
-                return;
-            }
-        }
-        // C ref: hack.c:1001 — test_move(DO_MOVE) clears door_opened on entry.
-        if (!displaceu) game.context.door_opened = false;
-        const _bd = { shkp: null };
-        const _blockedDiag = !displaceu
-            && blocksDiagonalDoor(u.ux, u.uy, newx, newy, u.dx, u.dy, _bd);
-        if (!displaceu && (_blockedDiag || blocksMove(newx, newy))) {
-            feel_refused_step(newx, newy, u.dx, u.dy);
-            if (_bd.shkp) await block_door_feedback(_bd.shkp);
-            if (_blockedDiag)
-                await mention_diagonal_door(newx, newy, !!_bd.into);
-            return refused_step();
-        }
-        // C ref: hack.c:2843 test_move(DO_MOVE) also runs when a safe pet
-        // stands on the destination: the tight-diagonal squeeze test applies.
-        if (!displaceu && u.dx && u.dy && !blocksMove(newx, newy)
-            && bad_rock_hero(u.ux, newy) && bad_rock_hero(newx, u.uy)) {
-            const why = cant_squeeze_thru_hero();
-            if (why) {
-                await pline(why === 3 ? 'You cannot pass that way.'
-                    : why === 2 ? 'You are carrying too much to get through.'
-                    : 'Your body is too large to fit through.');
-                return refused_step();
-            }
-        } else if (!displaceu && u.dx && u.dy && !blocksMove(newx, newy)
-                   && worm_cross(u.ux, u.uy, newx, newy)) {
-            await pline(`${YMonnam(m_at(u.ux, newy))} is in your way.`);
-            return refused_step();
-        }
-        // C ref: hack.c:2843 test_move(DO_MOVE) -> moverock(): a boulder on the
-        // peaceful/pet's square (giants share squares with boulders) is pushed or
-        // refuses the step BEFORE domove_swap_with_pet().
-        if (!displaceu && await test_move_boulder(newx, newy)) return;
-        if (!displaceu && !await extensionStep(newx, newy)) return !!game.context.move;
-        // C ref: hack.c:2852 — swim_move_danger() follows test_move() on every
-        // !displaceu step, so a pet standing in water/lava is no way around it:
-        // "You avoid stepping into the shallow sea." and no swap.
-        if (!displaceu && await swim_move_danger(newx, newy)) {
+        if (!await extensionStep(newx, newy)) return !!game.context.move;
+        if (await swim_move_danger(newx, newy)) {
             game.context.move = 0;
             nomul(0);
             return;
         }
-        // C ref: hack.c:2861-2864 — "Move ball and chain" runs for a pet swap
-        // as for any other relocating step, before in_out_region().
-        let bcSwap = null;
-        if (u.uball && u.uchain) {
-            const { drag_ball } = await import('./ball.js');
-            bcSwap = await drag_ball(newx, newy, true);
-            if (!bcSwap) { game.context.move = 1; return; }
-        }
-        const { in_out_region } = await import('./region.js');
-        if (!in_out_region(newx, newy)) return;
-        // C ref: hack.c:2865 — re-fetch after the move attempt because a leprechaun
-        // can leave the target square while evading the attack.
-        mtmp = m_at(newx, newy);
-        game.context.move = 1;
-        // C ref: domove_core tentatively advances the hero, then swaps with a
-        // safe pet at the destination.
-        u.ux = newx;
-        u.uy = newy;
-        // C ref: hack.c:2877 — m_postmove_effect(&gy.youmonst) follows the
-        // tentative move on every relocating step, swap or not.
-        {
-            const { m_postmove_effect } = await import('./monmove.js');
-            await m_postmove_effect(u);
-        }
-        // C ref: hack.c:2879-2884 -- the steed follows the tentative move before any pet swap or displacement, and trains riding skill.
-        if (u.usteed) {
-            u.usteed.mx = u.ux; u.usteed.my = u.uy;
-            const { exercise_steed } = await import('./steed.js');
-            await exercise_steed();
-        }
+    }
+
+    // hack.c:2861-2867. Move the ball before crossing a region boundary.
+    let bc = null;
+    if (u.uball && u.uchain) {
+        const { drag_ball } = await import('./ball.js');
+        bc = await drag_ball(newx, newy, true);
+        if (!bc) { game.context.move = 1; return; }
+    }
+    const { in_out_region } = await import('./region.js');
+    if (!in_out_region(newx, newy)) return;
+
+    // hack.c:2870. The monster may have evaded, or a hero_step listener
+    // may have put a new occupant on a previously empty square.
+    mtmp = m_at(newx, newy);
+    game.context.move = 1;
+    u.ux = newx;
+    u.uy = newy;
+    {
+        const { m_postmove_effect } = await import('./monmove.js');
+        await m_postmove_effect(u);
+    }
+    // hack.c:2879. The steed follows even a tentative move and trains riding.
+    if (u.usteed) {
+        u.usteed.mx = u.ux; u.usteed.my = u.uy;
+        const { exercise_steed } = await import('./steed.js');
+        await exercise_steed();
+    }
+    if (mtmp) {
         if (displaceu) {
             await hero_displaced_by_mon(mtmp, newx, newy);
         } else if (is_safemon(mtmp) && !(is_hider_flag(mtmp.data) && mtmp.mundetected)) {
             const swapped = await domove_swap_with_pet(mtmp, newx, newy);
             if (!swapped) {
-                // didn't move after all
                 u.ux = u.ux0;
                 u.uy = u.uy0;
                 if (u.usteed) { u.usteed.mx = u.ux; u.usteed.my = u.uy; }   // hack.c:2925
                 nomul(0); // C ref: hack.c:2927 stops a refused pet swap.
             }
         }
-        // C ref: hack.c domove_core():2934 u_on_newpos(u.ux, u.uy) runs for this
-        // swap/displace branch too, so a generic potion/gem/book now within
-        // neardist of the hero becomes specific (before vision_recalc(1)).
-        see_nearby_objects();
-        await earth_sense();
-        await reset_occupations(); // hack.c:2936
-        run_stop_at_dest_terrain(newx, newy); // hack.c:2937-2942 (also after a refused swap)
-        // C ref: hack.c:2945 — the same tread-disturbs-zombies call closes the
-        // swap/displace path too (even when the swap was refused).
-        hero_tread_disturbs_zombies();
-        await hero_rehides();
-        await hero_check_leash();
-        u.umoved = (u.ux !== _umoved_ux0 || u.uy !== _umoved_uy0);
-        // C ref: hack.c:2964-2974 — the old square is cleaned and vision redone
-        // only `if (u.ux0 != u.ux || u.uy0 != u.uy)`; a refused swap redraws
-        // nothing, so a map-mapped trap glyph under the hero stays on screen.
-        if (u.umoved) {
-            newsym(u.ux0, u.uy0);
-            vision_recalc(1);
-            await invocation_message(); // hack.c:2974
-        }
-        // C ref: hack.c:2976-2977 — put the ball and chain back before spoteffects().
-        if (bcSwap) {
-            const { move_bc } = await import('./ball.js');
-            await move_bc(0, bcSwap.bc_control, bcSwap.ballx, bcSwap.bally, bcSwap.chainx, bcSwap.chainy);
-        }
-        // C ref: hack.c domove_core() — after swapping with a pet, C still
-        // falls through to the SAME spoteffects(TRUE) tail every relocating
-        // move runs (pooleffects/check_special_room/dosinkfall, pickup(1),
-        // and critically `if (trap) dotrap(trap, ...)`).  A direct
-        // pickup_after_move() call here skipped that trap check entirely, so
-        // a hero who swapped onto (or was standing on, before the pet
-        // shoved in) a pit never fell into it: trapeffect_pit()'s hero-branch
-        // set_utrap/rnd(6)/2x exercise(trap.c:1920-1963) were silently
-        // dropped, desyncing every later monster-phase roll that turn
-        // (seed2600-wizard-custom-binds step 10).
-        if (u.umoved) {
-            await spoteffects(pickup_after_move);
-            // C ref: hack.c domove() — a pet swap leaves domove_core() through
-            // the same tail as any other successful step (u.ux0 != u.ux sets
-            // DOMOVE_WALK in gd.domove_succeeded), so domove() still smudges the
-            // engravings on the squares left and entered.  Returning early here
-            // skipped the rnd(5)/rn2(1+50/(cnt+1)) pair on every displace-a-pet
-            // move over an engraving.  Gated on attemptTracked like the common
-            // tail below: a run/rush/travel continuation step has
-            // domove_attempting == 0 in C too (see the domove() comment above),
-            // so this same swap on a LATER step of a run must NOT smudge.
-            if (attemptTracked) {
-                maybe_smudge_engr(u.ux0, u.uy0, u.ux, u.uy);
-                maybe_adjust_hero_bubble();
-            }
-        }
-        // C ref: hack.c:2984-2988 — delay next move because of ball dragging.
-        if (bcSwap?.cause_delay) {
-            nomul(-2);
-            game.multi_reason = 'dragging an iron ball';
-            game.nomovemsg = '';
-        }
-        return;
     }
+    await domove_after_swap(newx, newy, attemptTracked, bc);
+}
 
+// hack.c:2804-2842. Forced attacks and escapes can use up the action
+// without testing the terrain. Return true only if we get to try a step.
+async function domove_can_step(newx, newy) {
+    const u = game.u;
     // ── force-fight iron bars / a spider web ──  C ref: hack.c:2804-2808 —
     // domove_fight_ironbars(x,y) then domove_fight_web(x,y), tried in that
     // order BEFORE domove_fight_empty(x,y) below.  Both are real 'F'-prefix
@@ -4235,12 +3841,9 @@ async function domove_core(dx, dy, attemptTracked) {
         return;
     }
 
-    // C ref: hack.c:2813 — immediately after domove_fight_empty(), before
-    // stucksteed()/u_rooted()/trapmove()/test_move(): `(void) unmap_invisible(x, y);`.
-    // Walking toward a square still remembered as holding an unseen monster
-    // ('I') that is no longer there clears the marker even when the move
-    // itself is refused.
-    if (isok(newx, newy) && !m_at(newx, newy)) unmap_invisible(newx, newy);
+    // hack.c:2813. Once the attack checks let the hero through, clear
+    // a remembered 'I' even if the step itself will be refused.
+    unmap_invisible(newx, newy);
 
     // ── helpless steed ──  C ref: hack.c:2815 `if ((u.dx || u.dy) && u.usteed &&
     // stucksteed(FALSE)) { nomul(0); return; }`.  "<Your steed> won't move!"; the
@@ -4285,7 +3888,13 @@ async function domove_core(dx, dy, attemptTracked) {
         //  fall through to the normal move below — not exercised here.)
     }
 
-    // C ref: hack.c:1001 — test_move(DO_MOVE) clears door_opened on entry.
+    return true;
+}
+
+// hack.c test_move(DO_MOVE). Return true only for an admitted step.
+// Doors and boulders have already been handled when hero_step runs.
+async function test_move(newx, newy) {
+    const u = game.u;
     game.context.door_opened = false;
 
     // ── walk into a closed door ──  C ref: hack.c test_move() door branch.
@@ -4320,11 +3929,11 @@ async function domove_core(dx, dy, attemptTracked) {
                 _oozeDoor = true;
             } else if (game.u.uinwater) {
                 await pline('There is an obstacle there.');
-                return refused_step();
+                return;
             } else if ((mflags1_of(_df) & M1_TUNNEL) !== 0
                        && (mflags1_of(_df) & 0x40 /* M1_NEEDPICK */) === 0) {
                 if (await still_chewing(newx, newy)) {
-                    return refused_step();
+                    return;
                 }
             } else if ((mflags1_of(_df) & 0x4 /* M1_AMORPHOUS */) !== 0) {
                 await pline("You try to ooze under the door, but can't squeeze your possessions through.");
@@ -4340,27 +3949,18 @@ async function domove_core(dx, dy, attemptTracked) {
             const _fumbling = Fumbling_hero();
             if (game.flags?.autoopen !== false && !game.context?.run
                 && !_confused && !_stunned && !_fumbling) {
+                const { ux, uy } = u;
                 await doopen_indir(newx, newy);
-                // C hack.c:2843-2847: failed movement spends no turn. An
-                // autounlock occupation starts on the next move-loop pass,
-                // before monsters; explicit 'open' instead returns ECMD_TIME.
-                u.umoved = (u.ux !== _umoved_ux0 || u.uy !== _umoved_uy0);
-                game.context.move = u.umoved ? 1 : 0;
+                // hack.c:1111. A relocation while opening costs time but
+                // isn't a completed step (u.umoved), even on a steed.
+                game.context.move = cmd_u_at(ux, uy) ? 0 : 1;
                 // C ref: hack.c:1110,2843-2847 — door_opened follows the door
                 // state, not doopen_indir()'s ECMD_TIME result.  Resistance
                 // leaves the door closed and cancels a counted movement.
                 // C ref: hack.c:1104-1108 — a canned kick queued by autounlock's
                 // "Kick it?" fakes door_opened so it runs as the next command.
-                const doorOpened = !(tgt.doormask & (D_CLOSED | D_LOCKED)) || canned_kick_queued();
-                game.context.door_opened = doorOpened;
-                await extensionBump(newx, newy);
-                if (!doorOpened) {
-                    game.context.move = 0;
-                    nomul(0);
-                }
-                if (game.context.extensionTransfer) game.context.move = 1;
-                // the queued kick itself runs from domove() once its own
-                // kickedloc clear is done (C: next rhack() after domove()).
+                game.context.door_opened = !(tgt.doormask & (D_CLOSED | D_LOCKED)) || canned_kick_queued();
+                // the queued kick itself is the next rhack()'s command.
                 return;
             }
             // Running (autoopen disabled) into an orthogonal closed door:
@@ -4384,7 +3984,6 @@ async function domove_core(dx, dy, attemptTracked) {
                     nomul(0);
                     game.context.door_opened = true;
                     game.context.move = 1; // C: context.door_opened = context.move = TRUE
-                    await extensionBump(newx, newy);
                     return;
                 }
                 // C ref: hack.c:1132 pline("That door is closed.").  pline()
@@ -4396,10 +3995,7 @@ async function domove_core(dx, dy, attemptTracked) {
                 // here was silently discarding it.
                 await update_topl('That door is closed.');
             }
-            // C ref: hack.c domove_core() — a failed test_move() without
-            // context.door_opened does `context.move = 0; nomul(0);`, which
-            // ends a travel/run so the refusal is printed only once.
-            return refused_step();
+            return;
             }
         }
     }
@@ -4432,7 +4028,7 @@ async function domove_core(dx, dy, attemptTracked) {
         // destination, so a blind hero may feel a wall there.
         feel_refused_step(newx, newy, u.dx, u.dy);
         await mention_diagonal_door(newx, newy, !!_bdm.into);
-        return refused_step();
+        return;
     }
 
     // ── tight diagonal ──  C ref: hack.c:1153-1172, which runs BEFORE the
@@ -4448,13 +4044,13 @@ async function domove_core(dx, dy, attemptTracked) {
             await pline(why === 3 ? 'You cannot pass that way.'
                 : why === 2 ? 'You are carrying too much to get through.'
                 : 'Your body is too large to fit through.');
-            return refused_step();
+            return;
         }
     } else if (u.dx && u.dy && !blocksMove(newx, newy)
                && worm_cross(u.ux, u.uy, newx, newy)) {
         /* C ref: hack.c:1175 — consecutive long worm segments at <ux,y> and <x,uy> */
         await pline(`${YMonnam(m_at(u.ux, newy))} is in your way.`);
-        return refused_step();
+        return;
     }
 
     // C ref: hack.c test_move() obstacle arm (DO_MOVE): an iron-bars square is
@@ -4471,7 +4067,7 @@ async function domove_core(dx, dy, attemptTracked) {
             if ((dmgtype(_hf, AD_RUST) || dmgtype(_hf, AD_CORR)
                  || (mflags1_of(_hf) & M1_METALLIVORE) !== 0)
                 && await still_chewing(newx, newy)) {
-                return refused_step();
+                return;
             }
             if (passes_bars(_hf)) _blocked = false;
         } else if (_ol && IS_OBSTRUCTED(_ol.typ)
@@ -4479,7 +4075,7 @@ async function domove_core(dx, dy, attemptTracked) {
                    && (mflags1_of(_hf) & 0x40 /* M1_NEEDPICK */) === 0) {
             if (Blind()) feel_location(newx, newy);
             if (await still_chewing(newx, newy)) {
-                return refused_step();
+                return;
             }
             _blocked = blocksMove(newx, newy);
         }
@@ -4535,76 +4131,20 @@ async function domove_core(dx, dy, attemptTracked) {
             // swap message and lose the first divergence's text.
             if (buf) { set_msg_xy(newx, newy); await update_topl(`It's ${buf}.`); }
         }
-        return refused_step(newx, newy);
+        return;
     }
 
     // C ref: hack.c test_move(): push only after the terrain checks succeed.
     // A boulder can share an impassable square (for example, wished iron bars).
     // A refused step must leave that boulder untouched.
     if (await test_move_boulder(newx, newy)) return;
-    if (!await extensionStep(newx, newy)) return !!game.context.move;
+    return true;
+}
 
-    // ── avoid stepping into water/lava (paranoid_confirm:swim) ──  C ref:
-    // hack.c domove() -> swim_move_danger(x,y), checked right after test_move()
-    // succeeds and before the hero actually relocates.
-    if (await swim_move_danger(newx, newy)) {
-        game.context.move = 0;
-        nomul(0);
-        return;
-    }
-
-    // C ref: hack.c domove_core():2860 — "Move ball and chain."  This runs
-    // BEFORE the hero relocates (drag_ball wants the hero's OLD square for the
-    // chain) and can abort the move entirely, e.g. "You cannot drag the heavy
-    // iron ball."
-    let bc = null;
-    if (u.uball && u.uchain) {
-        const { drag_ball } = await import('./ball.js');
-        bc = await drag_ball(newx, newy, true);
-        // C ref: hack.c:2862 — a refused drag is a plain `return` with
-        // svc.context.move still 1 (moveloop_core's default): the turn is spent.
-        if (!bc) { game.context.move = 1; return; }
-    }
-    // C ref: hack.c:2867 — update cloud membership before relocating.
-    const { in_out_region } = await import('./region.js');
-    if (!in_out_region(newx, newy)) return;
-
-
-    // The move actually happens -> a game turn elapses.  C ref: hack.c domove
-    // sets svc.context.move=1 on a successful step.
-    game.context.move = 1;
-
-    // Move the hero
-    const oldx = u.ux, oldy = u.uy;
-    u.ux0 = oldx;
-    u.uy0 = oldy;
-    u.ux = newx;
-    u.uy = newy;
-    // C ref: hack.c:2966-2968 — `if (u.ux0 != u.ux || u.uy0 != u.uy) u.umoved =
-    // TRUE`: a no-op domove (travel's dx=dy=0 final step) leaves umoved FALSE.
-    if (newx !== oldx || newy !== oldy) u.umoved = true;
-
-    // C ref: hack.c:2877 — `m_postmove_effect(&gy.youmonst)` fires immediately
-    // after the tentative position update and before the steed follows; it reads
-    // u.ux0/u.uy0, so a hero polymorphed into a hezrou / steam vortex leaves its
-    // cloud on the square just vacated.
-    {
-        const { m_postmove_effect } = await import('./monmove.js');
-        await m_postmove_effect(u);
-    }
-
-    // C ref: hack.c:2879-2884 — a ridden steed moves with the hero, so its map
-    // position is kept synced to the hero's.  Without this the steed's mx/my go
-    // stale after the first ride step and its per-turn distfleeck nearby/monnear
-    // test (and hence the dochug is_wanderer rn2(4) branch) diverges from C
-    // every subsequent turn.
-    if (u.usteed) {
-        u.usteed.mx = u.ux; u.usteed.my = u.uy;
-        // C ref: hack.c:2883 exercise_steed() -- train riding skill (every 100 mounted steps).
-        const { exercise_steed } = await import('./steed.js');
-        await exercise_steed();
-    }
-
+// hack.c:2934. The destination may differ from u.ux,u.uy after a refused swap.
+async function domove_after_swap(newx, newy, attemptTracked, bc) {
+    const u = game.u;
+    const oldx = u.ux0, oldy = u.uy0;
     // C ref: hack.c domove_core() -> u_on_newpos() -> dungeon.c see_nearby_objects().
     // Having relocated on the same level, the hero may now be close enough to a
     // generic (undescribed) potion/gem/spellbook to see it up close, upgrading
@@ -4633,6 +4173,7 @@ async function domove_core(dx, dy, attemptTracked) {
     // dx=dy=0) must not rebuild vision, or a blocker-edge square the last real
     // recalc did not see (a boulder mimic behind a boulder mimic) is drawn early.
     if (oldx !== u.ux || oldy !== u.uy) {
+        u.umoved = true;
         newsym(oldx, oldy);
         vision_recalc(1);
     }
@@ -4687,6 +4228,8 @@ async function domove_core(dx, dy, attemptTracked) {
         game.multi_reason = 'dragging an iron ball';
         game.nomovemsg = '';
     }
+
+    await runmode_delay_output(); // hack.c:2990, before domove() smudges engravings
 
     // C ref: hack.c domove() — after domove_core() (movement + spoteffects)
     // completes, a successful WALK/RUSH smudges any engraving on the squares
@@ -5321,7 +4864,6 @@ async function test_move_boulder(newx, newy) {
     if (bobj && (game.context.run || 0) >= 2
         && !Blind() && !Hallucination() && !could_move_onto_boulder(newx, newy)) {
         if (game.flags?.mention_walls) { set_msg_xy(newx, newy); await pline('A boulder blocks your path.'); }
-        await refused_step();
         return true;
     }
     if (bobj) {
@@ -5331,7 +4873,6 @@ async function test_move_boulder(newx, newy) {
             && (mflags1_of(form) & 0x40 /* M1_NEEDPICK */) === 0
             && !Sokoban_boulder()) {
             if (!await still_chewing(newx, newy)) return false;
-            await refused_step();
             return true;
         }
         // C ref: hack.c:1001 test_move() starts with context.door_opened = FALSE;
@@ -5340,11 +4881,7 @@ async function test_move_boulder(newx, newy) {
         game.context.door_opened = false;
         const pushed = await moverock(bobj, newx, newy, u.dx, u.dy);
         if (pushed < 0) {
-            await extensionBump(newx, newy);
-            if (game.context.extensionTransfer) game.context.move = 1;
-            else
-                if (!game.context.door_opened) game.context.move = 0;
-            return true;
+            return true; // the boulder could not be pushed, so the hero stays put
         }
         // Boulder rolled away -> the move onto its old square proceeds.
     }
@@ -6388,6 +5925,9 @@ const cmd_back_dir_key = Array.from({ length: N_DIRS },
                                     () => new Array(N_MOVEMODES).fill(0));
 const cmd_back_dir_cmd = Array.from({ length: N_DIRS },
                                     () => new Array(N_MOVEMODES).fill(null));
+// commands_init installs secondary keys that are not in extcmdlist[].key.
+// Remember their native meaning before a direction key covers them.
+const nativeBindings = [];
 
 function cmd_binds_signature() {
     const kb = game?.keybind;
@@ -6434,6 +5974,39 @@ function cmd_binds_init_once() {
     }
 }
 
+// Run the C reset on the old layout, before publishing the new one.
+// Movement keys lose their overrides. A surviving binding can change
+// keys (y/z swap); keep its name and parameter for a later undo rebuild.
+export function reset_number_pad(mode) {
+    cmd_binds_init_once();
+    const overrides = Object.entries(game.keybind).map(([key, command]) =>
+        [key, command, cmdbind_get(key.charCodeAt(0))]);
+    const previousDirections = cmd_back_dir_key.flat();
+    cmd_reset_commands(false, numpad_iflags(mode));
+    const kept = {};
+    for (const [key, command, bind] of overrides) {
+        if (key === ' ' || (!bind?.cmd && !cmdbind_get(key.charCodeAt(0))?.cmd))
+            kept[key] = command;
+        else if (bind?.userbind && cmdbind_get(bind.key) === bind)
+            kept[String.fromCharCode(bind.key)] = command;
+    }
+    // reset_commands restores the old direction slots without userbind.
+    // Run and rush share a slot on a keypad. Restoring it twice can even
+    // remove a native alias, so keep the effective change across undo.
+    for (const code of previousDirections) {
+        const current = cmdbind_get(code)?.cmd ?? undefined;
+        if (current !== nativeBindings[code] && !(current?.flags & MOVEMENTCMD))
+            kept[String.fromCharCode(code)] ??= current?.ef_txt ?? 'nothing';
+    }
+    // Only nondefault prompts and explicit resets of those need to travel
+    // with a save. Later BINDs can make this differ from the live binding.
+    if (gc_Cmd.extcmd_char !== '#' || game.iflags.extcmd_char)
+        game.iflags.extcmd_char = gc_Cmd.extcmd_char;
+    game.keybind = kept;
+    game.flags.number_pad = mode;
+    cmd_binds_sig = cmd_binds_signature();
+}
+
 // C ref: cmd.c:3344 reset_commands(initial) — iflags carries num_pad and
 // num_pad_mode (options.c optfn_number_pad()).
 function cmd_reset_commands(initial, iflags) {
@@ -6450,6 +6023,9 @@ function cmd_reset_commands(initial, iflags) {
         for (i = 0; i < spkeys_binds.length; i++)
             gc_Cmd.spkeys[spkeys_binds[i].nhkf] = spkeys_binds[i].key;
         cmd_commands_init();
+        if (!nativeBindings.length)
+            for (let bind = gc_Cmd.cmdbinds; bind; bind = bind.next)
+                nativeBindings[bind.key] = bind.cmd;
     } else {
         if (cmd_backed_dir_cmd) {
             for (dir = 0; dir < N_DIRS; dir++)
@@ -6801,6 +6377,16 @@ export const extcmdlist = EXTCMD_TABLE.map((e) => ({
 // sentinel, so this is just the array length).
 const extcmdlist_length = extcmdlist.length;
 export const commandByName = name => extcmdlist.find(ec => ec.ef_txt === name);
+
+// FIELDS.md: a saved binding is canonical, unlike a case-insensitive BIND
+// directive. Reject a bad parameter instead of truncating or ignoring it.
+export function validCommandBinding(command) {
+    if (command === 'nothing') return true;
+    const match = /^([^()]+)(?:\((.{1,30})\))?$/.exec(command);
+    const entry = match && commandByName(match[1]);
+    return entry && !(entry.flags & INTERNALCMD) && !!(entry.flags & CMD_PARAM) === !!match[2];
+}
+
 // game.autocomplete holds what differs from the compiled-in flags (C's AUTOCOMP_ADJ).
 export const autocompletes = name => game.autocomplete[name] ?? (commandByName(name).flags & AUTOCOMPLETE) !== 0;
 register_process_static(() => { cmd_binds_sig = null; });
@@ -6883,14 +6469,12 @@ export async function doprev_message() {
     const toplines = game._toplines || '';
     // C ref: cmd.c parse():5147 clear_nhwindow(WIN_MESSAGE) wiped a non-empty
     // top line (wintty.c home(); cl_end()) before this command ran, so cells
-    // the first redotoplin() skips show blank, not the line drawn before.
-    let parseCleared = !!game._parse_cleared_topl;
+    // redotoplin() skips show blank, not the line drawn before.
+    if (game._parse_cleared_topl && game.nhDisplay?.setCell)
+        put_topl_line(game.nhDisplay, 0, '');
     // C ref: topl.c redotoplin(str) — put `str` back on the topline; a message
     // that wraps onto a second row blocks on --More-- at once.
     const redotoplin = async (str) => {
-        if (parseCleared && game.nhDisplay?.setCell)
-            put_topl_line(game.nhDisplay, 0, '');
-        parseCleared = false;
         // C ref: recorder topl.c:350 and termcap.c:842: a signed symbol
         // byte (a look-at line's raw prefix) advances the cursor without
         // overwriting the previous cell.
@@ -6971,14 +6555,13 @@ export async function doprev_message() {
         // dismissing the last page, repeats the loop (morc == ^P).
         let key;
         do {
+            if (key) game._dismissMore = key;
             key = 0;
             if (h.maxcol === h.maxrow) {
                 key = await redotoplin(toplines);
-                game._dismissMore = 16;
                 step_back();
             } else if (h.maxcol === h.maxrow - 1) {
                 key = await redotoplin(h.data[h.maxcol] || '');
-                game._dismissMore = 16;
                 step_back();
             } else {
                 key = await full_window();
@@ -7156,7 +6739,7 @@ export async function pgetchar() {
 // C ref: cmd.c:457 — '#' or whatever has been bound to doextcmd() in its place.
 export function extcmd_initiator() {
     cmd_binds_init_once();
-    return gc_Cmd.extcmd_char;
+    return game.iflags.extcmd_char ?? gc_Cmd.extcmd_char;
 }
 
 // C ref: cmd.c:463 can_do_extcmd(extcmd).  The NHCB_CMD_BEFORE lua callback
@@ -7862,6 +7445,7 @@ export function set_move_cmd(dir, run) {
     svc.travel = svc.travel1 = 0;
     if (!game.domove_attempting && !u.dz) {
         svc.run = run;
+        svc.run_leftover8 = 0;
         game.domove_attempting = (game.domove_attempting | 0)
                                | (!run ? DOMOVE_WALK : DOMOVE_RUSH);
     }
@@ -7975,6 +7559,7 @@ register_process_static(() => { repeat_copy = null; });
 export function finish_do_repeat() {
     if (repeat_copy === null) return;
     game.context._getobj_cancelled = false; // do_repeat() returns ECMD_OK, whatever its command did
+    game.context._cmdq_reset = false;
     game.in_doagain = false;
     cmdq_of(CQ_REPEAT).length = 0;
     game._cmdq_repeat = repeat_copy;
@@ -8000,9 +7585,9 @@ export async function do_repeat() {
         }
         repeat_copy = cmdq_copy(CQ_REPEAT);
         game.in_doagain = true;
-        const timed = await rhack(0); /* read and execute command */
+        await rhack(0); /* read and execute command */
         finish_do_repeat();
-        if (svc.move || timed)
+        if (svc.move || svc.run_leftover8 === 2) // a repeated travel took its turns inline
             res = ECMD_TIME;
     }
     return res;
@@ -8504,34 +8089,23 @@ export function cmd_from_dir(dir, mode) {
 export function cmd_from_func(fn) {
     const Cmd = numpad_cmd();
     const id = ef_id(fn);
-    const names = new Set();
-    for (const entry of extcmdlist)
-        if (entry.ef_funct === id) names.add(entry.ef_txt);
-    for (let dir = 0; dir < move_funcs.length; dir++) {
-        for (let mode = MV_WALK; mode < N_MOVEMODES; mode++) {
-            if (move_funcs[dir][mode] === id) {
-                const prefix = mode === MV_WALK ? 'move'
-                    : mode === MV_RUN ? 'run' : 'rush';
-                names.add(`${prefix}:${dir}`);
-            }
-        }
-    }
-    // Use the same live table and user overrides as rhack(), not the separate
-    // default-only table maintained by the legacy command-menu helpers.
-    const matches = key => names.has(
-        live_bind_name(key));
+    // Compare the function, not the command name: #call and #name share
+    // docallcmd. List order decides the first printable key, then space,
+    // then the last nonprinting key.
+    const matches = bind => bind?.cmd?.ef_funct === id;
     let ret = '\0';
-    for (let key = 1; key < 256; key++) {
+    for (let bind = Cmd.cmdbinds; bind; bind = bind.next) {
+        const key = bind.key;
         if (key === 0x20) continue;
         if (((key >= 0x30 && key <= 0x39)
              || (key === 0x2d && id === 'do_fight')) && !Cmd.num_pad)
             continue;
-        if (matches(key)) {
-            if (key >= 0x20 && key <= 0x7e) return String.fromCharCode(key);
+        if (matches(bind)) {
             ret = String.fromCharCode(key);
+            if (key >= 0x20 && key <= 0x7e) return ret;
         }
     }
-    return matches(0x20) ? ' ' : ret;
+    return matches(cmdbind_get(0x20)) ? ' ' : ret;
 }
 
 // C ref: cmd.c:3071 cmd_from_ecname(ecname) — the visual form of the key bound
@@ -8972,13 +8546,6 @@ export async function dotherecmdmenu() {
     return (ch && ch !== '\0' && ch !== '\x1b') ? ECMD_TIME : ECMD_OK;
 }
 
-// C ref: cmd.c:4332 doherecmdmenu() — the #herecmdmenu command.  It never takes
-// time itself: here_cmd_menu() answers '\0', its choice queued on CQ_CANNED.
-export async function doherecmdmenu() {
-    await here_cmd_menu();
-    return ECMD_OK;
-}
-
 // C ref: cmd.c:4378 enum menucmd — the [t]herecmdmenu actions.
 const MCMD_NOTHING = 0, MCMD_OPEN_DOOR = 1, MCMD_LOCK_DOOR = 2,
       MCMD_UNTRAP_DOOR = 3, MCMD_KICK_DOOR = 4, MCMD_CLOSE_DOOR = 5,
@@ -8991,7 +8558,8 @@ const MCMD_NOTHING = 0, MCMD_OPEN_DOOR = 1, MCMD_LOCK_DOOR = 2,
       MCMD_DROP = 26, MCMD_REST = 27, MCMD_LOOK_HERE = 28, MCMD_LOOK_AT = 29,
       MCMD_ATTACK_NEXT2U = 30, MCMD_UNTRAP_HERE = 31, MCMD_OFFER = 32,
       MCMD_INVENTORY = 33, MCMD_CAST_SPELL = 34, MCMD_THROW_OBJ = 35,
-      MCMD_TRAVEL = 36, MCMD_PREVIOUS_MESSAGES = 40;
+      MCMD_TRAVEL = 36;
+const MCMD_PREVIOUS_MESSAGES = 40;
 
 // C ref: cmd.c:4421 mcmd_addmenu(win, act, txt).
 export function mcmd_addmenu(win, act, txt) {

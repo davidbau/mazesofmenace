@@ -42,7 +42,7 @@ import {
 import { unconscious } from './const.js';
 import { db_under_typ } from './const.js';
 import { NO_COLOR } from './terminal.js';
-import { GOLD_PIECE, COIN_CLASS, WEAPON_CLASS } from './mkobj.js';
+import { GOLD_PIECE, WEAPON_CLASS } from './mkobj.js';
 import { roles } from './role.js';
 import { acurr_eff } from './attrib.js';
 import { newuexp } from './exper.js';
@@ -57,7 +57,7 @@ import { dungeon_display_name } from './extension-branch.js';
 import { depth, highc, upstart } from './hacklib.js';
 import { fuzzymatch, strstri } from './objnam.js';
 import { clr2colorname, query_color, query_attr } from './coloratt.js';
-import { pline, impossible, status_hold, rogue_symset, symOverrideRaw } from './display.js';
+import { pline, impossible, status_hold, gold_symbol } from './display.js';
 import { Hallucination_u } from './display.js';
 import { reuse_equal } from './display.js';
 import { pmname_of_pmidx, name_to_pmidx } from './makemon.js';
@@ -488,9 +488,7 @@ export function get_strength_str() {
 
 /* C ref: botl.c:40 — a blank/invisible gold symbol makes bot2() print "$". */
 export function check_gold_symbol() {
-    const goldch = game.showsyms?.[COIN_CLASS + (game.SYM_OFF_O | 0)];
-    game.iflags = game.iflags || {};
-    game.iflags.invis_goldsym = (goldch == null || goldch <= ' ');
+    game.iflags.invis_goldsym = gold_symbol() <= ' ';
     return game.iflags.invis_goldsym;
 }
 
@@ -1064,6 +1062,9 @@ function tty_hl_update(fld, ptr, chg, percent, color, colormasks) {
         tty_hl.colormasks = colormasks;
         return;
     }
+    // wintty.c tty_status_update: checking a symbol during a level change
+    // does not itself resend the field. Keep the last decoded label until then.
+    if (fld === BL_GOLD && ptr) tty_hl.goldSymbol = ptr[0] === '$' ? '$' : _oldgoldsym;
     tty_hl.color[fld] = color & 0x00FF;
     tty_hl.attr[fld] = (color >> 8) & 0x00FF;
     if (fld === BL_HP && (game.flags?.hitpointbar || game.iflags?.wc2_hitpointbar)) {
@@ -1114,9 +1115,7 @@ function engine_snapshot() {
     return {
         bl: gb.blstats.map((a) => a.map((e) => ({ ...e, a: { ...e.a }, rawval: { ...e.rawval } }))),
         idx: gn.now_or_before_idx, ua: gu.update_all,
-        hl: { color: tty_hl.color.slice(), attr: tty_hl.attr.slice(), condbits: tty_hl.condbits,
-              colormasks: tty_hl.colormasks, hpbar_percent: tty_hl.hpbar_percent,
-              hpbar_crit: tty_hl.hpbar_crit },
+        hl: tty_hl_copy(),
         old: [_oldrndencode, _oldgoldsym],
         cache: [cache_avail.slice(), cache_reslt.slice(), cache_nomovemsg, cache_multi_reason],
     };
@@ -1561,10 +1560,7 @@ export function eval_notify_windowport_field(fld, valsetlist, idx) {
      * gu.update_all instead.
      */
     if (fld === BL_GOLD) {
-        /* C: gs.showsyms[COIN_CLASS + SYM_OFF_O]; the port keeps the live symbol
-           in display.js (same expression as the status line's gold label), so
-           entering or leaving the Rogue level changes it */
-        const goldsym = symOverrideRaw('S_coin') ?? (rogue_symset() ? '*' : '$');
+        const goldsym = gold_symbol();
         if ((game.context?.rndencode | 0) !== _oldrndencode || goldsym !== _oldgoldsym) {
             gu.update_all = true; /* chg = 2; */
             _oldrndencode = game.context?.rndencode | 0;
@@ -2434,6 +2430,7 @@ register_process_static(() => {
     tty_hl.color.fill(NO_COLOR); tty_hl.attr.fill(0);
     tty_hl.condbits = 0; tty_hl.colormasks = null;
     tty_hl.hpbar_percent = 0; tty_hl.hpbar_crit = false;
+    tty_hl.goldSymbol = '$';
     _engine_ready = false; _initalready = false; _transient = null;
     _oldrndencode = 0; _oldgoldsym = 0;
     status_hilite_str = null; status_hilite_str_id = 0;
@@ -3462,14 +3459,9 @@ export async function status_hilite_menu() {
             any.a_int = fld + 1;
             any.a_void = fld + 1;
             /* botl.c:4542 (b08c4f92b) */
-            if (game.iflags?.menu_tab_sep) {
-                buf = `${initblstats[i].fldname}\t`;
-                if (count) buf += `(${count} defined)`;
-            } else {
-                buf = padr(initblstats[i].fldname, 18);
-                if (count) buf += ` (${count} defined)`;
-                else buf += ' ';
-            }
+            buf = initblstats[i].fldname;
+            buf = game.iflags?.menu_tab_sep ? buf + '\t' : padr(buf, 18) + ' ';
+            if (count) buf += `(${count} defined)`;
             add_menu(tmpwin, nul_glyphinfo, any, 0, 0, ATR_NONE,
                      clr, buf, MENU_ITEMFLAGS_NONE);
         }

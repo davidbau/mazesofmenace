@@ -52,8 +52,8 @@ export function callOptions(services,layout,name,...args){
  let record=states.get(key);
  if(!record){
   record={current:services,forwarders:new Map()};
-  const forwarding=services.nativeFixedProvider?services:new Proxy(Object.create(null),{get(_t,n){const v=record.current[n];if(typeof v!=='function')return v;if(!record.forwarders.has(n))record.forwarders.set(n,(...a)=>Reflect.apply(record.current[n],record.current,a));return record.forwarders.get(n);},has(_t,n){return n in record.current;},ownKeys(){return Reflect.ownKeys(record.current);},getOwnPropertyDescriptor(_t,n){return n in record.current?{configurable:true,enumerable:true,get:()=>record.current[n]}:undefined;}});
-  record.env=createOptionsEnvironment(forwarding,layout);
+  const forwarding=new Proxy(Object.create(null),{get(_t,n){const v=record.current[n];if(typeof v!=='function')return v;if(!record.forwarders.has(n))record.forwarders.set(n,(...a)=>Reflect.apply(record.current[n],record.current,a));return record.forwarders.get(n);},has(_t,n){return n in record.current;},ownKeys(){return Reflect.ownKeys(record.current);},getOwnPropertyDescriptor(_t,n){return n in record.current?{configurable:true,enumerable:true,get:()=>record.current[n]}:undefined;}});
+  record.env=createOptionsEnvironment(services.nativeFixedProvider?services:forwarding,layout);
   states.set(key,record);
  }
  const previous=record.current;record.current=services;

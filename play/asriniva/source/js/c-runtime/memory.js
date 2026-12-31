@@ -90,7 +90,7 @@ export function createMemoryServices(memory,{nativeStack=false}={}) {
         // the whole engine and keep their addresses across that rewind.
         commandLiteralArena() {
             if (!literalArena) {
-                const capacity = 65536, base = memory.malloc(capacity);
+                const capacity = 1 << 20, base = memory.malloc(capacity);
                 if (!base) throw RangeError('Unable to reserve command literal storage');
                 literalArena = { base, capacity, used: 0, overflow: 0 };
             }

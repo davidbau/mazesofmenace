@@ -301,6 +301,30 @@ export class LuaState {
     lua_newtable() {
         this.lua_createtable();
     }
+    // Push a JS argument as the Lua value its literal would give. Integral numbers are Lua integers.
+    pushArgument(value, shared) {
+        if (shared && value === shared.marker) this.lua_pushvalue(shared.index);
+        else if (typeof value === 'number' && Number.isInteger(value) && Math.abs(value) < 2 ** 63) this.lua_pushinteger(value);
+        else if (typeof value === 'string') {
+            const bytes = new TextEncoder().encode(value);
+            this.lua_pushlstring(bytes, bytes.length);
+        } else if (value === null || typeof value !== 'object') this.push(value);
+        else {
+            const list = Array.isArray(value), entries = Object.entries(value);
+            this.lua_createtable(list ? value.length : 0, list ? 0 : entries.length);
+            for (const [key, item] of entries) {
+                this.pushArgument(list ? Number(key) + 1 : key);
+                this.pushArgument(item, shared);
+                this.lua_rawset(-3);
+            }
+        }
+    }
+    pushCall(library, name, args, shared) {
+        this.lua_getglobal(library);
+        this.lua_getfield(-1, name);
+        this.lua_remove(-2);
+        for (const value of args) this.pushArgument(value, shared);
+    }
     lua_pushglobaltable() {
         this.push(this.vm.globals);
     }

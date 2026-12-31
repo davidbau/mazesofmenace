@@ -4694,7 +4694,7 @@ export function burn_floor_objects(x, y, give_feedback, u_caused) /* caller need
                     ((obj).owt = C.uint(C.weight(obj)));
                 }
                     else C.delobj(obj);
-                (cnt = C.int((cnt + delquan)));
+                (cnt = C.int((cnt + Number(delquan))));
                 if (give_feedback) {
                     if (Number(delquan > 1n)) C.pline(C.literal("%ld %s burn."), delquan, buf2, "lp");
                         else C.pline(C.literal("%s burns."), C.An(buf1), "p");
@@ -5514,7 +5514,7 @@ export function zap_over_floor(x, y, type, shopdamage, ignoremon, exploding_wand
             zapDoorMessage(x, y, "absorbed", () => {
                 if (!see_it) C.You_feel(C.literal("vibrations."), "");
                 else if (exploding_wand_typ) C.pline_The(C.literal("door remains intact."), "");
-                else C.pline_The(C.literal("door absorbs %s %s!"), yourzap ? C.literal("your") : C.literal("the"), zapverb, "pp");
+                else C.pline_The(C.literal("door absorbs %s %s!"), ((yourzap) ? C.literal("your") : C.literal("the")), zapverb, "pp");
             });
             break;
                 }

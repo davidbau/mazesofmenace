@@ -3,9 +3,8 @@
 // every des.* option reader uses, and the sandboxed Lua-state lifecycle
 // (nhl_init / nhl_pcall / nhl_done / nhlL_newstate).
 //
-// STATUS: INERT.  Nothing in js/ imports this file and nothing here is called
-// from existing code.  It exists so the C surface is translated; wiring it up is
-// a separate, measured change.  Same convention as js/dlb.js.
+// In-game load_lua dispatches the ported scripts directly. The Lua stack
+// helpers below are not an interpreter.
 //
 // ─────────────────────────────────────────────────────────────────────────────
 // THE STACK-MANIPULATION HALF IS NOT APPLICABLE.
@@ -91,7 +90,8 @@ import { cmdq_add_key, useupall, freeinv, addinv_nomerge,
          update_inventory, obfree, setnotworn, setworn_mask } from './invent.js';
 import { makeplural } from './plural.js';
 import { flip_level } from './sp_lev.js';
-import { gx, gy } from './sp_lev.js';
+import { gx, gy, shuffle } from './sp_lev.js';
+import { apfsCaseFold } from './apfs.js';
 import { parse_conf_str, l_get_config_errors } from './cfgfiles.js';
 import { moveloop_core } from './allmain.js';
 import { pline, verbalize, impossible, topl_more } from './display.js';
@@ -2272,19 +2272,31 @@ export function nhl_done(L) {
     (game.iflags ||= {}).in_lua = FALSE;
 }
 
-export function load_lua(name, sbi) {
-    let ret = TRUE;
-    const L = nhl_init(sbi);
+export function lua_filename(name) {
+    return apfsCaseFold(name).replace(/^(?:\.\/+)+/, '');
+}
 
-    if (!L) {
-        ret = FALSE;
-    } else if (!nhl_loadlua(L, name)) {
-        ret = FALSE;
+// nhlua.c load_lua creates a fresh state, loads nhlib, then opens name.
+export async function load_lua(name) {
+    game.iflags.in_lua = true;
+    try {
+        shuffle(['law', 'neutral', 'chaos']);
+        // These tables and callbacks die with this state. Only nhlib.lua
+        // has a top-level side effect when explicitly loaded a second time.
+        switch (lua_filename(name)) {
+        case 'nhlib.lua':
+            shuffle(['law', 'neutral', 'chaos']);
+            break;
+        case 'nhcore.lua': case 'dungeon.lua': case 'themerms.lua': case 'quest.lua':
+            break;
+        default:
+            await impossible(`nhl_loadlua: Error opening (${name})`.slice(0, BUFSZ - 1));
+            return false;
+        }
+    } finally {
+        game.iflags.in_lua = false;
     }
-
-    nhl_done(L);
-
-    return ret;
+    return true;
 }
 
 /* nhlua.c:2416.  LUA_VERSION is "<major>.<minor>"; we accept a leading "Lua"

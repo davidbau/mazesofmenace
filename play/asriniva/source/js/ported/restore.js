@@ -690,6 +690,8 @@ export function restlevelfile(ltmp)
 
 export function dorecover(nhfp)
 {
+    if (C.startup.stage === 'restored')
+        return finishRecovery();
     let ltmp = 0;
     let rtmp;
     const plname = C.stackAlloc(C.PL_NSIZ_PLUS);
@@ -802,7 +804,13 @@ export function dorecover(nhfp)
     C.run_timers(); /* expire all timers that have gone off while away */
     C.program_state.restoring = 0; /* affects bot() so clear before docrt() */
     C.save_currentstate();
+    return finishRecovery();
+}
 
+/* the rest of dorecover(), from its first message on */
+function finishRecovery()
+{
+    C.startup.reach('restored');
     if (C.ge.early_raw_messages && !C.program_state.beyond_savefile_load) {
         /*
          * We're about to obliterate some potentially important

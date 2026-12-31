@@ -761,6 +761,8 @@ export function init_sound_disp_gamewindows()
 
 export function newgame()
 {
+    if (C.startup.stage === 'created')
+        return finishNewgame();
     let i;
     C.prepareExtensions?.();
 
@@ -823,7 +825,13 @@ export function newgame()
         C.read_wizkit();
         C.obj_delivery(C.FALSE); /* finish wizkit */
     }
+    finishNewgame();
+}
 
+/* the rest of newgame(), from its first message on */
+function finishNewgame()
+{
+    C.startup.reach('created');
     if (C.flags.legacy) {
         C.com_pager(C.u.uroleplay.pauper ? "pauper_legacy" : "legacy");
     }

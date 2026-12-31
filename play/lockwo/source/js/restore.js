@@ -28,29 +28,26 @@ import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
 import { monster_by_pmidx, name_to_pmidx, propagate, set_malign, adj_erinys,
          peace_minded_bigrm } from './makemon.js';
-import { docrt, bot, cls, flush_screen, pline, topl_more, y_n, see_monsters,
+import { docrt, bot, cls, flush_screen, pline, topl_more, y_n,
          impossible, stairway_at, display_nhwindow_message, Hallucination_u,
          note_topl, putmsghistory, reglyph_darkroom,
-         status_restored_init } from './display.js';
+         status_restored_init, put_topl_line } from './display.js';
 import { init_vision_globals, vision_reset, vision_recalc } from './vision.js';
-import { phase_of_the_moon, friday_13th, FULL_MOON, NEW_MOON } from './calendar.js';
-import { Hello, quest_monster_fixups_for_role } from './role.js';
+import { Hello, quest_monster_fixups_for_role, plname_is_generic, validate_role_selection } from './role.js';
 import { saveFileKey, savelev, store_plname_in_file, SAVE_KEY_PREFIX } from './save.js';
 import { l_nhcore_init } from './mklev.js';
 import { rn2 } from './rng.js';
 import { quest_nemgend_or_null } from './questpgr.js';
 import { check_special_room } from './shkroom.js';
 import { restore_doorindex, restore_level_chains } from './mkroom.js';
-import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
-import { worn_extrinsics_on } from './invent.js';
-import { change_luck } from './attrib.js';
-import { read_engr_at } from './engrave.js';
+import { xname, useup, uwep_unweapon, worn_extrinsics_on } from './invent.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
          newomid, new_omailcmd, OMID, has_omid, has_omonst, free_omid,
          SLIME_MOLD, ICE_BOX, age_is_relative, clear_no_charge_on_getlev } from './mkobj.js';
 import {
     COLNO, ROWNO, OBJ_FREE, W_BALL, W_CHAIN, W_WEP, FREEING, WRITING, READING,
     RANGE_GLOBAL, RANGE_LEVEL, REST_GSTATE, REST_LEVELS, REST_CURRENT_LEVEL,
+    MSGTYP_NOSHOW, MSGTYP_STOP,
     NHF_SAVEFILE, NHF_BONESFILE, DEFUNCT_MONSTER, NON_PM, TRICKED,
     MAGIC_PORTAL, BR_STAIR, BR_NO_END1, BR_NO_END2, BR_PORTAL, PL_NSIZ_PLUS,
     ROGUESET, Is_rogue_level, Is_airlevel, Is_waterlevel, Upolyd, Has_contents, OMONST,
@@ -133,6 +130,8 @@ export function get_saved_games() {
     for (let i = 0; i < storage.length; i++) {
         const key = storage.key(i);
         if (!key || !key.startsWith(prefix)) continue;
+        // unixmain.c chmods the open save to 0 while restoring it.
+        if (key === game._restoringSave) continue;
         // C ref: files.c:1504: sscanf("%d%63s") reads the uid and
         // character name from one filename. Leading name digits become
         // part of the uid, so those files are not owned by the current uid
@@ -235,56 +234,6 @@ async function ask_about_keeping_savefile() {
     if (ans === 'n') delete_savefile();
 }
 
-// C ref: allmain.c moveloop_preamble(resuming=TRUE) tail — the steps the
-// `if (resuming)` / unconditional arms run after the moon-phase report.
-// fix_shop_damage() (shk.c) repairs any shop wall/door damage the hero left behind
-// when saving; it runs right after read_engr_at(), before encumber_msg().
-async function resume_preamble_tail() {
-    const u = game.u || (game.u = {});
-    game.disp = game.disp || {};
-    game.disp.botlx = true;
-    game.botlx = true;  /* disp.botlx: display.js bot()/flush_screen read game.botlx */
-    await read_engr_at(u.ux, u.uy); /* subset of pickup() */
-    await (await import('./shk.js')).fix_shop_damage();
-    await encumber_msg();
-    // gd.defer_see_monsters was set by restgamestate so the restore itself did
-    // not paint monsters too early; moveloop_preamble releases it (allmain.c).
-    game.defer_see_monsters = false;
-    await see_monsters();
-    u.uz0 = u.uz0 || {};
-    u.uz0.dlevel = u.uz?.dlevel;
-    game.context = game.context || {};
-    game.context.move = 0;
-}
-
-// C ref: allmain.c moveloop_preamble(resuming=TRUE) — the moon-phase / Friday
-// the 13th messages for the restoring process's date.  Each is a plain
-// pline()/You() call in C with no explicit more() between them (allmain.c:58-68);
-// pline() itself already implements update_topl()'s conditional paging (this
-// port's pline() checks game._toplin/_toplinSoft before printing), so an extra
-// unconditional topl_more() here double-pages and, worse, forces a spurious
-// --More-- when the prior step (e.g. wizard-mode ask_about_keeping_savefile's
-// y_n(), which leaves toplin non-NEED_MORE) needed no paging at all.
-async function restore_preamble_messages() {
-    // C ref: allmain.c:57-67. Refresh the restoring process's calendar flags,
-    // applying each Luck adjustment only after its message finishes paging.
-    game.flags = game.flags || {};
-    /* allmain.c:49 moveloop_preamble(): `if (resuming && iflags.deferred_X)` */
-    if (game.iflags.deferred_X) await (await import('./cmd.js')).enter_explore_mode();
-    game.flags.moonphase = phase_of_the_moon();
-    if (game.flags.moonphase === FULL_MOON) {
-        await pline('You are lucky!  Full moon tonight.');
-        change_luck(1);
-    } else if (game.flags.moonphase === NEW_MOON) {
-        await pline('Be careful!  New moon tonight.');
-    }
-    game.flags.friday13 = friday_13th();
-    if (game.flags.friday13) {
-        await pline('Watch out!  Bad things can happen on Friday the 13th.');
-        change_luck(-1);
-    }
-}
-
 /* C ref: save.c savegamestate()/savelev() write only the `sv*` state groups
    (moves, context, flags, u, killers, timers, invent, migrating chains, mvitals,
    dungeon, spl_book, artifacts, oracles, fruit, names, msghistory, gamelog, lua
@@ -353,7 +302,7 @@ const UNSAVED_GLOBALS = [
     '_takeoff_occupation', '_eat_occupation', '_study_occupation',
     '_dig_occupation', 'occupation', 'occupation_txt', '_prayer', '_already_found_flag',
     'in_steed_dismounting', '_dressing_obj', '_dressing_off', '_did_nothing_flag',
-    '_invmenu_esc', '_cmdqAbandonRetry',
+    '_invmenu_esc',
     /* decl.c gh.hitmsg_mid / gh.hitmsg_prev (mhitu.c hitmsg() "again"):
        process globals, never saved */
     '_hitmsg',
@@ -364,7 +313,7 @@ const UNSAVED_GLOBALS = [
     '_priorMoves', '_currMoves',
     '_statusPrevCells', '_shownMoves', '_ttyStatus', '_botlHpShown', '_botlLast',
     '_statusFinalx', '_statusPrevArr', '_statusCuts', '_statusSweepBotlx',
-    '_menuTruncCarry', '_menuOffx', '_ttyClipping', '_botl_blanked',
+    '_menuOffx', '_ttyClipping', '_botl_blanked',
     '_sweepLastRow', '_getlin_rows', '_pubSig', '_decPrefixMsgs', '_ttyPolyFields',
     '_pendingGrpNewsym', '_dismissMore', '_utf8Forget',
     /* botl.c gb.blstats[][BL_TERRAIN]: process state, zeroed at startup */
@@ -453,10 +402,23 @@ export async function dorestore() {
        else pline("Restoring save file...")`.  The line is gone from the
        screen by the first docrt(), but it stays in gt.toplines and so lands in
        the ^P history behind the restored messages (tty_putmsghistory). */
-    if (game.early_raw_messages)
-        raw_print(game.nhDisplay, 'Restoring save file...');
-    else
-        note_topl('Restoring save file...');
+    const restoringMessage = 'Restoring save file...';
+    if (game.early_raw_messages) {
+        raw_print(game.nhDisplay, restoringMessage);
+    } else {
+        // There is no map to flush yet. Keep the BASE rows beneath the
+        // message intact if role_init opens another name prompt.
+        const type = game.msgtype_type?.(restoringMessage);
+        if (type !== MSGTYP_NOSHOW) {
+            note_topl(restoringMessage);
+            if (type === MSGTYP_STOP) {
+                game._pending_message = restoringMessage;
+                await topl_more();
+                game._pending_message = '';
+                game.nhDisplay.clearRow(0);
+            } else put_topl_line(game.nhDisplay, 0, restoringMessage);
+        }
+    }
 
     // The modules' files and api.state stand beside the graph (save.js serializeGameState()).
     const { extensionModules, moduleState } = JSON.parse(blob);
@@ -481,11 +443,12 @@ export async function dorestore() {
     const keepMock = game.mockStorage;
     const keepCoreCtx = game.coreCtx;
     const keepIflags = game.iflags;
+    const keepRole = game.pl_character;
     const keepSeed = game.currentSeed;
     const fresh = { ...game };
     Object.assign(game, saved);
     if (moduleState) game.moduleState = moduleState;
-    if (game.extensions.modules.length) restoreExtensionReflections();
+    restoreExtensionReflections();
     reset_unsaved_globals(fresh);
     reset_iflags_type_options(fresh);
     game.nhDisplay = keepDisplay;
@@ -507,9 +470,31 @@ export async function dorestore() {
     Object.defineProperty(game.u, 'see_invis', {
         get: See_invisible_hero, configurable: true,
     });
-    /* restgamestate() ends with set_uasmon(), whose polysense() forgets the
-       species that #wizintrinsic had chosen */
-    (await import('./polyself.js')).polysense();
+    const { set_uasmon, polysense } = await import('./polyself.js');
+    if (plname_is_generic()) {
+        // restgamestate runs role_init with the saved flags, but still has
+        // the restoring process's pl_character. A suffix can change the
+        // role or race, so refresh the form's race-dependent properties.
+        game.program_state.restoring = REST_GSTATE;
+        game._restoringSave = key;
+        game.pl_character = keepRole;
+        game.pantheon ??= game.initrole;
+        game.female = game.flags.female;
+        await validate_role_selection(game);
+        if (game.initrole !== saved.initrole || game.initrace !== saved.initrace)
+            (await import('./allmain.js')).set_role_and_race(game);
+        set_uasmon();
+        // restgamestate reads pl_character later. dorecover rewinds and
+        // re-reads the name, but not the role flags changed by the suffix.
+        game.pl_character = saved.pl_character ?? saved.urole.name.m;
+        game.plname = saved.plname;
+        delete game._restoringSave;
+        game.program_state.restoring = 0;
+    } else {
+        // The saved form is unchanged, but polysense still forgets the
+        // species that #wizintrinsic had chosen.
+        polysense();
+    }
     // C ref: rnd.c init_random() — both RNG streams are seeded afresh by the
     // RESTORING process (sys_random_seed()), and the DISP stream (hallucination
     // glyph picks) starts at offset 0 again.  The blob would otherwise bring
@@ -643,7 +628,7 @@ export async function dorestore() {
 
     /* C ref: restore.c restgamestate() — `gd.defer_see_monsters = TRUE` ("there are
        some things after this that can have unintended display side-effects too
-       early in the game"); released by resume_preamble_tail(). */
+       early in the game"); released by moveloop_preamble(). */
     game.defer_see_monsters = true;
     // C ref: restore.c restgamestate() -> setworn(): every worn item confers its
     // property again. The saved word is 0 when the hero has left the tutorial.
@@ -742,11 +727,11 @@ export async function dorestore() {
 
     // C ref: dorecover() tail -> welcome(FALSE), check_special_room(FALSE); then
     // unixmain's wizard/discover save-file question; then moveloop_preamble(TRUE).
-    await (await import('./allmain.js')).welcome(false);
+    const { welcome, moveloop_preamble } = await import('./allmain.js');
+    await welcome(false);
     await check_special_room(false);
     await ask_about_keeping_savefile();
-    await restore_preamble_messages();
-    await resume_preamble_tail();
+    await moveloop_preamble(true);
 
     return true;
 }

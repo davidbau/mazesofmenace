@@ -39,4 +39,5 @@ Existing standalone-named commands and public APIs retain their names.
 - Upstream C fixes: in `../ported/<name>.js`, or in `native/` for the modules
   listed in `native/README.md`.
 
-The complete map is `../PHASE2.md`.
+The complete map is `../PHASE2.md`: question index in section 0, LiveSnap
+encodings in 4.4, extension `api` in 5.4, behaviour changes by topic in 6.4.

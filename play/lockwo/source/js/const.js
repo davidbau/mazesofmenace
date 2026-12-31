@@ -2105,6 +2105,10 @@ export function IS_ROOM(typ) {
 export function IS_FURNITURE(typ) {
     return typ >= STAIRS && typ <= ALTAR;
 }
+// rm.h: wizard terrain replacement can explicitly allow stairs and ladders.
+export function CAN_OVERWRITE_TERRAIN(typ) {
+    return !!game.iflags?.debug_overwrite_stairs || (typ !== STAIRS && typ !== LADDER);
+}
 export function ACCESSIBLE(typ) {
     // C ref: rm.h -- #define ACCESSIBLE(typ) ((typ) >= DOOR)
     return typ >= DOOR;

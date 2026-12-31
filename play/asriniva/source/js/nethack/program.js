@@ -181,6 +181,10 @@ export function createStandaloneProgram({
         commandState: { movement: heroMovement.context.state, turn: turn.state, worms: worms.state },
         terminal: window.terminal,
         resumeCommand: turn.resumeCommand,
+        resumeStartup(stage) {
+            env.services.startup.stage = stage;
+            return env.services.main(0, 0);
+        },
         run(argv = [], {
             programName = './this.program'
         } = {}) {

@@ -465,11 +465,12 @@ export function reset_module_artifacts() {
 }
 
 export function add_module_artifact(spec, otyp) {
-    const artifact = A(spec.name, otyp, SPFX_NOGEN | SPFX_RESTR, 0, 0,
-        NO_ATTK, NO_ATTK, NO_ATTK, 0, A_NONE, NON_PM, NON_PM, 0, 0, spec.cost ?? 0, NO_COLOR);
-    artifact.mod_id = spec.id;
-    artifact.identified = !!spec.identified;
-    artilist.splice(artilist.length - 1, 0, artifact);
+    // The dummy row supplies NO_ATTK, A_NONE, no role or race, and NO_COLOR.
+    // Insert just before the terminator (API.md, "Artifacts").
+    artilist.splice(-1, 0, {
+        ...NONART(), otyp, name: spec.name, spfx: SPFX_NOGEN | SPFX_RESTR,
+        cost: spec.cost ?? 0, mod_id: spec.id, identified: !!spec.identified,
+    });
     return ++NROFARTIFACTS;
 }
 
@@ -597,16 +598,15 @@ function existSet() {
     if (!(game.artiexist instanceof Set)) game.artiexist = new Set();
     return game.artiexist;
 }
+// Module declarations finish before newgame or restore. The count is then
+// fixed for this game, including the whole discovery list (artifact.c:70).
 function artiinfo() {
-    const info = game.artiinfo ??= [];
-    /* the module artifacts of this game add to C's fixed count */
-    while (info.length <= NROFARTIFACTS) info.push(zero_artiexist());
-    return info;
+    game.artiinfo ??= Array.from({ length: NROFARTIFACTS + 1 }, zero_artiexist);
+    return game.artiinfo;
 }
 function artidisco() {
-    const disco = game.artidisco ??= [];
-    while (disco.length < NROFARTIFACTS) disco.push(0);
-    return disco;
+    game.artidisco ??= new Array(NROFARTIFACTS).fill(0);
+    return game.artidisco;
 }
 /* artiexist[m].exists */
 export function arti_exists(m) { return existSet().has(m); }

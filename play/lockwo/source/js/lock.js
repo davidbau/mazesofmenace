@@ -123,16 +123,16 @@ export function boxlock(obj, otmp) {
 export async function doorlock(otmp, x, y) {
     const door = game.level?.at?.(x, y);
     if (!door) return false;
-    const { extensionDoorLine, extensionDoorHear } = await import('./extensions.js');
+    const { extensionDoorLine, extensionDoorMessage } = await import('./extensions.js');
     const { cansee, block_point, unblock_point, recalc_block_point,
             vision_recalc } = await import('./vision.js');
-    const { newsym, m_at, Deaf_hero,
+    const { newsym, m_at, Deaf_hero, You_hear: hear,
             canseemon_shared } = await import('./display.js');
     const { Unaware, Is_rogue_level, SHOPBASE } = await import('./const.js');
     const { obstructed } = await import('./cmd.js');
     let action = 'revealed';
     const pline = (message) => extensionDoorLine(x, y, 'magic')(action, message);
-    const You_hear = (message) => extensionDoorHear(x, y, action, 'magic', message);
+    const You_hear = message => hear(message, line => extensionDoorMessage(x, y, action, 'magic', line));
     const { wake_nearto } = await import('./mon.js');
     const { in_rooms } = await import('./shkroom.js');
     const mysterywand = otmp.oclass === 11 && !otmp.dknown;

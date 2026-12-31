@@ -134,12 +134,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     let phase, terminalView, closed = false, cancelled = false;
     // Native reads unwind the C stack with one of these.
     const waiting = new Error('Waiting for a key');
-    const retryFromLaunch = {}, reachedRestoredCommand = {}, navigation = {}, historicalCommand = Symbol();
+    const retryFromLaunch = {}, reachedRestoredCommand = {}, navigation = {}, startupStage = {}, historicalCommand = Symbol();
 
     // Keep the active and alternate games until their last possible restore.
     const runtimes = new Set();
     let game, alternateRuntime;
     let checkpoints = new Map(), latestCheckpoint;
+    // Keys typed before the first command rewind to the latest stage of startup.
+    let startupCheckpoint;
     let lastRead, expectedBoundary, rewindOrigin;
     let files, alteredAllocationLayout = false, rebuildSave = false;
     const activeEnv = () => game?.program.environment;
@@ -176,11 +178,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (freed && !closed) collectGarbage();
     }
     function invalidateCheckpoints() {
-        latestCheckpoint = undefined;
+        latestCheckpoint = startupCheckpoint = undefined;
         checkpoints.clear();
     }
+    const captureGame = () => ({restore:captureCommand(game.program), offset:readCursor, nextCall:journal.nextCall});
     function rememberCommand(point, existing) {
-        latestCheckpoint = existing ?? {restore:captureCommand(game.program), offset:readCursor, nextCall:journal.nextCall};
+        latestCheckpoint = existing ?? captureGame();
         alteredAllocationLayout = true;
         if (point?.end === readCursor) checkpoints.set(point, latestCheckpoint);
     }
@@ -205,6 +208,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (rebuildSave) throw retryFromLaunch;
         });
         env.prepareExtensions = () => {
+            // Making the first level fills module tables that rewinding to role selection would clear.
+            startupCheckpoint = undefined;
             if (catalogue.installed) return;
             if (!preparedModules) {
                 const selected = catalogue.enabledConfig();
@@ -267,8 +272,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         }
         // A shared runtime can rewind the pending command on the same
         // native checkpoint after its callback table has been replaced.
-        // At the tip a no-op history command can also leave private module state ahead of the game.
-        const prefix = (scope === redo?.scope || (isNew && !redo && history.current && history.atTip))
+        // A no-op history command, or undoing moves that called no module, leaves
+        // no redo journal but can still leave private module state ahead of the game.
+        const prefix = (scope === redo?.scope || (isNew && !redo && history.current))
             && !scope.dynamicRegistration && latestCheckpoint && activeEnv() === env
             && latestCheckpoint.offset === history.current.end && selection && journal.replayablePrefix(index);
         if (!prefix) {
@@ -422,6 +428,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         for (;;) {
             try { return run(); }
             catch (error) {
+                if (error === startupStage) {
+                    const {stage} = error;
+                    const modules = activeEnv().extensions.enabledConfig().map(module => module.id);
+                    startupCheckpoint = {...captureGame(), stage, modules};
+                    alteredAllocationLayout = true;
+                    run = () => game.program.resumeStartup(stage);
+                    continue;
+                }
                 if (error !== historicalCommand) throw error;
                 // The input read has unwound. A listener in this command can
                 // now suspend and rewind without repeating the earlier moves.
@@ -442,6 +456,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const extended = usesExtensions(), point = history.current;
         const wait = promptQueue.findWait(env, extended);
         if (!wait || !promptQueue.hasRoom(wait)) return;
+        // Rewinding startup is cheap, so its prompts wait for the player.
+        if (startupCheckpoint) return;
         const {page, message} = wait;
         // Repeat and extended commands use the same single-page inventory window.
         const isInventory = latestCheckpoint && env.pickWindow !== undefined
@@ -519,6 +535,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     }
     function restart() { return runHistoricalCommands(restartNative); }
     function restartNative() {
+        if (!rebuildSave && rewindCommand(startupCheckpoint, true)) {
+            expectedBoundary = lastRead;
+            // The replayed keys can open the module menu again.
+            activeEnv().extensions.selectFromMenu(startupCheckpoint.modules);
+            return game.program.resumeStartup(startupCheckpoint.stage);
+        }
         // Rebuild native saves from the original storage image and allocation order.
         const reuseNames = !rebuildSave;
         // A provisional branch can need its own redo runtime. Drop the extra module tip before launching another game.
@@ -571,6 +593,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         attachExtensions(env);
         enableLevelCapture(env);
         env.lineInputExhausted = waiting;
+        // A startup prompt cannot be resumed, so unwind to capture each stage before it.
+        env.services.startup = {reach(stage) {
+            if (!reuseNames || stage === this.stage || checkpoint || history.current) return;
+            startupStage.stage = stage;
+            throw startupStage;
+        }};
         env.replayingPastFrame = () => readCursor < inputTape.length && !atExpectedBoundary();
         // A session needs canonical draws. Standalone recorders keep the annotated file.
         env.rngCalls = [];
@@ -714,6 +742,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (replaces) latestCheckpoint = undefined;
         journal.redo = undefined;
         history.commit(boundary, inputTape, replaces);
+        startupCheckpoint = undefined;
         // Preserve the new files for immediate Undo and Redo after an options
         // write or module level change, before another command can capture them.
         if ((boundary.rc || selection && point) && !env.restoreLevels) rememberCommand(boundary);

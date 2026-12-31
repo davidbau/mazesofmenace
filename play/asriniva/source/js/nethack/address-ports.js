@@ -45,7 +45,8 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     const {schema,layout}=definition,{services,transport}=environment,ctypes=providedTypes??environment.ctypes;
     const nativeState=nativeStateFor(environment),namespace=pair[0],bridge=pair[1];
     const nativeMode=nativeRuntime||(!providedDefinition&&!providedAdapter&&!providedTypes&&pair===ports[name]);
-    const backings=(schema.statics??schema.backings??[]).map(row=>Object.hasOwn(backingAddresses,row.name)?environment.address(backingAddresses[row.name]):environment.allocateGlobal(name+'.'+row.name,ctypes.size(row.type)));
+    const tables=schema.statics??schema.backings??[];
+    const backings=tables.map(row=>Object.hasOwn(backingAddresses,row.name)?environment.address(backingAddresses[row.name]):environment.allocateGlobal(name+'.'+row.name,ctypes.size(row.type)));
     if(['muse','pray'].includes(name))backings.push(environment.allocateGlobal(name+'.localStrings',Math.max(1,...schema.localStatics.map(r=>r.offset+r.bytes))));
     if(name==='detect')backings.push(environment.allocateGlobal('detect.dummytrap',ctypes.size('struct trap')));
     const binding=createAddressBindings({environment,name,schema,layout,namespace,backings,ctypes,
@@ -127,7 +128,11 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     if(nativeMode)local.nativeAddressRngCaller=(provider,file,line,caller)=>recordNativeRngCaller(provider===local?services:provider,file,line,caller);
     if(nativeMode){local.nativeFixedProvider=true;local.nativeOwner=nativeState;local.nativeModuleName=name;local.stackSave=()=>nativeState.depth?undefined:transport.stackSave();local.stackRestore=saved=>{if(saved!==undefined)transport.stackRestore(saved);};}
     const execution={ready:false,namespace:null,context:null,scope:null};
-    if(nativeMode)local.nativeAddressNamespaceReady=(namespace,context,scope)=>{execution.namespace=namespace;execution.context=context;execution.scope=scope;};
+    if(nativeMode)local.nativeAddressNamespaceReady=(namespace,context,scope)=>{
+        execution.namespace=namespace;execution.context=context;execution.scope=scope;
+        // The module has just filled its tables. Rewinding to an earlier checkpoint must not clear them.
+        tables.forEach((row,i)=>environment.memory.rememberCommandStatic?.(backings[i],ctypes.size(row.type)));
+    };
     const pointerArguments=new Map();
     const nativeArgument=(key,index,value)=>{
         let plan=pointerArguments.get(key);

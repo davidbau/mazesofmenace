@@ -82,6 +82,8 @@ export function enableHeroEquipment(environment, layouts, hero) {
         storageCount: i => [weapon.arwep.length, weapon.kebabable.length][i],
         equipment: i => nativeOwner.nativeArena.pointer(weaponCells[i]),
         hands: () => environment.requireGlobal('hands_obj'),
+        distant_name: obj => environment.resolve('distant_name')(address(obj),
+            environment.functionPointer('doname', 'pp')),
         nulGlyphInfo: () => environment.requireGlobal('nul_glyphinfo'),
         objectBit: (p, i) => bit('struct obj', p, ['globby', 'blessed', 'lamplit', 'dknown', 'cursed',
             'bknown', 'oeroded', 'oeroded2'

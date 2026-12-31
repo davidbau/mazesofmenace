@@ -16,7 +16,7 @@ import {
     good_stair_loc, map_cleanup, quest_level_init_solidfill, quest_region_light,
     remove_boundary_syms, set_ok_location_func, shuffle, splev_link_doors_rooms,
     vly_non_diggable,
-    lspo_replace_terrain, percent, reset_xystart_size, selection_match, sel_set_ter,
+    lspo_replace_terrain, percent, reset_xystart_size, selection_match, set_levltyp_lit,
     SET_LIT_NOCHANGE, wallify_map,
 } from '../sp_lev.js';
 import { quest_monster_named_rnd, quest_object_rnd, quest_trap_random } from './quest_common.js';
@@ -88,10 +88,12 @@ export async function makemaz_mon_loca() {
     mkmap_mines(STONE, ROOM, true, true, 1, true);
     if (g.level?.flags) g.level.flags.is_maze_lev = true;
 
-    const terrain = (squares, ter, tlit) => selection_iterate(squares, (x, y) => sel_set_ter(x, y, { ter, tlit }));
-    terrain(selection_do_grow(selection_match('.')), ROOM, 1);
+    // For ROOM and STONE, sel_set_ter stops after set_levltyp_lit.
+    selection_iterate(selection_do_grow(selection_match('.')),
+        (x, y) => set_levltyp_lit(x, y, ROOM, 1));
     // selection.rect(0,0,78,20) draws only the perimeter, relative to (1,0).
-    terrain(l_selection_rect(null, 1, 0, COLNO - 1, ROWNO - 1), STONE, SET_LIT_NOCHANGE);
+    selection_iterate(l_selection_rect(null, 1, 0, COLNO - 1, ROWNO - 1),
+        (x, y) => set_levltyp_lit(x, y, STONE, SET_LIT_NOCHANGE));
 
     reset_xystart_size();
     quest_region_light(0, 0, 78, 20, true);

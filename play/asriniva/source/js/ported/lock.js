@@ -478,9 +478,10 @@ export function pick_lock(pick, rx, ry, container)
                 } else if (autounlock
                           && (C.flags.autounlock & C.AUTOUNLOCK_APPLY_KEY) != 0) {
                     c = 'q'.charCodeAt(0);
-                    if (!C.samePtr(pick, dummypick))
+                    if (!C.samePtr(pick, dummypick)) {
                         c = C.ynq(C.safe_qbuf(qbuf, "Unlock it with ", "?", pick,
                                               C.yname, C.ysimple_name, "that"));
+                    }
                     if (c != 'y'.charCodeAt(0))
                         return PICKLOCK_DID_NOTHING;
                 } else {

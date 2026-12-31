@@ -225,7 +225,7 @@ export async function do_attack(mtmp) {
             return false; // monster "evaded" -> caller swaps places
         }
     }
-    if (!await extensionAttack(mtmp, 'melee')) return true;
+    if (!await extensionAttack(mtmp, 'melee', true)) return true;
 
     // Hostile / force-fight melee.  attack_checks() + hitum() are not yet
     // needed by any owned session; emit nothing and fall through so behaviour
@@ -1170,7 +1170,7 @@ export async function missum(mon, mattk, wouldhavehit = false) {
 // lightning, only in the priest's own temple), and attacking a peaceful
 // priest/shopkeeper/watchman angers the watch.
 export async function hmon(mon, obj, thrown, dieroll) {
-    if ((thrown === HMON_THROWN || thrown === HMON_KICKED) && !await extensionAttack(mon, 'projectile')) return true;
+    if ((thrown === HMON_THROWN || thrown === HMON_KICKED) && !await extensionAttack(mon, 'projectile', true)) return true;
     const nm = mon.data?.name;
     const anger_guards = !!mon.mpeaceful
         && (!!mon.ispriest || !!mon.isshk || nm === 'watchman' || nm === 'watch captain');

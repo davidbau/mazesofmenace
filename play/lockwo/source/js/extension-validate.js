@@ -5,14 +5,17 @@
 
 // Manifest and declaration field helpers (API.md "Module identity and loading", §2).
 export const inRange = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
-export const isList = (value, min, max = Infinity) => Array.isArray(value) && inRange(value.length, min, max);
+export const isList = (value, min, max = min) => Array.isArray(value) && inRange(value.length, min, max);
 export const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
-export const plain = (value, min, max) => matches(value, /^[ -~]*$/) && inRange(value.length, min, max);
-const stateKey = value => matches(value, /^[a-z][a-z0-9_]{1,31}$/);
+const matching = pattern => value => matches(value, pattern);
+const displayName = matching(/^[ -~]{1,40}$/);
+export const title = matching(/^[ -~]{1,60}$/);
+const line = matching(/^[ -~]{1,80}$/);
+const stateKey = matching(/^[a-z][a-z0-9_]{1,31}$/);
 // A relative path in the module tree, without a '..' component.
-const modulePath = path => matches(path, /^(?!\/|(.*\/)?\.\.\/)[\w./-]*\.mjs$/);
+const modulePath = matching(/^(?!\/|(.*\/)?\.\.\/)[\w./-]*\.mjs$/);
 const pathParts = path => path.split('/').filter(part => part && part !== '.');
-const levelId = value => matches(value, /^[a-z][a-z0-9-]{1,31}$/);
+const levelId = matching(/^[a-z][a-z0-9-]{1,31}$/);
 export const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
 export const typeError = message => { throw new TypeError(message); };
 export const invalid = subject => typeError(`Invalid ${subject}`);
@@ -43,7 +46,6 @@ export const monsterNumbers = {
     magic_resistance:['mr', 0, 100], alignment:['maligntyp', -20, 20],
     weight:['cwt', 0, 30000], nutrition:['cnutrit', 0, 30000],
 };
-export const boxPrototypes = ['large box', 'chest'];
 
 // API.md §1 "Persistent State" and phase2/state/FIELDS.md §4.1.1.
 // `value` is already a JSON clone (or read from a save). It starts at
@@ -148,8 +150,7 @@ const optional = check => value => value === undefined || check(value);
 export const boolean = optional(value => typeof value === 'boolean');
 const integer = (low, high) => optional(value => inRange(value, low, high));
 const list = (min, max) => optional(value => isList(value, min, max));
-const text = (min, max) => value => plain(value, min, max);
-const name = value => plain(value, 1, 40) && !value.includes(':');
+const name = value => displayName(value) && !value.includes(':');
 const isNew = (seen, value) => !seen.has(value) && seen.add(value);
 export const hasName = (table, value) => typeof value === 'string' && Object.hasOwn(table, value);
 
@@ -192,8 +193,8 @@ export function readModuleManifest(record, ids, files) {
     checkRecord(manifest, {
         id: [id => matches(id, /^[a-z][a-z0-9_-]{1,31}$/) && id === record.id && isNew(ids, id), 'or duplicate id'],
         version: [integer(1, Infinity)],
-        name: [text(1, 60), 'name or description'],
-        description: [text(0, 160), 'name or description'],
+        name: [title, 'name or description'],
+        description: [matching(/^[ -~]{0,160}$/), 'name or description'],
         defaultEnabled: [value => boolean(value) || fail('defaultEnabled must be boolean')],
         entry: [entry => modulePath(entry) && entry === record.entry && entry in record.files],
         replaces: [], adds: [],
@@ -212,9 +213,9 @@ const contentRules = {
         weight: [integer(0, 30000), 'object weight'],
         cost: [integer(0, 30000), 'object cost'],
         invokable: [boolean], holds: [boolean],
-        fixed: [optional(text(1, 80)), 'fixed message'],
+        fixed: [optional(line), 'fixed message'],
         material: [],
-        like: [text(1, 80), 'object prototype'],
+        like: [line, 'object prototype'],
     },
     monster: {
         ...Object.fromEntries(Object.entries(monsterNumbers).map(([key, [, low, high]]) => [key, [integer(low, high)]])),
@@ -226,9 +227,15 @@ const contentRules = {
             && resistances.filter(r => values.includes(r)).length === values.length],
         attacks: [list(0, 6)],
         color: [],
-        like: [text(1, 80), 'monster prototype'],
+        like: [line, 'monster prototype'],
     },
     artifact: { object: [], cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] },
+};
+
+const attackRules = {
+    type: [type => hasName(attacks, type), 'attack type'],
+    damage: [optional(damage => hasName(damages, damage)), 'attack damage'],
+    dice: [], sides: [],
 };
 
 // Content declarations (API.md §2). One index checks uniqueness across all
@@ -253,13 +260,9 @@ export function validateContent(content, fail) {
                 if (spec.name === undefined) fail('invalid artifact name');
                 if (declarations.get(spec.object)?.kind !== 'object') fail('artifact must use an owned object type');
             }
-            if (spec.holds !== undefined && !boxPrototypes.includes(spec.like)) fail('holds requires a box prototype');
+            if (spec.holds !== undefined && !['large box', 'chest'].includes(spec.like)) fail('holds requires a box prototype');
             for (const attack of spec.attacks ?? []) {
-                checkRecord(attack, {
-                    type: [type => hasName(attacks, type), 'attack type'],
-                    damage: [optional(damage => hasName(damages, damage)), 'attack damage'],
-                    dice: [], sides: [],
-                }, 'attack', fail);
+                checkRecord(attack, attackRules, 'attack', fail);
                 if ([attack.dice, attack.sides].includes(undefined)) fail('attack dice and sides required');
                 for (const key of ['dice', 'sides']) if (!inRange(attack[key], 0, 100)) fail(`invalid attack ${key}`);
             }
@@ -278,21 +281,21 @@ export function validateDefinition(definition, fail) {
         id: [levelId, 'branch definition'],
         nativeRole: [value => value === 'sokoban', 'branch definition'],
         direction: [value => value === 'up', 'branch definition'],
-        displayName: [text(1, 40), 'branch name'],
-        rulesName: [optional(text(1, 40)), 'rules name'],
+        displayName: [displayName, 'branch name'],
+        rulesName: [optional(displayName), 'rules name'],
         levels: [value => isList(value, 1, 5), 'branch levels', {
             id: [id => levelId(id) && isNew(ids, id), 'level id or builder'],
             build: [value => typeof value === 'function', 'level id or builder'],
             completionState: requiredKey,
-            displayName: [optional(text(1, 40)), 'level name'],
+            displayName: [optional(displayName), 'level name'],
             stashState: optionalKey, floatState: optionalKey, reflectionState: optionalKey,
-            waterNames: [list(1), 'water names', {
-                name: [value => matches(value, /^[a-z][a-z ]{0,29}$/), 'water name'],
+            waterNames: [list(1, Infinity), 'water names', {
+                name: [matching(/^[a-z][a-z ]{0,29}$/), 'water name'],
                 // [lx, ly, hx, hy]: 0 <= lx <= hx <= 79 and 0 <= ly <= hy <= 20.
-                area: [optional(area => isList(area, 4, 4) && inRange(area[0], 0, area[2]) && inRange(area[2], 0, 79)
+                area: [optional(area => isList(area, 4) && inRange(area[0], 0, area[2]) && inRange(area[2], 0, 79)
                     && inRange(area[1], 0, area[3]) && inRange(area[3], 0, 20))],
             }, 'water name'],
         }, 'level'],
-        conducts: [list(0, 4), 'conducts', { state: requiredKey, text: [text(1, 60), 'conduct text'] }, 'conduct'],
+        conducts: [list(0, 4), 'conducts', { state: requiredKey, text: [title, 'conduct text'] }, 'conduct'],
     }, 'definition', fail);
 }

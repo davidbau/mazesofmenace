@@ -625,13 +625,13 @@ export const LOADSYMS_PCHAR_NAMES = [
     "S_sw_br", "S_expl_tl", "S_expl_tc", "S_expl_tr", "S_expl_ml",
     "S_expl_mc", "S_expl_mr", "S_expl_bl", "S_expl_bc", "S_expl_br",
 ];
-const LOADSYMS_OC_NAMES = [
+export const LOADSYMS_OC_NAMES = [
     "S_strange_obj", "S_weapon", "S_armor", "S_ring", "S_amulet",
     "S_tool", "S_food", "S_potion", "S_scroll", "S_book",
     "S_wand", "S_coin", "S_gem", "S_rock", "S_ball",
     "S_chain", "S_venom",
 ];
-const LOADSYMS_MON_NAMES = [
+export const LOADSYMS_MON_NAMES = [
     "S_ANT", "S_BLOB", "S_COCKATRICE", "S_DOG", "S_EYE",
     "S_FELINE", "S_GREMLIN", "S_HUMANOID", "S_IMP", "S_JELLY",
     "S_KOBOLD", "S_LEPRECHAUN", "S_MIMIC", "S_NYMPH", "S_ORC",

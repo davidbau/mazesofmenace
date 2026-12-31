@@ -1,5 +1,9 @@
 // Symbol bytes from upstream dat/symbols; omitted entries retain default symbols.
 export const SYMBOL_BYTES = {
+    plain: {
+        S_tlcorn: 43, S_trcorn: 43, S_blcorn: 43, S_brcorn: 43, S_crwall: 43,
+        S_tuwall: 43, S_tdwall: 43, S_tlwall: 43, S_trwall: 43,
+    },
     "ibmgraphics": {
         S_vwall: 179,
         S_hwall: 196,
@@ -176,7 +180,7 @@ export const SYMBOL_BYTES = {
         S_ball: 48,
         S_chain: 95,
         S_venom: 46,
-        S_human: 1,
+        S_HUMAN: 1,
     },
     "roguewindows": {
         S_weapon: 41,
@@ -297,32 +301,30 @@ export const SYMBOL_BYTES = {
 // known_handling[] (0 UNKNOWN/none, 1 IBM, 2 DEC, 4 MAC, 5 UTF8), and
 // `glyphcolors` marks the blocks that carry the 44 `G_<wall>_<level>: /<color>`
 // customizations (sokoban blue, gehennom red, knox yellow, mines brown).
-// `walls` are those blocks' S_vwall..S_trwall bytes (the symbol the G_ wall
-// glyphs show, which glyphs.c glyph_to_cmap() maps back to S_vwall..S_trwall).
-const DEC_WALLS = [248, 241, 236, 235, 237, 234, 238, 246, 247, 245, 244];
-const IBM_WALLS = [179, 196, 218, 191, 192, 217, 197, 193, 194, 180, 195];
 export const SYMSET_META = {
     plain: { name: 'plain', handling: 0 },
     blank: { name: 'Blank', handling: 0 },
-    ibmgraphics: { name: 'IBMgraphics', handling: 1, glyphcolors: true, walls: IBM_WALLS },
-    ibmgraphics_1: { name: 'IBMGraphics_1', handling: 1, glyphcolors: true, walls: IBM_WALLS },
-    ibmgraphics_2: { name: 'IBMGraphics_2', handling: 1, glyphcolors: true, walls: IBM_WALLS },
+    ibmgraphics: { name: 'IBMgraphics', handling: 1, glyphcolors: true },
+    ibmgraphics_1: { name: 'IBMGraphics_1', handling: 1, glyphcolors: true },
+    ibmgraphics_2: { name: 'IBMGraphics_2', handling: 1, glyphcolors: true },
     rogueibm: { name: 'RogueIBM', handling: 1 },
-    rogueepyx: { name: 'RogueEpyx', handling: 1 },
+    rogueepyx: { name: 'RogueEpyx', handling: 1, color: true },
     roguewindows: { name: 'RogueWindows', handling: 1 },
-    curses: { name: 'curses', handling: 2, glyphcolors: true, walls: DEC_WALLS },
-    decgraphics: { name: 'DECgraphics', handling: 2, glyphcolors: true, walls: DEC_WALLS },
+    curses: { name: 'curses', handling: 2, glyphcolors: true },
+    decgraphics: { name: 'DECgraphics', handling: 2, glyphcolors: true },
     macgraphics: { name: 'MACgraphics', handling: 4 },
-    enhanced1: { name: 'Enhanced1', handling: 5 },
-    enhanced2: { name: 'Enhanced2', handling: 5 },
+    enhanced1: { name: 'Enhanced1', handling: 5, glyphcolors: true },
+    enhanced2: { name: 'Enhanced2', handling: 5, glyphcolors: true },
     amigafont: { name: 'AmigaFont', handling: 0 },
 };
 // The `/<color>` of each G_ wall customization, by level suffix (CLR_* values).
 export const GLYPH_WALL_COLORS = { sokoban: 4, gehennom: 1, knox: 11, mines: 3 };
+// The Enhanced blocks' 24-bit `/<r>-<g>-<b>` colors, where they differ.
+export const ENHANCED_GLYPH_COLORS = { knox: 0x7ee6e6, mines: 0xbe7e00, fountain: 0x0096ff };
 // Symbols a `Handling: UTF8` set gives a U+ value, with that code point
-// (dat/symbols; G_fountain is the fountain glyph, the G_<wall>_<branch> lines
-// repeat the S_ walls).  tty prints those with g_pututf8(), which the
-// recorder's capture never sees.
+// (dat/symbols; G_fountain is the fountain glyph, and in both sets the
+// G_<wall>_<branch> lines repeat Enhanced1's S_ walls).  tty prints those with
+// g_pututf8(), which the recorder's capture never sees.
 export const UTF8_SYMBOLS = {
     enhanced1: {
         S_corr: 0x2591, S_engrcorr: 0x2591, S_litcorr: 0x2592, S_vwall: 0x2502, S_hwall: 0x2500,
@@ -349,5 +351,8 @@ export const UTF8_SYMBOLS = {
         S_web: 0x00a4, S_vbeam: 0x2502, S_hbeam: 0x2500, S_sw_tc: 0x2594, S_sw_ml: 0x258f,
         S_sw_mr: 0x2595, S_sw_bc: 0x2581, S_expl_tc: 0x2594, S_expl_ml: 0x258f,
         S_expl_mr: 0x2595, S_expl_bc: 0x2581,
+        // `S_amulet: U+2299`: glyph_find_core() compares the class number less
+        // one with object numbers, so the line customizes this glyph instead.
+        G_generic_ring: 0x2299,
     },
 };

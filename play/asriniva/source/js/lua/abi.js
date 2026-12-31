@@ -501,8 +501,9 @@ export function createLuaAbi(options = {}) {
         if (operation === 'lua_newstate') return create(address(a), address(b));
         if (operation === 'luaL_newstate') return create(0, 0);
         const record = get(handle),
-            state = record.state,
-            index = i32(a);
+            state = record.state;
+        if (operation === 'pushCall') return state.pushCall(a, b, c, d);
+        const index = i32(a);
         switch (operation) {
             case 'luaL_error_text':
                 return luaAuxError(record.state.vm, '%s', cstring(a));

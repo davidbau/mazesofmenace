@@ -24,8 +24,9 @@
 import { game, hooks } from './gstate.js';
 import { nhgetch } from './input.js';
 import { vision_recalc } from './vision.js';
-import { pline, topl_more, render_map_to_grid, reglyph_darkroom, tty_preference_update,
-         blank_status_rows, status_sweep, freeze_botl, symOverrideChar, flush_screen } from './display.js';
+import { pline, topl_more, render_map_to_grid, rogue_symset, tty_preference_update,
+         blank_status_rows, status_sweep, page_topline_before_window,
+         freeze_botl, symOverrideChar, flush_screen } from './display.js';
 import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import { menu_ctx } from './windows.js';
@@ -91,7 +92,7 @@ async function runSymbolSetHandler(rogue = false) {
         { text: '' },
         { text: 'Default Symbols', item: { value: '', selected: !name } },
         ...sets.map(set => ({
-            text: (game.iflags?.menu_tab_sep ? set.name : set.name.padEnd(width)) + ' ' + (set.desc || ''),
+            text: (game.iflags?.menu_tab_sep ? set.name + '\t' : set.name.padEnd(width) + ' ') + (set.desc || ''),
             item: { value: set.name, selected: set.name.toLowerCase() === name.toLowerCase() },
         })),
     ];
@@ -99,6 +100,7 @@ async function runSymbolSetHandler(rogue = false) {
         how: PICK_ONE, blankStatus: menu_ctx.active && menu_ctx.blankStatus,
     });
     await dismiss_invent_screen();
+    game._optNeedRedraw = true; // options.c handler_symset(), even on cancel
     if (!committed) return;
     const picks = entries.filter(entry => entry.item?.selected);
     // PICK_ONE may return both the preselection and a newly selected entry.
@@ -107,13 +109,20 @@ async function runSymbolSetHandler(rogue = false) {
     // symbols.c init_primary_symbols() retains get_othersym(SYM_BOULDER).
     // Blank is the one named set that defines its own boulder character.
     if (!rogue && name.toLowerCase() === 'blank') (game.symoverride ??= {}).S_boulder ??= ' ';
-    game[key] = pick?.item.value ?? name;
-    // C ref: symbols.c load_symset()/assign_graphics() -> reset_glyphmap(gm_symchange)
-    delete game._glyphmapUseColor;
-    // do_symset() installs a named primary set even while on the Rogue level.
-    if (Is_rogue_level() && (rogue || game[key])) game._rogueSet = rogue;
-    reglyph_darkroom();
-    game._optNeedRedraw = true; // options.c handler_symset()
+    const chosen = pick?.item.value ?? name;
+    // symbols.c do_symset(): a named set calls switch_symbols(TRUE).
+    // Only assign_graphics() for this level resets the glyphmap. Neither
+    // converts remembered dark rooms until reset_needed_visuals().
+    const onRogue = !!Is_rogue_level();
+    if (chosen || rogue === onRogue)
+        game._bufferedSymset = ((rogue_symset() ? game.roguesymset : game.symset) || '').toLowerCase();
+    game[key] = chosen;
+    // clear_symsetentry() drops all colors but only the selected set's
+    // Unicode entries. Only the primary picker offers UTF8 sets.
+    game.iflags.rogueColors = rogue;
+    if (!rogue) game.iflags.rogueSymbols = false;
+    if (rogue === onRogue) delete game._glyphmapUseColor;
+    if (onRogue && (rogue || chosen)) game._rogueSet = rogue;
 }
 
 const COLS = 80;
@@ -160,15 +169,6 @@ const SIMPLE_BOOL_DEFAULT = {
     sparkle: true,
     // autopickup (&flags.pickup) is handled specially (defaults Off)
 };
-
-// C ref: options.c set_option's opt_need_redraw cases — toggling one of these
-// map-display booleans forces flush_screen(1)/docrt() to redraw the level, so a
-// stationary pet or object pile picks up (or drops) its highlight immediately.
-const REDRAW_ON_TOGGLE = new Set([
-    'hilite_pet', 'hilite_pile', 'showrace', 'color', 'hitpointbar',
-    'wizmgender', 'use_inverse', 'perm_invent', 'ascii_map', 'tiled_map',
-    'customcolors', 'customsymbols',
-]);
 
 // C ref: options.c doset_simple_menu() — the four displayed sections
 // (OptS_General..OptS_Status; OptS_Advanced is excluded), each option in
@@ -359,7 +359,7 @@ const OPT_MENU_ENTRIES = [
     {"t":"x","text":"     the next menu choice, then press <enter> or <return>."},
     {"t":"a","a":"?","body":"view help for options menu","kind":"help"},
     {"t":"x","text":"     [To suppress this menu help, toggle off the 'cmdassist' option.]"},
-    {"t":"x","text":""},
+    {"t":"x","text":"     "}, // doset(): "%4s%.75s" indents even the empty help line
     {"t":"x","text":" Booleans (selecting will toggle value):","inv":true},
     {"t":"x","text":"     blind                   [false]","name":"blind"},
     {"t":"x","text":"     bones                   [true]","name":"bones"},
@@ -655,7 +655,7 @@ const OPT_VALUE = {
     packorder: () => (game.flags?.inv_order || DEF_INV_ORDER_OC)
         .map((oc) => OC_SYMS[oc] || '').join(''),
     // optfn_boulder() get_val: the override symbol, else the ROCK class symbol.
-    boulder: () => game.symoverride?.S_boulder ?? symOverrideChar('S_rock', true) ?? '`',
+    boulder: () => game.symoverride?.S_boulder ?? symOverrideChar('S_rock') ?? '`',
     // The "Other settings:" rows all read "(N currently set)".
     autocompletions: () => currentlySet(OPTS.count_autocompletions()),
     'autopickup exceptions': () => currentlySet((game.apelist || []).length),
@@ -715,8 +715,8 @@ function buildFullEntries(skiphelp = false) {
     }
     // C ref: options.c doset() — with iflags.menu_tab_sep, fmtstr_doset is
     // "%s%s\t[%s]" (no name padding) and the non-selectable Booleans lose their
-    // 4-space indent.  The raw tab is dropped by the capture but still advances
-    // the cursor one column, so render a single space (see the simple menu).
+    // 4-space indent. Keep the raw tab for menu colors and search. GameDisplay
+    // advances a column without painting it, as NOMUX does for control bytes.
     if (game.iflags?.menu_tab_sep) {
         let inBooleans = false;
         for (const e of list) {
@@ -725,7 +725,7 @@ function buildFullEntries(skiphelp = false) {
             const m = e.t === 'a' || (e.t === 'x' && !e.inv)
                 ? /^ *(\S.*?) +(\[.*)$/.exec(src || '') : null;
             if (!m) continue;
-            const body = `${m[1]} ${m[2]}`;
+            const body = `${m[1]}\t${m[2]}`;
             if (e.t === 'a') e.body = body;
             else e.text = (inBooleans ? ' ' : '     ') + body;
         }
@@ -1000,15 +1000,12 @@ async function pickupTypesMenu(blankStatus) {
 // game.flags.pickup_types as the canonical class-symbol string ('' = all).
 // C ref: optfn_pickup_types() do_handler path.
 async function runPickupTypesHandler() {
+    game.opt_initial = false; // handler_pickup_types() calls parseoptions before prompting
     game.flags = game.flags || {};
     // tty_display_nhwindow pages the previous message before the class menu.
     // It may be a toggle confirmation or a monster noticed on menu dismissal.
     const blankStatus = menu_ctx.blankStatus;
-    if (game._toplin && !game._winStop) {
-        await topl_more();
-        game._toplin = 0;
-        game._pending_message = '';
-    }
+    await page_topline_before_window();
     // C ref: options.c optfn_pickup_types() do_set via handler_pickup_types():
     // menustyle Traditional/Combination prompt with getlin() first; only 'm' (or
     // any other menustyle) goes on to choose_classes_menu().
@@ -1081,6 +1078,7 @@ async function runFruitHandler() {
     }
     const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
     const ans = await hooked_tty_getlin('Set fruit to what?', null);
+    if (ans[0] !== '\x1b') game.opt_initial = false;
     if (!ans.trim()) return; // parseoptions() strips it, optn_err
     // C ref: optfn_fruit() do_set: string_for_opt(opts, FALSE) yields the empty
     // string for "fruit:" and the option returns optn_err, keeping the old fruit.
@@ -1157,13 +1155,11 @@ export async function runOptionsHandler(handler, { pageAtEnd = true } = {}) {
 // C ref: options.c doset_simple_menu():8685-8688 and doset():8956-8958 — after
 // a compound option's value is parsed, preference_update(name) tells the
 // window port (tty_preference_update: new_status_window() + newclipping()),
-// unless the getlin was ESCaped; optfn_statuslines() only asks for a redraw
-// (opt_need_redraw) when the value was accepted.
+// unless the getlin was ESCaped.
 async function runStatuslinesHandler() {
     const accepted = await runOptionsHandler(handler_statuslines, { pageAtEnd: false });
     if (accepted === null) return;
     tty_preference_update('statuslines');
-    if (accepted) game._optNeedRedraw = true;
 }
 
 // --- doset_simple() "Options" menu rendering ---------------------------------
@@ -1189,22 +1185,12 @@ function buildSimpleFlat() {
         items.push({ type: 'blank' });
         items.push({ type: 'heading', name: sec.name });
         for (const it of sec.items) {
-            // C ref: options.c doset_simple_menu() -- fmtstr is "%-Ns [%s]"
-            // normally but literally "%s\t[%s]" (no padding) when
-            // iflags.menu_tab_sep is set.  Verified against a real recorder
-            // build (patches/006-nomux-capture.patch's nomux_putch(): "if
-            // (... ch < 32) return;" -- a raw tab byte is < 32, so it is
-            // silently dropped by the shadow-buffer writer while wintty's
-            // own per-char loop still advances curx by one; the net visible
-            // effect on the 80x24 capture is exactly ONE blank column, never
-            // a real tab stop jump) -- so render one literal space here,
-            // not '\t', to match the captured screen byte-for-byte.
+            // options.c doset_simple_menu(): "%s\t[%s]" or "%-Ns [%s]".
             const rogueSymbols = it.name === 'symset' && Is_rogue_level();
             const optName = rogueSymbols ? 'roguesymset' : it.name;
             const value = rogueSymbols ? symsetStr(true) : it.val();
             let body = game.iflags?.menu_tab_sep
-                ? `${optName} [${value}]`
-                : optName.padEnd(NAMEW, ' ') + ' [' + value + ']';
+                ? `${optName}\t[${value}]` : fmtOptBody(optName, value);
             if (it.apsuffix) body += '  (for autopickup)';
             items.push({ type: 'item', selectable: true, kind: it.kind,
                          name: it.name, item: it, body });
@@ -1258,6 +1244,9 @@ function paginateSimple(items) {
 function renderSimpleMenuPage(page, pageIdx, npages) {
     const d = disp();
     if (!d) return;
+    // Like renderPagedMenu(), replace even the status rows. Closing message
+    // history during a search must not replay a previous corner's erasure.
+    game._statusCuts = null;
     d.clearScreen();
     let r = 0;
     for (const it of page.items) {
@@ -1398,7 +1387,6 @@ async function dosetSimpleLoop() {
             // no top-line "toggled" message (give_opt_msg is FALSE) — the menu
             // simply re-renders with the new value.
             toggleSimpleBool(it.name);
-            if (REDRAW_ON_TOGGLE.has(it.name)) game._optNeedRedraw = true;
         } else if (it.name === 'pickup_types') {
             await runPickupTypesHandler();
         } else if (it.name === 'fruit') {
@@ -1425,7 +1413,7 @@ async function dosetSimpleLoop() {
         // C ref: options.c doset_simple(): reset_needed_visuals() after every pick,
         // for the redraw flags the handlers in options.js set (opt_need_redraw).
         // customcolors and customsymbols redraw without opt_need_redraw, so without a flush
-        if (await OPTS.reset_needed_visuals() && !it.name.startsWith('custom'))
+        if (await OPTS.reset_needed_visuals())
             await flush_screen(1);
         if (game._noticeQueue?.length) await hooks.flushNotices();
         // Rebuild the parent menu with the updated option values.
@@ -1452,7 +1440,7 @@ export async function doset() {
 
 async function dosetPass(skiphelp) {
     // C ref: wintty.c:1921-1922 pages notices from a dismissed help window.
-    await (await import('./display.js')).page_topline_before_window();
+    await page_topline_before_window();
     const entries = buildFullEntries(skiphelp);
     OPTS.clear_option_visual_flags(false);      // doset(): after end_menu()
     for (const e of entries) {
@@ -1481,6 +1469,7 @@ async function dosetPass(skiphelp) {
             // static baked body — the body can be stale for any run whose
             // rc/menu already set this option away from the snapshot's value.
             if (e.name === 'idlecheckpoint') {
+                game.opt_initial = false;
                 // C ref: options.c optfn_boolean() `#ifndef IDLECHECKPOINT`: pline the
                 // missing-support note, force it back off, give_opt_msg = FALSE.
                 game.flags.give_opt_msg_off = true;   /* give_opt_msg = FALSE, sticky */
@@ -1490,7 +1479,6 @@ async function dosetPass(skiphelp) {
             const wasOff = !liveOptValue(e.name, e.body).on;
             if (game.flags.give_opt_msg_off && !game._statusClsBlank) freeze_botl(); // no pline(), so no bot() shows it
             applyBooleanToggle(e.name, wasOff);
-            if (REDRAW_ON_TOGGLE.has(e.name)) game._optNeedRedraw = true;
             if (!game.flags.give_opt_msg_off)
                 await pline(`'${e.name}' option toggled ${wasOff ? 'on' : 'off'}.`);
         } else if (e.name === 'pickup_types') {
@@ -1498,7 +1486,7 @@ async function dosetPass(skiphelp) {
         } else if (e.name === 'number_pad') {
             await runOptionsHandler(handler_number_pad);
         } else if (e.name === 'autounlock') {
-            await runOptionsHandler(() => handler_autounlock('autounlock', !game.flags.give_opt_msg_off));
+            await runOptionsHandler(() => handler_autounlock('autounlock', true));
         } else if (e.name === 'autopickup exceptions') {
             await runOptionsHandler(handler_autopickup_exception);
         } else if (e.name === 'menu colors') {
@@ -1554,6 +1542,7 @@ async function dosetPass(skiphelp) {
 // boolean options are pure display/UI; the ones that change the recorded
 // screens are showexp/time (status line) and autopickup (auto-lift on move).
 export function applyBooleanToggle(name, turnOn) {
+    game.opt_initial = false; // parseoptions(buf, FALSE, FALSE)
     game.flags = game.flags || {};
     // C ref: options.c:5437 toggling rest_on_space rebinds <space> too.
     if (name === 'rest_on_space') game._restOnSpaceBound = turnOn;
@@ -1596,7 +1585,7 @@ export function applyBooleanToggle(name, turnOn) {
     case 'showscore':
     case 'showexp':
     case 'showvers':
-    case 'hitpointbar': // its opt_need_redraw comes from REDRAW_ON_TOGGLE
+    case 'hitpointbar':
     case 'time':
         game.flags[name] = turnOn;
         // options.c optfn_boolean: status_initialize(REASSESS_ONLY), then botl.
@@ -1628,6 +1617,7 @@ export function applyBooleanToggle(name, turnOn) {
         break;
     }
     // C ref: options.c optfn_boolean() "only do processing below if setting with doset()"
+    OPTS.toggle_visual_flags(name);
     if (name === 'terrainstatus') classify_terrain();
     if (name === 'mention_decor') game.iflags.prev_decor = 0; // optfn_boolean(): STONE
     if (name === 'accessiblemsg' && game.a11y) game.a11y.msg_loc = { x: 0, y: 0 };

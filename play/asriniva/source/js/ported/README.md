@@ -24,4 +24,7 @@ kinds of file live here:
    | `rnd.js` | `js/nethack/native/rng.js` |
    | `alloc.js`, `apply.js`, `botl.js`, `do.js`, `do_name.js`, `dog.js`, `dogmove.js`, `eat.js`, `engrave.js`, `getpos.js`, `glyphs.js`, `hacklib.js`, `light.js`, `mhitu.js`, `mondata.js`, `objnam.js`, `pline.js`, `selvar.js`, `sounds.js`, `stairs.js`, `steed.js`, `termcap.js`, `topl.js`, `track.js`, `uhitm.js`, `vault.js`, `vision.js`, `wintty.js` | `js/nethack/native/<same name>.js` |
 
+`monster-terrain.js`, `here-actions.js`, `door-trap.js`, `container.js` and
+`object-chain.js` translate no single C file: they are Phase II helpers.
+
 The complete map of the Phase II changes is `js/PHASE2.md`.

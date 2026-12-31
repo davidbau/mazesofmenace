@@ -110,16 +110,11 @@ function ugod_is_angry() {
     return (game.u?.ualign?.record ?? 0) < 0;
 }
 
-// gy.youmonst.data: the current form.  It is not part of `u`, so it can
-// disagree with u.umonnum/u.mh after nhl_gamestate() copies a saved `u`
-// back (leaving the tutorial while polymorphed); C still asks the form.
-function hero_form() {
-    return game.u?.data || (_mkm ? _mkm.monster_by_pmidx(game.u?.umonnum ?? 0) : null);
-}
-
 // C ref: angrygods()'s gy.youmonst.data->mlet == S_HUMAN test (pray.c:738,770).
+// After leaving the tutorial while polymorphed, the form can disagree
+// with the restored u.umonnum. Ask youmonst.data for both human tests.
 function heroIsHuman() {
-    return hero_form()?.mcls === 53 /* S_HUMAN */;
+    return _inv.youmonst_data()?.mcls === 53 /* S_HUMAN */;
 }
 
 function ABASE(i) { return game.u?.acurr?.a?.[i] ?? 0; }
@@ -913,7 +908,8 @@ function setHProp_pr(key, val) {
 
 // C ref: pray.c:1227 is_human(gy.youmonst.data).
 function hero_is_human_pr() {
-    return (mflags2_of(hero_form()) & M2_HUMAN) !== 0;
+    const ptr = _inv.youmonst_data();
+    return (mflags2_of(ptr) & M2_HUMAN) !== 0;
 }
 
 // C ref: youprop.h Deaf, distinct from in_trouble()'s curable HDeaf timeout.

@@ -32,8 +32,11 @@ export function enableTeleport(environment, layouts, creation) {
         tokens = s => plain(s).match(/[A-Za-z_]\w*|\[[^\]]+\]/g),
         fieldType = (f, k) => f.ctype.replace(new RegExp('\\b' + k + '$'), '').trim();
 
-    function locate(type, p, path) {
-        let last;
+    // Offsets inside a C type are fixed, so each path is measured once.
+    const plans = new Map();
+
+    function measure(type, path) {
+        let offset = 0, bitfield;
         for (const token of tokens(path)) {
             if (token.startsWith('[')) {
                 const value = token.slice(1, -1),
@@ -42,34 +45,39 @@ export function enableTeleport(environment, layouts, creation) {
                 const m = ctypes.canonical(type).match(/^(.*?)\[(\d+)\](.*)$/);
                 if (!m || i < 0 || i >= Number(m[2])) throw new Error('TELEPORT array bounds ' + path);
                 type = m[1] + m[3];
-                p += i * ctypes.size(type);
-                last = undefined;
+                offset += i * ctypes.size(type);
+                bitfield = undefined;
             } else {
-                const entry = ctypes.locate(type, p, token);
-                last = {
-                    ...entry,
-                    parentType: type,
-                    parent: p,
-                    key: token
-                };
-                p = entry.at;
-                type = fieldType(entry.field, token);
+                const { field } = ctypes.locate(type, 0, token);
+                bitfield = field.bits === undefined ? undefined : { type, offset, key: token };
+                offset += field.offset;
+                type = fieldType(field, token);
             }
         }
-        return { at: p, type, last };
+        return { offset, type, bitfield };
     }
+
+    function locate(type, p, path) {
+        const key = type + ' ' + path;
+        let plan = plans.get(key);
+        if (!plan) plans.set(key, plan = measure(type, path));
+        return place(plan, p);
+    }
+    const place = ({ offset, type, bitfield }, p) => ({ at: p + offset, type, bitfield, base: p });
+    const roots = new Map();
     const globalPath = path => {
-        const parts = tokens(path),
-            root = parts.shift(),
-            type = rootType(root),
-            p = environment.requireGlobal(root);
-        return parts.length ? locate(type, p, parts.join('.')) : { at: p, type };
+        let root = roots.get(path);
+        if (!root) {
+            const name = tokens(path)[0];
+            roots.set(path, root = { name, type: rootType(name), rest: plain(path).slice(name.length) });
+        }
+        const p = environment.requireGlobal(root.name);
+        return root.rest ? locate(root.type, p, root.rest) : { at: p, type: root.type };
     };
-    const load = entry => entry.last?.field.bits !== undefined ? ctypes.getField(entry.last.parentType, entry
-        .last.parent, entry.last.key, 'unsigned int') : ctypes.load(entry.type, entry.at);
-    const store = (entry, value) => entry.last?.field.bits !== undefined ? ctypes.setField(entry.last
-        .parentType, entry.last.parent, entry.last.key, 'unsigned int', value) : ctypes.store(entry.type,
-        entry.at, value);
+    const load = ({ at, type, bitfield, base }) => bitfield
+        ? ctypes.getField(bitfield.type, base + bitfield.offset, bitfield.key, 'unsigned int') : ctypes.load(type, at);
+    const store = ({ at, type, bitfield, base }, value) => bitfield
+        ? ctypes.setField(bitfield.type, base + bitfield.offset, bitfield.key, 'unsigned int', value) : ctypes.store(type, at, value);
     const field = (type, p, key) => load(locate(type, address(p), key)),
         full = (type, p) => views.record(type, address(p));
     const u = () => full('struct you', environment.requireGlobal('u')),
@@ -184,18 +192,17 @@ export function enableTeleport(environment, layouts, creation) {
         out.push(s.slice(at));
         return out.map(v => v.trim()).filter(v => v && v !== 'void');
     };
-    const scalar = (t, v) => {
+    const converter = t => {
         t = ctypes.abiType(t);
-        if (t === 'void') return undefined;
-        if (t.includes('*')) return text(v);
-        if (t === 'char' || t === 'signed char') return transport.char(v);
-        if (t === 'unsigned char') return transport.uchar(v);
-        if (t === 'short') return transport.short(v);
-        if (t === 'unsigned short') return transport.ushort(v);
-        if (t === 'unsigned int') return transport.uint(v);
-        if (ctypes.size(t) === 8) return t.startsWith('unsigned') ? transport.ulong(v) : transport.long(
-        v);
-        return transport.int(v);
+        if (t === 'void') return () => undefined;
+        if (t.includes('*')) return text;
+        if (t === 'char' || t === 'signed char') return transport.char;
+        if (t === 'unsigned char') return transport.uchar;
+        if (t === 'short') return transport.short;
+        if (t === 'unsigned short') return transport.ushort;
+        if (t === 'unsigned int') return transport.uint;
+        if (ctypes.size(t) === 8) return t.startsWith('unsigned') ? transport.ulong : transport.long;
+        return transport.int;
     };
     const base = Object.create(null);
     for (const name of new Set([...M.globalfields, ...Object.keys(M.addresses)].map(p => p.split('.')[0])))
@@ -213,14 +220,20 @@ export function enableTeleport(environment, layouts, creation) {
         end_menu: (n, p) => window('win_end_menu', 'vip', n, p)
     });
     for (const [name, row] of Object.entries(M.dependencies)) {
-        const types = row.args.map(t => t.desugaredQualType ?? t.qualType);
+        const types = row.args.map(t => converter(t.desugaredQualType ?? t.qualType)), convertResult = converter(row.ret);
         base[name] = (...args) => {
             if (args.length !== types.length) throw new Error('TELEPORT foreign arity ' + name);
-            const values = args.map((v, i) => scalar(types[i], v)),
+            const values = args.map((v, i) => types[i](v)),
                 result = helpers[name] ? helpers[name](...values) : resolve(name)(...values);
-            return scalar(row.ret, result);
+            return convertResult(result);
         };
     }
+    const recordPlans = abi.recordPaths.map(() => []);
+    const recordField = (k, i) => recordPlans[k]?.[i] ?? (() => {
+        const row = abi.recordPaths[k];
+        if (!row?.fields[i]) throw new Error('Unknown TELEPORT record field');
+        return recordPlans[k][i] = measure(row.type, row.fields[i]);
+    })();
     let bridge;
     const local = new Proxy(base, {
         get: (o, k, r) => {
@@ -249,16 +262,8 @@ export function enableTeleport(environment, layouts, creation) {
         stackSave: transport.stackSave,
         stackRestore: transport.stackRestore,
         stackAlloc: transport.stackAlloc,
-        recordGet: (k, i, p) => {
-            const row = abi.recordPaths[k];
-            if (!row?.fields[i]) throw new Error('Unknown TELEPORT record field');
-            return load(locate(row.type, address(p), row.fields[i]));
-        },
-        recordSet: (k, i, p, v) => {
-            const row = abi.recordPaths[k];
-            if (!row?.fields[i]) throw new Error('Unknown TELEPORT record field');
-            return store(locate(row.type, address(p), row.fields[i]), v);
-        },
+        recordGet: (k, i, p) => load(place(recordField(k, i), address(p))),
+        recordSet: (k, i, p, v) => store(place(recordField(k, i), address(p)), v),
         get: i => {
             if (!abi.globalPaths[i]) throw new Error('Unknown TELEPORT scalar ' + i);
             return load(globalPath(abi.globalPaths[i]));

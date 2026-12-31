@@ -45,7 +45,7 @@ import {
 import { NO_COLOR } from './terminal.js';
 import { selection_new, selection_setpoint, selection_getpoint } from './selvar.js';
 import { newsym, wall_angle, show_glyph_cell } from './display.js';
-import { curs_map } from './display.js';
+import { curs_map, newsym_force } from './display.js';
 import { cansee } from './vision.js';
 import { invocation_pos } from './trap.js';
 
@@ -580,7 +580,7 @@ function selection_force_newsyms_(sel) {
        display-RNG draws are taken column by column. */
     for (let x = 1; x < sel.wid; x++)
         for (let y = 0; y < sel.hei; y++)
-            if (selection_getpoint(x, y, sel)) newsym(x, y);
+            if (selection_getpoint(x, y, sel)) newsym_force(x, y);
 }
 let selection_flood_check_func = null;
 /* C ref: getpos.c file statics (getpos_hilitefunc/getpos_getvalid/getpos_hilite_state/
@@ -763,9 +763,9 @@ function iflags_() {
     if (ifl.getpos_coords === undefined) ifl.getpos_coords = GPCOORDS_NONE;
     return ifl;
 }
-// C ref: optlist.h bgcolors default On; options.js leaves iflags.bgcolors
-// undefined until the player sets it.
-function bgcolors_on() { return iflags_().bgcolors !== false; }
+// optlist.h: bgcolors defaults to on. Both the rc parser and the O menu
+// store it with the other display preferences on flags.
+function bgcolors_on() { return game.flags.bgcolors !== false; }
 function wsettings_() {
     return (game.wsettings = game.wsettings || { map_frame_color: NO_COLOR });
 }

@@ -19,6 +19,7 @@
 import { game } from './gstate.js';
 import {
     pline, impossible, docrt, m_at, map_invisible, unmap_object, newsym, y_n, flush_screen, page_topline_before_window,
+    custom_color_set, reset_glyphmap, glyphmap_arr,
 } from './display.js';
 import {
     COLNO, ROWNO, MAX_TYPE, STONE, SDOOR, CORR, IS_WALL, IS_ROOM, IS_DOOR,
@@ -28,29 +29,28 @@ import {
     SUPPRESS_HALLUCINATION, SUPPRESS_SADDLE, XKILL_NOMSG, DIED, KILLED_BY,
     MIGR_EXACT_XY, MIGR_RANDOM, In_sokoban, In_endgame, Is_stronghold, Is_botlevel,
     Is_knox_level,
+    Is_rogue_level,
     MON_OFFMAP, MON_MIGRATING, MON_LIMBO, MON_ENDGAME_MIGR,
-    NHL_SB_SAFE, NHL_SB_DEBUGGING, MM_NOMSG,
+    MM_NOMSG,
 } from './const.js';
-import { defsyms, S_fountain, S_sink } from './symbols.js';
+import { defsyms, def_oc_syms, LOADSYMS_PCHAR_NAMES, S_fountain, S_ring, S_sink } from './symbols.js';
 import { objects, MAXOCLASSES, OMAILCMD, obj_sanity_check } from './mkobj.js';
 import { may_dig } from './dig.js';
-import { Is_special, overview_stats } from './dungeon.js';
+import { Is_special, nativeSpecialLevel, overview_stats } from './dungeon.js';
 import { engr_stats } from './engrave.js';
 import { timer_stats } from './timeout.js';
 import { region_stats } from './region.js';
 import { Invocation_lev } from './trap.js';
-import { display_text_window } from './pager.js';
-import { S_vwall } from './symbols.js';
-import { rogue_symset } from './display.js';
+import { display_text_window, showsym } from './pager.js';
 import { NHW_MENU, ARM, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, NH_BASIC_COLOR } from './const.js';
-import { ATR_INVERSE, ATR_NONE, NO_COLOR } from './terminal.js';
+import { ATR_NONE, NO_COLOR } from './terminal.js';
 import { menuHeadAttr, menuHeadColor } from './menuattr.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import {
     fill_glyphid_cache, free_glyphid_cache, glyphid_cache_status,
     wizcustom_glyphids,
 } from './glyphs.js';
-import { SYMSET_META, GLYPH_WALL_COLORS } from './symset-data.js';
+import { SYMSET_META, GLYPH_WALL_COLORS, ENHANCED_GLYPH_COLORS, UTF8_SYMBOLS } from './symset-data.js';
 import { within_bounded_area } from './rect.js';
 import { atoi, depth, plur, upstart } from './hacklib.js';
 import { size_wseg } from './worm.js';
@@ -67,7 +67,7 @@ import {
     flip_level, flip_level_rnd, lspo_reset_level, lspo_finalize_level,
     load_special,
 } from './sp_lev.js';
-import { load_lua } from './nhlua.js';
+import { load_lua, lua_filename } from './nhlua.js';
 import { findit } from './detect.js';
 import { olfaction, paranoid_query } from './eat.js';
 import { canspotmon, x_monnam, mon_nam, killed } from './uhitm.js';
@@ -273,10 +273,6 @@ export async function wiz_makemap() {
         // replacement level.  The per-level lists here need them moved.
         const { carry_global_light_sources } = await import('./light.js');
         carry_global_light_sources(prevLevel);
-        // C ref: mklev.c:1404-1420,1561-1570 — finish the deferred room fill
-        // and mineralization before makemap_prepost places the hero and pets.
-        const { makelevel_fill_and_mineralize } = await import('./mklev.js');
-        if (!game._bones_loaded) await makelevel_fill_and_mineralize();
         await makemap_prepost(false, was_in_W_tower);
     } else {
         await unavail('wizmakemap');
@@ -314,7 +310,7 @@ export async function wiz_kill() {
 
     for (;;) {
         await pline(`${prompt}:`);
-        await flush_screen(1); // tty pline() draws at once; getpos() reads before any redraw
+        await flush_screen(1, false); // tty pline() draws at once; getpos() reads before any redraw
         prompt = 'Next monster';
 
         if (game.flags) game.flags.verbose = false;
@@ -419,21 +415,29 @@ function set_killer(name, format) {
 /*  #wizloadlua / #wizloaddes                                         */
 /* ------------------------------------------------------------------ */
 
+async function wiz_lua_filename(special) {
+    const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
+    let name = await hooked_tty_getlin(special ? 'Load which des lua file?' : 'Load which lua file?', null);
+    if (!name || name[0] === '\x1b') return null;
+    if (!name.includes('.')) name += '.lua';
+
+    // Native makemaz builders combine the script with generation-only work.
+    // Don't run that on a live map or wipe the level for an unsupported load.
+    const file = lua_filename(name);
+    if (file.endsWith('.lua') && nativeSpecialLevel(file.slice(0, -4), true)
+        && !(special && game.extensions?.builders.has(name.replace(/\.lua$/, '')))) {
+        await pline(`Loading ${name} is not supported by this command.`);
+        return null;
+    }
+    return name;
+}
+
 // C ref: wizcmds.c:353 wiz_load_lua() — load an arbitrary lua file.
 export async function wiz_load_lua() {
     if (wizard()) {
-        const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
-        /* Large but not unlimited memory and CPU so random bits of code can be
-           tested by wizards.  NHL_SB_SAFE|NHL_SB_DEBUGGING. */
-        const sbi = { mode: NHL_SB_SAFE | NHL_SB_DEBUGGING,
-                      memlimit: 16 * 1024 * 1024, steps: 0,
-                      stackdepth: 16 * 1024 * 1024 };
-        let buf = await hooked_tty_getlin('Load which lua file?', null);
-
-        buf = (buf == null) ? '\x1b' : String(buf);
-        if (buf[0] === '\x1b' || buf === '') return ECMD_CANCEL;
-        if (!buf.includes('.')) buf += '.lua';
-        load_lua(buf, sbi);
+        const name = await wiz_lua_filename(false);
+        if (!name) return ECMD_CANCEL;
+        await load_lua(name);
     } else {
         await unavail('wizloadlua');
     }
@@ -443,16 +447,11 @@ export async function wiz_load_lua() {
 // C ref: wizcmds.c:376 wiz_load_splua() — load a special level lua file.
 export async function wiz_load_splua() {
     if (wizard()) {
-        const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
-        let buf = await hooked_tty_getlin('Load which des lua file?', null);
-
-        buf = (buf == null) ? '\x1b' : String(buf);
-        if (buf[0] === '\x1b' || buf === '') return ECMD_CANCEL;
-        if (!buf.includes('.')) buf += '.lua';
-
-        lspo_reset_level(null);
-        load_special(buf);
-        lspo_finalize_level(null);
+        const name = await wiz_lua_filename(true);
+        if (!name) return ECMD_CANCEL;
+        await lspo_reset_level(null);
+        await load_special(name);
+        await lspo_finalize_level(null);
     } else {
         await unavail('wizloaddes');
     }
@@ -502,7 +501,7 @@ export async function wiz_telekinesis() {
     let mtmp = null;
 
     await pline('Pick a monster to hurtle.');
-    await flush_screen(1); // tty pline() draws at once; getpos() reads before any redraw
+    await flush_screen(1, false); // tty pline() draws at once; getpos() reads before any redraw
     do {
         const ans = await getpos_cc(cc, true, 'a monster');
         if (ans < 0 || cc.x < 1) return ECMD_CANCEL;
@@ -821,7 +820,7 @@ export async function wiz_smell() {
     await pline('You can move the cursor to a monster that you want to smell.');
     for (;;) {
         await pline('Pick a monster to smell.');
-        await flush_screen(1); // tty pline() draws at once; getpos() reads before any redraw
+        await flush_screen(1, false); // tty pline() draws at once; getpos() reads before any redraw
         const ans = await getpos_cc(cc, true, 'a monster');
         if (ans < 0 || cc.x < 0) return ECMD_CANCEL; /* done */
 
@@ -1544,11 +1543,9 @@ const FIRST_OBJECT = 18;
 // first) one selectable line per customized glyph, shown with
 // select_menu(PICK_NONE) so tty's process_menu_window pages it.
 //
-// The tree has no live glyphmap[]; glyphs.c's customcolor entries come from
-// the symset's `G_<wall>_<level>: /<color>` lines (see symset-data.js), so
-// wizcustom_glyphmap() reproduces the glyphmap[] fields wizcustom_callback()
-// reads for the primary symset.  utf8 (cgm->u) entries exist only for the
-// Enhanced1/2 symsets, which are not modeled: they list no items.
+// display.js glyphmap[] holds each glyph's symbol index and color, but not its
+// customizations: wizcustom_glyphmap() derives those from the primary symset's
+// U+ values and G_ colors (see symset-data.js).
 const wiz_nul_glyphinfo = { glyph: -1 };
 let wizcustom_wt = null;    // wintty.js, loaded by wiz_custom()
 let wizcustom_sym = null;   // symset view for the glyphmap lookups
@@ -1561,40 +1558,34 @@ function wizcustom_symset() {
     return {
         name: meta ? meta.name : null,
         handling: meta ? meta.handling : 0,
-        meta,
-        /* gc.currentgraphics is ROGUESET on the Rogue level, whose symset
-           carries no customizations */
-        active: !rogue_symset(),
+        colors: custom_color_set(),
+        unicode: game.flags.customsymbols !== false && !game.iflags.rogueSymbols && UTF8_SYMBOLS[nm.toLowerCase()],
+        active: !Is_rogue_level(),
     };
 }
 
-const WIZCUSTOM_WALLS = ['vwall', 'hwall', 'tlcorn', 'trcorn', 'blcorn',
-                         'brcorn', 'crwall', 'tuwall', 'tdwall', 'tlwall',
-                         'trwall'];
+// The glyphmap[glyphnum] fields wizcustom_callback() reads (u is the code
+// point) and the symbol shown (gs.showsyms[symidx]), or null when the symset
+// does not customize the glyph.
+function wizcustom_glyphmap(glyphnum, id) {
+    const { colors, unicode } = wizcustom_sym;
+    // reset_glyphmap already maps beams, explosions and swallow glyphs to
+    // their cmap symbols. Only generic rings have a non-cmap customization.
+    const { symidx, color } = glyphmap_arr()[glyphnum].sym;
+    const region = id.slice(id.lastIndexOf('_') + 1);
+    const branchColor = GLYPH_WALL_COLORS[region];
+    let u, customcolor = 0;
 
-// The glyphmap[glyphnum] fields wizcustom_callback() reads: customcolor, the
-// cmap symbol index, its colour and the symbol shown (gs.showsyms[symidx]).
-function wizcustom_glyphmap(id) {
-    const sv = wizcustom_sym;
-    const m = /^G_([a-z]+)_(mines|gehennom|knox|sokoban)$/.exec(id);
-
-    if (!sv.meta?.glyphcolors || !m
-        || game.iflags?.customcolors === false)
+    if (unicode)
+        u = (branchColor ? UTF8_SYMBOLS.enhanced1 : unicode)[
+            LOADSYMS_PCHAR_NAMES[symidx] ?? id.replace('piletop_', '')];
+    if (colors)
+        customcolor = (UTF8_SYMBOLS[colors] && ENHANCED_GLYPH_COLORS[region])
+            ?? (branchColor ? NH_BASIC_COLOR | branchColor : 0);
+    if (!u && !customcolor)
         return null;
-    const w = WIZCUSTOM_WALLS.indexOf(m[1]);
-    if (w < 0)
-        return null;
-    return {
-        u: null,
-        customcolor: NH_BASIC_COLOR | GLYPH_WALL_COLORS[m[2]],
-        symidx: S_vwall + w,
-        /* On the Rogue level gs.showsyms is the rogue symset (defsyms' own
-           wall characters) and reset_glyphmap() blanks the colour: without
-           rogue IBM graphics, GMAP_ROGUELEVEL forces NO_COLOR. */
-        color: sv.active ? defsyms[S_vwall + w].color : NO_COLOR,
-        showsym: sv.active ? sv.meta.walls[w]
-                           : String(defsyms[S_vwall + w].sym).charCodeAt(0),
-    };
+    const fallback = defsyms[symidx]?.sym ?? def_oc_syms[S_ring].sym;
+    return { u, customcolor, color, showsym: showsym(symidx, fallback).charCodeAt(0) };
 }
 
 export async function wiz_custom() {
@@ -1607,6 +1598,7 @@ export async function wiz_custom() {
 
         wizcustom_wt = wt;
         wizcustom_sym = sv;
+        reset_glyphmap(2 /* gm_levelchange */);
         if (!glyphid_cache_status())
             fill_glyphid_cache();
 
@@ -1768,17 +1760,21 @@ export function wizcustom_callback(win, glyphnum, id) {
     let clr = NO_COLOR;
 
     if (win != null && id) {
-        const cgm = wizcustom_glyphmap(id);
-        if (cgm && (cgm.u || cgm.customcolor !== 0)) {
+        const cgm = wizcustom_glyphmap(glyphnum, id);
+        if (cgm) {
             const bufa = `[${String(glyphnum).padStart(4, '0')}] ${padRight(id, 44)}`;
             const bufb = `'\\${String(cgm.showsym).padStart(3, '0')}' ${
                 String(cgm.color).padStart(2, '0')}`;
             const bufc = cgm.customcolor.toString(16).padStart(11, '0');
-            const bufu = '';
+            let bufu = '', utf8 = '';
+            if (cgm.u) {
+                bufu = `U+${cgm.u.toString(16).padStart(4, '0')} `;
+                utf8 = Array.from(new TextEncoder().encode(String.fromCodePoint(cgm.u)), byte => `<${byte}>`).join(' ');
+            }
             const text = `${bufa} ${bufb} ${bufc} ${bufu}`; // no column holds a space
             const any = { a_int: glyphnum + 1, a_void: glyphnum + 1 }; /* avoid 0 */
             wizcustom_wt.tty_add_menu(win, wiz_nul_glyphinfo, any, 0, 0, ATR_NONE,
-                                      clr, game.iflags?.menu_tab_sep ? text.replace(/ +/g, '\t') : text,
+                                      clr, (game.iflags?.menu_tab_sep ? text.replace(/ +/g, '\t') : text) + utf8,
                                       MENU_ITEMFLAGS_NONE);
         }
     }

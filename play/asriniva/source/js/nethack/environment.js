@@ -764,6 +764,10 @@ export function createStandaloneEnvironment(options = {}) {
     register('runtime-public-calendar', Object.fromEntries(['phase_of_the_moon', 'friday_13th'].map(name => [
         name, () => base.calendar(name)
     ])));
+    // A session replaces this to checkpoint the stages of startup.
+    services.startup = {reach() {}};
+    // A module that fills its own tables on first use reports them, so that a rewind keeps them.
+    services.initializedStatic = (at,size) => environment.memory.rememberCommandStatic?.(at,size);
     // Module selection can install a new catalogue after the ports are bound.
     services.extensionBox = index => environment.extensionBox?.(index);
     services.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);

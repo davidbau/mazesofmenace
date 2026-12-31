@@ -103,13 +103,12 @@ function blankStyle(cell) {
 const cellsByStyle = [];
 function recordedCell({ ch, color, attr }) {
     const fg = colorToFg(color);
-    const chars = cellsByStyle[fg * 8 + attr] ??= new Map();
-    let cell = chars.get(ch);
-    if (!cell) {
-        color = fg === DEFAULT_FG ? 'default' : fg === 90 ? 8 : color;
-        chars.set(ch, cell = { ch, color, attr });
-    }
-    return cell;
+    const chars = cellsByStyle[fg * 8 + attr] ??= Object.create(null);
+    return chars[ch] ??= {
+        ch,
+        color: fg === DEFAULT_FG ? 'default' : fg === 90 ? 8 : color,
+        attr,
+    };
 }
 
 const blank = recordedCell({ ch: ' ', color: 7, attr: 0 });

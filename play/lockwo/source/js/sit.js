@@ -18,7 +18,7 @@ import { useupf, youmonst_data_pub } from './invent.js';
 import { In_V_tower, Is_waterlevel, ROOM, A_MAX, INTRINSIC, FROMOUTSIDE, SICK_ALL, NO_MM_FLAGS, UTOTYPE_NONE, KILLED_BY_AN, EYE, HEAD, FOOT, is_pool, is_lava as is_lava_at, is_ice as is_ice_at } from './const.js';
 import { amorphous_flag, mflags1_of, M1_SLITHY, M1_OVIPAROUS, M1_SWIM, is_hider_flag } from './monflags_data.js';
 import { objects, COIN_CLASS, CORPSE, WATER_WALKING_BOOTS } from './mkobj.js';
-import { Is_box } from './mkobj.js';
+import { Is_box as isBox } from './mkobj.js';
 import { xname_flags, the } from './objnam.js';
 import { mon_nam, Monnam, mhis } from './do_name.js';
 import { humanoid } from './monflags_data.js';
@@ -118,7 +118,7 @@ export async function dosit() {
             } else if (isCreamPie(obj)) {
                 if (!Deaf_hero()) await update_topl('Squelch!');
                 await useupf(obj, obj.quan);
-            } else if (!(Is_box(obj) || obj_is_cloth(obj))) {
+            } else if (!(isBox(obj) || obj_is_cloth(obj))) {
                 await update_topl("It's not very comfortable...");
             }
         }

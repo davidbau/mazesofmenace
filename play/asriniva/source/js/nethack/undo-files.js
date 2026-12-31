@@ -57,7 +57,8 @@ export function trackUndoFiles(env, configPath, {invalidateCheckpoints, optionsR
         if (isOptions) env.rcWrite = {node, id:{}};
         if (/^\/nethack(?:\/|$)/.test(path)) {
             if (persistent) storageChanged();
-            if (!env.unpackingFile && /^\/nethack\/(?:save(?:\/|$)|bon[^/]*$)/.test(path)) nativeSaveWritten();
+            // Creating, deleting or recompressing a file puts no new data in it.
+            if (!entry && !env.recodingFile && /^\/nethack\/(?:save(?:\/|$)|bon[^/]*$)/.test(path)) nativeSaveWritten();
         } else if (!isOptions && path !== '/') env.changedExternalFile = true;
     };
 }

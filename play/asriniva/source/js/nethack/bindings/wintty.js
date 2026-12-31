@@ -261,7 +261,8 @@ export function createWinttyEnvironment(services,L,state){
         for(const[name,t]of Object.entries(dataTypes)){const index=Object.keys(schema.globals).indexOf(name);if(index<0)throw Error('WINTTY missing native catalogue '+name);pack(services.global(index),t,portableWintty[name+'_initial']);}
         state.initialized=true;
     }
-    if(native){installNativeIntegerCasts(C);C.nativeState=native;C.nativeNamespace=createNativeWintty(C);}
+    if(native)installNativeIntegerCasts(C);
+    if(native){C.nativeState=native;C.nativeNamespace=createNativeWintty(C);}
     return C;
 }
 export function initializeWintty(services,L){return callWintty(services,L,null);}

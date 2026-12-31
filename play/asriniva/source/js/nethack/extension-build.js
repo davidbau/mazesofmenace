@@ -12,23 +12,23 @@ const runtimeNames = desNames
     .concat(placements);
 const selections = new WeakMap();
 const LEVEL_ENTRY_PREFIX = 'level:';
-function luaArgument(value) {
-    if (selections.has(value)) return '(...)';
-    if (typeof value === 'string')
-        return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, ch => '\\' + String(ch.charCodeAt(0)).padStart(3,'0')) + '"';
-    if (value === null || value === undefined) return 'nil';
-    if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return String(value);
-    if (Array.isArray(value)) return '{' + value.map(luaArgument).join(',') + '}';
+// Stands for the operation's area. No des argument starts with a NUL.
+const AREA_ARGUMENT = '\0area';
+// Copies one argument now, before the module can change it. A resolved area travels beside the copy.
+function builderArgument(value) {
+    if (selections.has(value)) return AREA_ARGUMENT;
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return value;
+    if (Array.isArray(value)) return value.map(builderArgument);
     if (typeof value !== 'object') throw new TypeError('Unsupported level builder argument: ' + typeof value);
-    return '{' + Object.entries(value).map(([key,v]) => '[' + luaArgument(key) + ']=' + luaArgument(v)).join(',') + '}';
+    return Object.fromEntries(Object.entries(value).map(([key,v]) => [key,builderArgument(v)]));
 }
 
-function executeLua(env,L,source,label,op) {
+function callLua(env,L,label,op) {
     const call = name => env.resolve(name), top = call('lua_gettop')(L);
     try {
-        const status = call('luaL_loadstring')(L,env.services.literal(source));
-        const area = op?.area;
-        if (!status && area) {
+        const {area} = op;
+        if (area) {
             const native = call('selection_new')();
             try {
                 const [lx,ly,hx,hy] = area;
@@ -37,8 +37,9 @@ function executeLua(env,L,source,label,op) {
                 call('l_selection_push_copy')(L,native);
             } finally { call('selection_free')(native,1); }
         }
-        const makingArea = op?.name === 'selection.area';
-        if (status || call('lua_pcallk')(L,area ? 1 : 0,makingArea ? 1 : 0,0,0n,0))
+        const makingArea = op.library === 'selection';
+        call('pushCall')(L,op.library ?? 'des',op.library ? 'area' : op.name,op.args,area && {marker:AREA_ARGUMENT,index:top+1});
+        if (call('lua_pcallk')(L,op.args.length,makingArea ? 1 : 0,0,0n,0))
             throw Error(label + ': ' + env.memory.readString(Number(call('lua_tolstring')(L,-1,0))));
         if (makingArea) {
             // Keep the resolved rectangle; the builder's Lua state is closed after generation.
@@ -81,7 +82,7 @@ function placeWithContents(env,L,op,label,onClose) {
         close = release;
         return true;
     };
-    try { executeLua(env,L,op.source,label,op); }
+    try { callLua(env,L,label,op); }
     finally {
         env.builderInventoryMerge = priorMerge;
         env.builderEntity = priorEntity;
@@ -112,7 +113,7 @@ export function runtimeDes(env,globals,op) {
         try {
             [gc.coder,gx.xstart,gx.xsize,gy.ystart,gy.ysize] = [coder,0,COLNO,0,ROWNO];
             if (!entityMethod(op.name) && !op.hasContents)
-                return executeLua(env,L,op.source,op.name,op);
+                return callLua(env,L,op.name,op);
             // This coder expires before a JS callback can finish. Journal a portable
             // close operation so a prompt retry also registers the completed room's doors.
             let close;
@@ -129,13 +130,12 @@ export function runtimeDes(env,globals,op) {
 
 function desOperation(name,values) {
     const area = selections.get(values[0]) ?? selections.get(values[0]?.selection);
-    return {name,source:'des.'+name+'('+values.map(luaArgument).join(',')+')', ...(area && {area})};
+    return {name,args:values.map(builderArgument), ...(area && {area})};
 }
 
 function makeArea(bounds,apply) {
     const handle = {};
-    const source = 'return selection.area('+bounds.map(luaArgument).join(',')+')';
-    selections.set(handle,apply({name:'selection.area',source}));
+    selections.set(handle,apply({name:'selection.area',library:'selection',args:bounds.map(builderArgument)}));
     return handle;
 }
 
@@ -185,7 +185,7 @@ export function buildExtensionLevel(env, L, filename, installed, moduleId, level
             setMapDescription(env,{x:x + (room?.lx ?? globals.gx.xstart), y:y + (room?.ly ?? globals.gy.ystart), ...rest});
             return;
         }
-        if (!entityMethod(op.name) && !op.hasContents) return executeLua(env,L,op.source,filename,op);
+        if (!entityMethod(op.name) && !op.hasContents) return callLua(env,L,filename,op);
         return placeWithContents(env,L,op,filename,close => closeContents.push(close));
     }
     async function execute(entry, history) {

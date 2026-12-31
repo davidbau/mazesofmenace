@@ -140,7 +140,9 @@ export function captureCommand(program) {
         field(env.libc, 'errno'),
         ...['engravingStylusAllocation', 'savedMealHunger', 'customGlyphPreferences', 'finalStashAddresses', 'questLua'].map(key => field(env, key)),
         env.captureRegexHandles(), env.captureGetpos(), env.captureHiliteMenu(),
-        restoreExtension && captureMapDescriptions(env), restoreExtension
+        restoreExtension && captureMapDescriptions(env), restoreExtension,
+        // Commands start without glyph names. #wizcustom holds pointers to them while its menu waits for a key.
+        () => env.glyphCache?.reset()
     );
     const arena = env.transport.commandLiteralArena();
     const overflow = arena.overflow, end = memory.end, tail = arena.base + arena.capacity;

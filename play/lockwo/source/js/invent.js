@@ -124,11 +124,12 @@ import { obj_sheds_light, obj_split_light_source, obj_merge_light_sources as mer
          show_transient_light, transient_light_cleanup,
          get_obj_location as get_obj_location_light } from './light.js';
 import { waterbody_name as waterbody_name_for_ice, cmd_from_func, cmd_visctrl } from './cmd.js';
+import { cmdq_add_ec } from './cmd.js';
 import { BRK_FROM_INV } from './const.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { base_armcat } from './objarmor_data.js';
 import { find_ac } from './u_init.js';
-import { queued_command_turn as moveloop_turn, moveloop_input_redraw } from './allmain.js';
+import { moveloop_turn, moveloop_input_redraw, youHaveFast, youHaveVeryFast } from './allmain.js';
 import { acurr_eff, acurr_str_encoded, exercise, set_moreluck } from './attrib.js';
 import { onbill, shk_scan, add_to_billobjs, shopper_financial_report, money_cnt_invent, hidden_gold,
          costly_spot, addtobill, stolen_value, unpaid_cost, doinvbill, oid_price_adjustment,
@@ -1567,18 +1568,13 @@ export function cmdq_pop(which = CQ_CANNED) {
     const q = _cmdq(which);
     return q.length ? q.shift() : null;
 }
-// C ref: cmd.c cmdq_clear(q).  Clearing CQ_CANNED also cancels the retry of a
-// command whose wield turn this port runs inline (see _cmdqAbandonRetry).
+// C ref: cmd.c cmdq_clear(q).
 export function cmdq_clear(which = CQ_CANNED) {
     _cmdq(which).length = 0;
-    if (which === CQ_CANNED) game._cmdqAbandonRetry = true;
 }
 function cmdq_add_int(which, n) { _cmdq(which).push({ typ: CMDQ_INT, intval: n }); }
-// `arg` marks an answer to a prompt, which C never records as a command
-// (its command entries are CMDQ_EXTCMD); a bare command key is exported as one.
-export function cmdq_add_key(which, k, arg = false) {
+export function cmdq_add_key(which, k) {
     _cmdq(which).push({ typ: CMDQ_KEY, key: typeof k === 'number' ? k : String(k).charCodeAt(0) });
-    if (arg) _cmdq(which).at(-1).arg = true;
 }
 function silly_thing_to() { return 'That is a silly thing to do.'; }
 /* worn.c bypass_objlist(): setting the bits raises svc.context.bypasses so the
@@ -1871,15 +1867,18 @@ function reassign_if_nofixinv() {
 // C's letter table starts as species 0 of no sex, so a giant ant corpse is
 // ambiguous whenever any letter holds no corpse.
 function check_for_puzzling_nonmerge(list) {
-    const slots = Array(invlet_basic).fill({ species: 0 });
+    let slots;
     const slot = o => invletter_value(o.invlet) - 2;
     for (const o of list) {
-        if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm) || !slots[slot(o)]) continue;
-        slots[slot(o)] = { species: o.corpsenm, sex: (o.spe & CORPSTAT_MALE) ? 'male' : 'female' };
+        if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm)) continue;
+        slots ??= Array(invlet_basic).fill({ species: 0 });
+        if (slots[slot(o)])
+            slots[slot(o)] = { species: o.corpsenm, sex: (o.spe & CORPSTAT_MALE) ? 'male' : 'female' };
     }
+    if (!slots) return on_doname_base;
     return (o, price = 0) => {
-        const corpse = slots[slot(o)];
-        const puzzling = slots.some(other => other.species === corpse?.species && other.sex !== corpse.sex);
+        const corpse = o.otyp === CORPSE && slots[slot(o)];
+        const puzzling = corpse && slots.some(other => other.species === corpse.species && other.sex !== corpse.sex);
         return on_doname_base(o, price | (puzzling ? 8 /*DONAME_FORCE_GENDER*/ : 0));
     };
 }
@@ -2046,13 +2045,12 @@ export function menuColorStyle(line) {
     return { color: rule.color === CLR_GRAY ? NO_COLOR : rule.color, attr, whole: !m };
 }
 
-// C ref: wintty.c:1478 — the object glyph char replacing the '-' is drawn in
-// the glyph's own color (CLR_GRAY is suppressed to the default by has_color()).
+// C ref: wintty.c:1478. menu_glyph_sym() already mapped CLR_GRAY to NO_COLOR.
 export function paintMenuLine(display, x, y, line, isMenu = false) {
     paintMenuLineBody(display, x, y, line, isMenu);
     if (line.symColor !== undefined)
         display.setCell(x + 2, y, line.text[2],
-                        line.symColor === CLR_GRAY ? NO_COLOR : line.symColor, 0);
+                        line.symColor, 0);
 }
 
 function paintMenuLineBody(display, x, y, line, isMenu = false) {
@@ -2114,14 +2112,12 @@ export function renderMenuLines(flat, cursor = [36, 8], maxcolPad = 2) {
     // C ref: wintty.c tty_display_nhwindow(NHW_MENU) only clears WIN_MESSAGE
     // before drawing a corner menu. Preserve the physical map: its glyph buffer
     // can contain monster moves that no flush_screen() has published yet.
-    const inheritedTrunc = game._menuTruncCarry;
     // tty_clear_nhwindow(WIN_MESSAGE) is a no-op only when toplin is already
     // EMPTY (the stale case).  Otherwise it erases the message (home(); cl_end();
     // and docorner(1, cury + 1) for every further row a wrapped line spilled
     // onto), so the later docorner() teardown has nothing to the left of the
     // menu to restore.
-    if (!game._disclose_inventory_auto
-        && !(game._toplinStale && game._toplinStale === game._pending_message)) {
+    if (!(game._toplinStale && game._toplinStale === game._pending_message)) {
         const spilled = Math.max(1, game._toplRowsShown | 0);
         game._toplRowsShown = 1;
         display.clearRow(0);
@@ -2190,16 +2186,9 @@ export function renderMenuLines(flat, cursor = [36, 8], maxcolPad = 2) {
         paintMenuLine(display, col, row++, ln, true);
     const endRow = row;
     display.putstr(col, row++, '(end)', NO_COLOR);
-    putStatusLines(display, bandStart, menuLastRow);
-    // C ref: wintty.c tty_dismiss_nhwindow() -> erase_menu_or_text() -> docorner():
-    // a corner menu torn down just before this one (select_menu() destroys its
-    // window before returning, e.g. D's category menu ahead of its item menu)
-    // swept the status window's tail with cl_end() and nothing has redrawn it
-    // since; this window opens on top of that wrecked status.
-    if (inheritedTrunc) {
-        apply_status_cuts(display, { col: bandStart, lastRow: menuLastRow }, inheritedTrunc);
-        status_cuts_restore(inheritedTrunc);
-    }
+    // windows.c select_menu() disables bot(). Uncovered columns keep
+    // their actual contents, including any previous docorner() erasure.
+    status_sweep(Math.max(0, bandStart - 1), menuLastRow);
     // C ref: tty parks the cursor just past the "(end)" prompt (offx + len + 1).
     const curCol = (cursor && cursor[0] != null) ? cursor[0] : col + '(end)'.length + 1;
     const curRow = (cursor && cursor[1] != null) ? cursor[1] : endRow;
@@ -2292,7 +2281,6 @@ export async function tty_text_window(lines, maxcol = null) {
             game._statusCuts = null;
             await bot();
         }
-        game._menuTruncCarry = status_cuts_snapshot();
         return morc;
     }
     game._menuOffx = 0;
@@ -2859,7 +2847,7 @@ export async function attr_window_advance(key) {
    end of the message rather than on the hero. */
 async function renderMessageOnMap(msg) {
     game._pending_message = msg;
-    await flush_screen(1);
+    await flush_screen(1, false); // note_topl() or update_topl() had the pline's flush
     set_topl_cursor(msg);
 }
 
@@ -4021,7 +4009,7 @@ async function topline_query(prompt, addcmdq = false) {
         game._pending_message = '';
         game._toplPromptMsg = null;
     }
-    if (addcmdq) cmdq_add_key(CQ_REPEAT, c, true);
+    if (addcmdq) cmdq_add_key(CQ_REPEAT, c);
     return c;
 }
 
@@ -4039,16 +4027,8 @@ async function getobj_menu(lets, altlets, bufFirst, allowed, allowxtra = false, 
     // menu leaves the status window blank until the next bot().
     const old_bot_disabled = game.bot_disabled;
     game.bot_disabled = true;
-    let picked;
-    try { picked = await getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra, word, out_cnt); }
+    try { return await getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra, word, out_cnt); }
     finally { game.bot_disabled = old_bot_disabled; }
-    // C ref: wintty.c erase_menu_or_text() -> docorner(): the dismissed menu's
-    // cl_end() sweep of the status tail stands until a bot() repaints it, and
-    // select_menu() ran the dismissal under gb.bot_disabled.  A corner menu the
-    // caller opens next (dodip's "dip <obj> into" after "dip") inherits it, as
-    // select_inventory_menu() already does.
-    game._menuTruncCarry = status_cuts_snapshot();
-    return picked;
 }
 async function getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra = false, word = '', out_cnt = null) {
     for (;;) {
@@ -4088,8 +4068,8 @@ async function getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra = f
                 game._pending_message = usex1
                     ? xprname(null, xtraChoice, HANDS_SYM, true, 0, 0)
                     : xprname(otmp, null, invlet, true, 0, 0);
-                // C ref: wintty.c tty_message_menu() uses pline() for this item.
-                note_topl(game._pending_message);
+                // C ref: wintty.c tty_message_menu() uses tty_putstr() for this item, not pline().
+                note_topl(game._pending_message, false);
                 const c = await topl_more_ext(String(invlet));
                 game._pending_message = '';
                 game._toplin = 0;
@@ -4269,10 +4249,8 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     // C resolves a queued answer first (invent.c:1779): it neither re-letters
     // the pack nor calls obj_ok() on other items.  That call has effects:
     // wear_ok() learns that a welded weapon is cursed.
-    // A count may precede the answer.
-    const queue = _cmdq(game.in_doagain ? CQ_REPEAT : CQ_CANNED);
-    const counted = allowcnt && queue[0]?.typ === CMDQ_INT ? 1 : 0;
-    const queued = queue[counted];
+    let cqcnt = 0;
+    const queued = pop_choice();
     let lets = '';
     let buf = '';
     if (!queued || queued.typ === CMDQ_USER_INPUT) {
@@ -4306,7 +4284,6 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
         if (suggested > 5) buf = bufHands + compactify(lets);
 
         if (suggested === 0 && !forceprompt && !allownone) {
-            queue.splice(0, counted + 1); /* the count and the user-input request, if any */
             await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
             return null;
         }
@@ -4323,14 +4300,20 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     // _yn_need_more).  A quitchar (space/return/ESC) cancels with "Never mind.".
     let oneloop = false;
     let ilet = '';
-    for (;;) {
-        // The queue is consulted again after an invalid pick.
+
+    // invent.c need_more_cq: one optional count followed by the answer.
+    function pop_choice() {
         let canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
-        let cqcnt = 0;
         if (canned && canned.typ === CMDQ_INT && allowcnt) {
             cqcnt = canned.intval;
             canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
         }
+        return canned;
+    }
+
+    // Only repeat input can supply a retry. After an invalid interactive
+    // pick, what remains on CQ_CANNED answers a later question.
+    for (let canned = queued; ; canned = game.in_doagain ? pop_choice() : null) {
         if (canned && canned.typ === CMDQ_USER_INPUT) {
             canned = null; /* pick interactively; the rest stays queued */
         } else if (canned && canned.typ !== CMDQ_KEY) {
@@ -4409,6 +4392,7 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             return found;
         }
         let cnt = cqcnt, cntgiven = cqcnt > 0;
+        cqcnt = 0;
 
         // C ref: invent.c getobj():1935 — a DIGIT at the object prompt is a
         // count, checked BEFORE quitchars.  Without a count allowance C says so
@@ -4452,22 +4436,14 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             // reissued after '*'/'?' is picked inside it.
             const ctmp = { value: -1 };
             const sel = await getobj_menu(lets, altlets, buf[0], allowed, allownone, word, allowcnt ? ctmp : null);
+            // invent.c getobj(): display_pickinv() already dismissed the menu.
+            // Keep any new docrt() notices or "Not carrying anything." message.
             if (sel === '\x1b') {
                 if (game.flags?.verbose !== false) await pline('Never mind.');
-                else { game._pending_message = ''; game._toplin = 0; }  // menu teardown wiped the prompt
                 return null;
             }
-            // C ref: invent.c getobj():1982 `if (!ilet) { if (oneloop) return
-            // NULL; continue; }` -- only force_invmenu sets oneloop.
             if (sel === '\0') {
-                if (oneloop) {
-                    // display_pickinv()'s "Not carrying anything." pline stays up;
-                    // a dismissed menu has wiped the prompt instead.
-                    if (!(game._yn_need_more && !inventoryArray().length)) {
-                        game._pending_message = ''; game._toplin = 0;
-                    }
-                    return null;
-                }
+                if (oneloop) return null;
                 continue;
             }
             if (sel === HANDS_SYM) return hands_obj;
@@ -4517,7 +4493,7 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
         // C: a key taken from the command queue returns before this recording.
         if (otmp && !game.in_doagain && !canned) {
             if (cntgiven && cnt > 0) cmdq_add_int(CQ_REPEAT, cnt);
-            cmdq_add_key(CQ_REPEAT, pick.charCodeAt(0), true);
+            cmdq_add_key(CQ_REPEAT, pick.charCodeAt(0));
         }
         if (!otmp) {
             await pline('You don\'t have that object.');
@@ -4613,7 +4589,7 @@ export { WA_ARMOR_ALL as W_ARMOR_WORN, W_ACCESSORY as W_ACCESSORY_WORN,
          W_WEAPONS as W_WEAPONS_WORN };
 
 // worn.js keeps the delay and two-hander tables.
-export { armor_delay as oc_delay, bimanual, record_canned_repeat };
+export { armor_delay as oc_delay, bimanual };
 
 // C ref: objclass.h is_cloak/is_suit/is_helmet/... — classify a piece of armor
 // by the slot it occupies, returning its WA_* mask (0 if not wearable armor).
@@ -5683,8 +5659,9 @@ function dressing_boots_on() {
 // C ref: do_wear.c accessory_or_armor_on() — nomul(delay) with
 // multi_reason "dressing up" (armoroff() uses "disrobing").
 async function run_dress_occupation(delay, msg, afternmv) {
+    const g = game;
     start_occupation(delay, msg, afternmv);
-    game.multi_reason = 'dressing up';
+    g.multi_reason = 'dressing up';
 }
 
 // C ref: do_wear.c dowear() — the 'W' command.
@@ -7271,7 +7248,7 @@ async function thitmonst(mon, obj) {
 
             /* attack hits mon */
             if (hmode === HMON_APPLIED) {
-                if (!await extensionAttack(mon, 'projectile', false)) return false;
+                if (!await extensionAttack(mon, 'projectile')) return false;
                 if (!u.uconduct) u.uconduct = {};
                 u.uconduct.weaphit = (u.uconduct.weaphit || 0) + 1;
             }
@@ -7334,7 +7311,7 @@ async function thitmonst(mon, obj) {
     } else if (obj.oclass === POTION_CLASS
                && (guaranteed_hit || acurr_eff(A_DEX) > rnd(25))) {
         const { potionhit } = await import('./potion.js');
-        if (!await extensionAttack(mon, 'projectile', false)) return false;
+        if (!await extensionAttack(mon, 'projectile')) return false;
         await potionhit(mon, obj, 1 /* POTHIT_HERO_THROW */);
         return true;
 
@@ -8328,6 +8305,12 @@ export async function dothrow(getDir) {
     return await throw_obj(obj, getDir, shotlimit);
 }
 
+// dothrow.c:523,566. The swap has its own turn and can cancel the retry.
+function queue_swap_and_fire() {
+    cmdq_add_ec(CQ_CANNED, 'doswapweapon');
+    cmdq_add_ec(CQ_CANNED, 'dofire');
+}
+
 // C ref: dothrow.c find_launcher() — scan the pack for a launcher matching
 // `ammo`; a known-cursed one is skipped, a known-BUC one wins outright, and an
 // unidentified-BUC one is only the fallback.
@@ -8344,80 +8327,13 @@ function find_launcher(ammo) {
     return oX;
 }
 
-// C ref: dothrow.c dofire() `cmdq_add_ec(...); return res;` — when filling the
-// quiver already cost time (res == ECMD_TIME, e.g. readying the wielded
-// ammo), dofire() returns it to rhack() BEFORE any queued canned command
-// (doswapweapon / dowield / dofire) runs, so that command's turn (monsters
-// move, once-per-turn work) passes first.  The queued commands below are taken
-// inline here, so take that first turn inline too.  Returns true when
-// stop_occupation() cleared the canned queue during it (the retry is dropped).
-async function dofire_first_turn() {
-    game.context.move = 0;
-    game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
-    game._cmdqAbandonRetry = false;
-    const hp_before = game.u.uhp, pw_before = game.u.uen;
-    await moveloop_turn();
-    if (game.botl || game.botlx
-        || game.u.uhp !== hp_before || game.u.uen !== pw_before
-        || game.time_botl)
-        await flush_screen(1);
-    return !!game._cmdqAbandonRetry;
-}
-
-// C ref: cmd.c rhack() — each command queued on CQ_CANNED (by dofire(), or a
-// weapon-tool's re-queued doapply) runs as its own command and puts itself
-// alone on CQ_REPEAT (a key its getobj() popped off CQ_CANNED is not recorded);
-// when stop_occupation() then drops the queued dofire, a following ^A repeats
-// that last queued command instead of firing.
-async function record_canned_repeat(fn) {
-    if (game.in_doagain) return;
-    const cmd = await import('./cmd.js');
-    cmdq_clear(CQ_REPEAT);
-    cmd.cmdq_add_ec(CQ_REPEAT, fn);
-    game._itemaction_repeat = true; /* rhack()'s epilogue records nothing over it */
-}
-
-// C ref: cmd.c rhack() — is the next canned entry the extended command `name`?
-// getlin()/getdir()/getobj() reached during a queued command's turn consume
-// entries from the front of CQ_CANNED, so the queue can differ from what
-// dofire() queued (e.g. the Call prompt after a thrown potion pops `dowield`).
-async function dofire_cmdq_head(name) {
-    const head = game._cmdq_canned?.[0];
-    if (!head || head.typ !== CMDQ_EXTCMD) return false;
-    const CM = await import('./cmd.js');
-    return head.ec_entry === CM.ext_func_tab_from_func(name);
-}
-
-// C ref: cmd.c rhack() on a mutilated queue: the next entry is popped and
-// dispatched as it stands.  A stray KEY is a fresh command key (its getdir()
-// then pops the leftover EXTCMD and complains "command queue had no dir?");
-// anything else clears the queue.  No further time is charged here.
-async function dofire_cmdq_remainder() {
-    const cq = cmdq_pop(CQ_CANNED);
-    if (!cq) return ECMD_OK;
-    if (cq.typ === CMDQ_KEY) {
-        await moveloop_input_redraw();
-        const CM = await import('./cmd.js');
-        await CM.rhack(cq.key);
-    } else {
-        cmdq_clear(CQ_CANNED);
-    }
-    return ECMD_OK;
-}
-
 // C ref: dothrow.c dofire() — the #fire ('f') command.  Throws/shoots from the
 // quiver, with fireassist auto-wielding the launcher.  Ports the ranger path the
 // recorded sessions take: quiver holds bow ammo (arrows), the matching bow is the
 // secondary weapon (uswapwep) while a dagger is wielded.  fireassist finds the
 // launcher in the swap slot, so C queues `doswapweapon` then re-runs `dofire`:
-//   - doswapweapon -> ready_weapon(bow): prints "b - a +1 bow (weapon in right
-//     hand)." (prinv) and wields it; then re-readies the old uwep as the
-//     secondary weapon, printing its prinv line (which forces a --More-- after
-//     the bow line since the two messages don't share the top line).
-//   - the re-run dofire now has ammo_and_launcher(uquiver, uwep) true, so it
-//     throw_obj()s the ammo, which asks getdir("In what direction?").
-// All of this is RNG-free until an actual missile is launched; the recorded
-// session cancels at the direction prompt (invalid key + ESC), so no shot fires.
+// rhack() runs each queued command in its own moveloop_core() pass, so the
+// swap's turn elapses first, and stop_occupation() in that turn drops the rest.
 // getDir is supplied by the caller (cmd.js getdir) to avoid an import cycle.
 export async function dofire(getDir) {
     const u = game.u;
@@ -8468,41 +8384,8 @@ export async function dofire(getDir) {
             return await DT.use_whip(game.uwep, getDir);
         if (fireassist && game.uswapwep && is_pole(game.uswapwep)
             && !(game.uswapwep.cursed && game.uswapwep.bknown)) {
-            // cmdq: doswapweapon then re-run dofire.  C ref: wield.c:472-474 —
-            // the queued doswapweapon refuses a welded uwep (weldmsg,
-            // ECMD_FAIL) and cmd.c:3810-3813 reset_cmd_vars(TRUE) then drops
-            // the queued dofire: no swap, no turn.
-            if (welded(game.uwep)) {
-                await weldmsg(game.uwep);
-                return ECMD_FAIL;
-            }
-            // C ref: cmd.c:3814 resets a no-time dofire before the queued swap.
-            (await import('./cmd.js')).reset_cmd_vars(game.multi < 0);
-            await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
-            await doswapweapon();
-            // C ref: dothrow.c:523-524. The retry stays queued during the
-            // swap's turn, so getlin() can consume it while a monster acts.
-            (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'dofire');
-            await record_canned_repeat('doswapweapon');
-            game.context.move = 0;
-            // C ref: cmd.c rhack(). The queued doswapweapon returned
-            // ECMD_TIME and is not dokick, so the kicked location resets.
-            game.kickedloc = { x: 0, y: 0 };
-            game._cmdqAbandonRetry = false;
-            await moveloop_turn();
-            // C ref: dothrow.c:523-524 queues doswapweapon + dofire; allmain.c
-            // stop_occupation()'s cmdq_clear(CQ_CANNED) drops the queued dofire
-            // if anything interrupted the hero during the swap's turn (a monster
-            // attack) — same abandonment as the launcher swap below.
-            if (game._cmdqAbandonRetry) {
-                await record_canned_repeat('doswapweapon');
-                return ECMD_OK;
-            }
-            if (!(await dofire_cmdq_head('dofire'))) return await dofire_cmdq_remainder();
-            cmdq_pop(CQ_CANNED);
-            await record_canned_repeat('dofire');
-            await moveloop_input_redraw(); /* next moveloop_core() head, before the requeued dofire */
-            return await dofire(getDir);
+            queue_swap_and_fire();
+            return ECMD_OK; /* haven't taken any time yet */
         } else {
             await pline('You have no ammunition readied.');
             game._yn_need_more = true; // getobj's prompt pages this line first
@@ -8542,115 +8425,15 @@ export async function dofire(getDir) {
             // launcher already wielded: fire it directly.
             obj = game.uquiver;
         } else if (ammo_and_launcher(game.uquiver, game.uswapwep)) {
-            // C ref: cmd.c rhack() — dofire() returns res; ECMD_OK (not
-            // ECMD_TIME) ends in reset_cmd_vars(gm.multi < 0), zeroing
-            // context.run (the run == 8 a finished travel left) with no
-            // time_botl write, BEFORE the queued doswapweapon's turn runs.
-            const resetCmdVars = res !== ECMD_TIME;
-            if (res === ECMD_TIME) {
-                if (await dofire_first_turn()) return ECMD_OK;
-                res = ECMD_OK;
-            }
-            if (resetCmdVars) (await import('./cmd.js')).reset_cmd_vars(game.multi < 0);
-            // C ref: dothrow.c:566 — `cmdq_add_ec(doswapweapon); cmdq_add_ec(dofire)`.
-            // doswapweapon is run as its own command: it wields the launcher
-            // (printing the wield + secondary-weapon lines) and returns ECMD_TIME,
-            // so a turn elapses BEFORE the re-queued dofire runs.  We take that
-            // turn inline (mirroring hack.js run_movement), then retry the fire.
-            // C ref: wield.c doswapweapon() — `if (welded(uwep)) { weldmsg(uwep);
-            // return ECMD_FAIL; }`.  The queued doswapweapon is its own rhack()
-            // command, so its ECMD_FAIL runs reset_cmd_vars(TRUE) (cmd.c:3810),
-            // discarding the queued dofire and clearing CQ_REPEAT: no time passes.
-            if (welded(game.uwep)) {
-                await weldmsg(game.uwep);
-                return ECMD_FAIL;
-            }
-            await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
-            await doswapweapon();
-            // C ref: dothrow.c:567-568 — the re-queued dofire sits in CQ_CANNED
-            // while the swap's turn runs, so a getlin() reached in that turn
-            // (a monster-read scroll's docall "Call a scroll labeled ..." prompt)
-            // pops and discards it (windows.c getlin()); the fire is then dropped.
-            (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'dofire');
-            // C ref: ready_weapon() returns ECMD_TIME — the swap costs a turn even
-            // though the subsequent throw may be cancelled.  Take it inline.
-            game.context.move = 0;
-            game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue, as above
-            game._cmdqAbandonRetry = false;
-            const hp_before = game.u.uhp, pw_before = game.u.uen;
-            await moveloop_turn();
-            // C ref: the queued dofire runs from rhack()'s canned-command queue,
-            // which never reaches parse()'s flush_screen(1).  The only flush
-            // after the swap's turn is moveloop_core()'s `bot(); curs_on_u()` /
-            // `timebot(); curs_on_u()` (allmain.c:473-479: status dirty, or T:
-            // republished because flags.time and a turn passed).  A message
-            // printed during the turn flushed at vpline() time, BEFORE the
-            // monsters finished moving, and its bot() cleared disp.botl, so it
-            // does not republish the map.  u_regen_hp()/regen_pw() set
-            // disp.botl (allmain.c:647,667); this port does not track that
-            // flag for regen, so compare the values.
-            if (game.botl || game.botlx
-                || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                || game.time_botl)
-                await flush_screen(1);
-            // C ref: dothrow.c:568-569 `cmdq_add_ec(doswapweapon);
-            // cmdq_add_ec(dofire); return res;` — the requeued dofire is a
-            // SEPARATE top-level command that only runs if it's still in the
-            // queue by the time control returns to rhack().  allmain.c:695
-            // `stop_occupation()`'s unconditional `cmdq_clear(CQ_CANNED)`
-            // discards it the instant anything interrupts the hero during
-            // the swap's turn (e.g. hitmu() calling stop_occupation() after
-            // a monster's hit) — the fire is abandoned outright, and the
-            // NEXT real key starts a genuinely fresh top-level command
-            // (parse():5147 silently clears the pending topline, no
-            // --More--).  This port takes the swap's turn inline instead of
-            // through a real queue, so mirror the abandonment: if
-            // stop_occupation() fired during THIS turn, stop here rather
-            // than resuming into getDir(), which would page a message C had
-            // already walked away from (bl039 step 93: "The kobold hits!"
-            // gained a spurious --More--).  ECMD_OK (not ECMD_TIME): the
-            // swap's turn was already taken inline above, and no further
-            // time elapses for the abandoned fire.
-            if (game._cmdqAbandonRetry) {
-                await record_canned_repeat('doswapweapon');
-                await flush_screen(1);
-                return ECMD_OK;
-            }
-            if (!(await dofire_cmdq_head('dofire'))) return await dofire_cmdq_remainder();
-            cmdq_pop(CQ_CANNED); /* rhack() pops the requeued dofire */
-            await moveloop_input_redraw(); /* next moveloop_core() head, before the requeued dofire */
-            // moveloop_core() tail of that head: `if (disp.botl || disp.botlx) {
-            // bot(); curs_on_u(); }` — curs_on_u() IS flush_screen(1), so the
-            // redraw's fresh (hallucinated) glyphs reach the terminal after it.
-            if (game.botl || game.botlx
-                || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                || game.time_botl)
-                await flush_screen(1);
-            // retry dofire: now the launcher is wielded.
-            obj = game.uquiver;
+            // C ref: dothrow.c:566 — swap weapons and retry fire.
+            queue_swap_and_fire();
+            return res;
         } else {
             // C ref: dothrow.c:571 — launcher is in the PACK (a Samurai's yumi:
             // ini_inv fills uwep with the katana and uswapwep with the
-            // wakizashi, so the bow never reaches a weapon slot).  C queues
-            // `doswapweapon`, `dowield`, the launcher's invlet and `dofire`, and
-            // rhack() dispatches each as its own command — so BOTH ready_weapon
-            // calls return ECMD_TIME and each runs a full moveloop turn before
-            // the next runs.  Collapsing them into one turn desyncs the stream:
-            // with intrinsic Fast the hero often holds 24 movement points, so
-            // the first turn only runs movemon() and the second is the one that
-            // reallocates movement.
+            // wakizashi, so the bow never reaches a weapon slot): wield it, retry fire.
             const olauncher = find_launcher(game.uquiver);
             if (olauncher) {
-                // C ref: cmd.c rhack() — dofire() returns res; ECMD_OK (not
-                // ECMD_TIME) ends in reset_cmd_vars(gm.multi < 0), zeroing
-                // context.run (the run == 8 a finished travel left) with no
-                // time_botl write, BEFORE the queued dowield's turn runs.
-                const resetCmdVars = res !== ECMD_TIME;
-                if (res === ECMD_TIME) {
-                    if (await dofire_first_turn()) return ECMD_OK;
-                    res = ECMD_OK;
-                }
-                if (resetCmdVars) (await import('./cmd.js')).reset_cmd_vars(game.multi < 0);
                 {
                     const CM = await import('./cmd.js');
                     if (game.uwep && !game.flags?.pushweapon) CM.cmdq_add_ec(CQ_CANNED, 'doswapweapon');
@@ -8658,91 +8441,7 @@ export async function dofire(getDir) {
                     cmdq_add_key(CQ_CANNED, olauncher.invlet);
                     CM.cmdq_add_ec(CQ_CANNED, 'dofire');
                 }
-                let redrewForDowield = false;
-                if (game.uwep && !game.flags?.pushweapon) {
-                    cmdq_pop(CQ_CANNED); /* rhack() pops the doswapweapon entry */
-                    if (welded(game.uwep)) {
-                        await weldmsg(game.uwep);
-                        cmdq_clear(CQ_CANNED); /* ECMD_FAIL -> reset_cmd_vars(TRUE) */
-                        return ECMD_FAIL; /* which also clears CQ_REPEAT */
-                    }
-                    await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
-                    if ((await doswapweapon()) === ECMD_TIME) {
-                        game.context.move = 0;
-                        game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
-                        game._cmdqAbandonRetry = false;
-                        await moveloop_turn();
-                        // C ref: pline.c vpline() flush_screen() for dowield()'s
-                        // next message (and the --More-- it forces) shows the
-                        // map as of this swap turn's end.
-                        await flush_screen(1);
-                        // C: stop_occupation() during the swap's turn did
-                        // cmdq_clear(CQ_CANNED), dropping dowield + dofire.
-                        if (game._cmdqAbandonRetry) {
-                            await record_canned_repeat('doswapweapon');
-                            return ECMD_OK;
-                        }
-                        await moveloop_input_redraw(); /* next moveloop_core() head, before dowield's message pages the swap line */
-                        redrewForDowield = true;
-                        // C ref: dowield()'s pline() -> update_topl() decides
-                        // by itself whether the launcher's line is appended to
-                        // the pending topline (fits in CO-8) or pages it first
-                        // with --More-- (or silently overwrites it under
-                        // WIN_STOP); no explicit more() belongs here (the turn's
-                        // own "Hachi misses the newt." must share a line with
-                        // "c - a +0 yumi (weapon in right hand).").
-                        // vpline() flush_screen(1)s the map (including the
-                        // redraw just above) before update_topl().
-                        await flush_screen(1);
-                    }
-                }
-                // C: the queue holds [dowield, KEY launcher, dofire] here; a
-                // getlin()/getdir()/getobj() reached during the swap's turn
-                // consumes from it (see dofire_cmdq_head()).
-                if (!(await dofire_cmdq_head('dowield'))) return await dofire_cmdq_remainder();
-                cmdq_pop(CQ_CANNED); /* rhack() pops the dowield entry; its getobj pops the key */
-                if (!redrewForDowield) await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
-                const wres = await dowield();
-                if (wres === ECMD_TIME) {
-                    game.context.move = 0;
-                    game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
-                    game._cmdqAbandonRetry = false;
-                    const hp_before = game.u.uhp, pw_before = game.u.uen;
-                    await moveloop_turn();
-                    // C ref: same flush analysis as the fireassist swap turn
-                    // above — a queued command never reaches parse()'s
-                    // flush_screen(1); a pline during the turn flushed at
-                    // vpline() time (before the pet moved), so only a dirty
-                    // status line or the T: counter republishes the map.
-                    if (game.botl || game.botlx
-                        || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                        || game.time_botl)
-                        await flush_screen(1);
-                    // C: an interrupt during the wield's turn dropped the
-                    // queued dofire (cmdq_clear(CQ_CANNED)).
-                    if (game._cmdqAbandonRetry) {
-                        await record_canned_repeat('dowield');
-                        return ECMD_OK;
-                    }
-                    if (!(await dofire_cmdq_head('dofire'))) return await dofire_cmdq_remainder();
-                    cmdq_pop(CQ_CANNED); /* rhack() pops the requeued dofire */
-                    await moveloop_input_redraw(); /* next moveloop_core() head, before the requeued dofire */
-                    if (game.botl || game.botlx
-                        || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                        || game.time_botl)
-                        await flush_screen(1);
-                } else {
-                    // C ref: cmd.c rhack() — a queued dowield that took no time
-                    // ends there.  ECMD_FAIL/ECMD_CANCEL reset_cmd_vars(TRUE),
-                    // dropping the queued dofire; a plain ECMD_OK leaves it
-                    // queued only if nothing cleared it (dowield's ynq() on the
-                    // quivered stack pops it, and its impossible() clears CQ_CANNED).
-                    if (wres & (ECMD_CANCEL | ECMD_FAIL)) cmdq_clear(CQ_CANNED);
-                    if (!(await dofire_cmdq_head('dofire'))) return wres;
-                    cmdq_pop(CQ_CANNED); /* rhack() pops the requeued dofire */
-                    await moveloop_input_redraw();
-                }
-                obj = game.uquiver;
+                return res;
             }
         }
     }
@@ -9244,7 +8943,6 @@ async function tty_select_menu(items, plan, how) {
     // The window is gone and its docorner() sweep of the status tail stands
     // until something repaints it; a menu opened next inherits it.
     corner_menu_destroyed();
-    game._menuTruncCarry = status_cuts_snapshot();
     /* windows.c select_menu() holds gb.bot_disabled while win_select_menu()
        runs, and tty_select_menu() dismisses inside it: a full-width (offx == 0)
        window is erased with docrt(), whose cls() blanks the status window and
@@ -10953,46 +10651,47 @@ export async function wiz_identify() {
     // is reached before any wizid menu is built, so an empty inventory gets the plain message.
     if (!inventoryArray().length) { await pline('Not carrying anything.'); return; }
     reassign_if_nofixinv();
-    const unid_cnt = count_unidentified(inventoryArray());
-    let title = 'Debug Identify';
-    if (unid_cnt)
-        title += ` -- unidentified or partially identified item${unid_cnt === 1 ? '' : 's'}`;
-    const plan = [{ str: title }];
+    const plan = [];
     const items = [];
-    if (!unid_cnt) {
-        plan.push({ str: '(all items are permanently identified already)' });
-        // invent.c:3248 sorts and observes the pack even when none is listed.
-        sortloot(inventoryArray(), (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
-            | (flags().sortpack !== false ? SORTLOOT_PACK : 0));
-    } else {
-        // C wizcmds.c:53-60 and invent.c:3247-3249 use the live command key,
-        // falling back to ^I when #wizidentify has no keyboard binding.
-        const boundKey = cmd_from_func('wiz_identify');
-        const identifyKey = boundKey !== '\0' ? boundKey : '\x09';
-        let prompt = `select ${unid_cnt === 1 ? 'it' : 'any or all of them'} to permanently identify`;
-        if (unid_cnt > 1) prompt += ` (${cmd_visctrl(identifyKey)} for all)`;
-        items.push({ selector: '_', desc: prompt, obj: null, selected: false,
-                     count: -1, gselector: identifyKey, skipinvert: true });
-        plan.push({ item: items[0] });
-        const headStyle = menuHeadStyle(!!game.program_state?.gameover);
-        // C ref: wizcmds.c wiz_identify() sets iflags.override_ID before calling
-        // display_inventory(); objnam.c's doname()/xname() then report every
-        // listed item (even ones not_fully_identified() would still filter out
-        // elsewhere) with known=dknown=bknown=TRUE, so this menu shows what the
-        // item REALLY is rather than its current (partial) identification state.
-        game.iflags = game.iflags || {};
-        const savedOverrideID = game.iflags.override_ID;
-        game.iflags.override_ID = true;
-        try {
-            const sortpack = flags().sortpack !== false;
-            const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
-                | (sortpack ? SORTLOOT_PACK : 0);
-            const sorted = sortloot(inventoryArray(), sortflags).map((e) => e.obj)
-                .filter((o) => o && not_fully_identified(o));
+    function addIdentifyPrompt(unid_cnt) {
+        let title = 'Debug Identify';
+        if (unid_cnt)
+            title += ` -- unidentified or partially identified item${unid_cnt === 1 ? '' : 's'}`;
+        plan.push({ str: title });
+        if (!unid_cnt) {
+            plan.push({ str: '(all items are permanently identified already)' });
+        } else {
+            // Fall back to ^I when #wizidentify has no keyboard binding.
+            const boundKey = cmd_from_func('wiz_identify');
+            const identifyKey = boundKey !== '\0' ? boundKey : '\x09';
+            let prompt = `select ${unid_cnt === 1 ? 'it' : 'any or all of them'} to permanently identify`;
+            if (unid_cnt > 1) prompt += ` (${cmd_visctrl(identifyKey)} for all)`;
+            items.push({ selector: '_', desc: prompt, obj: null, selected: false,
+                         count: -1, gselector: identifyKey, skipinvert: true });
+            plan.push({ item: items[0] });
+        }
+    }
+
+    // wizcmds.c:53, invent.c:3248. Sorting can reveal an appearance,
+    // so sort the whole pack under override_ID before counting anything.
+    game.iflags = game.iflags || {};
+    const savedOverrideID = game.iflags.override_ID;
+    game.iflags.override_ID = true;
+    try {
+        const sortpack = flags().sortpack !== false;
+        const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
+            | (sortpack ? SORTLOOT_PACK : 0);
+        const sorted = sortloot(inventoryArray(), sortflags).map((e) => e.obj)
+            .filter((o) => o && not_fully_identified(o));
+        addIdentifyPrompt(sorted.length);
+        if (sorted.length) {
+            const headStyle = menuHeadStyle(!!game.program_state?.gameover);
+            // Compare against all carried corpses, including identified ones.
+            const menuName = check_for_puzzling_nonmerge(inventoryArray());
             const addItem = (obj) => {
                 const og = flash_obj_glyph(obj);
                 const it = { selector: obj.invlet || obj_to_let(obj),
-                             desc: doname_invent(obj), obj, selected: false,
+                             desc: menuName(obj), obj, selected: false,
                              count: -1, gselector: def_oc_syms[obj.oclass]?.sym,
                              sym: menu_glyph_sym(og), skipinvert: false };
                 items.push(it);
@@ -11011,9 +10710,9 @@ export async function wiz_identify() {
                     for (const obj of group) addItem(obj);
                 }
             }
-        } finally {
-            game.iflags.override_ID = savedOverrideID;
         }
+    } finally {
+        game.iflags.override_ID = savedOverrideID;
     }
     const picked = await tty_select_menu(items, plan, PICK_ANY);
     await dismiss_invent_screen();
@@ -11580,6 +11279,7 @@ async function itemactions(otmp, getDir) {
     for (;;) {
         renderItemActionsMenu(otmp, entries);
         if (searchSnap) menu_screen_restore(searchSnap);
+        game._menuCount = counting; // for ^A in nhgetch()
         let c = await nhgetch();
         let ch = String.fromCharCode(c);
         if (!sel.has(ch) && !(c >= 48 && c <= 57) && c !== 27 && c !== 13
@@ -11936,6 +11636,7 @@ async function select_inventory_menu_inner(rows, byLet, pickNone) {
     for (;;) {
         if (repaint) info = renderInventoryMenu(rows, page);
         repaint = true;
+        game._menuCount = counting; // xwaitforspace keeps a count across ignored keys
         let c = await nhgetch();
         {   /* process_menu_window(): a selector on this page is an explicit choice,
                anything else goes through map_menu_cmd() */
@@ -12103,7 +11804,7 @@ export async function display_inventory_interactive(lets = null, force_invmenu =
         const otmp = inventoryArray().find((o) => o.invlet === invlet);
         if (otmp) {
             game._pending_message = xprname(otmp, null, invlet, true, 0, 0);
-            note_topl(game._pending_message);
+            note_topl(game._pending_message, false);
             const c = await topl_more_ext(invlet);
             game._pending_message = '';
             game._toplin = 0;

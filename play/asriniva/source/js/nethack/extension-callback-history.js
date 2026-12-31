@@ -118,7 +118,7 @@ export function copyHero(view) {
 export function createCallbackHistory() {
     const dictionary = () => Object.create(null);
     let pool = [], bytes = 0, active, paused, previous = dictionary(), samples = dictionary();
-    const limit = 4 * 1024 * 1024;
+    const limit = 16 * 1024 * 1024, maxCalls = 512 * 1024;
     function charge(size) {
         if ((bytes += size) <= limit) return true;
         pool = previous = samples = undefined;
@@ -163,8 +163,7 @@ export function createCallbackHistory() {
             if (variants.push(callback.calls) > 128) variants.shift();
             return callback.calls.byteLength + 224; // Include the reference in variants.
         }
-        // At least 120 bytes per distinct call bounds every ID below 35,000.
-        callback.calls = Uint16Array.from(calls);
+        callback.calls = (pool.length > 0x10000 ? Uint32Array : Uint16Array).from(calls);
         if (scans.unshift({sample:callback.calls, variants:[]}) > 16) scans.pop();
         return callback.calls.byteLength + 256 + (scans[1] ? 0 : 256 + 2 * key.length);
     }
@@ -254,7 +253,7 @@ export function createCallbackHistory() {
                     pool.push({id, method, key, text, promised, position:0});
                 }
                 // Bound scratch space independently. Only retained runs count after sharing.
-                if (active.callback.calls.push(slot) > limit / 8) discard();
+                if (active.callback.calls.push(slot) > maxCalls) discard();
             } catch { discard(); }
         }
     };

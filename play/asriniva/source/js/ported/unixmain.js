@@ -9,6 +9,7 @@ import { C } from '../c-runtime/context.js';
 /* CHDIR */
 export function main(argc, argv)
 {
+    if (C.startup.stage) return playGame(C.startup.stage);
     argc = C.i32(argc);
     argv = C.ptr(argv);
     const stackFrame = C.stackSave();
@@ -17,11 +18,7 @@ export function main(argc, argv)
     argc = C.local("main.argc@1404", "int", argc);
     argv = C.local("main.argv@1416", "char **", argv);
     let dir = C.local("main.dir@1436", "char *", 0);
-    let nhfp;
     let exact_username;
-    let resuming = (C.i8(0));
-    /* assume new game */
-    let plsel_once = (C.i8(0));
     C.early_init(argc.value, argv.value);
     C.rng_log_init();
     /* 004-prng-logging: open log if NETHACK_RNGLOG is set */
@@ -99,6 +96,20 @@ export function main(argc, argv)
      */
     C.vision_init();
     C.init_sound_disp_gamewindows();
+    return playGame();
+    } finally {C.leaveAutomatic(automaticFrame);C.stackRestore(stackFrame); }
+}
+
+/* The rest of main(). After a rewind, `stage` names the C.startup.reach()
+   call to continue from, and everything before it is skipped. */
+function playGame(stage)
+{
+    const stackFrame = C.stackSave();
+    try {
+    let nhfp;
+    let resuming = (C.i8(0));
+    /* assume new game */
+    let plsel_once = (C.i8(0));
     /*
      * First, try to find and restore a save file for specified character.
      * We'll return here if new game player_selection() renames the hero.
@@ -115,29 +126,31 @@ export function main(argc, argv)
      * clock, &c not currently in use in the playground directory
      * (for gl.locknum > 0).
      */
-    if (C.cell(C.field(C.svp, "instance_globals_saved_p", "plname").address, "char").value) {
+    if (!stage && C.cell(C.field(C.svp, "instance_globals_saved_p", "plname").address, "char").value) {
         C.getlock();
         (C.field(C.program_state, "sinfo", "preserve_locks").value = 0);
         /* after getlock() */
     }
-    if (Number(!!(C.i32(C.cell(C.field(C.svp, "instance_globals_saved_p", "plname").address, "char").value)
+    if (stage === 'restored' || Number(!!(!stage && C.i32(C.cell(C.field(C.svp, "instance_globals_saved_p", "plname").address, "char").value)
         && Number(((nhfp = C.restore_saved_game())) != 0)))) {
         let fq_save = C.fqname(C.field(C.gs, "instance_globals_s", "SAVEF").address, 2, 1);
-        C.chmod(fq_save, C.u32(0));
-        /* disallow parallel restores */
-        C.teleport_native_signal(2, C.functionAddress("done1"));
-        if (C.field(C.iflags, "instance_flags", "news").value) {
-            C.callback(1, (C.field(C.windowprocs, "window_procs", "win_display_file").value), C.literal("news"), (C.i8(0)));
-            (C.field(C.iflags, "instance_flags", "news").value = (C.i8(0)));
-            /* in case dorecover() fails */
+        if (!stage) {
+            C.chmod(fq_save, C.u32(0));
+            /* disallow parallel restores */
+            C.teleport_native_signal(2, C.functionAddress("done1"));
+            if (C.field(C.iflags, "instance_flags", "news").value) {
+                C.callback(1, (C.field(C.windowprocs, "window_procs", "win_display_file").value), C.literal("news"), (C.i8(0)));
+                (C.field(C.iflags, "instance_flags", "news").value = (C.i8(0)));
+                /* in case dorecover() fails */
+            }
+            /* if there are early trouble-messages issued, let's
+             * not go overtop of them with a pline just yet */
+            if (C.field(C.ge, "instance_globals_e", "early_raw_messages").value) C.callback(2, (C.field(C.windowprocs, "window_procs", "win_raw_print").value), C.literal("Restoring save file..."));
+                else C.variadic(0, C.literal("Restoring save file..."));
+            C.callback(3, (C.field(C.windowprocs, "window_procs", "win_mark_synch").value));
+            /* flush output */
+            C.prepareSavedExtensions?.(fq_save);
         }
-        /* if there are early trouble-messages issued, let's
-         * not go overtop of them with a pline just yet */
-        if (C.field(C.ge, "instance_globals_e", "early_raw_messages").value) C.callback(2, (C.field(C.windowprocs, "window_procs", "win_raw_print").value), C.literal("Restoring save file..."));
-            else C.variadic(0, C.literal("Restoring save file..."));
-        C.callback(3, (C.field(C.windowprocs, "window_procs", "win_mark_synch").value));
-        /* flush output */
-        C.prepareSavedExtensions?.(fq_save);
         if (C.dorecover(nhfp)) {
             (resuming = (C.i8(1)));
             /* not starting new game */
@@ -163,9 +176,11 @@ export function main(argc, argv)
            player might change the hero's name while doing that,
            in which case we try to restore under the new name
            and skip selection this time if that didn't succeed */
-        if (Number(!!(Number(!!(Number(!(C.field(C.iflags, "instance_flags", "renameinprogress").value))
+        if (stage !== 'created' && Number(!!(Number(!!(Number(!(C.field(C.iflags, "instance_flags", "renameinprogress").value))
             || C.i32(C.field(C.iflags, "instance_flags", "defer_plname").value)))
             || C.i32(neednewlock)))) {
+            if (!plsel_once) C.startup.reach('selection');
+            stage = undefined;
             if (Number(!(plsel_once))) C.callback(4, (C.field(C.windowprocs, "window_procs", "win_player_selection").value));
             (plsel_once = (C.i8(1)));
             if (Number(!!(C.i32(neednewlock)
@@ -186,7 +201,7 @@ export function main(argc, argv)
         /* no save file; check for a panic save; if the check finds one,
            ask the player whether to proceed with a new game; it will
            quit instead of returning if the answer isn't yes */
-        if (C.check_panic_save()) C.ask_about_panic_save();
+        if (!stage && C.check_panic_save()) C.ask_about_panic_save();
         /* no save file; start a new game */
         C.newgame();
         wd_message();
@@ -198,7 +213,7 @@ export function main(argc, argv)
     C.exit(0);
     /*NOTREACHED*/
     return 0;
-    } finally {C.leaveAutomatic(automaticFrame);C.stackRestore(stackFrame); }
+    } finally {C.stackRestore(stackFrame); }
 }
 
 /* caveat: argv elements might be arbitrarily long */

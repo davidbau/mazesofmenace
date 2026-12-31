@@ -177,6 +177,10 @@ export function createStandaloneLua(environment, options = {}) {
         'string' ? services.literal(name) : name));
     api.luaL_error_text = (L, message) => invoke(L, 'luaL_error_text', typeof message === 'string' ? services
         .literal(message) : message);
+    // Pushes library[name] and its JS arguments, ready for lua_pcallk.
+    api.pushCall = (L, library, name, args, shared) => {
+        invoke(L, 'pushCall', library, name, args, shared);
+    };
     api.luaopen_io = L => Number(invoke(L, 'luaopen_io'));
     api.lua_getupvalue = (L, index, n) => Number(invoke(L, 'lua_getupvalue', index, n));
     api.lua_tocfunction = (L, index) => Number(invoke(L, 'lua_tocfunction', index));

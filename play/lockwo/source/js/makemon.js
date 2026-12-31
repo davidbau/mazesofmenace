@@ -3200,6 +3200,11 @@ export function newcham(mtmp, mdat) {
     }
     const changed = apply_newcham(mtmp, mdat, olddata);
     if (changed) {
+        newcham_worm(mtmp, mdat);
+        // C ref: mon.c newcham() — `meverseen = 0; newsym()` so the new form
+        // is what the map shows.
+        mtmp.meverseen = 0;
+        if (mtmp.mx) hooks.newsym?.(mtmp.mx, mtmp.my);
         // C ref: mon.c newcham() -> worn.c mon_break_armor(mtmp, polyspot) runs
         // UNCONDITIONALLY after set_mon_data, even when msg is suppressed (the
         // creation-time caller passes NO_NC_FLAGS).  mon_break_armor's first two
@@ -3215,11 +3220,6 @@ export function newcham(mtmp, mdat) {
         // C ref: mon.c:5489 newcham() -> check_gear_next_turn(mtmp): the new
         // form re-assesses its gear (m_dowear) on its next move.
         mtmp.misc_worn_check = (mtmp.misc_worn_check | 0) | I_SPECIAL;
-        newcham_worm(mtmp, mdat);
-        // C ref: mon.c newcham() — `meverseen = 0; newsym()` so the new form
-        // is what the map shows.
-        mtmp.meverseen = 0;
-        if (mtmp.mx) hooks.newsym?.(mtmp.mx, mtmp.my);
         // C ref: mon.c:5522-5534 — while a monster is moving (e.g. a spellcaster
         // summoning a vampshifter via nasty()), the new form gets a fresh
         // chance to pinpoint the hero, and if the hero's spot is scary to it and it
@@ -3511,7 +3511,8 @@ function is_bat(ptr) {
 // runs straight through and leaves that list for a later makemon_appears_msg().
 // makemon_announced() runs each member's tail as it is made, before the next
 // member and the leader's own inventory draws, drops the list, then runs the
-// leader's tail.
+// leader's tail. A yield without a member pauses for an earlier newsym
+// notice, before set_apparxy or the monster's inventory draws.
 export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
     const steps = makemon_steps(mdat, x, y, mmflags);
     let r;
@@ -3521,8 +3522,10 @@ export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
 export async function makemon_announced(mdat, x, y, mmflags = 0) {
     const steps = makemon_steps(mdat, x, y, mmflags);
     let r;
-    while (!(r = steps.next()).done)
-        await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags | MM_NOGRP);
+    while (!(r = steps.next()).done) {
+        if (r.value) await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags | MM_NOGRP);
+        else await hooks.flushNotices();
+    }
     delete r.value?._grpMembers;
     if (r.value) await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags);
     return r.value;
@@ -3868,6 +3871,7 @@ function* makemon_steps(mdat, x, y, mmflags) {
         // placeOnLevel call after makemon() returns is a harmless no-op).
         placeOnLevel(mtmp, x, y);
         hooks.newsym?.(x, y);
+        if (game._noticeQueue?.length) yield;
         hooks.set_apparxy?.(mtmp);
     }
 
@@ -4326,6 +4330,7 @@ export async function makemon_appears_msg(mtmp, x, y, mmflags = 0) {
     // consumes it so dochugw() below judges the member as C did.
     const rolledPeaceful = mtmp._grpNewsymPeaceful;
     flush_group_newsyms(mtmp);          // the leader's own makemon.c:1473 newsym
+    await hooks.flushNotices();         // its mention_map message is Norep()'s previous one
     await makemon_appears_line(mtmp, x, y, mmflags);
     // C ref: makemon.c:1503 — "if discernable and a threat, stop fiddling while
     // Rome burns": `if (go.occupation) (void) dochugw(mtmp, FALSE);`, reached
@@ -4363,13 +4368,8 @@ async function makemon_appears_line(mtmp, x, y, mmflags = 0) {
         : (dx * dx + dy * dy <= BOLT_LIM * BOLT_LIM) ? ' close by' : '';
     const msg = `${what}${exclaim ? ' suddenly' : ''} `
         + `${vtense(what, 'appear')}${place}${exclaim ? '!' : '.'}`;
-    // C ref: pline.c Norep() — vpline() with PLINE_NOREPEAT, suppressed when the
-    // text equals gp.prevmsg (the last INDIVIDUAL message, game._prevmsg here).
-    if (game._prevmsg === msg) return;
-    // C: set_msg_xy(mtmp->mx, mtmp->my) ahead of Norep(); the accessiblemsg
-    // prefix is applied (and the location reset) by update_topl().
-    (await import('./hack.js')).set_msg_xy(mtmp.mx, mtmp.my);
-    await D.update_topl(msg);
+    D.set_msg_mon(mtmp);
+    await D.Norep(msg);
 }
 
 // ── adj_erinys (C ref: mon.c:5922) ───────────────────────────────────────

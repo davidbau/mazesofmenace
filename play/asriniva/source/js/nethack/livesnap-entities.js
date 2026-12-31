@@ -4,6 +4,7 @@ import {
     COLNO, CORPSTAT_GENDER, CORPSTAT_HISTORIC, I_SPECIAL, M_AP_F_DKNOWN, M_AP_FURNITURE, M_AP_OBJECT, M_AP_TYPMASK, MIGR_LEFTOVERS,
     MIGR_NOBREAK, MON_BUBBLEMOVE, MON_DETACH, MON_LIMBO, MON_MIGRATING, MON_OFFMAP, W_SADDLE
 } from '../const.js';
+import { TERRAIN_FALLOUT_MASK } from '../ported/monster-terrain.js';
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
 import { record, choice, coord, bits, store, transferId } from './livesnap-codec.js';
 import {
@@ -249,9 +250,9 @@ function transferObjectKind(env, obj, row, def, baseType, corpsenm, importing) {
             if (stored >= 0) row.species = typeKey(env, 'monster', stored);
         }
     } else if (row.globby && baseType.startsWith('glob of ')) stored = enumIndex('monster', baseType.slice(8));
-    // Stock gems can start at zero or NON_PM. Both omit the field on the wire.
-    else if (baseType === 'boulder' || baseType === 'loadstone'
-        || (baseType === row.type && def.class === 'gem' && (importing || corpsenm === 0))) stored = 0;
+    else if (baseType === 'boulder' || baseType === 'loadstone') stored = 0;
+    // Gems and rocks have no use for corpsenm: it starts at zero or NON_PM, or is left over from a broken statue.
+    else if (baseType === row.type && def.class === 'gem') stored = importing ? 0 : corpsenm;
     // spe: a debug wish can exceed the kind's range. Out-of-range values keep the default.
     const choice = speChoices[kind], raw = importing ? row.unmodeledState?.spe : obj.spe;
     const defaultSpe = Number(kind === 'candy wrapper');
@@ -703,7 +704,7 @@ export function writeEntities(env, saved, levelPart) {
             const prizes = source.commandContext?.achievementTracking;
             if (id === prizes?.sokobanPrize || id === prizes?.minesPrize) obj.nomerge = 1;
             objects.set(id, obj);
-            if (row.placement.kind === 'deleted') deleted.push(id);
+            if (row.placement.kind === 'deleted') deleted.push(obj);
             if (row.placement.kind === 'free' && !suspended?.includes(id))
                 (env.looseObjects ??= []).push([obj, env.memory.live.get(obj.address)]);
         }
@@ -727,7 +728,11 @@ export function writeEntities(env, saved, levelPart) {
         obj.nobj = next;
         if (field) obj.v[field] = parent;
     });
-    if (deleted.length) globals.go.objs_deleted = chainObjects(deleted);
+    // Link these by node: a merge can leave a deleted object with the ID of the stack it joined.
+    globals.go.objs_deleted = deleted.reduceRight((next, obj) => {
+        obj.nobj = next;
+        return obj;
+    }, 0);
     if (suspended) globals.gg.gmst_invent = chainObjects(suspended);
     globals.gi.invent = chainObjects(hero.inventory);
     level.objlist = chainObjects(levelPart.ordering.floorObjects);
@@ -743,7 +748,7 @@ export function writeEntities(env, saved, levelPart) {
         if (row.wormState.kind === 'level worm') restoreWorm(env, mon, part.worms[row.wormState.wormId], onMap);
         if (part === levelPart.entities) {
             if (row.placement === 'deleted' && !mon.isgd) globals.iflags.purge_monsters++;
-            globals.gp.pending_terrain_effects |= Number(mon.mstate) & 0x70000000;
+            globals.gp.pending_terrain_effects |= Number(mon.mstate) & Number(TERRAIN_FALLOUT_MASK);
         }
     });
     globals.iflags.purge_monsters = 0;

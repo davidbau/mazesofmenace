@@ -9,7 +9,7 @@ import { nh_terminate } from './panic.js';
 import { the } from './objnam.js';
 import { rawPrintBias, setFinalCursor, raw_putstr } from './rawprint.js';
 import { MGIVENNAME, OBJ_FREE } from './const.js';
-import { PARANOID_BONES, A_ORIGINAL, A_CURRENT } from './const.js';
+import { PARANOID_BONES, A_ORIGINAL, A_CURRENT, ACH_BLND, ACH_NUDE, ACH_UWIN, BURNING } from './const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
 import { dungeon_display_name, stashBoxes, contentsTree } from './extension-branch.js';
@@ -563,7 +563,14 @@ async function done(how) {
         // C ref: end.c really_done():1167-1168 — latch before disclosure.
         game.iflags.at_night = night();
         game.iflags.at_midnight = midnight();
-        (await import('./insight.js')).record_final_achievements(how === ASCENDED);
+        // end.c:1174. Blindness and nudism count after tangible progress.
+        // Ascension always comes last.
+        const { record_achievement } = await import('./insight.js');
+        if (u.uachieved?.[0] || !game.flags.beginner) {
+            if (u.uroleplay?.blind) record_achievement(ACH_BLND);
+            if (u.uroleplay?.nudist) record_achievement(ACH_NUDE);
+        }
+        if (how === ASCENDED) record_achievement(ACH_UWIN);
         if (game.moves <= 1 && how < PANICKED && !stopprint) {
             const { currency } = await import('./invent.js');
             await d.update_topl(`Do not pass Go.  Do not collect 200 ${currency(200)}.`);
@@ -686,6 +693,7 @@ async function done(how) {
             } else {
                 // C ref: wintty.c:1880 forgets an acknowledged message without
                 // erasing it. A subsequent automatic corner menu must retain it.
+                // After ESC (WIN_STOP) the line is still pending: the menu erases it.
                 await d.display_nhwindow_message();
             }
             // Acking that --More-- is where the deferred status redraw lands:
@@ -960,15 +968,10 @@ async function disclose(how, taken = false) {
         const c = await query('i', qbuf);
         if (c === 'y') {
             const invmod = await import('./invent.js');
-            // C ref: end.c disclose() / wintty.c tty_display_nhwindow(): when
-            // disclosure is automatic, no query clears the prior tty screen.
-            // The menu overlays the existing map and quit/death topline.
-            game._disclose_inventory_auto = !should_query_disclose_option(end_disclose, 'i').ask;
             try {
                 if (game.invent.length)
                     await invmod.display_inventory_interactive(null, false);
             } finally {
-                delete game._disclose_inventory_auto;
                 delete game._botlFrozen;
             }
             // C ref: wintty.c erase_menu_or_text(): a full-screen (offx == 0)
@@ -1628,7 +1631,6 @@ import {
 
 // hack.h:484-495 death codes end.js did not already name.
 const CHOKING = 1, POISONING = 2, STARVING = 3, DROWNING = 4;
-const BURNING = 5;
 const STONING = 8, TURNED_SLIME = 9, TRICKED = 12;
 // hack.h:602-604 killer.format.
 const KILLED_BY_AN = 0, KILLED_BY = 1, NO_KILLER_PREFIX = 2;

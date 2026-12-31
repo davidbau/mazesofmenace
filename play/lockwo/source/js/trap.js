@@ -60,7 +60,7 @@ import {
     IS_AIR, IS_ROOM, IS_WALL, SDOOR, SCORR, CORR, ROOM, DRAWBRIDGE_UP, DRAWBRIDGE_DOWN,
     Is_rogue_level, SLT_ENCUMBER, STONE, Is_botlevel, Is_stronghold, BURNING, DROWNING, DISSOLVED,
     Is_waterlevel, IS_WATERWALL,
-    STAIRS, LADDER,
+    CAN_OVERWRITE_TERRAIN,
     LANDMINE, FIRE_TRAP, LEVEL_TELEP, WEB, ANTI_MAGIC, VIBRATING_SQUARE,
     ARROW_TRAP, ROCKTRAP, SLP_GAS_TRAP, POLY_TRAP, In_sokoban, In_endgame,
     VAULT, IS_FURNITURE, TRAPPED_DOOR, TRAPPED_CHEST,
@@ -714,7 +714,7 @@ export function maketrap(x, y, typ) {
     if (!old && game.level) {
         const ltyp = game.level.at(x, y)?.typ;
         if (ltyp == null
-            || ltyp === STAIRS || ltyp === LADDER          // CAN_OVERWRITE_TERRAIN
+            || !CAN_OVERWRITE_TERRAIN(ltyp)
             || is_pool_or_lava(x, y)
             || (IS_FURNITURE(ltyp) && typ !== PIT && typ !== HOLE)
             || (ltyp === DRAWBRIDGE_UP && typ === MAGIC_PORTAL)
@@ -857,9 +857,9 @@ export function maketrap(x, y, typ) {
     return trap;
 }
 
-// C ref: mkmaze.c set_levltyp() — refuses to overwrite STAIRS/LADDER
-// (CAN_OVERWRITE_TERRAIN), lights new lava, and cleans up after melting ice.
-function set_levltyp(x, y, newtyp) {
+// C ref: mkmaze.c set_levltyp(). Terrain replacement has the same effects
+// during level generation as during play, including thawing buried objects.
+export function set_levltyp(x, y, newtyp) {
     if (!isok(x, y)) return false;
     const loc = game.level?.at?.(x, y);
     if (!loc || newtyp < STONE || newtyp >= MAX_TYPE) return false;
@@ -870,11 +870,10 @@ function set_levltyp(x, y, newtyp) {
         loc.arboreal_sdoor = 1;
         return true;
     }
-    if (oldtyp === STAIRS || oldtyp === LADDER) return false;
-    /* typ==ICE || (typ==DRAWBRIDGE_UP && drawbridgemask==DB_ICE) */
-    const was_ice = is_ice(x, y);
+    if (!CAN_OVERWRITE_TERRAIN(oldtyp)) return false;
+    const was_ice = oldtyp === ICE || (oldtyp === DRAWBRIDGE_UP && is_ice(x, y));
     loc.typ = newtyp;
-    if (IS_LAVA(newtyp)) loc.lit = 1;
+    if (IS_LAVA(newtyp)) loc.lit = true;
     if (was_ice && newtyp !== ICE) {
         /* frozen corpses resume rotting, no more ice to melt away */
         obj_ice_effects(x, y, true);
@@ -5619,11 +5618,10 @@ export async function spoteffects(pick) {
     spotterrain = terrain_here;
     spotloc = { x: u.ux, y: u.uy };
     try {
-        /* moving onto different terrain might cause Lev or Fly to toggle; level
-           change sets <ux0,uy0> to <ux,uy>, so this check then fails, but C also
-           re-runs it while iflags.terrain_typ is unclassified (hack.c:3345) */
+        // hack.c:3345. A level change sets MAX_TYPE even when the two
+        // positions coincide. A restored process has zeroed iflags instead.
         if (terrain_here !== game.level?.at(u.ux0, u.uy0)?.typ
-            || game.iflags?.terrain_typ == null || game.iflags.terrain_typ === 37 /* MAX_TYPE */)
+            || game.iflags?.terrain_typ === MAX_TYPE)
             await switch_terrain();
         if (await pooleffects(true)) return;
 

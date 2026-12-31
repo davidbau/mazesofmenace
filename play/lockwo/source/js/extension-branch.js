@@ -32,7 +32,8 @@ export const branchState = key => key && game.moduleState?.[branch()?.id]?.[key]
 
 // API.md: floatState is the owning module's dry support coordinate on this level.
 export function extension_water_support_at(x, y) {
-    return JSON.stringify(branchState(extensionLevel()?.floatState)) === JSON.stringify([x, y]);
+    const support = branchState(extensionLevel()?.floatState);
+    return Array.isArray(support) && support.length === 2 && support[0] === x && support[1] === y;
 }
 
 export function levelSolved(lev, native) {

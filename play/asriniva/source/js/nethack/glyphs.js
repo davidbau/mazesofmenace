@@ -156,7 +156,7 @@ export function enableGlyphs(environment, layouts) {
     const names = Object.keys(glyphs).filter(name => typeof glyphs[name] === 'function' && Object.hasOwn(
         publicFunctions.functions, name) && !environment.hasFunction(name));
     let memo;
-    local.glyphCache = {
+    environment.glyphCache = local.glyphCache = {
         // Replays can share names, but native strings and new entries belong to one runtime.
         reset(size) {
             memo = size && environment.startupGlyphMemo?.();

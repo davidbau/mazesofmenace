@@ -57,11 +57,11 @@ export function enableFiles(environment, layouts) {
         .transport.int(signal), handler);
     group.services.teleport_compress_file = (filename, compressed, unpack) => {
         const mode = environment.transport.int(unpack);
-        environment.unpackingFile = !!mode;
+        environment.recodingFile = true;
         try {
             return environment.services.compressFile(environment.address(filename), environment.address(compressed), mode);
         } finally {
-            environment.unpackingFile = false;
+            environment.recodingFile = false;
         }
     };
     const owner = nativeStateFor(environment);

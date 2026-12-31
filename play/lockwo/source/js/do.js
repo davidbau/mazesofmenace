@@ -10,9 +10,8 @@
 //
 //   goto_level()  →  getbones() [rn2(3), inside mklev()]
 //                 →  makelevel() structural generation
-//                 →  fill_ordinary_room()/fill_special_room()/mineralize()
-//                    (C does this inside makelevel(); the JS port factors the
-//                     fill phase into makelevel_fill_and_mineralize())
+//                 →  fill_rooms() → themerooms_post_level_generate()
+//                 →  level_finalize_topology() including mineralize()
 //                 →  u_on_rndspot() → place_lregion(LR_UP/DOWNTELE)
 //                 →  losedogs() → mon_arrive(With_you): rn2(10) + mnexto()
 //
@@ -42,7 +41,7 @@ async function record_ach(achidx) {
     const { record_achievement } = await import('./insight.js');
     record_achievement(achidx);
 }
-import { mklev, makelevel_fill_and_mineralize } from './mklev.js';
+import { mklev } from './mklev.js';
 import { free_luathemes, tut_themes, most_themes } from './mklev.js';
 import { fumaroles, movebubbles } from './mkmaze.js';
 const PM_ROGUE_DO = 8;     // roles[].mnum is the role index in this port (Rogue = 8), not a mons[] index
@@ -580,7 +579,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         return; // on_level(newlevel, &u.uz): nothing to do
     const extensionFrom = { ...u.uz };
     await extensionEvent('level_leave');
-    if (g.extensions?.modules.length) g.extensions.reflections = {};
+    g.extensions.reflections = null;
 
     // C ref: do.c:1593-1595 — tethered movement makes level change while
     // trapped feasible: the buried ball comes up first, before the level is saved.
@@ -609,10 +608,11 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // the level being left so the arrival scan below sees a clean slate.
     await check_special_room(true);
 
-    // C ref: do.c:1616-1617 `if (Punished) unplacebc();` — lifts the ball and
-    // chain off the DEPARTING level; done below, right after the departing
-    // screen capture, because its newsym()s only reach gbuf in C: the tty keeps
-    // showing the ball and chain until the first flush (seed4500 step 929).
+    // C ref: do.c:1616-1617, ball.c unplacebc_core(). Redraw the ball and
+    // chain squares while a follower standing there is still visible. Each
+    // newsym() rolls its appearance when hallucinating. The departing screen
+    // capture uses the last flush, not these pending glyphs.
+    if (Punished_do()) await unplacebc();
 
     // C ref: do.c:1618-1623 — reset_utrap(FALSE); fill_pit(u.ux, u.uy);
     // set_ustuck(0) (clears u.ustuck AND u.uswallow); set_uinwater(0);
@@ -665,14 +665,6 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // arrival messages (Plane of Fire "You hear a whoosh!") page over is the
     // screen as it stood BEFORE them — pet still drawn (seed0373 step 99).
     capture_screen_for_level_change();
-    // Lift the ball and chain off the DEPARTING level, before it is stashed
-    // below, so placebc() can put them back down on the arrival square.  Without
-    // this they stay linked into the old level's object list at the old
-    // coordinates: the arrival square holds nothing, so goto_level's closing
-    // pickup(1) draws no "Things that are here:" menu (seed4500 step 772) and
-    // the first move on the new level takes drag_ball()'s teleport arm instead
-    // of "nothing moved".
-    if (Punished_do()) await unplacebc();
     // C ref: mon.c mon_leaving_level() (relmon() from keepdogs()) ends with
     // newsym(mx, my) at the follower's STALE coordinates, now that it is off
     // the map; a hallucinating hero draws map_object()'s random-object pick
@@ -815,6 +807,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // the symbol set is switched only by a level transition, so a hero who dies off the Rogue level
     // (u.uz forced to <0,0> by a level-teleport death) keeps ROGUESET until then.
     if (Is_rogue_level(newlevel) || Is_rogue_level(u.uz)) game._rogueSet = Is_rogue_level(newlevel);
+    (await import('./botl.js')).check_gold_symbol();
     // C ref: do.c:1672 — "record this level transition as a potential seen
     // branch unless using some non-standard means of transportation (level
     // teleport)".  Runs BEFORE u.uz is reassigned; it is what puts the
@@ -878,11 +871,6 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         // makelevel()), so the reloaded legacy level is used verbatim.
         g._bones_loaded = false;
         await mklev();
-        if (!g._bones_loaded) {
-            // C does the room fill + mineralize inside makelevel(); the JS engine
-            // factors it into makelevel_fill_and_mineralize().
-            await makelevel_fill_and_mineralize();
-        }
         // C ref: do.c:1701 goto_level() `familiar = bones_include_name(svp.plname)`
         // — only ever set on this first-visit/mklev() branch.  A prefix match of
         // the player's name against the cemetery entries savebones() attached to
@@ -1114,25 +1102,12 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // before its messages, but monster announcements wait until after them.
     const { notice_mon_off, notice_mon_on, notice_all_mons } = await import('./hack.js');
     notice_mon_off();
-    if (g.extensions?.modules.length) restoreExtensionReflections();
+    restoreExtensionReflections();
     await docrt();
     await flush_screen(-1);
 
-    // C ref: do.c:1843-1845 `if (gd.dfr_post_msg) maybe_lvltport_feedback();` —
-    // the FIRST message after the screen reset (before Gehennom/familiar/
-    // arrival lines, the shop greeting, and pickup(1)).  The caller stashes
-    // the text (no gd.dfr_post_msg field here); delivering it from the caller
-    // instead put it AFTER pickup(1)'s "You see here..." line
-    // (a recorded knight game shows the reversed order).
-    // C ref: do.c:2032 maybe_lvltport_feedback() only consumes a message that
-    // STARTS with "You materialize"; any other dfr_post_msg (fall_through()'s
-    // "The hole in the ceiling above you closes up.") stays pending for
-    // deferred_goto(), which delivers it after goto_level() returns.
-    if (g._goto_post_msg && /^you materialize/i.test(g._goto_post_msg)) {
-        const pmsg = g._goto_post_msg;
-        g._goto_post_msg = null;
-        await update_topl(pmsg);
-    }
+    // do.c:1843-1845. The level teleport line precedes arrival messages.
+    // Other post messages wait until after pickup and level_travel.
     await maybe_lvltport_feedback();
 
     // C ref: do.c:1858 deliver_splev_message() — "special levels can have a
@@ -1902,9 +1877,8 @@ async function schedule_level_tele(newlevel, post_msg, immediate) {
         // C: rhack()'s reset_cmd_vars() (gm.multi = 0) runs BEFORE deferred_goto(),
         // so only a nomul() issued by the arrival itself (temple ghost) survives.
         game.multi = 0;
-        game._goto_post_msg = post_msg;
-        await goto_level(newlevel, false, false, false);
-        game._goto_post_msg = null;
+        schedule_goto(newlevel, UTOTYPE_NONE, null, post_msg);
+        await deferred_goto();
         game._wiz_goto_done = true;
         game._wiz_goto_multi = game.multi; /* nomul() issued by the arrival itself */
     } else {
@@ -1959,26 +1933,11 @@ export async function run_deferred_lvltport() {
     const pend = game._lvltport_dest;
     if (!pend) return;
     game._lvltport_dest = null;
-    // An unacknowledged top line ("You feel disoriented.", "There's a gaping hole
-    // under you!") is NOT paged here: goto_level() runs keepdogs() first, whose
-    // pline()s append to it, and docrt()'s cls() then pages the merged line.
-    // C ref: do.c deferred_goto() -> goto_level(), which delivers gd.dfr_post_msg
-    // itself via maybe_lvltport_feedback() right after its docrt().
-    game._goto_post_msg = pend.post_msg;
-    const oldlev = { dnum: game.u.uz.dnum, dlevel: game.u.uz.dlevel };
-    // C ref: do.c deferred_goto() passes `!!(typmask & UTOTYPE_FALLING)` as
-    // goto_level's `falling`; trap.c fall_through() schedules with that bit set
-    // (js/trap.js sets pend.falling), level_tele() with UTOTYPE_NONE.
-    await goto_level(pend.newlevel, false, !!pend.falling, false);
-    // C ref: do.c:2096 `if (gd.dfr_post_msg && !on_level(&u.uz, &oldlev))
-    // pline1(gd.dfr_post_msg);` — a message goto_level() left pending
-    // (maybe_lvltport_feedback() takes only "You materialize...") comes after
-    // the whole arrival, e.g. fall_through()'s "The hole in the ceiling above
-    // you closes up.".
-    if (game._goto_post_msg
-        && !(game.u.uz.dnum === oldlev.dnum && game.u.uz.dlevel === oldlev.dlevel))
-        await update_topl(String(game._goto_post_msg));
-    game._goto_post_msg = null;
+    // The last scheduled destination wins. Use the same deferred_goto as
+    // api.transfer so a superseded landing doesn't block future transfers.
+    schedule_goto(pend.newlevel, pend.falling ? UTOTYPE_FALLING : UTOTYPE_NONE,
+                  null, pend.post_msg);
+    await deferred_goto();
 }
 
 // C ref: dungeon.c Is_botlevel — is <lev> the bottom level of its dungeon?
@@ -2248,9 +2207,9 @@ export async function dodown() {
         if (Blind() && !worn_blocked(LEVITATION)) {
             const loc = game.level.at(u.ux, u.uy);
             const rg = loc.remembered_glyph;
-            const { terrain_glyph } = await import('./display.js');
+            const { terrain_glyph, glyph_to_trap } = await import('./display.js');
             const known = !!rg && !rg.objotyp && !rg.hallucotyp
-                && !loc.mapped_trap_ttyp && !loc.invisMon
+                && !glyph_to_trap(loc.glyph) && !loc.invisMon
                 && rg.ch === terrain_glyph(loc, u.ux, u.uy).ch;
             if (stairs_down) stairs_down = known;
             else if (ladder_down) ladder_down = known;
@@ -2354,13 +2313,9 @@ export async function dodown() {
 // ═══════════════════════════════════════════════════════════════════════════
 // do.c completeness ports.
 //
-// INERT BY CONSTRUCTION: nothing above this banner calls anything below it, and
-// every cross-module dependency is reached through a lazy `await import()`, so
-// this block adds NO static import edge to js/do.js.  (An sp_lev -> mklev edge
-// once flipped ESM evaluation order and the whole program failed to load; do.js
-// sits on the drop / level-change path the corpus exercises constantly, so a
-// load-order accident here is not survivable.)  Wire these in ONE AT A TIME,
-// each behind its own measurement.
+// Level changes above use the same schedule_goto() and deferred_goto()
+// below as other commands. Keep new cross-module dependencies lazy here
+// to avoid import cycles through sp_lev and mklev.
 //
 // Overlaps recorded rather than duplicated:
 //   * familiar_level_msg() below delegates to resolve_familiar_msg() above —
@@ -2368,8 +2323,6 @@ export async function dodown() {
 //     C's stream position and print the line later.
 //   * temperature_change_msg() / hellish_smoke_mesg() also exist INLINE inside
 //     goto_level() (the prevTemperature block); these are the named C forms.
-//   * schedule_goto() / deferred_goto() have a reduced level-teleport-only twin
-//     above in `game._lvltport_dest` + run_deferred_lvltport().
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ── local shims ─────────────────────────────────────────────────────────────
@@ -3283,16 +3236,15 @@ export async function currentlevel_rewrite() {
 // text pointer to its buffer start; savestateinlock() copies the top line into
 // the ^P ring.
 export async function save_currentstate() {
-    const ps = game.program_state;
-    if (!ps?.something_worth_saving || ps.in_checkpoint
+    if (!game.program_state?.something_worth_saving || game.program_state.in_checkpoint
         || !mark_level_saved(true)) return;
-    ps.in_checkpoint = 1;
+    game.program_state.in_checkpoint = (game.program_state.in_checkpoint | 0) + 1;
     try {
         if (game.iflags?.purge_monsters) await dmonsfree();
         await (await import('./engrave.js')).save_engravings(WRITING);
         remember_topl();
     } finally {
-        ps.in_checkpoint = 0;
+        game.program_state.in_checkpoint -= 1;
     }
 }
 
@@ -3398,8 +3350,6 @@ export function schedule_goto(tolev, utotype_flags, pre_msg, post_msg) {
 
 // ── deferred_goto (C ref: do.c:2075) ────────────────────────────────────────
 // Perform a scheduled level change (portal ejection, trap door, level tele).
-// run_deferred_lvltport() above is the reduced level-teleport-only twin that the
-// covered scroll path uses; this is the general C form.
 export async function deferred_goto() {
     const u = game.u;
     if (!on_level(u.uz, u.utolev)) {
@@ -3412,7 +3362,6 @@ export async function deferred_goto() {
         await goto_level(dest, !!(typmask & UTOTYPE_ATSTAIRS),
                          !!(typmask & UTOTYPE_FALLING),
                          !!(typmask & UTOTYPE_PORTAL));
-        await extensionTransferLanding();
         if (typmask & UTOTYPE_RMPORTAL) { /* remove portal */
             const t = t_at(u.ux, u.uy);
             if (t) {
@@ -3421,6 +3370,7 @@ export async function deferred_goto() {
                 newsym(u.ux, u.uy);
             }
         }
+        await extensionTransferLanding();
         if (game.dfr_post_msg && !on_level(u.uz, oldlev))
             await update_topl(String(game.dfr_post_msg));
     }

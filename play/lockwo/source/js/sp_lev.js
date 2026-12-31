@@ -79,7 +79,8 @@ import { monster_by_pmidx, name_to_pmidx, makemon,
          set_mimic_sym, propagate, mpickobj, set_malign,
          can_saddle, put_saddle_on_mon,
          newcham  } from './makemon.js';
-import { enexto_gpflags } from './teleport.js';
+import { enexto_gpflags, In_W_tower } from './teleport.js';
+import { makemap_prepost } from './cmd.js';
 import { level_difficulty } from './dungeon.js';
 import { somexy, inside_room, occupied } from './mkroom.js';
 import { create_gas_cloud_selection, create_gas_cloud } from './region.js';
@@ -87,6 +88,7 @@ import { is_flyer_flag, is_swimmer_flag, passes_walls_flag,
          mflags1_of, mflags2_of, M1_AMPHIBIOUS,
          is_male_flag, is_female_flag } from './monflags_data.js';
 import { maketrap, Can_fall_thru, t_at, deltrap, undestroyable_trap,
+         set_levltyp,
          Can_dig_down } from './trap.js';
 import { create_drawbridge } from './dbridge.js';
 import { new_light_source, LS_OBJECT, del_light_source, LS_MONSTER,
@@ -216,7 +218,7 @@ export { makemaz_wiz_goal } from './levels/wiz_goal.js';
 import { sobj_at, stackobj, obj_extract_self, obfree } from './invent.js';
 import { flip_worm_segs_vertical, flip_worm_segs_horizontal } from './worm.js';
 import { does_block, block_point, vision_reset } from './vision.js';
-import { walkfrom, create_maze } from './mkmaze.js';
+import { walkfrom, create_maze, fixup_special } from './mkmaze.js';
 import { resists_ston,
          Protection_from_shape_changers } from './mon.js';
 import { m_dowear } from './worn.js';
@@ -224,8 +226,10 @@ import { christen_monst, lookup_novel } from './do_name.js';
 import { in_rooms } from './shkroom.js';
 import { roomAt } from './roomat.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
-import { glyph_parts, newsym, map_background } from './display.js';
-import { get_table_boolean_opt } from './nhlua.js';
+import { glyph_parts, newsym, map_background, cls_flush_messages,
+         capture_screen_for_level_change, freeze_screen_for_level_change,
+         thaw_screen_for_level_change } from './display.js';
+import { get_table_boolean_opt, load_lua } from './nhlua.js';
 
 export const gx = { xstart: 1, xsize: COLNO - 1, x_maze_max: (COLNO - 1) & ~1 };
 export const gy = { ystart: 0, ysize: ROWNO, y_maze_max: ROWNO - 1 };
@@ -329,31 +333,11 @@ export const SET_LIT_NOCHANGE = -2;
 // lava lit unconditionally; set_levltyp_lit() then applies the caller's light
 // state unless it asked for "no change".
 export function set_levltyp_lit(x, y, typ, lit) {
-    if (!isok(x, y)) return false;   /* set_levltyp(): isok(x, y) guard (column 0 is never terrain) */
-    const loc = game.level?.at(x, y);
-    if (!loc || typ === INVALID_TYPE || typ >= MAX_TYPE) return false;
-    const oldtyp = loc.typ;
-    /* C ref: mkmaze.c set_levltyp() — hack for secret doors in garden theme
-       rooms: typ stays SDOOR, the door just looks like a tree. */
-    if (oldtyp === SDOOR && typ === AIR) {
-        loc.arboreal_sdoor = 1;
-        return true;
-    }
-    /* C ref: mkmaze.c set_levltyp() — CAN_OVERWRITE_TERRAIN() refuses to replace a
-       staircase or ladder (iflags.debug_overwrite_stairs is off). */
-    if (oldtyp === STAIRS || oldtyp === LADDER) return false;
-    loc.typ = typ;
-    // C ref: mkmaze.c set_levltyp() — `(IS_FOUNTAIN(oldtyp) != IS_FOUNTAIN(newtyp))
-    // || (IS_SINK(oldtyp) != IS_SINK(newtyp))` re-tallies level.flags here, which
-    // is the ONLY way an ordinary level's counters change after mkfount()/mksink().
-    if ((oldtyp === FOUNTAIN) !== (typ === FOUNTAIN)
-        || (oldtyp === SINK) !== (typ === SINK))
-        EXT.count_level_features();
-    if (IS_LAVA(typ)) loc.lit = true;   // set_levltyp(): lava is always lit
+    if (!set_levltyp(x, y, typ)) return false;
     if (lit !== SET_LIT_NOCHANGE) {
         if (IS_LAVA(typ)) lit = 1;
         else if (lit === SET_LIT_RANDOM) lit = rn2(2);
-        loc.lit = !!lit;
+        game.level.at(x, y).lit = !!lit;
     }
     return true;
 }
@@ -4289,9 +4273,8 @@ const EXT_NAMES = [
     'monst_to_any', 'oname', 'bury_an_obj', 'delete_contents', 'begin_burn',
     'artifact_exists',
     'selection_floodfill', 'set_selection_floodfillchk',
-    'back_to_glyph', 'glyph_is_cmap', 'count_level_features', 'fixup_special',
-    'makemap_prepost', 'oinit', 'clear_level_structures', 'load_lua',
-    'In_W_tower',
+    'back_to_glyph', 'glyph_is_cmap', 'count_level_features',
+    'oinit', 'clear_level_structures',
     'defsyms_explanation',
 ];
 const EXT = {};
@@ -7734,31 +7717,39 @@ export function lspo_wallify(t) {
     return 0;
 }
 
-// C ref: sp_lev.c:5992 -- des.reset_level(), a lua_testing-only entry point.
-export function lspo_reset_level(L) {
-    const wtower = EXT.In_W_tower(game.u?.ux, game.u?.uy, game.u?.uz);
+// #wizloaddes and des.reset_level() rebuild the current level in place.
+function inside_wizard_tower() {
+    const u = game.u;
+    return In_W_tower(u.ux, u.uy, u.uz);
+}
+
+// C ref: sp_lev.c:6022
+export async function lspo_reset_level(L) {
+    const wtower = inside_wizard_tower();
 
     if (game.iflags) game.iflags.lua_testing = true;
     if (L) {
         spl.coder = null;
         create_des_coder();
     }
-    EXT.makemap_prepost(true, wtower);
+    // display.c suppresses map output during generation. Messages still
+    // page over the departing level until makemap_prepost's cls().
+    capture_screen_for_level_change();
+    await makemap_prepost(true, wtower);
+    freeze_screen_for_level_change();
     game.in_mklev = true;
     EXT.oinit();                 /* assign level dependent obj probabilities */
+    const previous = game.level;
     EXT.clear_level_structures();
+    const { carry_global_light_sources } = await import('./light.js');
+    carry_global_light_sources(previous);
     return 0;
 }
 
-// C ref: sp_lev.c:6013 -- des.finalize_level(), a lua_testing-only entry point,
-// and the same tail load_special() runs.  Order is load-bearing: the flip comes
-// after wallification and before count_level_features, and fixup_special()
-// must precede premap_detect() or branch stairs are not premapped.
-export function lspo_finalize_level(L) {
-    const wtower = EXT.In_W_tower(game.u?.ux, game.u?.uy, game.u?.uz);
-
-    if (L) create_des_coder();
-
+// sp_lev.c:6043,6483. A direct des.finalize_level() and load_special()
+// both consume coder flags. The final pass of #wizloaddes has no coder,
+// so a level built by load_special() cannot be flipped a second time.
+async function finish_special_level(L) {
     link_doors_rooms();
     remove_boundary_syms();
 
@@ -7782,15 +7773,24 @@ export function lspo_finalize_level(L) {
     if (L && spl.coder.solidify) solidify_map();
 
     /* must precede premap_detect() or branch stairs won't be premapped */
-    EXT.fixup_special();
+    await fixup_special();
 
     if (L && spl.coder.premapped) premap_detect();
+}
 
+export async function lspo_finalize_level(L) {
+    const wtower = inside_wizard_tower();
+    if (L) create_des_coder();
+    await finish_special_level(L);
+
+    // Unlike makelevel(), des.finalize_level() finalizes before filling rooms.
     EXT.level_finalize_topology();
 
     for (let i = 0; i < svn_nroom(); ++i) fill_special_room(svr_rooms()[i]);
 
-    EXT.makemap_prepost(false, wtower);
+    await cls_flush_messages();
+    thaw_screen_for_level_change();
+    await makemap_prepost(false, wtower);
     if (game.iflags) game.iflags.lua_testing = false;
     return 0;
 }
@@ -7924,31 +7924,8 @@ export async function load_special(name) {
         }
     }
 
-    if (extension || EXT.load_lua(name, { mode: 0, memlimit: 1024 * 1024, steps: 0,
-                             stackdepth: 1024 * 1024 })) {
-        link_doors_rooms();
-        remove_boundary_syms();
-
-        /* TODO (C): ensure_way_out() needs rewrite */
-        if (spl.coder.check_inaccessibles) ensure_way_out();
-
-        map_cleanup();
-
-        /* C FIXME kept verbatim -- see lspo_finalize_level(). */
-        if (!game.level?.flags?.corrmaze)
-            EXT.wallification(1, 0, COLNO - 1, ROWNO - 1);
-
-        flip_level_rnd(spl.coder.allow_flips, false);
-
-        EXT.count_level_features();
-
-        if (spl.coder.solidify) solidify_map();
-
-        /* must precede premap_detect() or branch stairs won't be premapped */
-        await EXT.fixup_special();
-
-        if (spl.coder.premapped) premap_detect();
-
+    if (extension || await load_lua(name)) {
+        await finish_special_level(true);
         result = true;
     }
 

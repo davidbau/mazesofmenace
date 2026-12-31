@@ -16,10 +16,11 @@
 // has a private NH_BASIC_COLOR = 1; do not reuse it here.)
 
 import { BUFSZ, QBUFSZ, WARNCOUNT, NH_BASIC_COLOR, TRAPNUM,
+         Is_rogue_level,
          PRIMARYSET, ROGUESET, SYM_PCHAR, SYM_OC, SYM_MON } from './const.js';
 import { CLR_BLACK } from './terminal.js';
 import {
-    loadsyms, gs, gc, MAXPCHARS,
+    loadsyms, gs, MAXPCHARS,
     S_stone, S_vwall, S_trwall, S_ndoor, S_brdnladder, S_altar, S_grave,
     S_arrow_trap, S_vbeam, S_digbeam, S_goodpos, S_sw_tl, S_sw_br,
     S_expl_tl, S_expl_br,
@@ -1464,13 +1465,15 @@ export function free_all_glyphmap_u() {
 /* C ref: utf8map.c:211 reset_customsymbols() (ENHANCED_SYMBOLS) */
 export function reset_customsymbols() {
     free_all_glyphmap_u();
-    apply_customizations(gc.currentgraphics, do_custom_symbols);
+    game.iflags.rogueSymbols = !!Is_rogue_level();
+    apply_customizations(game.iflags.rogueSymbols ? ROGUESET : PRIMARYSET, do_custom_symbols);
 }
 
 /* C ref: glyphs.c:1179 */
 export function reset_customcolors() {
     clear_all_glyphmap_colors();
-    apply_customizations(gc.currentgraphics, do_custom_colors);
+    game.iflags.rogueColors = !!Is_rogue_level();
+    apply_customizations(game.iflags.rogueColors ? ROGUESET : PRIMARYSET, do_custom_colors);
 }
 
 /* ------------------------------------------------------------------------ *

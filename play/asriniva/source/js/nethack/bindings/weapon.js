@@ -40,6 +40,8 @@ export function createWeaponEnvironment(services,L) {
   const start=Number(services.storage(0));services.heap().fill(0,start,start+L.arwSize*weapon.arwep.length);
   state.arwep=weapon.arwep.map((row,i)=>{const item=arw(start+i*L.arwSize);item.otyp=L[row.otyp];item.range=L[row.range];services.setTethered(item.address,row.tethered);return item;});
   state.kebabable=Number(services.storage(1));weapon.kebabable.forEach((value,i)=>{services.heap()[state.kebabable+i]=typeof value==='string'?Number(L[value]):value;});
+  services.initializedStatic(start,L.arwSize*weapon.arwep.length);
+  services.initializedStatic(state.kebabable,weapon.kebabable.length);
   states.set(key,state);
  }
  const env=Object.assign(Object.create(services),L,states.get(key),{object,monster,permonst,defSkill,longPointer,menuPointerLocal,

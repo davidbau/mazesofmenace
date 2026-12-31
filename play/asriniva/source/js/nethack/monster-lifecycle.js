@@ -177,6 +177,11 @@ export function enableMonsterLifecycle(environment, layouts) {
             if (!fn) throw Error('Unknown native MON entry ' + name);
             return fn(...args);
         };
+    // C tests the text of monkilled() for NULL, so pass even an empty string as an address.
+    const withTextAddress = fn => Object.assign((mon, text, how) =>
+        fn(mon, typeof text === 'string' ? services.literal(text) : text, how), fn);
+    entries.monkilled = withTextAddress(entries.monkilled);
+    entries.monkilled.nativeValuesEntry = withTextAddress(entries.monkilled.nativeValuesEntry);
 
     const names = Object.keys(mon).filter(name => typeof mon[name] === 'function' && Object.hasOwn(
         publicFunctions.functions, name) && !environment.hasFunction(name));

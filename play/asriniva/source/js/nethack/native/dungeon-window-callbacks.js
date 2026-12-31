@@ -9,7 +9,7 @@ export const dungeonWindowFields = Object.freeze(["win_clear_nhwindow", "win_cli
     "win_destroy_nhwindow"
 ]);
 // The Sokoban replacement declares its floors in entry-to-summit order.
-export function extensionFloor(environment, depth) {
+function extensionFloor(environment, depth) {
     const installed = environment.extensions?.installed;
     if (!installed) return;
     for (const [id, def] of installed.definitions) {
