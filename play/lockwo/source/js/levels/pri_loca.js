@@ -308,8 +308,9 @@ export function mkmap_mines(bg_typ, fg_typ, smooth, join, lit, walled) {
 // shuffle(align) (rn2(3), rn2(2)); then the des.* program runs in file order.
 //
 // The four morgues and the temple are des.region{filled=1} rooms: they draw
-// NOTHING at region time and are stocked by mklev()'s fill_special_room()
-// loop before mineralization.
+// NOTHING at region time and are stocked by lspo_finalize_level's trailing
+// fill_special_room() loop, which this engine runs generically post-mklev
+// (makelevel_fill_and_mineralize).
 // ════════════════════════════════════════════════════════════════════════
 
 const PRI_LOCA_MAP = [

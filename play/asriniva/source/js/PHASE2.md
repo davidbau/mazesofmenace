@@ -217,7 +217,7 @@ game is rewound lazily, when the next move or an export needs it.
 | Glyph name cache (a JavaScript object) | Emptied on restore. `#wizcustom` keeps pointers into it while its menu waits. | `captureCommand`, `env.glyphCache` in `js/nethack/glyphs.js` |
 | C tables filled on first use (such as the weapon bonus lists `arwep`, `kebabable`) | Kept: the module reports them, so an earlier checkpoint does not zero them | `rememberCommandStatic` in `address-ports.js`; `initializedStatic` in `bindings/weapon.js`, `bindings/nhlsel.js` |
 | Startup questions | Dropped at the first command, at level creation and when a persistent file changes; then the game relaunches. Reroll, bones and name prompts always relaunch. | adapter `startupCheckpoint`, `prepareExtensions` |
-| Save and bones files | Only writing data marks a new native save. Create, delete and recompress do not force a relaunch. | `trackUndoFiles`, `recodingFile` |
+| Save and bones files | Writing one drops the checkpoints. The memory addresses inside can differ from those of a game that never rewound; restoring ignores them. | `trackUndoFiles`, `invalidateCheckpoints` |
 | `^P` at a yes/no question | A rejected key is not predicted after `^P` within that question | adapter `previewInput`, `promptAnswer` |
 | Module listener record | Up to 16 MiB; 524,288 queries in one callback | `createCallbackHistory` |
 | `api.des.*`, `api.selection.*` calls | Recorded as argument copies and pushed to Lua without compiling source | `extension-build.js`, `pushCall` in `js/nethack/lua.js` |

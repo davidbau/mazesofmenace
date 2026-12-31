@@ -3150,7 +3150,10 @@ export async function mongrantswish(monp) {
     /* C: glyph_at(mx, my).  This port's live map is the cell model (gbuf only
        tracks glyph numbers), so the displayed cell is captured instead. */
     const loc = game.level?.at(mx, my);
-    const cell = loc?.disp_ch != null && D.displayed_cell(loc);
+    const cell = loc && loc.disp_ch != null
+        ? { ch: loc.disp_ch, color: loc.disp_color, dec: loc.disp_decgfx,
+            attr: loc.disp_attr, dark: loc.disp_dark }
+        : null;
 
     /* remove the monster first in case the wish proves to be fatal (blasted by
        an artifact), to keep it out of the resulting bones file */
@@ -3159,7 +3162,7 @@ export async function mongrantswish(monp) {
     /* hide that removal from the player -- the map is visible during the wish
        prompt: tmp_at(DISP_ALWAYS, glyph); tmp_at(mx, my) */
     if (cell) {
-        D.show_map_cell(mx, my, cell);
+        D.show_glyph_cell(mx, my, cell.ch, cell.color, cell.dec, cell.attr, false, cell.dark);
         await D.flush_screen(0);
     }
     /* grant the wish */

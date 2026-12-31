@@ -8,7 +8,7 @@
 // occupation (dig_check / dighole) is a separate unported subsystem.
 
 import { game, hooks } from './gstate.js';
-import { extensionDoorMessage, extensionDoorLine } from './extensions.js';
+import { extensionDoorMessage } from './extensions.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Invis_hero, Fumbling_hero, Deaf_hero, Passes_walls_hero, uteetering_at_seen_pit, uescaped_shaft } from './youprop.js';
 import { Breathless_hero } from './invent.js';
@@ -538,7 +538,8 @@ export async function zap_dig() {
             if (room.typ === SDOOR) {
                 room.typ = DOOR; /* doormask set below */
             } else if (cansee(zx, zy)) {
-                await extensionDoorLine(zx, zy, 'magic')('razed', 'The door is razed!');
+                const { update_topl } = await import('./display.js');
+                await update_topl(await extensionDoorMessage(zx, zy, 'razed', 'magic', 'The door is razed!'));
             }
             await watch_dig(null, zx, zy, true);
             room.doormask = D_NODOOR;
@@ -1565,7 +1566,7 @@ export async function dig() {
             if (IS_DOOR(lev.typ) && (lev.doormask & D_TRAPPED)) {
                 lev.doormask = D_NODOOR;
                 const { b_trapped } = await import('./cmd.js');
-                await b_trapped('door', -1 /* NO_PART */, extensionDoorLine(dpx, dpy, 'dig'));
+                await b_trapped('door', -1 /* NO_PART */, {x: dpx, y: dpy, command: 'dig'});
                 recalc_block_point(dpx, dpy);
                 newsym(dpx, dpy);
             }

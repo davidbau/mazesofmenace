@@ -1477,7 +1477,7 @@ export async function bhitm(mtmp, otmp) {
     /* dozap() tracks the wand being zapped through current_wand: it is
        cleared when the wand, or one wand of a stack, is destroyed */
     const tracked = otmp === game.current_wand;
-    if (otmp.otyp !== WAN_NOTHING && !await extensionAttack(mtmp, extensionMagicKind(otmp), true)) return 0;
+    if (otmp.otyp !== WAN_NOTHING && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
     const u = game.u;
     let ret = 0;
     let wake = true;            /* most 'zaps' should wake monster */

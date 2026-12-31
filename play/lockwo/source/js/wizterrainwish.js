@@ -9,11 +9,12 @@
 // pline() is not, so the messages are pushed onto an `out` array for the
 // caller to print; every RNG draw still happens in place, in C's order.
 //
-// In particular, ice_descr() can draw a hallucinated liquid name before
-// feel_newsym() rolls a new appearance for an object on the square.
+// The only RNG in the whole function is the altar branch's
+//   al = !rn2(6) ? A_NONE : (rn2(A_LAWFUL + 2) - 1)
+// (objnam.c:3702) and whatever maketrap() / make_grave() draw.
 
 import { game } from './gstate.js';
-import { waterbody_name } from './cmd.js';
+import { branchWaterName } from './extension-branch.js';
 import { rn2 } from './rng.js';
 import { feel_newsym } from './display.js';
 import { maketrap, Can_fall_thru } from './trap.js';
@@ -23,7 +24,7 @@ import {
     NO_TRAP, TRAPNUM, ROCKTRAP, MAGIC_PORTAL, HOLE, TRAPDOOR,
     FOUNTAIN, THRONE, SINK, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, ICE, ALTAR,
     GRAVE, TREE, IRONBARS, CLOUD, DOOR, SDOOR, CORR, SCORR, ROOM, VWALL, HWALL,
-    DRAWBRIDGE_UP, DRAWBRIDGE_DOWN, DBWALL, CAN_OVERWRITE_TERRAIN,
+    DRAWBRIDGE_UP, DRAWBRIDGE_DOWN, DBWALL, STAIRS, LADDER,
     D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED,
     F_LOOTED, T_LOOTED, S_LPUDDING, S_LDWASHER, S_LRING,
     TREE_LOOTED, TREE_SWARM, ICED_POOL, ICED_MOAT,
@@ -114,6 +115,27 @@ function count_level_features() {
     lvl.flags.nsinks = nsinks;
 }
 
+// C ref: pager.c:561 waterbody_name(x, y) with EHalluc_resistance forced on, so
+// the hallucinatory liquid names never apply here.
+function waterbody_name_sober(lev) {
+    switch (lev.typ) {
+    case LAVAPOOL: return 'molten lava';
+    case ICE: return 'ice';
+    case POOL: return 'pool of water';
+    case MOAT: return branchWaterName(game.u.ux, game.u.uy) ?? 'moat';
+    case WATER: return 'wall of water';
+    case LAVAWALL: return 'wall of lava';
+    default: return 'pool of water';
+    }
+}
+
+// C ref: rm.h CAN_OVERWRITE_TERRAIN(ttyp) — stairs and ladders are protected
+// unless iflags.debug_overwrite_stairs.  STAIRS/LADDER are the two furniture
+// types this port never lets a wish clobber.
+function CAN_OVERWRITE_TERRAIN(ttyp) {
+    return !!game.iflags?.debug_overwrite_stairs || !(ttyp === LADDER || ttyp === STAIRS);
+}
+
 /*
  * C ref: objnam.c:3554 wizterrainwish(d).  Returns TRUE where C returns
  * &hands_obj (a trap or terrain was made, or the request was rejected with a
@@ -179,8 +201,7 @@ export function wizterrainwish(d, out) {
             lev.drawbridgemask = ((lev.drawbridgemask | 0) & ~DB_UNDER) | DB_MOAT;
         }
         del_engr_at(x, y);
-        // C forces EHalluc_resistance for this message, but not for ice.
-        if (!is_dbridge) out.push(`${An(waterbody_name(x, y, true))}.`);
+        if (!is_dbridge) out.push(`${An(waterbody_name_sober(lev))}.`);
         else dbterrainmesg(out, 'Moat', lev);
         // C ref: objnam.c:3640 water_damage_chain(level.objects[x][y], TRUE) soaks
         // the floor pile (topmost first, force FALSE: Luck's rn2(20) per object).
@@ -366,32 +387,37 @@ export function wizterrainwish(d, out) {
     }
 
     if (madeterrain) {
-        // objnam.c:3915: map the wish site after the message and any liquid
-        // damage. The hero may already have been moved away from (x, y).
+        feel_newsym(x, y); /* map the spot where the wish occurred */
+        /* C ref: objnam.c:3876-3887 — hero started at <x,y> but might not be
+           there anymore (create lava, decline to die, get teleported away). */
         out.push(async () => {
-            feel_newsym(x, y);
             const hu = game.u;
             if (hu.uinwater && !is_pool(hu.ux, hu.uy)) {
                 const { set_uinwater } = await import('./do.js');
                 await set_uinwater(0); /* leave the water */
                 await (await import('./display.js')).docrt();
-            } else {
-                if (hu.utrap && hu.utraptype === TT_LAVA && !is_lava(hu.ux, hu.uy))
-                    await (await import('./trap.js')).reset_utrap(false);
-                recalc_block_point(x, y);
+            } else if (hu.utrap && hu.utraptype === TT_LAVA && !is_lava(hu.ux, hu.uy)) {
+                await (await import('./trap.js')).reset_utrap(false);
             }
-
-            if (IS_FOUNTAIN(oldtyp) || IS_SINK(oldtyp)) count_level_features();
-            if (!is_ice(x, y))
-                await (await import('./timeout.js')).spot_stop_timers(x, y, MELT_ICE_AWAY);
-            if (IS_FOUNTAIN(oldtyp) || IS_GRAVE(oldtyp) || IS_WALL(oldtyp)
-                || oldtyp === IRONBARS || IS_DOOR(oldtyp) || oldtyp === SDOOR) {
-                if (!IS_FOUNTAIN(lev.typ) && !IS_GRAVE(lev.typ)
-                    && !IS_DOOR(lev.typ) && lev.typ !== SDOOR)
-                    lev.horizontal = false; /* also clears blessedftn, disturbed */
-            }
-            await (await import('./trap.js')).switch_terrain();
         });
+        recalc_block_point(x, y);
+
+        /* fixups for replaced terrain that aren't handled above */
+        if (IS_FOUNTAIN(oldtyp) || IS_SINK(oldtyp)) count_level_features();
+        if (IS_FOUNTAIN(oldtyp) || IS_GRAVE(oldtyp) || IS_WALL(oldtyp)
+            || oldtyp === IRONBARS || IS_DOOR(oldtyp) || oldtyp === SDOOR) {
+            if (!IS_FOUNTAIN(lev.typ) && !IS_GRAVE(lev.typ)
+                && !IS_DOOR(lev.typ) && lev.typ !== SDOOR)
+                lev.horizontal = false; /* also clears blessedftn, disturbed */
+        }
+        // C ref: objnam.c:3891 — a replaced ICE square no longer melts away.
+        if (!is_ice(x, y))
+            out.push(async () => (await import('./timeout.js'))
+                .spot_stop_timers(x, y, MELT_ICE_AWAY));
+        // C ref: objnam.c:3910 switch_terrain() — levitation/flying
+        // re-evaluation for a hero who replaced solid stone they were phasing
+        // through.
+        out.push(async () => (await import('./trap.js')).switch_terrain());
     }
     return madeterrain || badterrain;
 }

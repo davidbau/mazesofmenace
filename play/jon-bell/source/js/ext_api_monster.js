@@ -121,13 +121,15 @@ export function buildMonsterApi(api, mod) {
         assertTypeError(ext.intRange(turns, 1, MAX_FLEE_TURNS), `bad flee turns ${turns}`);
         const mon = ownedHere(mid);
         if (!mon) return false;
-        await Makemon.monflee(mon, turns, true, false);
+        const firstFleeOnly = true, fleeMsg = false;
+        await Makemon.monflee(mon, turns, firstFleeOnly, fleeMsg);
         return true;
     };
     api.monster.remove = async function remove(mid, dropInventory) {
         const mon = ownedHere(mid);
         if (!mon) return false;
-        if (dropInventory === true) await relobj(mon, 1, false);
+        const redraw = 1, petDropRules = false;
+        if (dropInventory === true) await relobj(mon, redraw, petDropRules);
         await mongone(mon);
         return true;
     };

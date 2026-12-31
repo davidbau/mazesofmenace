@@ -39,7 +39,7 @@ import {
     count_ok_gend, count_ok_align, genders, gotrolefilter, ok_align, reset_role_filtering, ok_gend,
     ok_race, ok_role, pick_align, pick_gend, pick_race, pick_role, races,
     randalign, randgend, randrace, randrole, rigid_role_checks, roleName,
-    plnamesuffix, roles, str2align, str2gend, str2race, str2role, validalign, validgend,
+    plnamesuffix, plname_is_generic, roles, str2align, str2gend, str2race, str2role, validalign, validgend,
     validrace,
 } from './role.js';
 import { configureExtensions, loadExtensions, selectExtensions, wrapExtensionText } from './extensions.js';
@@ -368,21 +368,16 @@ export class NethackGame {
         // C ref: cmd.c parsebindings()/reset_commands() — custom key bindings
         // from nethackrc BIND= lines (key char -> command name).  cmd.js rhack()
         // remaps a bound key to the command's default key before dispatch.
-        if (opts.padChanges) {
-            const { reset_number_pad } = await import('./cmd.js');
-            // Replay BIND and number_pad in file order, starting in vi mode.
-            g.flags.number_pad = undefined;
-            g.keybind = {};
-            for (const { bindings, mode } of opts.padChanges) {
-                Object.assign(g.keybind, bindings);
-                reset_number_pad(mode);
-            }
-            Object.assign(g.keybind, opts.keybind);
-        } else g.keybind = opts.keybind;
+        g.keybind = opts.keybind || {};
         g.autocomplete = opts.autocomplete;
         g.spkeys = opts.spkeys || {};
         // C ref: options.c add_menu_cmd_alias() — gm.mapped_menu_cmds/op.
         g.menu_cmd_alias = opts.menu_cmd_alias || [];
+        // Preserve explicit unbindings unless a later BIND reassigned the key.
+        for (const key of opts.keyunbind || []) {
+            if (!Object.prototype.hasOwnProperty.call(g.keybind, key))
+                g.keybind[key] = 'nothing';
+        }
         // symset selects the drawing glyph table; DECgraphics uses VT100
         // line-drawing for walls/floor, otherwise the default ASCII symbols.
         g.symset = opts.symset || '';
@@ -400,10 +395,6 @@ export class NethackGame {
         g.initrace = optsel.race;
         g.initgend = optsel.gender;
         g.initalign = optsel.align;
-        // optfn_role and optfn_gender also set the fallback values role_init
-        // uses if a later name suffix makes the selection invalid.
-        g.pl_character = opts.role;
-        g.female = g.initgend === 1;
         if (opts.preferred_pet) g.preferred_pet = opts.preferred_pet;
         if (opts.tutorial_set) g.tutorial_set_in_config = true;
 
@@ -503,68 +494,93 @@ export class NethackGame {
         // plnamesuffix() first strips a "-role-race-gender-align" tail off the
         // name the rc supplied (pinning those facets); when askname() had to
         // supply the name, the do/while runs the token scan again on it.
-        this._renderStartupScreen();
-        game._askname = async () => {
-            const saved = !g.iflags.renameinprogress && g.flags.selectsaved !== false && get_saved_games();
-            if (saved && !(await this._restoreMenu(saved))) {
+        game.plnamelen = 0;
+        plnamesuffix();
+        if (!game.plname) {
+            const saved = (opts.flags?.selectsaved !== false) ? get_saved_games() : null;
+            if (saved && !(await this._restoreMenu(saved, optsel))) {
                 const mesg = 'Until next time then...';
                 bail(mesg);
                 await game._preNhgetchHook?.();
                 throw new NetHackGameOver();
             }
-            if (!game.plname) await this._promptForName();
-        };
-        game.plnamelen = 0;
-        await plnamesuffix();
+            /* plnamesuffix()'s do/while: askname() again while the typed name was
+               nothing but "-role-race" suffix tokens (e.g. "-" or "-wiz").  Each
+               further askname() puts a blank BASE line, then its prompt, under
+               the previous one. */
+            for (let ask = 0; ; ask++) {
+                if (!game.plname) {
+                    if (ask === 0) await this._promptForName();
+                    else {
+                        this._renameOverBase = true;
+                        this._renameBase = null;
+                        await this._promptForName(12 + 2 * ask);
+                    }
+                    (this._askLog = this._askLog || []).push({ row: 12 + 2 * ask, text: this._askedName, retry: this._asknameRetry });
+                }
+                /* askname() runs inside plnamesuffix()'s do/while, after the
+                   genericusers test: a typed generic name is kept */
+                plnamesuffix(true);
+                if (game.plname) break;
+            }
+        }
         optsel.role = g.initrole;
         optsel.race = g.initrace;
         optsel.gender = g.initgend;
         optsel.align = g.initalign;
 
-        if (!have_saved_game()) {
-            // C prompts for a name before role/race selection when OPTIONS
-            // does not supply one. That selection can consume RNG before
-            // o_init/newgame startup begins.
-            await this._startupCharacterSelection(optsel);
-
-            // tty_player_selection bails on 'q' or Escape. The recorder drops
-            // the blank final frame, so take no further input boundary here.
-            if (!game._startup_selected_character) {
-                bail(null);
-                throw new NetHackGameOver();
-            }
-            // unixmain.c attempt_restore: try the new name without repeating
-            // character selection if there is no matching save.
-            if (!g.iflags.renameinprogress || !have_saved_game()) {
-                await loadExtensions();
-                return newgame();
-            }
+        if (have_saved_game()) {
+            // tty_init_nhwindows() has drawn the BASE banner before raw restore output.
+            if (g.early_raw_messages) this._renderStartupScreen();
+            await dorestore();
+            await rcfile_mention_decor();
+            return;
         }
-        // Restoring a conventional save can itself ask for a name, but the
-        // character and extensions are already selected at that point.
-        this._eraseChargenMenu(game.nhDisplay);
-        game._startup_selected_character = true;
-        await dorestore();
-        await rcfile_mention_decor();
+
+        // C prompts for a name before role/race selection when OPTIONS
+        // does not supply one.  That selection can consume RNG before
+        // o_init/newgame startup begins.
+        await this._startupCharacterSelection(optsel);
+
+        // C ref: win/tty/wintty.c tty_player_selection() —
+        // `if (genl_player_setup(...)) return; bail((char *) 0);`.  Answering
+        // 'q' (or <escape>) to any chargen prompt/menu ENDS the process; it
+        // must not fall through into a randomly rolled game.
+        if (!game._startup_selected_character) {
+            bail(null);
+            // The process is gone: tty_exit_nhwindows() left a blank screen,
+            // which the recorder's final capture stores as an empty frame and
+            // the judge drops, so no further input boundary is taken here.
+            throw new NetHackGameOver();
+        }
+
+        // role_init() runs plnamesuffix() again, which asks for a name again
+        // when the one typed was generic (after init_objects() in newgame()).
+        game._askname = () => {
+            if (this._okMenuRenameRow !== undefined)
+                return this._promptForName(this._okMenuRenameRow);
+            /* no confirmation menu ('a'): the pick prompt stays on row 0 and
+               askname() writes the next BASE window line under it */
+            if (this._pickPromptText)
+                game.nhDisplay.putstr(0, 0, this._pickPromptText, NO_COLOR);
+            this._renameOverBase = true;
+            this._renameBase = null;
+            return this._promptForName(1);
+        };
+
+        // Run game startup
+        await loadExtensions();
+        await newgame();
     }
 
-    // tty_init_nhwindows draws the banner once. Subsequent prompts and
-    // menus write over the BASE window, never reconstruct its contents.
-    _renderStartupScreen() {
+    _renderStartupScreen(name = game.plname || '', topLine = '') {
         const disp = game.nhDisplay;
         if (!disp?.clearScreen) return;
+        // The startup banner ("NetHack, Copyright ...") is on screen until a
+        // full-screen chargen menu (the role list, offx=0) clears it.
+        this._bannerOnScreen = true;
+        this._renameTextRow = null;
         disp.clearScreen();
-        disp.putstr(0, 4, 'NetHack, Copyright 1985-2026', NO_COLOR);
-        disp.putstr(9, 5, 'By Stichting Mathematisch Centrum and M. Stephenson.', NO_COLOR);
-        disp.putstr(9, 6, nomakedefs.copyright_banner_c.trimStart(), NO_COLOR);
-        disp.putstr(9, 7, 'See license for details.', NO_COLOR);
-        this._nameRow = 12;
-    }
-
-    _renderStartupPrompt(topLine = '') {
-        const disp = game.nhDisplay;
-        disp.clearRow(0);
-        if (this._toplineRows > 1) disp.clearRow(1);
         // yn_function() appends a space, and topl_putsym() starts a new row
         // before it writes into the last column (curx == CO - 1), so a
         // prompt of 79 or more columns spills onto row 1.
@@ -575,6 +591,50 @@ export class NethackGame {
             disp.putstr(0, 0, shown.slice(0, wrapAt), NO_COLOR);
             disp.putstr(0, 1, shown.slice(wrapAt).trimEnd(), NO_COLOR);
         } else if (topLine) disp.putstr(0, 0, topLine, NO_COLOR);
+        // C ref: restore.c restore_menu() — after "Start a new character" the
+        // BASE window is cleared and only COPYRIGHT_BANNER_A is put back, so
+        // the prompt below lands at row 2 instead of row 12.
+        const menuLayout = !!this._restoreMenuBanner;
+        if (menuLayout) {
+            if (!topLine) disp.putstr(0, 0, 'NetHack, Copyright 1985-2026', NO_COLOR);
+        } else {
+            disp.putstr(0, 4, 'NetHack, Copyright 1985-2026', NO_COLOR);
+            disp.putstr(9, 5, 'By Stichting Mathematisch Centrum and M. Stephenson.', NO_COLOR);
+            disp.putstr(9, 6, nomakedefs.copyright_banner_c.trimStart(), NO_COLOR);
+            disp.putstr(9, 7, 'See license for details.', NO_COLOR);
+        }
+        const promptRow = menuLayout ? 2 : 12;
+        // C ref: wintty.c tty_askname() tryct > 1 — the retry hint is written to
+        // the BASE window one row above the prompt, so it stays on screen under
+        // every later chargen menu (the confirmation overlay starts at col 31).
+        // C ref: sys askname() (options.c set_playmode()/OPTIONS=name: etc.
+        // can all pre-set plname, in which case genl_player_setup() never
+        // calls askname() at all, and this row never gets drawn).  This
+        // helper repaints the persistent startup backdrop for several other
+        // callers too (_drawChargenBase, the y/n/a/q chargen-confirmation
+        // loop), so gate the "Who are you?" line on whether askname() ACTUALLY
+        // ran this game, not on whether a name happens to be set.
+        if (this._asknamePrompted) {
+            const log = this._askLog && this._askLog.length > 1 ? this._askLog : null;
+            if (this._asknameRetry && !log)
+                disp.putstr(0, promptRow - 1, 'Enter a name for your character...', NO_COLOR);
+            /* the row keeps what was typed, "-role-race" suffix included,
+               although plnamesuffix() has since shortened svp.plname */
+            if (log) {
+                /* askname() ran more than once: every prompt row stays on the BASE window */
+                for (const a of log) {
+                    if (a.retry) disp.putstr(0, a.row - 1, 'Enter a name for your character...', NO_COLOR);
+                    disp.putstr(0, a.row, `Who are you? ${a.text || ''}`, NO_COLOR);
+                }
+                const last = log[log.length - 1];
+                if (!topLine) disp.setCursor(Math.min(13 + (last.text || '').length, 79), last.row);
+            } else {
+                const typed = (name === game.plname && this._askedName) ? this._askedName : name;
+                const prompt = `Who are you? ${typed || ''}`;
+                disp.putstr(0, promptRow, prompt, NO_COLOR);
+                if (!topLine) disp.setCursor(Math.min(prompt.length, 79), promptRow);
+            }
+        }
         // The topLine is a tty yn_function prompt ("...? [ynaq]"). C's
         // yn_function prints the prompt followed by a space and leaves
         // the cursor after that space, i.e. one column past the text.
@@ -596,11 +656,10 @@ export class NethackGame {
         const prev = this._prevChargenMenu;
         this._prevChargenMenu = null;
         if (!prev) return;
-        // docorner leaves BASE below the menu. A full-screen dismissal
-        // homes the cursor instead. tty_askname starts with a blank line.
-        this._nameRow = prev.offx ? prev.rows + 1 : 1;
         if (prev.offx === 0) {
             disp.clearScreen();
+            this._bannerOnScreen = false;
+            this._renameTextRow = null;
             return;
         }
         const x0 = prev.offx - 1;
@@ -632,6 +691,9 @@ export class NethackGame {
             { sel: 'q', text: 'Quit', act: { k: 'quit' } },
             { text: '(end)', morestr: true },
         ];
+        // Row where a subsequent rename getlin would draw (docorner leaves the
+        // cursor one row past the menu's last line).
+        this._okMenuRenameRow = lines.length + 1;
         this._renderCornerMenu(disp, lines);
     }
 
@@ -659,6 +721,9 @@ export class NethackGame {
         // NHW_MENU — `else { tty_clear_nhwindow(WIN_MESSAGE); }`.
         if (offx === 0) {
             disp.clearScreen();
+            this._bannerOnScreen = false;
+            // A full-screen role menu also wipes any leftover rename getlin line.
+            this._renameTextRow = null;
         } else {
             /* tty_clear_nhwindow(WIN_MESSAGE): home(), cl_end(), then
                docorner(1, cury + 1, 0) for a prompt that spilled to row 1 */
@@ -977,17 +1042,58 @@ export class NethackGame {
         return keyChar(await nhgetch());
     }
 
+    // Render the "Who are you?" getlin re-prompt used by the "choose another
+    // name" ('a') path: after the confirmation menu is dismissed C's getlin
+    // draws on a blank screen at the row just past the menu (docorner leaves the
+    // cursor at cw->maxrow+1).  C ref: win/tty/wintty.c tty_getlin via askname.
+    _renderRenameScreen(name, row) {
+        const disp = game.nhDisplay;
+        if (!disp?.clearScreen) return;
+        // C ref: tty_destroy_nhwindow() -> erase_menu_or_text() for the "Is this ok?" menu: a corner menu
+        // (offx > 0, the y/a pick) wipes only its own columns, so the startup banner and the first
+        // "Who are you?" line stay under the new prompt; a full-screen menu wipes everything (below).
+        if (this._prevChargenMenu && this._prevChargenMenu.offx > 0) {
+            this._eraseChargenMenu(disp);
+            this._renameOverBase = true;
+        }
+        if (this._renameOverBase) {
+            // C ref: tty_askname() writes "Who are you? " and echoes each typed character (backspace is
+            // "\b \b") with NO cl_end, so whatever the BASE window already had on that row (the previous
+            // name of an earlier rename) survives past the cells typed so far.
+            if (!this._renameBase) { this._renameBase = disp.grid[row].map((cell) => ({ ...cell })); this._renameMax = 0; }
+            this._renameMax = Math.max(this._renameMax, (name || '').length);
+            this._renameBase.forEach((cell, c) => Object.assign(disp.grid[row][c], cell));
+            // C ref: wintty.c tty_askname(): a new try erases the previous prompt with cl_end().
+            if (this._asknameRetry) disp.clearRow(row);
+            if (this._asknameRetry && row > 0)
+                disp.putstr(0, row - 1, 'Enter a name for your character...', NO_COLOR);
+            disp.putstr(0, row, 'Who are you? ', NO_COLOR);
+            for (let i = 0; i < this._renameMax; i++)
+                disp.putstr(13 + i, row, i < name.length ? name[i] : ' ', NO_COLOR);
+            disp.setCursor(Math.min(13 + (name || '').length, 79), row);
+            return;
+        }
+        this._bannerOnScreen = false;
+        disp.clearScreen();
+        if (this._asknameRetry && row > 0)
+            disp.putstr(0, row - 1, 'Enter a name for your character...', NO_COLOR);
+        const prompt = `Who are you? ${name || ''}`;
+        disp.putstr(0, row, prompt, NO_COLOR);
+        disp.setCursor(Math.min(prompt.length, 79), row);
+    }
+
     // C ref: win/tty/wintty.c tty_askname() — NOT getlin(): it echoes each key
     // itself, and on UNIX forces every character other than [A-Za-z-@] (plus
     // digits once ct > 0) to '_', so a stray space or ESC-sequence byte lands
     // on screen as an underscore.  ESC discards the whole response and retries
     // with the hint line one row up; ten empty tries give up.
-    async _promptForName() {
-        const disp = game.nhDisplay;
-        this._eraseChargenMenu(disp);
-        const row = this._nameRow;
-        const prompt = 'Who are you? ';
+    async _promptForName(renameRow = -1) {
         let name = '', tryct = 0;
+        this._asknamePrompted = true;
+        this._asknameRetry = false;
+        const render = (n) => renameRow >= 0
+            ? this._renderRenameScreen(n, renameRow)
+            : this._renderStartupScreen(n);
         do {
             if (++tryct > 1) {
                 if (tryct > 10) {
@@ -995,14 +1101,11 @@ export class NethackGame {
                     await game._preNhgetchHook?.();
                     throw new NetHackGameOver();
                 }
-                disp.putstr(0, row - 1, 'Enter a name for your character...', NO_COLOR);
-                disp.clearRow(row);
+                this._asknameRetry = true;
             }
             name = '';
-            disp.putstr(0, row, prompt, NO_COLOR);
+            render(name);
             for (;;) {
-                const col = prompt.length + name.length;
-                disp.setCursor(col, row);
                 const code = await nhgetch();
                 if (code === 63 && !name && !game._startup_selected_character && game.extensions?.choices.length) {
                     await this._extensionSelector();
@@ -1011,10 +1114,8 @@ export class NethackGame {
                 if (code === 10 || code === 13) break;
                 if (code === 27) { name = ''; break; } /* continue outer loop */
                 if (code === 8 || code === 127) {
-                    if (name.length) {
-                        name = name.slice(0, -1);
-                        disp.putstr(col - 1, row, ' ', NO_COLOR);
-                    }
+                    if (name.length) name = name.slice(0, -1);
+                    render(name);
                     continue;
                 }
                 let c = String.fromCharCode(code);
@@ -1023,17 +1124,20 @@ export class NethackGame {
                     /* a leading digit is rejected, later ones are kept */
                     && !(c >= '0' && c <= '9' && name.length > 0))
                     c = '_';
-                if (name.length < PL_NSIZ - 1) {
-                    disp.putstr(col, row, c, NO_COLOR);
-                    name += c;
-                }
+                if (name.length < PL_NSIZ - 1) name += c;
+                render(name);
             }
         } while (!name.length);
         game.plname = name;
-        this._nameRow += 2; // next askname puts a blank BASE line first
+        this._askedName = name;
+        this._renameOverBase = false;
+        this._renameBase = null;
+        // Remember a rename line so a following confirmation menu overlays it.
+        this._renameTextRow = renameRow >= 0 ? renameRow : null;
         // C: "since we let user pick an arbitrary name now, he/she can pick
         // another one during role selection" — this is what puts the 'a' entry
         // in the "Is this ok?" menu.
+        game.iflags = game.iflags || {};
         game.iflags.renameallowed = true;
     }
 
@@ -1044,7 +1148,7 @@ export class NethackGame {
     // per save ("name-role-race-gend-algn", prefixed by its playmode when any
     // save is not a normal game), "Start a new character" and the preselected
     // "Never mind (quit)".  Returns false for quit; otherwise true with
-    // game.plname set (a game was chosen, including the suffix for
+    // game.plname set (a game was chosen, the suffix already stripped by
     // plnamesuffix()) or left empty (new character: askname goes on to ask).
     async _restoreMenu(saved) {
         const disp = game.nhDisplay;
@@ -1080,6 +1184,7 @@ export class NethackGame {
 
         // clear_nhwindow(bannerwin): the copyright notice is redone in the menu
         disp.clearScreen();
+        this._bannerOnScreen = false;
         this._renderCornerMenu(disp, lines);
         this._prevChargenMenu = null;
 
@@ -1107,12 +1212,12 @@ export class NethackGame {
         disp.clearScreen();
         if (act.k === 'quit') return false;
         if (act.k === 'game') {
-            this._nameRow = 1; // clear_nhwindow(BASE_WINDOW) homed the cursor
             game.plname = saved[act.idx].text;
+            plnamesuffix(); /* strips "-role-race-gend-algn" */
             return true;
         }
         /* "Start a new character": COPYRIGHT_BANNER_A precedes "Who are you?" */
-        this._nameRow = 2;
+        this._restoreMenuBanner = true;
         disp.putstr(0, 0, 'NetHack, Copyright 1985-2026', NO_COLOR);
         return true;
     }
@@ -1180,7 +1285,7 @@ export class NethackGame {
     // Facet-switching resets that facet (and clears any already-forced facets
     // C re-derives) so the chosen menu reappears.  When all four facets resolve,
     // the "Is this ok?" confirmation is shown.
-    async _manualCharacterSelection(sel, getconfirmation) {
+    async _manualCharacterSelection(sel, getconfirmation = true) {
         let prompt = this._advanceForcedFacets(sel);
         if (prompt === 'ok' && !getconfirmation) return true;
         this._renderManualPrompt(sel);
@@ -1213,12 +1318,7 @@ export class NethackGame {
                 if (act.k === 'no') {
                     sel.role = sel.race = sel.gender = sel.align = ROLE_NONE;
                 } else if (act.k === 'rename') {
-                    // genl_player_setup keeps the name but restores all four
-                    // facets, even after a series of suffix-only answers.
-                    game.iflags.renameinprogress = true;
-                    game.plname = '';
-                    await plnamesuffix();
-                    apply_selection(sel);
+                    await this._promptForName(this._okMenuRenameRow);
                 } else {
                     return false; /* 'q' or <escape> */
                 }
@@ -1371,6 +1471,7 @@ export class NethackGame {
     // every process_menu_window() command works.  Returns n (< 0 cancelled, 0 filters cleared).
     async _filterMenu(sel) {
         void sel;
+        this._bannerOnScreen = false;
         const n = await reset_role_filtering();
         // The filter menu was a full-screen (offx == 0) window: destroying it wipes the screen, so the next
         // chargen menu (_eraseChargenMenu) must clear it instead of overlaying the old text.
@@ -1398,13 +1499,13 @@ export class NethackGame {
         if (msg === undefined) return;
         this._startupTopline = undefined;
         const text = `${msg}--More--`;
-        this._renderStartupPrompt(text);
+        this._renderStartupScreen(game.plname || '', text);
         game.nhDisplay.setCursor(Math.min(text.length, 79), 0);
         for (;;) {
             const key = await this._readPromptKey();
             if (key === ' ' || key === '\n' || key === '\r' || key === '\x1b') break;
         }
-        this._renderStartupPrompt();
+        this._renderStartupScreen(game.plname || '');
     }
 
     // C ref: role.c genl_player_setup() makepicks loop.  Facet order is role ->
@@ -1479,7 +1580,7 @@ export class NethackGame {
         const saved = menu_screen_snapshot(), [col, row, visible] = disp.getCursor();
         // There is no status window during character selection.
         const defaults = {
-            _statusClsBlank: true, _utf8Forget: null, _statusCuts: null,
+            _statusClsBlank: true, _menuTruncCarry: null, _utf8Forget: null, _statusCuts: null,
             _toplin: 0, _yn_need_more: false, _toplRowsShown: 1,
         };
         const state = {};
@@ -1517,6 +1618,14 @@ export class NethackGame {
     // rigid_role_checks(), the "Shall I pick ... for you? [ynaq]" question, the
     // makepicks loop and the "Is this ok?" confirmation, in that order.
     async _startupCharacterSelection(optsel) {
+        // C ref: src/files.c / role.c — NetHack prompts "Who are you?"
+        // for the player name whenever OPTIONS supplied no name:, even
+        // when role/race/gender/align are all pre-pinned. Only after the
+        // name is entered does it proceed (skipping any selection prompts
+        // that the rc already answered).
+        if (!game.plname)
+            await this._promptForName();
+
         const sel = { ...optsel };
         // Sampled BEFORE rigid_role_checks(): a facet that only gets filled in
         // because the role forces it still counts as "something was picked", and
@@ -1541,7 +1650,8 @@ export class NethackGame {
             const prompt = build_plselection_prompt(sel.role, sel.race,
                                                     sel.gender, sel.align).trim();
             for (;;) {
-                this._renderStartupPrompt(prompt);
+                this._pickPromptText = prompt;
+                this._renderStartupScreen(game.plname || '', prompt);
                 const rawKey = await this._readPromptKey();
                 // C ref: tty_yn_function() clean_up: gt.toplines = "<prompt> <key2txt(answer)>"; the next
                 // prompt/message remember_topl()s it into the ^P ring.
@@ -1559,18 +1669,68 @@ export class NethackGame {
                     pick4u = 'a'; /* similar to '-@' on the command line */
                 if (pick4u === 'y' || pick4u === 'n' || pick4u === 'a') break;
             }
-            this._nameRow = 1; // 'a' skips confirmation and leaves the question on row 0
         }
 
         const picked = pick4u === 'n' ? 'menu' : await this._makepicks(sel, pick4u);
         // Only a menu window (manual selection or the "Is this ok?" confirmation)
         // forces the pending message out with --More--; the full-screen intro
         // text of a 'pick for me' start just overwrites it.
-        if (picked === 'menu' || (picksomething && pick4u !== 'a')) {
+        if (picked === 'menu' || (picksomething && pick4u !== 'a'))
             await this._flushStartupPline();
-            if (!await this._manualCharacterSelection(sel, picksomething)) return;
-        } else {
+        else
             this._startupTopline = undefined;
+        if (picked === 'menu') {
+            /* every facet pinned but one invalid: no "Shall I pick" prompt drew
+               the startup banner, which stays behind the corner menu */
+            if (pick4u !== 'n') this._renderStartupScreen(game.plname || '');
+            if (await this._manualCharacterSelection(sel, picksomething)) {
+                game._startup_selected_character = true;
+                apply_selection(sel);
+            }
+            return;
+        }
+
+        // C: getconfirmation = (picksomething && pick4u != 'a' && !randomall);
+        // 'a' means "pick for me and just start", and nothing was open at all
+        // when the rc pinned every facet.
+        /* every facet pinned (random): no prompt drew the startup banner,
+           and whatever the rc error screen left is cleared with it */
+        if (picksomething && pick4u === '\0') this._renderStartupScreen(game.plname || '');
+        while (picksomething && pick4u !== 'a') {
+            this._renderSelectionOk(sel);
+            // C ref: wintty.c process_menu_window — only the drawn selectors
+            // ('y'/'n'/['a']/'q'), <space>/<return> (the preselected "Yes") and
+            // <escape> (quit) are accepted; any other key bells and re-reads
+            // WITHOUT redrawing the menu.
+            let act;
+            for (;;) {
+                const answer = await this._readPromptKey();
+                if (this._menuPreKey(answer)) continue;
+                act = this._curMenuSel?.get(answer);
+                if (!act && answer === ':') act = await this._menuSearch();
+                if (!act && (answer === '-' || answer === '\\')) { this._menuUnselectAll(); continue; }
+                if (act) break;
+                if (answer === ' ' || answer === '\r' || answer === '\n') {
+                    act = { k: 'yes' };
+                    break;
+                }
+                if (answer === '\x1b') { act = { k: 'quit' }; break; }
+            }
+            if (act.k === 'yes') break;
+            if (act.k === 'no') {
+                // Start fresh with the menus, discarding any partial selection.
+                sel.role = sel.race = sel.gender = sel.align = ROLE_NONE;
+                if (await this._manualCharacterSelection(sel)) {
+                    game._startup_selected_character = true;
+                    apply_selection(sel);
+                }
+                return;
+            }
+            if (act.k === 'rename') {
+                await this._promptForName(this._okMenuRenameRow);
+                continue;
+            }
+            return; /* 'q' */
         }
         game._startup_selected_character = true;
         apply_selection(sel);

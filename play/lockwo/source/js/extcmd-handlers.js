@@ -40,7 +40,8 @@ import { couldsee, Blind } from './vision.js';
 import { align_gname, halu_gname } from './role.js';
 import { map_invisible, doredraw, stairway_at } from './display.js';
 import { STATUE, objects, place_object, weight, COIN_CLASS, CORPSE, STRANGE_OBJECT, CHEST } from './mkobj.js';
-import { extensionDoorLine, extensionMonsterEvent, extensionObjectEvent, extensionPickLock } from './extensions.js';
+import { extensionDoorMessage, extensionDoorLine, extensionMonsterEvent,
+         extensionObjectEvent, extensionPickLock } from './extensions.js';
 import { delobj, stackobj, doddrop, yname, ysimple_name,
          flush_addinv_plines } from './invent.js';
 import { is_worn, wearing_armor, inventoryArray, select_off,
@@ -51,8 +52,7 @@ import { livelog_printf, LL_WISH, LL_CONDUCT, LL_ARTIFACT } from './livelog.js';
 import { rn2, rnd } from './rng.js';
 import { A_STR, A_WIS, A_DEX, POLY_CONTROLLED, UNENCUMBERED, TT_BEARTRAP, TT_PIT, TT_WEB, TT_LAVA, TT_INFLOOR,
          TT_BURIEDBALL, LEFT_SIDE, RIGHT_SIDE, KILLED_BY, LEG, FORCETRAP, TOOKPLUNGE } from './const.js';
-import { nomul, getpos, get_valid_jump_position, set_jumping_is_magic, is_valid_jump_pos, jump_landing,
-         do_run, do_run_prefixed, do_look_full, do_farlook } from './hack.js';
+import { nomul, getpos, get_valid_jump_position, set_jumping_is_magic, is_valid_jump_pos, getpos_render, jump_landing, jump_hilite_first_cursor, do_run, do_run_prefixed, do_look_full, do_farlook } from './hack.js';
 import { dotwoweapon } from './wield.js';
 import { doride, stucksteed } from './steed.js';
 import { doenhance } from './enhance.js';
@@ -88,7 +88,7 @@ import { dosit } from './sit.js';
 import { do_mgivenname, bogusmon, roguename, rndmonnam } from './do_name.js';
 import { rn2_on_display_rng } from './disprng.js';
 import { glyph_at, Hallucination_u, obj_to_glyph, textwin_line, utf8_symhandling } from './display.js';
-import { flash_obj_glyph, menu_glyph_sym, map_engraving, pline as print } from './display.js';
+import { flash_obj_glyph, menu_glyph_sym, engraving_to_glyph, pline as print } from './display.js';
 import { lock_action } from './lock.js';
 import { lock_door_refusal } from './lock.js';
 import { object_from_map, pg_glyph_at } from './pager.js';
@@ -123,7 +123,6 @@ import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
 import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
 import { cmd_before, autocompletes, ecmd_note, do_repeat, offer_unlock_tool, b_trapped, here_cmd_menu,
-         extcmd_initiator, cmd_visctrl, extcmdlist, accept_menu_prefix, cmd_from_func,
          dxdy_moveok, set_move_cmd, xytodir_cmd, reset_cmd_vars, getdir } from './cmd.js';
 import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
@@ -508,7 +507,7 @@ export async function hooked_tty_getlin(query, hook) {
             for (let r = keptFrom; r < disp.rows; r++)
                 kept.push(disp.grid[r].map((cell) => ({ ...cell })));
         }
-        pline_vision_flush(true); // custompline(SUPPRESS_HISTORY)
+        pline_vision_flush();
         if (menuSearch) render_map_to_grid(true);
         else await flush_screen(1);
         game.bot_disabled = old_bot_disabled;
@@ -896,10 +895,7 @@ async function tty_get_ext_cmd() {
     if (game.flags?.extmenu)
         return await extcmd_via_menu();
 
-    const initiator = extcmd_initiator();
-    // The tty advances past an unprinted control byte. NUL ends the query.
-    const query = initiator === '\0' ? '' : initiator.replace(/[\x01-\x1f\x7f]/, ' ');
-    let buf = await hooked_tty_getlin(query, ext_cmd_getlin_hook);
+    let buf = await hooked_tty_getlin('#', ext_cmd_getlin_hook);
     buf = mungspaces(buf);
 
     if (buf === '' || buf[0] === '\x1b') {
@@ -915,7 +911,7 @@ async function tty_get_ext_cmd() {
     }
     const matches = extcmds_match(buf, ECM_IGNOREAC | ECM_EXACTMATCH);
     if (matches.length !== 1) {
-        await pline(`${cmd_visctrl(initiator)}${buf.slice(0, 60)}: unknown extended command.`);
+        await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
         return -1;
     }
     return matches[0];
@@ -1165,10 +1161,42 @@ export async function jump(magic) {
         await pline(`${Monnam(u0.usteed)} is stuck in a trap.`);
         return 0;
     }
-    // apply.c jump(): validity and the first highlight use the same range.
+    // C ref: apply.c jump():  pline("Where do you want to jump?"); cc = <u>;
+    // getpos_sethilite(...); getpos(&cc, TRUE, "the desired position").
+    // C places the cursor on the hero (curs WIN_MAP) and flush_screen()s with
+    // the prompt before getpos()'s first readchar blocks.  There is NO --More--:
+    // handle_tip(TIP_GETPOS) only fires a (no-op) Lua hook, it does not page.
     const u = game.u;
     await pline('Where do you want to jump?');
+    // C ref: apply.c jump() sets gj.jumping_is_magic BEFORE getpos_sethilite(), so
+    // the valid-position set the opening flush redraws already reflects `magic`.
     set_jumping_is_magic(magic);
+    const { getpos_sethilite } = await import('./getpos.js');
+    getpos_sethilite(display_jump_positions, get_valid_jump_position);
+    // C ref: getpos() -> handle_tip(TIP_GETPOS): the FIRST getpos() use shows a
+    // tty NHW_TEXT tip window, which pages the pending message first (a trailing
+    // --More--) then renders the tip text via getpos_tip(); every later use
+    // suppresses both (no --More--, no tip text — cursor goes straight to the
+    // hero).  Gated here with the TIP_GETPOS flag (1<<4) so only the first
+    // #jump pages the prompt.
+    const TIP_GETPOS = 1 << 3; /* 1 << const.js TIP_GETPOS */
+    const tipPending = !!game.flags?.tips && !((game.context?.tips || 0) & TIP_GETPOS);
+    if (tipPending) {
+        await topl_more();
+    } else {
+        await getpos_render('Where do you want to jump?', u.ux, u.uy);
+        // C's pline() left toplin == NEED_MORE, so getpos()'s "(For
+        // instructions type a '?')" MERGES onto this line (see dotravel()).
+        game._toplin = 1; // TOPLIN_NEED_MORE
+        // C ref: getpos.c getpos() opening `curs(WIN_MAP,u.ux,u.uy);
+        // flush_screen(0)`. jump()'s getpos_sethilite() marks every valid jump
+        // position gnew (selection_force_newsyms -> newsym_force); the opening
+        // flush redraws those cells, leaving the cursor one past the last
+        // (row-major) one rather than on the hero.  Reproduce that first-frame
+        // placement (later frames track <cx,cy>).
+        const hc = jump_hilite_first_cursor();
+        if (hc) { const disp = game.nhDisplay; if (disp?.setCursor) disp.setCursor(hc[0], hc[1]); }
+    }
     // getpos with force=TRUE (jump/teleport targeting): unknown keys keep the
     // loop alive, the '(invalid target)' suffix uses get_valid_jump_position.
     const cc = await getpos('the desired position', u.ux, u.uy,
@@ -1991,14 +2019,15 @@ export function draw_corner_window(lines, maxcol, morestr, curPad) {
             for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0);
     }
     for (let r = 0; r < lines.length; r++) {
-        let ln = lines[r];
+        const ln = lines[r];
         if (!ln || !ln.text) continue;
         // wintty.c process_menu_window(): these menus have headings, so an unselected
         // entry shows its object symbol in place of '-' only with menuobjsyms bit 4 off.
         if (ln.sym && ln.text[2] === '-' && (game.iflags?.use_menu_glyphs ?? true)
             && !((game.iflags?.menuobjsyms ?? 4) & 4))
-            ln = { text: ln.text.replace('-', ln.sym.ch), symColor: ln.sym.color };
-        if (isMenu)
+            paintMenuLine(disp, textCol, r,
+                { text: ln.text.replace('-', ln.sym.ch), symColor: ln.sym.color }, true);
+        else if (isMenu)
             paintMenuLine(disp, textCol, r, ln, true);
         else
             disp.putstr(textCol, r, isMenu ? ln.text : textwin_line(ln.text), ln.color ?? NO_COLOR, ln.attr || 0);
@@ -2360,14 +2389,10 @@ async function use_container(box, more_containers) {
     // C ref: use_container() emptymsg — Ysimple_name2(): "Your bag" for a
     // carried container, "The chest" (or "<Shk>'s chest") for one on the floor.
     const emptymsg = `${capitalize(ysimple_name(box))} is ${(quantum_cat || cursed_mbag) ? 'now ' : ''}empty.`;
-    // pickup.c use_container(): each half owns its filters, including any
-    // switch from the traditional class prompt to a menu via 'm'.
     const do_out = async () => {
         if (box.cobj && box.cobj.length) {
-            add_valid_menu_class(0);
             if (menu_style() === MENU_TRADITIONAL ? await traditional_loot(box, false)
                                                   : await menu_loot_out(box)) used = 1;
-            add_valid_menu_class(0);
         } else {
             // C ref: use_container() — Has_contents() false: pline1(emptymsg)
             // ("The <box> is empty."); gaining that info costs a turn the first
@@ -2388,10 +2413,8 @@ async function use_container(box, more_containers) {
         loot_in = stash_one = false;
     }
     if (loot_in) {
-        add_valid_menu_class(0);
         if (menu_style() === MENU_TRADITIONAL ? await traditional_loot(box, true)
                                               : await menu_loot_in(box)) used = 1;
-        add_valid_menu_class(0);
     }
     else if (stash_one) {
         // C ref: pickup.c:3174-3184 — stash a selected stack (or count), undoing
@@ -2661,6 +2684,7 @@ async function menu_loot_out(box, retry = 0) {
     // menustyle:Full and a first try; otherwise all_categories = (retry == -2)
     // or TRUE, and the classes query_classes() collected stay valid.
     let autopick = false, all_categories = true, loot_everything = false;
+    if (!retry) add_valid_menu_class(0);
     if (retry) {
         all_categories = (retry === -2);
     } else if (menu_style() === MENU_FULL) {
@@ -2731,6 +2755,7 @@ async function menu_loot_in(box, retry = 0) {
     // or TRUE, and the classes query_classes() collected stay valid.
     let autopick = false, all_categories = true, loot_justpicked = false;
     let loot_everything = false, count = 0;
+    if (!retry) add_valid_menu_class(0);
     if (retry) {
         all_categories = (retry === -2);
     } else if (menu_style() === MENU_FULL) {
@@ -3133,8 +3158,10 @@ export async function picklock() {
     const u = game.u;
     const xl = game.xlock;
     let action = 'gave_up';
-    const doorLine = extensionDoorLine(u.ux + (u.dx | 0), u.uy + (u.dy | 0), 'lock');
-    const pline = message => xl.door ? doorLine(action, message) : print(message);
+    const doorText = (message) => xl.door
+        ? extensionDoorMessage(u.ux + (u.dx | 0), u.uy + (u.dy | 0), action, 'lock', message)
+        : message;
+    const pline = async (message) => print(await doorText(message));
     if (!xl || (!xl.box && !xl.door)) {
         game._picklock_box = null;
         game.xlock = null;
@@ -3157,7 +3184,8 @@ export async function picklock() {
         if (game.level?.at(u.ux + dx, u.uy + dy) !== door) {
             return 0;
         }
-        if (await lock_door_refusal(door.doormask, doorLine)) {
+        if (await lock_door_refusal(door.doormask,
+            extensionDoorLine(u.ux + dx, u.uy + dy, 'lock'))) {
             return 0;
         }
     }
@@ -3166,7 +3194,7 @@ export async function picklock() {
     // (every player monster has hands).
     const ydata = u?.Upolyd ? (u.data || null) : null;
     if (xl.usedtime++ >= 50 || (ydata && nohands(ydata))) {
-        await pline(`You give up your attempt at ${lock_action(xl)}.`);
+        await update_topl(await doorText(`You give up your attempt at ${lock_action(xl)}.`));
         exercise(A_DEX, true); // even if you don't succeed
         return 0;
     }
@@ -3215,7 +3243,7 @@ export async function picklock() {
         const door = xl.door;
         const x = u.ux + (u.dx | 0), y = u.uy + (u.dy | 0);
         if (door.doormask & D_TRAPPED) {
-            await b_trapped('door', true, doorLine);
+            await b_trapped('door', true, {x, y, command: 'lock'});
             door.doormask = D_NODOOR;
             (await import('./vision.js')).unblock_point(x, y);
             if ((await import('./shkroom.js')).in_rooms(x, y, SHOPBASE)[0])
@@ -3786,9 +3814,9 @@ const HANDLERS = {
     // Wrapped: the function's own ECMD_* convention needs translating to
     // doextcmd()'s res===1 rule, or it needs an argument (getdir/getlin) not
     // available to a bare zero-arg call.
-    // C ref: eat.c:3123, cmd.c:3819. Record cancellation before masking:
-    // wielding a tin opener can return ECMD_TIME | ECMD_CANCEL.
-    apply: async () => ecmd_note(await doapply()) & ECMD_TIME,
+    // C ref: eat.c:3123, cmd.c:3819. Wielding a tin opener costs time even
+    // when the subsequent tin selection returns ECMD_TIME | ECMD_CANCEL.
+    apply: itemaction_time(doapply),
     close: doclose_extcmd,
     eat: doeat,
     exploremode: exploremode_extcmd,
@@ -4019,10 +4047,7 @@ async function doprinuse_extcmd() {
     const { getdir } = await import('./cmd.js');
     return ((await doprinuse(getdir)) & ECMD_TIME) ? 1 : 0;
 }
-
-// itemactions_dispatch already handles cancellation for the menu commands.
-// The #look command returns just ECMD_OK or ECMD_TIME.
-function itemaction_time(fn) { return async () => (((await fn()) & ECMD_TIME) ? 1 : 0); }
+function itemaction_time(fn) { return async () => ((ecmd_note(await fn()) & ECMD_TIME) ? 1 : 0); }
 
 // C ref: pager.c doidtrap().  pager.js has its own static import FROM cmd.js,
 // which would otherwise close a new cycle back through this file, so it is
@@ -4319,7 +4344,19 @@ export async function wiz_map_extcmd() {
         // C ref: wizcmds.c:189-191 `map_engraving(ep, TRUE)` — maps and shows the
         // engraving glyph; it never sets ep->erevealed (only seeing or feeling
         // the square does), so a later out-of-sight redraw still shows floor.
-        for (const ep of (game.level?.engravings || [])) map_engraving(ep, true);
+        const { engraving_glyph, show_glyph_cell, bg_attr } = await import('./display.js');
+        for (const ep of (game.level?.engravings || [])) {
+            const lev = game.level.at(ep.engr_x, ep.engr_y);
+            if (!lev) continue;
+            const g = engraving_glyph(lev);
+            if (game.level.flags?.hero_memory) {
+                lev.invisMon = false; /* levl[x][y].glyph replaced: a remembered 'I' is gone */
+                lev.glyph = engraving_to_glyph(ep);
+                lev.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec,
+                                         bwEngr: g.bwEngr };
+            }
+            show_glyph_cell(ep.engr_x, ep.engr_y, g.ch, g.color, g.dec, bg_attr(g));
+        }
         await do_mapping();
     } finally {
         notice_mon_on();
@@ -4497,6 +4534,7 @@ async function wiz_intrinsic_docrt() {
         const { docrt } = await import('./display.js');
         await docrt();
     }
+    await flush_screen(1);
 }
 
 // C ref: wizcmds.c wiz_intrinsic() — a PICK_ANY menu of every timeable
@@ -4665,6 +4703,7 @@ export async function doextcmd() {
         // C ref: cmd.c:507-511. An unsupported m-prefix on a #command
         // warns and is cleared, but the extended command still executes.
         if (game.iflags?.menu_requested) {
+            const { extcmdlist, accept_menu_prefix, cmd_from_func, cmd_visctrl } = await import('./cmd.js');
             const command = extcmdlist.find(ec => ec.ef_txt === txt);
             if (!accept_menu_prefix(command)) {
                 const prefix = cmd_visctrl(cmd_from_func('do_reqmenu'));

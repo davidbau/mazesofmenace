@@ -46,8 +46,8 @@ export class UndoHistory {
     }
 
     get requestedSeek() {
-        if (seekRequest === CANCEL_EXTCMD) return this.hasTail ? RESTORE_CURRENT_POINT : NO_SEEK;
-        if (seekRequest === CANCEL_EXTCMD_REPEAT) return NO_SEEK;
+        if (seekRequest === CANCEL_EXTENDED_COMMAND) return this.hasTail ? RESTORE_CURRENT_POINT : NO_SEEK;
+        if (seekRequest === CANCEL_EXTENDED_COMMAND_REPEAT) return NO_SEEK;
         return seekRequest;
     }
 
@@ -59,12 +59,12 @@ export class UndoHistory {
 
     settle(observation, storage) {
         if (observation.phase !== PHASE_COMMAND) return observation;
-        const cancelledExtcmdAtTip = seekRequest === CANCEL_EXTCMD && !this.hasTail;
+        const cancelledExtendedCommandAtTip = seekRequest === CANCEL_EXTENDED_COMMAND && !this.hasTail;
         const seekMoves = this.requestedSeek;
         clearHistoryRequest();
         if (seekMoves !== NO_SEEK) return this.seek(seekMoves);
 
-        if (!cancelledExtcmdAtTip) this.commitMoveAndDiscardRedo(storage);
+        if (!cancelledExtendedCommandAtTip) this.commitMoveAndDiscardRedo(storage);
         const { screen, turn } = observation;
         this.points[this.cursor] = {
             screen, turn, frame: this.frame,
@@ -104,13 +104,14 @@ export class UndoHistory {
     }
 }
 
-export const historyRequested = () => seekRequest !== null;
-export const clearHistoryRequest = () => { seekRequest = null; };
+export const historyRequested = () => seekRequest !== NO_SEEK;
+export const clearHistoryRequest = () => { seekRequest = NO_SEEK; };
 
-const CANCEL_EXTCMD = Symbol('cancel-extcmd'), CANCEL_EXTCMD_REPEAT = Symbol('cancel-extcmd-repeat');
+const CANCEL_EXTENDED_COMMAND = Symbol('cancel-extcmd');
+const CANCEL_EXTENDED_COMMAND_REPEAT = Symbol('cancel-extcmd-repeat');
 export const NO_SEEK = null;
 const RESTORE_CURRENT_POINT = 0;
-let seekRequest = null, seekCount = 1;
+let seekRequest = NO_SEEK, seekCount = 1;
 
 const undoRedoEnabled = () => game.iflags.undo !== false;
 
@@ -135,13 +136,15 @@ export function stripSeekCountOrLeaveUnknown(line) {
 }
 
 export function requestSeek(func) {
-    const moves = undoRedoEnabled() ? seekCount : RESTORE_CURRENT_POINT;
+    const undoEnabled = undoRedoEnabled();
+    const moves = undoEnabled ? seekCount : RESTORE_CURRENT_POINT;
     seekRequest = func === 'doundo' ? -moves : moves;
-    if (game._cmdRepeatNoKey && seekRequest >= 0)
-        seekRequest = CANCEL_EXTCMD_REPEAT;
+    const repeatWithoutRewind = game._cmdRepeatNoKey && seekRequest >= 0;
+    if (repeatWithoutRewind)
+        seekRequest = CANCEL_EXTENDED_COMMAND_REPEAT;
     seekCount = 1;
 }
 
-export function cancelExtcmd() {
-    seekRequest = game._cmdRepeatNoKey ? CANCEL_EXTCMD_REPEAT : CANCEL_EXTCMD;
+export function cancelExtendedCommand() {
+    seekRequest = game._cmdRepeatNoKey ? CANCEL_EXTENDED_COMMAND_REPEAT : CANCEL_EXTENDED_COMMAND;
 }

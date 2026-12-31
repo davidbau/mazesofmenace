@@ -4,8 +4,8 @@ import { shouldPersistGameFile } from '../wasm-replay-support.js';
 const MAX_UNDO_OPTIONS_BYTES = 64 * 1024;
 
 // The callbacks report a write that a checkpoint cannot take back, a rewritten
-// options file, a change to saved storage and a new native save.
-export function trackUndoFiles(env, configPath, {invalidateCheckpoints, optionsRewritten, storageChanged, nativeSaveWritten}) {
+// options file and a change to saved storage.
+export function trackUndoFiles(env, configPath, {invalidateCheckpoints, optionsRewritten, storageChanged}) {
     const fs = env.filesystem, optionsEntry = fs.FS.analyzePath(configPath), optionsPath = optionsEntry.path;
     const smallEnough = file => file.bytes.length <= MAX_UNDO_OPTIONS_BYTES;
     // A rewritten options file must keep its original inode.
@@ -57,8 +57,6 @@ export function trackUndoFiles(env, configPath, {invalidateCheckpoints, optionsR
         if (isOptions) env.rcWrite = {node, id:{}};
         if (/^\/nethack(?:\/|$)/.test(path)) {
             if (persistent) storageChanged();
-            // Creating, deleting or recompressing a file puts no new data in it.
-            if (!entry && !env.recodingFile && /^\/nethack\/(?:save(?:\/|$)|bon[^/]*$)/.test(path)) nativeSaveWritten();
         } else if (!isOptions && path !== '/') env.changedExternalFile = true;
     };
 }

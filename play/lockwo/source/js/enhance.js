@@ -20,7 +20,6 @@ import { objects, WEAPON_CLASS, GEM_CLASS, TOOL_CLASS } from './mkobj.js';
 import { renderWindowScreen, renderMenuLines, dismiss_invent_screen } from './invent.js';
 import { y_n, update_topl, topl_more, You_feel, page_topline_before_window } from './display.js';
 import {
-    ROLE_PM_BASE,
     P_NONE, P_ISRESTRICTED, P_UNSKILLED, P_BASIC, P_SKILLED, P_EXPERT,
     P_MASTER, P_GRAND_MASTER, P_NUM_SKILLS,
     P_FIRST_WEAPON, P_LAST_WEAPON, P_FIRST_SPELL, P_LAST_SPELL,
@@ -198,10 +197,7 @@ export function skill_init_snapshot() {
 // when its max > EXPERT; pony-riders get P_RIDING basic).
 export { build_skill_state };
 function build_skill_state() {
-    // u_init sets u.umonster and initializes u.weapon_skills together.
-    // Both survive a restore even when a new name suffix changes urole.
-    // Polymorph changes u.umonnum, not u.umonster.
-    const rolemnum = game.u?.umonster == null ? current_role_mnum() : game.u.umonster - ROLE_PM_BASE;
+    const rolemnum = current_role_mnum();
     const P_SKILL = new Array(P_NUM_SKILLS).fill(P_ISRESTRICTED);
     const P_MAX = new Array(P_NUM_SKILLS).fill(P_ISRESTRICTED);
 
@@ -268,8 +264,7 @@ function build_skill_state() {
     const forced = game.u?.skill_override;
     if (forced) for (const sk in forced) P_SKILL[sk] = forced[sk];
 
-    // P_NAME's martial_bonus still tests the live role.
-    return { P_SKILL, P_MAX, P_ADV, rolemnum: current_role_mnum() };
+    return { P_SKILL, P_MAX, P_ADV, rolemnum };
 }
 
 // C ref: weapon.c P_SKILL(skill) = level — the temporary assignment form used

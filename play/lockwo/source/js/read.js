@@ -538,7 +538,7 @@ async function seffect_scare_monster(sobj) {
     for (const mtmp of fmonOrder()) {
         if (DEADMONSTER(mtmp)) continue;
         if (cansee(mtmp.mx, mtmp.my)) {
-            if (otyp === SPE_CAUSE_FEAR && !await extensionAttack(mtmp, 'magic:fear')) continue;
+            if (otyp === SPE_CAUSE_FEAR && !await extensionAttack(mtmp, 'magic:fear', false)) continue;
             if (confused || scursed) {
                 mtmp.mflee = 0; mtmp.mfrozen = 0; mtmp.msleeping = 0;
                 mtmp.mcanmove = 1;
@@ -1365,8 +1365,18 @@ async function seffect_fire(sobj) {
             if (!already_known) await pline('This is a scroll of fire!');
             dam *= 5;
             await pline('Where do you want to center the explosion?');
-            const { getpos } = await import('./hack.js');
+            const { getpos, getpos_render, jump_hilite_first_cursor } = await import('./hack.js');
             const verbose = game.flags?.verbose !== false;
+            if (!verbose) {
+                // C ref: getpos.c getpos() opening `curs(WIN_MAP, cx, cy);
+                // flush_screen(0)` with no "(For instructions ...)" pline to
+                // draw it: the caller-side render draws the prompt and the
+                // hilited cells (see do_stinking_cloud, same hilite function).
+                await getpos_render(game._pending_message, u.ux, u.uy);
+                const hc = jump_hilite_first_cursor(can_center_cloud, 6, false);
+                if (hc && game.nhDisplay?.setCursor) game.nhDisplay.setCursor(hc[0], hc[1]);
+            }
+            // getpos_sethilite(display_stinking_cloud_positions, can_center_cloud)
             const pos = await getpos('the desired position', u.ux, u.uy,
                                      can_center_cloud, true, verbose, false, false,
                                      display_stinking_cloud_positions);
@@ -2236,7 +2246,7 @@ export async function p_glow3(otmp, color) {
 // non-cursed arm draws resist()'s rn2(100 + alev - dlev) for every candidate,
 // and tamedog() draws its own.
 export async function maybe_tame(mtmp, sobj) {
-    if (sobj.otyp === SPE_CHARM_MONSTER && !await extensionAttack(mtmp, 'magic:charm')) return 0;
+    if (sobj.otyp === SPE_CHARM_MONSTER && !await extensionAttack(mtmp, 'magic:charm', false)) return 0;
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
 
@@ -2352,8 +2362,22 @@ export async function do_stinking_cloud(sobj, mention_stinking) {
 
     await pline_append(`Where do you want to center the ${
         mention_stinking ? 'stinking ' : ''}cloud?`);
-    const { getpos } = await import('./hack.js');
+    const { getpos, getpos_render, jump_hilite_first_cursor } = await import('./hack.js');
     const verbose = game.flags?.verbose !== false;
+    if (!verbose) {
+        // C ref: getpos.c getpos() opening `curs(WIN_MAP, cx, cy);
+        // flush_screen(0)`.  With flags.verbose set, getpos()'s own "(For
+        // instructions type a '?')" pline draws the frame (hack.js getpos_inner
+        // renders it and parks the cursor on the hero), so only the quiet path
+        // leaves this to the caller.  The prompt above is drawn here, and
+        // getpos_sethilite(display_stinking_cloud_positions, can_center_cloud)
+        // has marked every centerable cell gnew, so the opening flush redraws
+        // them row-major and leaves the tty cursor one past the last one (not on
+        // the hero), as #jump/#apply-polearm model with jump_hilite_first_cursor.
+        await getpos_render(game._pending_message, u.ux, u.uy);
+        const hc = jump_hilite_first_cursor(can_center_cloud, 6, false);
+        if (hc && game.nhDisplay?.setCursor) game.nhDisplay.setCursor(hc[0], hc[1]);
+    }
     const pos = await getpos('the desired position', u.ux, u.uy,
                              can_center_cloud, /*force=*/true,
                              verbose, false, false,
@@ -3520,10 +3544,12 @@ export async function create_particular() {
 // runs the enexto placement walk), then put_saddle_on_mon()'s rn2 and
 // newcham()'s roll for a doppelganger substitution.
 //
-// Both the placement notice and the arrival line can page inside makemon().
+// The "<mon> appears next to you." line C prints from inside makemon()
+// (makemon.c:1472-1500) is emitted here right after makemon() returns, i.e.
+// before tamedog()/the saddle, as in C.
 export async function create_particular_creation(d) {
-    const { makemon_announced, mkclass, rndmonst, monster_by_pmidx, set_malign,
-            newcham_wizard_aware } = await import('./makemon.js');
+    const { makemon, mkclass, rndmonst, monster_by_pmidx, set_malign,
+            newcham_wizard_aware, makemon_appears_msg } = await import('./makemon.js');
     const u = game.u;
     let whichpm = null;
     let firstchoice = NON_PM;
@@ -3556,13 +3582,14 @@ export async function create_particular_creation(d) {
         }
         if (d.invisible) mmflags |= MM_MINVIS;
 
-        const mtmp = await makemon_announced(whichpm, u.ux, u.uy, mmflags);
+        const mtmp = makemon(whichpm, u.ux, u.uy, mmflags);
         if (!mtmp) {
             /* quit trying if creation failed and is going to repeat */
             if (d.monclass === MAXMCLASSES && !d.randmonst) break;
             continue;                  /* otherwise try again */
         }
         const mx = mtmp.mx, my = mtmp.my;
+        await makemon_appears_msg(mtmp, mx, my, mmflags);
         if (d.maketame) {
             const { tamedog } = await import('./dothrow.js');
             await tamedog(mtmp, null, false);

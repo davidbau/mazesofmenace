@@ -1274,7 +1274,8 @@ export function rolefilterstring(outbuf, which) {
 // port keeps no sysconf file, so cfgfiles.js sysopt.genericusers' value is
 // supplied here.
 const RECORDER_GENERICUSERS = 'play player game games nethack nethacker ec2-user';
-// Ignore the role suffix when checking the configured list of generic names.
+// The genericusers test at the top of plnamesuffix() for a '-'less name: true
+// when plnamesuffix() would blank plname[] so that askname() runs.
 export function plname_is_generic() {
     const genericusers = game.sysopt?.genericusers ?? RECORDER_GENERICUSERS;
     const name = String(game.plname || '');
@@ -1284,18 +1285,40 @@ export function plname_is_generic() {
     return rs_findword(genericusers, name, dash >= 0 ? dash : name.length);
 }
 
-export async function plnamesuffix() {
+export function plnamesuffix(namealreadyasked = false) {
     const g = game;
     let sptr, eptr, i;
 
-    // Check only on entry. A typed generic name survives until role_init.
-    if (plname_is_generic()) g.plname = '';
+    /* some generic user names will be ignored in favor of prompting */
+    const genericusers = g.sysopt?.genericusers ?? RECORDER_GENERICUSERS;
+    if (genericusers && !namealreadyasked) {
+        if (genericusers[0] === '*') {
+            g.plname = '';
+        } else {
+            /* need to ignore appended '-role-race-gender-alignment';
+               'plnamelen' is non-zero when dealing with plname[] value that
+               contains a username with dash(es) in it and is usually 0 */
+            const start = g.plnamelen | 0;
+            const dash = String(g.plname || '').indexOf('-', start);
+            i = (dash >= 0) ? dash : String(g.plname || '').length;
+            /* look for plname[] in the 'genericusers' space-separated list */
+            if (rs_findword(genericusers, String(g.plname || ''), i))
+                /* it's generic; remove it so that askname() will be called */
+                g.plname = '';
+        }
+        if (!g.plname) g.plnamelen = 0;
+    }
 
     do {
         if (!g.plname) {
+            // UNPORTED: files.c askname().  The chargen name prompt lives in
+            // js/jsmain.js (see [[chargen-plselection-path]]: it is NOT
+            // getlin), and calling into it from here would drag the whole
+            // display layer into role.js.  C would fill plname[] or set
+            // iflags.defer_plname; without it the loop below must not spin, so
+            // break out exactly as the defer_plname case does.
             g.plnamelen = 0;
-            if (!g._askname) break;
-            await g._askname();
+            break;
         }
 
         /* Look for tokens delimited by '-' */
@@ -1553,10 +1576,26 @@ export function role_menu_extra(which, where, preselect) {
 const AM_LAWFUL = ROLE_LAWFUL, AM_NEUTRAL = ROLE_NEUTRAL,
       AM_CHAOTIC = ROLE_CHAOTIC;
 
-// The first part of role.c role_init, shared by new games and conventional
-// restores. A last askname can override any of the chosen facets.
-export async function validate_role_selection(g) {
-    await plnamesuffix();
+// C ref: role.c:1980 role_init() — "this is going to have to be done on each
+// newgame or restore, because you lose the permonst mods across a
+// save/restore", and it also replaces quest_init().
+//
+// RNG-wise there are exactly three places this can draw, and they are why
+// allmain.js role_init() carries a reduced copy:
+//   * randrole_filtered() when no valid role was pinned;
+//   * `rn2(100) < 50` for the quest LEADER and again for the quest NEMESIS,
+//     but ONLY when that monster's permonst carries none of neuter/female/male
+//     (in 3.7 that is the Archeologist's and Wizard's nemesis);
+//   * the `while (!roles[pantheon].lgod) pantheon = randrole(FALSE)` loop,
+//     which runs for the Priest (the only role with no gods of its own).
+export async function role_init() {
+    const g = game;
+    const { name_to_pmidx, monster_by_pmidx } = await import('./makemon.js');
+    let alignmnt;
+
+    /* Strip the role letter out of the player name. */
+    plnamesuffix();
+
     /* Check for a valid role.  Try flags.initrole first. */
     if (!validrole(g.initrole)) {
         /* Try the player letter second */
@@ -1565,7 +1604,8 @@ export async function validate_role_selection(g) {
             g.initrole = randrole_filtered();
     }
 
-    /* We now have a valid role index.  Copy the role name back. */
+    /* We now have a valid role index.  Copy the role name back.
+       This should become OBSOLETE */
     g.pl_character = roles[g.initrole].name.m;
 
     /* Check for a valid race */
@@ -1586,25 +1626,6 @@ export async function validate_role_selection(g) {
     if (!validalign(g.initrole, g.initrace, g.initalign))
         /* Pick a random alignment */
         g.initalign = randalign(g.initrole, g.initrace);
-}
-
-// C ref: role.c:1980 role_init() — "this is going to have to be done on each
-// newgame or restore, because you lose the permonst mods across a
-// save/restore", and it also replaces quest_init().
-//
-// After validation, allmain.js role_init() carries a reduced copy of
-// the remaining draws:
-//   * `rn2(100) < 50` for the quest LEADER and again for the quest NEMESIS,
-//     but ONLY when that monster's permonst carries none of neuter/female/male
-//     (in 3.7 that is the Archeologist's and Wizard's nemesis);
-//   * the `while (!roles[pantheon].lgod) pantheon = randrole(FALSE)` loop,
-//     which runs for the Priest (the only role with no gods of its own).
-export async function role_init() {
-    const g = game;
-    const { name_to_pmidx, monster_by_pmidx } = await import('./makemon.js');
-    let alignmnt;
-
-    await validate_role_selection(g);
     alignmnt = aligns[g.initalign].value;
 
     /* Initialize gu.urole and gu.urace */

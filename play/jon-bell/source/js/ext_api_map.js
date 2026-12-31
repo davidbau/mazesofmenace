@@ -222,7 +222,8 @@ export function buildMapApi(api) {
 
     api.selection = {};
     api.selection.area = function area(x1, y1, x2, y2) {
-        const restore = beginRuntimeDesign(false);
+        const createCoder = false;
+        const restore = beginRuntimeDesign(createCoder);
         try {
             const area = SPLEV.l_selection_fillrect(x1, y1, x2, y2);
             selections.add(area);

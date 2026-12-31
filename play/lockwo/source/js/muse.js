@@ -1673,7 +1673,7 @@ function find_mac_muse(mon) { return worn_find_mac(mon); }
 // C ref: muse.c mbhitm(mtmp, otmp) — what the monster's beam does to whatever
 // it strikes.
 async function mbhitm(mtmp, otmp, hits_you) {
-    if (!hits_you && !await (await import('./extensions.js')).extensionAttack(mtmp, 'magic:wand')) return 0;
+    if (!hits_you && !await (await import('./extensions.js')).extensionAttack(mtmp,'magic:wand',false)) return 0;
     if (!hits_you && otmp.otyp !== OT().WAN_UNDEAD_TURNING) {
         mtmp.msleeping = 0;
         if (mtmp.m_ap_type) seemimicLocal(mtmp);
@@ -1771,7 +1771,7 @@ async function mbhitm(mtmp, otmp, hits_you) {
                 /* context.bypasses=True: if resist() happens to be fatal,
                    make_corpse() will set obj->bypass on the new corpse */
                 if (game.context) game.context.bypasses = true;
-                await Z.resist(mtmp, WAND_CLASS, rnd(8), false, m_using);
+                await Z.resist(mtmp, otmp.oclass, rnd(8), false);
             }
             if (wake) {
                 if (!DEADMONSTER(mtmp)) await Z.wakeup(mtmp, false);

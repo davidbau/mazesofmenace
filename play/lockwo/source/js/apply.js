@@ -1698,7 +1698,21 @@ export async function use_pole(obj, autohit) {
         cc.x = hitm.mx; cc.y = hitm.my;
     }
     if (!autohit) {
-        const { getpos } = await import('./hack.js');
+        // C ref: apply.c:3463 — getpos_sethilite(display_polearm_positions,
+        // get_valid_polearm_position) then getpos(&cc, TRUE, "the spot to
+        // hit").  Without this the targeting keystrokes fell through to the
+        // command parser and ran phantom turns.  getpos_sethilite() forces a
+        // redraw of every valid position (display_polearm_positions' box is
+        // -3..3), which leaves the FIRST frame's cursor one past the last
+        // redrawn cell, exactly as hack.js jump_hilite_first_cursor() models
+        // for #jump.
+        const { getpos, jump_hilite_first_cursor } = await import('./hack.js');
+        const TIP_GETPOS = 1 << 3; /* 1 << const.js TIP_GETPOS */
+        if (!game.flags?.tips || ((game.context?.tips || 0) & TIP_GETPOS)) {
+            const hc = jump_hilite_first_cursor(
+                (x, y) => valid_polearm_position(x, y, min_range, max_range), 3, false);
+            if (hc && game.nhDisplay?.setCursor) game.nhDisplay.setCursor(hc[0], hc[1]);
+        }
         const picked = await getpos('the spot to hit', cc.x, cc.y,
                                     (x, y) => valid_polearm_position(
                                         x, y, min_range, max_range),

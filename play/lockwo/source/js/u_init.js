@@ -1440,3 +1440,29 @@ export function u_init_skills_discoveries() {
             game.u.ueninc[game.u.ulevel] = SPELL_LEV_PW_1;
     }
 }
+
+export async function moveloop_preamble_startup() {
+    // C ref: allmain.c moveloop_preamble() — new-game-only RNG.
+    //   svc.context.rndencode = rnd(9000);
+    //   ... set_wear / pickup (no RNG for our starting gear) ...
+    //   svc.context.seer_turn = (long) rnd(30);
+    //   u.umovement = NORMAL_SPEED; initrack();
+    // Store seer_turn so the per-turn clairvoyance bookkeeping fires at the
+    // right turn (it re-rolls rn1(31,15) once svm.moves catches up).
+    game.context = game.context || {};
+    game.context.rndencode = rnd(9000);
+    game.context.seer_turn = rnd(30);
+    // C ref: allmain.c:82 — give hero initial movement points (new game);
+    // set_mon_data() prorates this if the first command is a polymorph.
+    if (game.u) game.u.umovement = 12; /* NORMAL_SPEED */
+
+    // C ref: allmain.c:73 `set_wear((struct obj *) 0);` — "for side-effects of
+    // starting gear".  u_init's setworn() only sets the worn masks; every
+    // don-time side effect (the Archeologist fedora's +1 Luck via Helmet_on(),
+    // a cloak of displacement's discovery via Cloak_on(), the extrinsic
+    // property toggles) comes from here.  This used to be a single hand-copied
+    // special case for the displacement cloak, so an Archeologist played with
+    // Luck 0 all game and every rnl() was one rn2(37+|Luck|) short.
+    const { set_wear } = await import('./do_wear.js');
+    await set_wear(null);
+}

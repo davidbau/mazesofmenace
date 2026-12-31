@@ -31,6 +31,9 @@ v8?.setFlagsFromString('--expose-gc');
 // By default V8 keeps the hidden classes of a finished or relaunched game for two
 // more major collections, and their prototypes keep that whole game reachable.
 v8?.setFlagsFromString('--retain-maps-for-n-gc=0');
+// A game's scopes hold hundreds of properties each. Past this limit V8 turns an object
+// into a hash table, and every use of it becomes a lookup that cannot be inlined.
+v8?.setFlagsFromString('--fast-properties-soft-limit=1020');
 const releaseMemory = v8 && (await import('node:vm')).runInNewContext('globalThis.gc');
 
 function collectGarbage() {
@@ -143,7 +146,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     // Keys typed before the first command rewind to the latest stage of startup.
     let startupCheckpoint;
     let lastRead, expectedBoundary, rewindOrigin;
-    let files, alteredAllocationLayout = false, rebuildSave = false;
+    let files;
     const activeEnv = () => game?.program.environment;
     const snapshotFiles = () => JSON.stringify(activeEnv().captureFiles(game.baseline));
 
@@ -184,7 +187,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     const captureGame = () => ({restore:captureCommand(game.program), offset:readCursor, nextCall:journal.nextCall});
     function rememberCommand(point, existing) {
         latestCheckpoint = existing ?? captureGame();
-        alteredAllocationLayout = true;
         if (point?.end === readCursor) checkpoints.set(point, latestCheckpoint);
     }
     function rewindCommand(command, discardReadFile = false) {
@@ -203,10 +205,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
 
     function attachExtensions(env) {
         const catalogue = env.extensions = createExtensionCatalogue(config.jsModules);
-        attachExtensionSave(env, () => {
-            // The final save needs the original allocation layout. Replay before serializing it.
-            if (rebuildSave) throw retryFromLaunch;
-        });
+        attachExtensionSave(env);
         env.prepareExtensions = () => {
             // Making the first level fills module tables that rewinding to role selection would clear.
             startupCheckpoint = undefined;
@@ -324,8 +323,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             scope.recordStateWrite = alternate.recordStateWrite;
             activeEnv().extensions.useScope(scope);
         }
-        alteredAllocationLayout = true;
-        rebuildSave = false;
         lastRead = undefined;
         return true;
     }
@@ -351,10 +348,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             else {
                 invalidateCheckpoints();
                 game = catalogue ? undefined : originalGame;
-                if (game) {
-                    checkpoints = originalCheckpoints;
-                    alteredAllocationLayout = true;
-                }
+                if (game) checkpoints = originalCheckpoints;
             }
             journal.scope = scope;
         }
@@ -369,7 +363,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         // The navigation command may have called a module after the last retained move.
         journal.discardAfter(history.committedInput.length);
         history.branchStart = null;
-        const reusable = !rebuildSave && !rebuildingScope && !journal.scope.dynamicRegistration;
+        const reusable = !rebuildingScope && !journal.scope.dynamicRegistration;
         // The last native checkpoint can precede the tip. If it is ahead of the
         // rewind target, Redo can restore it and replay the remaining callbacks.
         const keepTip = reusable && selection && origin === points.at(-1)
@@ -432,7 +426,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     const {stage} = error;
                     const modules = activeEnv().extensions.enabledConfig().map(module => module.id);
                     startupCheckpoint = {...captureGame(), stage, modules};
-                    alteredAllocationLayout = true;
                     run = () => game.program.resumeStartup(stage);
                     continue;
                 }
@@ -511,7 +504,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 throw reachedRestoredCommand;
             }
         }
-        if (atEnd && !isCommand && !insideEditor && allowPreview && !rebuildSave) previewInput(env, boundary);
+        if (atEnd && !isCommand && !insideEditor && allowPreview) previewInput(env, boundary);
         if (readCursor === inputTape.length) {
             delete waiting.travelCursor;
             lastRead = boundary;
@@ -535,14 +528,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     }
     function restart() { return runHistoricalCommands(restartNative); }
     function restartNative() {
-        if (!rebuildSave && rewindCommand(startupCheckpoint, true)) {
+        if (rewindCommand(startupCheckpoint, true)) {
             expectedBoundary = lastRead;
             // The replayed keys can open the module menu again.
             activeEnv().extensions.selectFromMenu(startupCheckpoint.modules);
             return game.program.resumeStartup(startupCheckpoint.stage);
         }
-        // Rebuild native saves from the original storage image and allocation order.
-        const reuseNames = !rebuildSave;
         // A provisional branch can need its own redo runtime. Drop the extra module tip before launching another game.
         const redoGame = journal.redo?.game;
         if (alternateRuntime?.navigationOnly || (alternateRuntime?.scope && redoGame && alternateRuntime.game !== redoGame))
@@ -551,11 +542,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         expectedBoundary = undefined;
         invalidateCheckpoints();
         const point = history.current;
-        // Parking during a binary-file replay allocates another checkpoint and can force the same replay again.
-        if (!rebuildSave && editorFrames && point && (point.end === inputTape.length - 1 || editorFrames.length))
+        if (editorFrames && point && (point.end === inputTape.length - 1 || editorFrames.length))
             expectedBoundary = {...point, park:true, optional:true};
         readCursor = 0;
-        alteredAllocationLayout = rebuildSave = false;
         // The same startup inputs select the same modules and native table sizes.
         if (!preparedModules && selection && inputTape.startsWith(selection.prefix)) {
             preparedModules = journal.scope.namespaces;
@@ -581,11 +570,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             savedContent = undefined;
             game = launch(readKey, initialFiles, false, content);
         }
-        connectGame(activeEnv(), reuseNames);
+        connectGame(activeEnv());
         if (checkpoint) return enterCheckpoint();
         return game.program.run(['-u', game.name], { programName: 'nethack' });
     }
-    function connectGame(env, reuseNames) {
+    function connectGame(env) {
         // The adapter consumes shadow colors and discards stdout.
         game.program.terminal.services.shadowColorsOnly = true;
         if (env.memory.stableBuffer) runtimes.add(game);
@@ -593,9 +582,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         attachExtensions(env);
         enableLevelCapture(env);
         env.lineInputExhausted = waiting;
+        // A session never reads its crash-recovery file.
+        env.services.savestateinlock = () => env.checkpointWithoutFile();
         // A startup prompt cannot be resumed, so unwind to capture each stage before it.
         env.services.startup = {reach(stage) {
-            if (!reuseNames || stage === this.stage || checkpoint || history.current) return;
+            if (stage === this.stage || checkpoint || history.current) return;
             startupStage.stage = stage;
             throw startupStage;
         }};
@@ -612,15 +603,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         trackUndoFiles(env, profile.configPath, {
             invalidateCheckpoints,
             optionsRewritten() { latestCheckpoint = undefined; },
-            storageChanged() { files = undefined; },
-            // New binary saves can contain allocation addresses.
-            nativeSaveWritten() { rebuildSave ||= alteredAllocationLayout; }
+            storageChanged() { files = undefined; }
         });
-        if (reuseNames) env.startupGlyphMemo = () => {
-            // A cache hit skips allocations whose addresses can appear in native saves.
-            if (startupGlyphMemo.entries) alteredAllocationLayout = true;
-            return startupGlyphMemo;
-        };
+        env.startupGlyphMemo = () => startupGlyphMemo;
     }
 
     // A completed editor still needs to return to its original caller.
@@ -708,10 +693,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return observe(prompts[0]);
     }
     function observationAtBoundary() {
-        if (rebuildSave) {
-            discardPrompts();
-            return advance();
-        }
         if (prompts.length) return showPrompt(phase);
         const env = activeEnv(), view = readView(game.program, phase);
         const {turn, frame, calls, animations} = view;

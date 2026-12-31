@@ -87,6 +87,8 @@ function validateRectanglePermutation(rectangles, order, options) {
 const COLNO = 80, ROWNO = 21, DB_DIR = 3, EXCLUSION_PREFIX = 'n', S_STONE_C = 0, S_ROOM_C = 19, S_CORR_C = 22;
 const PORTCULLIS_OFFSET = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 
+const S_DARKROOM_C = 20, S_LITCORR_C = 23, OPEN_GROUND = [S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C];
+
 export async function permuteRectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
     validateRectanglePermutation(rectangles, order, options);
@@ -104,6 +106,7 @@ export async function permuteRectangles(rectangles, order, options = {}) {
     }
     await animatePermutation(rectangles, moves, animationOffsets(moves, options));
 
+    const PAGE_PENDING_TOPLINE = true;
     const PERMUTATION_VISION_OFF = 2;
     Vision.vision_recalc(PERMUTATION_VISION_OFF);
     commitPermutationMoves(rectangles, level, u, moveByCell, moveOf);
@@ -112,7 +115,7 @@ export async function permuteRectangles(rectangles, order, options = {}) {
     Vision.vision_reset();
     // The final cls() pages a pending message even without animation
     // and erases any line left visible by Esc during the slide.
-    await Display.docrt(true);
+    await Display.docrt(PAGE_PENDING_TOPLINE);
     return { ok: true };
 }
 
@@ -120,20 +123,17 @@ const squaresOf = ({ x, y, width, height }) =>
     Array.from({ length: width * height }, (_, i) => [x + (i % width), y + Math.trunc(i / width)]);
 const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
 
-const S_DARKROOM_C = 20, S_LITCORR_C = 23, OPEN_GROUND = [S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C];
-
 const GLYPHCLS_CMAP = 'cmap', open_ground = cell => cell.disp_cls === GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.disp_cmap);
 const BLANK = { disp_ch: ' ', disp_cls: GLYPHCLS_CMAP, disp_cmap: S_STONE_C };
+const heroSlidesLast = (first, second) => Number(first.showsHero) - Number(second.showsHero);
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.
 async function animatePermutation(rectangles, moves, offsets) {
     const STONE = 0;
     const images = rectangles.map((rect, index) => ({
-        index,
-        squares: squaresOf(rect),
-        move: moves[index],
-        drawnAt: [0, 0],
+        index, squares: squaresOf(rect),
+        move: moves[index], drawnAt: [0, 0],
     })).filter(({ squares, move }) =>
         (move[0] || move[1]) && squares.some(([x, y]) => game.level.at(x, y).typ !== STONE));
     if (!images.length) {
@@ -163,7 +163,7 @@ async function animatePermutation(rectangles, moves, offsets) {
         game.level.mapdesc = undefined;
     };
     const openGround = images.filter(image => image.isOpenGround);
-    const moving = images.filter(image => !image.isOpenGround).sort((a, b) => a.showsHero - b.showsHero);
+    const moving = images.filter(image => !image.isOpenGround).sort(heroSlidesLast);
     function clearPreviousImages() {
         for (const { squares, drawnAt } of moving)
             for (const sq of squares.map(source => add_xy(source, drawnAt))) {
@@ -188,11 +188,13 @@ async function animatePermutation(rectangles, moves, offsets) {
                     squares.forEach((sq, i) => paint(add_xy(sq, end), cells[i]));
             // 3. the others at this frame's position: open ground first, the hero's image last
             for (const image of moving) image.drawnAt = offset[image.index];
-            for (const ground of [true, false])
+            for (const layer of ['ground', 'occupants']) {
+                const isGroundLayer = layer === 'ground';
                 for (const { squares, cells, drawnAt } of moving)
                     squares.forEach((sq, i) => {
-                        if (open_ground(cells[i]) === ground) paint(add_xy(sq, drawnAt), cells[i]);
+                        if (open_ground(cells[i]) === isGroundLayer) paint(add_xy(sq, drawnAt), cells[i]);
                     });
+            }
             await Display.flush_screen(1);
             Display.nh_delay_output();
         }

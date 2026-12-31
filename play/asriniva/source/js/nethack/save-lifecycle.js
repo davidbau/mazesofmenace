@@ -144,6 +144,19 @@ export function enableSaveLifecycle(environment, layouts) {
     context.REST_LEVELS = layouts.restore.REST_LEVELS;
     context.svo = globals.svo;
     const owner = nativeStateFor(environment);
+    // Everything savestateinlock changes in the running game apart from its recovery file.
+    environment.checkpointWithoutFile = () => {
+        const { flags, gh, svl, urealtime } = globals;
+        if (flags.ins_chkpt) {
+            urealtime.finish_time = BigInt(resolve('getnow')());
+            urealtime.realtime += urealtime.finish_time - urealtime.start_timing;
+            urealtime.start_timing = urealtime.finish_time;
+            // Reading the message history first moves the top line into it.
+            for (let init = 1; local.getmsghistory(init); init = 0);
+            svl.level_info[0].flags |= 4; // LFILE_EXISTS
+        }
+        gh.havestate = flags.ins_chkpt;
+    };
     if (owner.saveMapLocations) context.saveMapLocations = owner.saveMapLocations;
     if (owner.saveLastSeenTerrain) context.saveLastSeenTerrain = owner.saveLastSeenTerrain;
     if (owner.chronicle) {

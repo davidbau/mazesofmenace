@@ -159,8 +159,9 @@ class Session {
     async play() {
         try {
             const { history } = this;
+            const RESUME_INPUT = true, FROM_TOP = false;
             if (history.live) await this.bootstrap();
-            else await moveloop_core(true);
+            else await moveloop_core(RESUME_INPUT);
             game._captureUndo = () => {
                 history.captureFullGameSnapshot(this.finishImportAtPrompt);
             };
@@ -169,7 +170,7 @@ class Session {
                     game.program_state.command_boundary = true;
                     await this.display.readKey();
                 }
-                await moveloop_core(false, history.live && historyRequested());
+                await moveloop_core(FROM_TOP, history.live && historyRequested());
             }
         } catch (error) {
             const expected = this.unwinding || String(error?.message).startsWith('nh_terminate: ');

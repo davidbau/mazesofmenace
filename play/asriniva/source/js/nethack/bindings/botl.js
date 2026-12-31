@@ -54,7 +54,7 @@ export function createBotlEnvironment(services,layout){
     for(const [name,sch]of Object.entries(schemas))for(const f of sch.fields)if(!f.bit&&f.d.t&&layout['signed_'+name+'_'+f.name]!==Number(f.d.t[0]==='i'))throw Error('Review changed BOTL field signedness: '+name+'.'+f.name);
     // Arrays carry their actual descriptor, including primitive multidimensional strides.
     env.arrayAddress=(o,...ix)=>{let d=o.descriptor,at=o.address;for(const i of ix){const child=d.a.length===1?d.e:{a:d.a.slice(1),e:d.e};at+=i*width(child);d=child;}return at;};
-    CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr,services.nativeGlobalBindings===true);
+    CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr,services.nativeGlobalBindings===true,nativeArena);
 
 
 
@@ -64,13 +64,14 @@ export function createBotlEnvironment(services,layout){
     env.pointerBox=(p,d)=>{const at=addr(p);return at?{address:at,descriptor:d,get value(){return read(d,at);},set value(v){write(d,at,v);}}:0;};
     env.reference=(type,get,set,key)=>{const d=descriptor(type),at=automatic(key,width(d)),v=get();if(v!==undefined)write(d,at,v);return {address:at,descriptor:d,copyback(){set(read(d,at));},get value(){return read(d,at);},set value(v){write(d,at,v);set(read(d,at));}};};
     env.addressOf=(o,name)=>{const kind=view.kindOf?.(o)??o.kind;const f=schemas[kind].fields.find(x=>x.name===name);if(f.d.s||f.d.a)return o[name];return env.pointerBox(services.address(names.indexOf(kind),addr(o),schemas[kind].fields.indexOf(f)),f.d);};
-    env.charPointer=p=>addr(p)?array({a:[0],e:{t:'i8'}},addr(p)):0;
+    const charRows=new Map(),charRow=n=>{let row=charRows.get(n);if(!row)charRows.set(n,row={a:[n],e:{t:'i8'}});return row;};
+    env.charPointer=p=>addr(p)?array(charRow(0),addr(p)):0;
     env.pointerArrayAt=p=>addr(p)?array({a:[0],e:{q:{t:'i8'}}},addr(p)):0;
     env.charRowsAt=(p,n)=>addr(p)?array({a:[0,Number(n)],e:{t:'i8'}},addr(p)):0;
     const automaticFrames=[];
     env.enterAutomaticFrame=()=>automaticFrames.push(new Map());env.leaveAutomaticFrame=()=>automaticFrames.pop();
     const automatic=(key,n)=>{const frame=automaticFrames.at(-1);if(!frame||key===undefined)return services.stackAlloc(n);if(!frame.has(key))frame.set(key,services.stackAlloc(n));return frame.get(key);};
-    env.charArray=(n,key)=>array({a:[Number(n)],e:{t:'i8'}},automatic(key,Number(n)));
+    env.charArray=(n,key)=>array(charRow(Number(n)),automatic(key,Number(n)));
     env.charArray2D=(n,m,key)=>array({a:[Number(n),Number(m)],e:{t:'i8'}},automatic(key,Number(n)*Number(m)));
     env.booleanArrayAt=p=>addr(p)?array({a:[0],e:{t:'i8'}},addr(p)):0;
     env.intArray=(n,key)=>array({a:[Number(n)],e:{t:'i32'}},automatic(key,Number(n)*4));
@@ -263,7 +264,7 @@ env.strcmpi=(a,b)=>env.strncmpi((a), (b), -1);
     return env;
 }
 function moduleRecord(services,layout){const key=services.moduleKey;if(!key)throw Error('BOTL requires actual Module identity');let record=instances.get(key);if(record)return record;
- record={current:services,env:undefined};const forwards=new Map();const live=new Proxy({}, {has(_target,name){return name in record.current;},get(_target,name){const value=record.current[name];if(typeof value!=='function')return value;if(!forwards.has(name))forwards.set(name,(...args)=>Reflect.apply(record.current[name],record.current,args));return forwards.get(name);}});
+ record={current:services,env:undefined};const forwards=new Map();const live=new Proxy({}, {has(_target,name){return name in record.current;},get(_target,name){const known=forwards.get(name);if(known)return known;const value=record.current[name];if(typeof value!=='function')return value;const forward=(...args)=>Reflect.apply(record.current[name],record.current,args);forwards.set(name,forward);return forward;}});
  record.env=createBotlEnvironment(live,layout);instances.set(key,record);return record;}
 function withServices(services,layout,fn){const record=moduleRecord(services,layout),previous=record.current;record.current=services;try{return fn(record.env);}finally{record.current=previous;}}
 export function initializeBotl(services,layout){return withServices(services,layout,env=>env.initializeData());}

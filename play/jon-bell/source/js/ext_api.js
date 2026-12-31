@@ -257,10 +257,10 @@ export function ext_api(mod) {
     api.passage = function passage(text) {
         assertTypeError(ext.isString(/^[ -~\n]{0,65536}$/)(text), 'bad passage');
         restore_command_topline();
-        const PASSAGE_WRAP_WIDTH = 76;
+        const PASSAGE_WRAP_WIDTH = 76, FIRST_BREAK_COLUMN = 0;
         return Cmd.dbase_display_window(
             text.replace(/\n$/, '').split('\n')
-                .flatMap(line => ext.wrap_line(line, PASSAGE_WRAP_WIDTH, 0))
+                .flatMap(line => ext.wrap_line(line, PASSAGE_WRAP_WIDTH, FIRST_BREAK_COLUMN))
         );
     };
 
@@ -436,7 +436,8 @@ export function checkObjectSpec({ id, buc, quantity = 1, spe = 0 }) {
 // the final weight includes those overrides.
 export async function makeObject(spec) {
     const { quantity, spe, buc } = spec, [otyp, type] = checkObjectSpec(spec);
-    const obj = await stampType(type, () => Obj.mksobj(otyp, false, false));
+    const randomInit = false, rollArtifact = false;
+    const obj = await stampType(type, () => Obj.mksobj(otyp, randomInit, rollArtifact));
     if (quantity !== undefined) obj.quan = quantity;
     if (spe !== undefined) obj.spe = spe;
     if (buc) await BUC[buc](obj);

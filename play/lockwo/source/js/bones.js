@@ -209,8 +209,12 @@ export async function getbones() {
         ? storage.getItem(key) : null;
     if (blob == null || blob === '') return false;
 
-    // Both wizard prompts precede goto_level()'s docrt(), so the tty still
-    // shows the departing map even after getlev() has replaced the level.
+    // C ref: bones.c:665 validate(nhfp, ...) — a well-formed blob validates
+    // SF_UPTODATE.  Everything below runs inside mklev(), i.e. BEFORE
+    // goto_level()'s docrt() repaints the destination: game.level still refers
+    // to the level being LEFT, so the two wizard y_n() prompts are captured over
+    // the old map (matching the recorded C frames), and the actual level graft
+    // is deferred to the very end so it can't repaint until docrt().
     // C ref: allmain.c newgame(): mklev()/getbones() precede docrt()/bot().
     // On the starting level there is no status or map under "Get bones?".
     // Mid-game level changes already have a tty backing and must retain it.
@@ -227,30 +231,37 @@ export async function getbones() {
             if ((await y_n('Get bones?')) === 'n') return false;
         }
 
+        // C ref: bones.c:706 getlev(nhfp, 0, 0) — read the level back.  The only
+        // RNG a bones getlev consumes is restore.c restobjchn()/restmon()'s
+        // `if (ghostly) o_id = next_ident()` (mkobj.c:521 rnd(2)) — one per
+        // object (recursing into container contents) and one per monster, in
+        // list order.  The o_ids never reach the screen, but the draws must
+        // advance the stream so the hero-placement roll that follows
+        // (u_on_rndspot) lands where C put it.
         const bundle = await bones_getlev(blob);
-        const departing = game.level;
 
-        // bones.c: getlev's peace rolls and mongone's inventory checks run
-        // before the unlink prompt. Only the map shown under it is still old.
-        async function finish_bones() {
-            if (game.u) {
-                game.u.uroleplay = game.u.uroleplay || {};
-                game.u.uroleplay.numbones = (game.u.uroleplay.numbones || 0) + 1;
-            }
-
-            if (is_wizard()) {
-                game.level = departing;
-                if ((await y_n('Unlink bones?')) !== 'n') {
-                    if (storage.removeItem) storage.removeItem(key);
-                    else storage.setItem(key, '');
-                }
-                game.level = bundle.level;
-            } else if (storage.removeItem) {
-                storage.removeItem(key);
-            }
-            // undo puts a removed bones file back
-            if (game.historyRequest !== undefined && storage.getItem(key) === null) (game.unlinkedBones ??= []).push([key, blob]);
+        // C ref: bones.c:757 u.uroleplay.numbones++.
+        if (game.u) {
+            game.u.uroleplay = game.u.uroleplay || {};
+            game.u.uroleplay.numbones = (game.u.uroleplay.numbones || 0) + 1;
         }
+
+        // C ref: bones.c:760 — wizard "Unlink bones?" gate.  'n' (default) keeps
+        // the file; 'y' deletes it.  Either way the bones stay loaded.
+        if (is_wizard()) {
+            if ((await y_n('Unlink bones?')) !== 'n') {
+                if (storage.removeItem) storage.removeItem(key);
+                else storage.setItem(key, '');
+            }
+        } else if (storage.removeItem) {
+            storage.removeItem(key);
+        }
+        // undo puts a removed bones file back
+        if (game.historyRequest !== undefined && storage.getItem(key) === null) (game.unlinkedBones ??= []).push([key, blob]);
+
+        // Commit the graft LAST (after both prompts) so the display kept showing
+        // the departing level throughout — C's getlev swaps levl[][] here but the
+        // tty back-buffer isn't repainted until goto_level()'s docrt().
         game.level = bundle.level;
         game.stairs = bundle.stairs ?? game.stairs;
         game.fmon = game.level.monsters;
@@ -259,6 +270,7 @@ export async function getbones() {
         game.exclusion_zones = bundle.exclusion_zones || null;
         game.lastseentyp = bundle.lastseentyp || [];
         game.billobjs = bundle.billobjs || [];
+        game._bones_loaded = true;   // goto_level(): skip the fill/mineralize pass
         (await import('./mkobj.js')).continue_fobj_stamps(game.level.objects);
 
         // C ref: restore.c:1195-1221 getlev() `for (mtmp = fmon; ...)` — with
@@ -327,8 +339,6 @@ export async function getbones() {
         // are reset, then sanitize_engravings() once the file is closed.
         await (await import('./shk.js')).fix_shop_damage();
         (await import('./engrave.js')).sanitize_engravings();
-        await finish_bones();
-        game._bones_loaded = true;   // goto_level(): skip the fill/mineralize pass
         return true;
     } catch (e) {
         // Any decode/graft failure: behave as if no bones (fresh makelevel).  The

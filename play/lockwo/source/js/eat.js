@@ -6,7 +6,7 @@ import { has_oname } from './const.js';
 import { rn2, rnd, rn1, d } from './rng.js';
 import { livelog_printf, LL_CONDUCT } from './livelog.js';
 import { monster_by_pmidx, mon_cwt, mon_cnutrit, name_to_pmidx } from './makemon.js';
-import { object_display_type as nativePrototype } from './display.js';
+import { objectFieldIndex } from './extension-types.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { undo_vars } from './undo.js';
 import { s_suffix } from './hacklib.js';
@@ -4097,8 +4097,7 @@ const ARMOR_CLASS_ = 3, TOOL_CLASS_ = 6, WAND_CLASS_ = 11, GEM_CLASS_ = 13;
 const GLASS_MAT = 19, GEMSTONE_MAT = 20, MINERAL_MAT = 21;
 const AMULET_OF_YENDOR_FAKE = 212;
 function oc_nutrition(otmp) {
-    // A module type is eaten like the native type it copies.
-    const otyp = nativePrototype(otmp.otyp);
+    const otyp = objectFieldIndex(otmp.otyp);
     if (otmp.oclass === FOOD_CLASS) return food_nutrit(otyp);
     switch (otmp.oclass) {
     case WEAPON_CLASS: case ARMOR_CLASS_: case TOOL_CLASS_:

@@ -856,7 +856,8 @@ function reset_cmd_vars(reset_cmdq) {
 export { can_do_extcmd };
 async function can_do_extcmd(extcmd) {
     // History requests run no gameplay and cannot be vetoed or handled by hooks.
-    if (extcmd.func === 'doundo' || extcmd.func === 'doredo') return true;
+    const ADMIT_WITHOUT_HOOKS = true;
+    if (extcmd.func === 'doundo' || extcmd.func === 'doredo') return ADMIT_WITHOUT_HOOKS;
     const ecflags = extcmd.flags | 0;
     const g = game;
     if (!lua_toboolean(await nh_callback_run(NHCB_CMD_BEFORE, extcmd.name)))
@@ -897,7 +898,7 @@ async function doextcmd() {
         const idx = await tty_get_ext_cmd();
         if (idx === EXT_CMD_UNKNOWN_COMMITS_MOVE) return ECMD_OK;
         if (idx < 0) {
-            Undo.cancelExtcmd();
+            Undo.cancelExtendedCommand();
             return ECMD_OK;
         }
         command = EXTCMDLIST[idx];
@@ -1472,7 +1473,8 @@ async function tty_get_ext_cmd_inner() {
         Undo.stripSeekCountOrLeaveUnknown(buf)
     );
     if (match) return EXTCMDLIST.indexOf(match);
-    if (buf === '') return -1;
+    const EXT_CMD_CANCELLED = -1;
+    if (buf === '') return EXT_CMD_CANCELLED;
     await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
     return EXT_CMD_UNKNOWN_COMMITS_MOVE;
 }

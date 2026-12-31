@@ -4,7 +4,7 @@ import { installPendingTransfer, readPendingTransfer } from './extension-travel.
 import { sameModule } from './extension-loader.js';
 import { installMapDescriptions, readMapDescriptions } from './map-descriptions.js';
 
-export function attachExtensionSave(env, beforeSave) {
+export function attachExtensionSave(env) {
     const fs = env.filesystem;
     let restoring;
 
@@ -15,7 +15,6 @@ export function attachExtensionSave(env, beforeSave) {
     }
 
     env.captureSavedExtensions = () => {
-        beforeSave?.();
         const state = env.extensions?.exportState();
         const frozen = [], queues = [], current = levelId(env);
         for (const [id,{level,queues:batch}] of env.livesnapLevels ?? []) {

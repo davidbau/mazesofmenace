@@ -499,6 +499,17 @@ const ACHIEVE_MSG = {
     31: [LL_MINORAC, "learned castle drawbridge's tune"],
 };
 
+// end.c:1174. Blindness and nudism count after tangible progress.
+// Ascension always comes last.
+export function record_final_achievements(ascended) {
+    const u = game.u;
+    if (u.uachieved?.[0] || !game.flags.beginner) {
+        if (u.uroleplay?.blind) record_achievement(ACH_BLND);
+        if (u.uroleplay?.nudist) record_achievement(ACH_NUDE);
+    }
+    if (ascended) record_achievement(ACH_UWIN);
+}
+
 // C ref: insight.c record_achievement(achidx) — append to u.uachieved (ignoring
 // duplicates) and chronicle it.  This was a `{}` stub in invent.js, so no
 // achievement ever reached the #chronicle window.  Ranks are stored as the
@@ -671,7 +682,7 @@ async function display_putstr_window(lines) {
         game._screenBlankCorner = { cutCol: Math.max(0, text_window_offx(lines) - 1),
                                     lastRow: lines.length - 1, cuts: null };
     const { flush_screen } = await import('./display.js');
-    await flush_screen(1, false); // docorner() has no flush_screen()
+    await flush_screen(1);
 }
 
 // show_conduct()'s window text (C displays it; the port renders the lines).

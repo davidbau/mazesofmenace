@@ -68,7 +68,10 @@ env.Role_if=n=>Number(env.gu.urole.mnum===n);env.Race_if=n=>Number(env.gu.urace.
  for(const[name,t]of Object.entries({mksobj:'struct obj',mk_named_object:'struct obj'}))env[name]=(...args)=>record(t,services[name](...args));
  return env;
 }
-export function callEnd(services,layout,name,...args){const saved=services.stackSave();try{const env=createEndEnvironment(services,layout);for(const i of pointerArgs[name]??[])args[i]=Number(args[i]?.address??args[i]??0);
+const environments=new WeakMap();
+// Records and globals are read live, so one environment serves every call of a game.
+export function endEnvironment(services,layout){let env=environments.get(services);if(!env)environments.set(services,env=createEndEnvironment(services,layout));return env;}
+export function callEnd(services,layout,name,...args){const saved=services.stackSave();try{const env=endEnvironment(services,layout);for(const i of pointerArgs[name]??[])args[i]=Number(args[i]?.address??args[i]??0);
  if(name==='done_in_by')args[0]=env.monster(args[0]);if(['get_valuables','artifact_score','container_contents'].includes(name))args[0]=env.object(args[0]);
  if(['dealloc_killer'].includes(name))args[0]=env.kinfo(args[0]);if(['save_killers','restore_killers'].includes(name))args[0]=env.record('struct nh_file',args[0]);
  if(name==='sort_valuables')args[0]=new Proxy({address:Number(args[0])},{get:(o,k)=>/^\d+$/.test(String(k))?env.record('struct valuable_data',o.address+Number(k)*layout.valuableSize):o[k]});

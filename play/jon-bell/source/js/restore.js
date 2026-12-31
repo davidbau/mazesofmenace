@@ -361,8 +361,8 @@ export async function getlev(lev, restoreFloor = null) {
         }
 
         /* restore.c:1201-1202 — regenerate monsters while on another level. */
-        const copyingLevel = !(u.uz?.dlevel | 0) || g.program_state.restoring === REST_LEVELS;
-        if (copyingLevel) continue;
+        const preserveVisitTimeOnCopy = !(u.uz?.dlevel | 0) || g.program_state.restoring === REST_LEVELS;
+        if (preserveVisitTimeOnCopy) continue;
         if (ghostly) {
             /* restore.c:1204-1212 — reset peaceful/malign relative to the new
              * character; shopkeepers reset based on name.  peace_minded() draws

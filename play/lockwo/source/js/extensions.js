@@ -24,7 +24,7 @@
 // await extensionEvent on the gameplay stack, copying the payload per listener.
 // The extensionEvents table supplies the return value that stops each hook.
 //   cmd_before: cmd.js rhack and extcmd-handlers.js doextcmd.
-//   hero_step / hero_bump: cmd.js extensionStep and domove.
+//   hero_step / hero_bump: cmd.js domove_core, refused_step and test_move_boulder.
 //   hero_kick / hero_climb: dokick.js dokick and do.js doup (no up stair).
 //   door_message: cmd.js open/close/lock/traps, extcmd-handlers.js picklock,
 //     dokick.js kicks, dig.js digging, lock.js doorlock, zap.js zap_map and
@@ -63,15 +63,15 @@ import { OBJ_ARMCAT } from './objarmor_data.js';
 import { WEP_SDAM, WEP_LDAM, WEP_HITBON } from './weapondmg_data.js';
 import { FOOD_PROPS } from './eat.js';
 import { MON_MR, mon_mr } from './monmr_data.js';
-import { newsym, m_at, pline, impossible, vobj_at, map_object, stairway_at, glyph_to_cmap, map_background,
-    remembered_cell, Hallucination_u, extensionReflection, reflectionIndex } from './display.js';
+import { newsym, m_at, pline, impossible, vobj_at, You_hear, map_object, stairway_at, back_to_glyph, map_background,
+    remembered_cell, Hallucination_u, extensionReflection } from './display.js';
 import * as C from './const.js';
 import * as mkobj from './mkobj.js';
 import { objects, weight, rndmonnum, BOULDER } from './mkobj.js';
 import { validateContent, validateDefinition, importTree, checkExtensionState,
-    extensionError, typeError, invalid, readModuleManifest, boolean, title, matches, isList, inRange, hasName, canonicalJSON,
-    attacks, damages, diets, resistances, sounds, monsterNumbers } from './extension-validate.js';
-import { onMap, permuteRectangles } from './extension-map.js';
+    extensionError, typeError, invalid, readModuleManifest, boolean, plain, matches, isList, inRange, hasName, canonicalJSON,
+    attacks, damages, diets, resistances, sounds, monsterNumbers, boxPrototypes } from './extension-validate.js';
+import { permuteRectangles } from './extension-map.js';
 import { undo_rebuild } from './undo.js';
 import { NO_COLOR } from './terminal.js';
 import { artilist, artifact_name, artifact_exists, artifact_origin, discover_artifact, add_module_artifact,
@@ -94,6 +94,7 @@ import { canspotmon } from './uhitm.js';
 import { nhl_getmap } from './nhlua.js';
 import { yn_function } from './extcmd-handlers.js';
 import { match_str2clr } from './options.js';
+import { fixup_special } from './mkmaze.js';
 import { delete_contents } from './shk.js';
 import { mdrop_special_objs } from './steal.js';
 import { bury_an_obj, liquid_flow } from './dig.js';
@@ -105,7 +106,9 @@ import { The } from './objnam.js';
 import { map_trap } from './detect.js';
 
 const jsonCopy = value => JSON.parse(JSON.stringify(value));
-const mapSquare = (x, y) => onMap(x, y) ? game.level.at(x, y) : invalid('map coordinate');
+// The map cell at integer coordinates (x, y), or null off the map.
+const squareAt = (x, y) => [x, y].every(Number.isInteger) && C.isok(x, y) ? game.level.at(x, y) : null;
+const mapSquare = (x, y) => squareAt(x, y) ?? invalid('map coordinate');
 const here = ({ dnum, dlevel }) => dnum === game.u.uz.dnum && dlevel === game.u.uz.dlevel;
 const water = typ => typ === C.POOL || typ === C.MOAT;
 let nativeObjectTypes;
@@ -123,7 +126,7 @@ export function configureExtensions(records = []) {
     const choices = Array.from(records, record => readModuleManifest(record, ids, new Map()));
     game.moduleState = {};
     // The display uses native symbols even when no optional content is enabled.
-    game.extensions = { choices, symbols, matchColor: match_str2clr, objects: [], monsters: [], listeners: new Map(),
+    game.extensions = { choices, symbols, matchColor: match_str2clr, modules: [], objects: [], monsters: [], listeners: new Map(),
         builders: new Map(), types: new Map() };
     selectExtensions();
 }
@@ -155,10 +158,8 @@ export function selectExtensions(names, complain) {
 function installApi(mod, api, fail) {
     let playing = false;
     function guard(object, path = '') {
-        for (let [key, value] of Object.entries(object)) {
+        for (const [key, value] of Object.entries(object)) {
             const name = path + key;
-            // Level builders and gameplay listeners share the same des entry points.
-            if (path === 'des.') value = wrapDesForRuntime(value);
             if (typeof value !== 'function') guard(value, name + '.');
             else if (path !== 'state.') object[key] = (...args) => {
                 if ((name === 'on') === playing)
@@ -205,6 +206,7 @@ async function installModule(host, module) {
         }
     } else if (module.replaces) fail('branch declaration requires definition');
     module.api = extensionAPI(module);
+    host.modules.push(module);
     game.moduleState[module.id] = { __host_enabled: true };
     // Native special-level builders a module exports as `levels`.
     const { levels = {} } = mod;
@@ -218,7 +220,7 @@ async function installModule(host, module) {
     const { notices = [] } = mod;
     if (!Array.isArray(notices)) fail('notices must be an array');
     module.notices = Array.from(notices, notice => {
-        if (!title(notice?.title) || !matches(notice.text, /^[ -~]{0,79}(\n[ -~]{0,79})*$/))
+        if (!plain(notice?.title,1,60) || !matches(notice.text, /^[ -~]{0,79}(\n[ -~]{0,79})*$/))
             fail('invalid license notice');
         return { title:notice.title, text:notice.text };
     });
@@ -229,14 +231,14 @@ async function installModule(host, module) {
 export async function loadExtensions() {
     reset_module_artifacts();
     const host = game.extensions;
-    host.modules = host.choices.filter(c => c.enabled);
-    game.extensionModules = host.modules.map(c => c.record);
-    sp.bind_sp_lev_externs({ oname, artifact_exists, delete_contents,
+    const enabled = host.choices.filter(c => c.enabled);
+    game.extensionModules = enabled.map(c => c.record);
+    sp.bind_sp_lev_externs({ fixup_special, oname, artifact_exists, delete_contents,
         mdrop_special_objs, bury_an_obj, vampshifted, rndmonnum,
         // drawing.c: the first class with this symbol, or the number of classes.
         // Class 0 has none, its sym is the number 0.
         def_char_to_monclass: code => [...symbols.def_monsyms.map(m => m.sym.charCodeAt?.()), code].indexOf(code) });
-    for (const choice of host.modules) await installModule(host, choice);
+    for (const choice of enabled) await installModule(host, choice);
 }
 
 // Hook result policies (API.md §3): the listener answers that stop dispatch.
@@ -382,6 +384,7 @@ function extensionAPI(mod) {
         des[name] = async spec => view(await nativeDes[name]({
             ...spec, ...(spec[callback] && { [callback]: entity => spec[callback](view(entity)) }),
         }));
+    for (const [name, fn] of Object.entries(des)) des[name] = wrapDesForRuntime(fn);
 
     return {
         des,
@@ -427,9 +430,9 @@ function extensionAPI(mod) {
                 if (text === null && (color ?? glyph) != null) typeError('Cleared description has overrides');
                 if (!describeSquare(x, y, { text, color: color ?? undefined, glyph: glyph ?? undefined })) return false;
                 // newsym reuses the rendered memory outside sight. Restyle only
-                // a remembered map symbol, not an object or an unexplored square.
+                // remembered terrain, not an object, trap or unexplored square.
                 const loc = game.level.at(x, y);
-                if (loc.remembered_glyph && glyph_to_cmap(loc.glyph) < symbols.MAXPCHARS)
+                if (loc.remembered_glyph && (loc.remembered_glyph.darkroom || loc.glyph === back_to_glyph(x, y)))
                     loc.remembered_glyph = remembered_cell(loc.glyph, x, y);
                 newsym(x, y);
                 return true;
@@ -459,12 +462,12 @@ function extensionAPI(mod) {
             },
             async reflect(sx, sy, x, y) {
                 mapSquare(sx, sy); mapSquare(x, y);
-                setReflection(sx, sy, x, y);
+                (game.extensions.reflections ||= {})[`${x},${y}`] = [sx, sy];
                 return extensionReflection(x, y);
             },
             async unreflect(x, y) {
                 mapSquare(x, y);
-                delete game.extensions.reflections?.[reflectionIndex(x, y)];
+                delete game.extensions.reflections?.[`${x},${y}`];
                 newsym(x, y); return true;
             },
         },
@@ -475,8 +478,8 @@ function extensionAPI(mod) {
                 const { id, tame, peaceful, inventory = [] } = spec ?? {};
                 if (typeof id !== 'string' || ![tame, peaceful].every(boolean) || !Array.isArray(inventory))
                     invalid('monster specification');
-                const type = game.extensions.types.get(id)?.value;
-                if (type?.pmidx == null || !ownsType(type)) typeError('Monster type is not owned by module');
+                const type = game.extensions.monsters.find(m => m.mod_id === id && ownsType(m));
+                if(!type) typeError('Monster type is not owned by module');
                 for (const entry of inventory) itemType(entry);
                 if(!goodpos(x,y,{data:type},C.GP_AVOID_MONPOS)) return null;
                 const mon=makemon.makemon(type,x,y,C.NO_MINVENT|C.MM_NOMSG|(peaceful===false?C.MM_ANGRY:0));
@@ -498,13 +501,13 @@ function extensionAPI(mod) {
             async stow(mid,oid,containerOid) {
                 const mon=ownedMonster(mid), obj=mon?.minvent?.find(o=>o.o_id===oid),
                     box=mon?.minvent?.find(o=>o.o_id===containerOid);
-                if(!obj||!box||obj===box||obj.owornmask||!mkobj.is_container_obj(box)
+                if(!obj||!box||obj===box||obj.owornmask||!mkobj.Is_container(box.otyp)
                     ||box.otyp===mkobj.BAG_OF_TRICKS||objects[box.otyp].holds===false) return false;
                 obj_extract_self(obj); mkobj.add_to_container(box,obj); box.owt=weight(box);
                 newsym(mon.mx,mon.my); return true;
             },
             async transfer(mid,id,x,y) {
-                if (!onMap(x, y)) return false;
+                if (!squareAt(x, y)) return false;
                 const dest=destination(mod,id);
                 const migrating=(game.migrating_mons||[]).find(m=>m.m_id===mid&&ownsType(m.data));
                 if(migrating) {
@@ -658,7 +661,7 @@ function extensionAPI(mod) {
         async transfer(id,message,at) {
             const dest=destination(mod,id);
             if (typeof message !== 'string' || here(dest)) invalid('hero transfer');
-            if (at !== undefined) mapSquare(...isList(at, 2) ? at : invalid('transfer landing'));
+            if (at !== undefined) mapSquare(...isList(at, 2, 2) ? at : invalid('transfer landing'));
             if(game.context.extensionTransfer) return false;
             game.context.extensionTransfer={...dest,at:at??null};
             schedule_goto(dest,0,null,message); return true;
@@ -689,7 +692,7 @@ function extensionAPI(mod) {
         },
         monsters: () => fmonOrder().filter(m => m.mhp > 0 && canspotmon(m)).map(toMonsterView),
         monsterAt(x, y) {
-            const m = onMap(x, y) && m_at(x, y);
+            const m = squareAt(x, y) && m_at(x, y);
             return m?.mhp > 0 ? toMonsterView(m) : null;
         },
         // The reverse of C's fobj order (mkobj.c place_object). Halves of a split stack share a number.
@@ -732,7 +735,7 @@ const register = {
             oc_weight: spec.weight ?? mkobj.base_oc_weight(prototype),
             oc_cost: spec.cost ?? mkobj.base_oc_cost(prototype.otyp), fixed: spec.fixed,
             invokable: spec.invokable, holds: spec.holds,
-            mod_box: mkobj.Is_box(prototype),
+            mod_box: boxPrototypes.includes(spec.like),
         };
         if (spec.material !== undefined) object.material = C.materialnm.indexOf(spec.material);
         if (object.material < 0) fail('invalid material');
@@ -750,7 +753,7 @@ const register = {
             || makemon.name_gender_hint(spec.like) === C.FEMALE)
             fail(`invalid monster prototype ${spec.like}`);
         if (makemon.nativeMonsterName(name) || makemon.name_to_pmidx(name) >= 0) fail(`duplicate monster name ${name}`);
-        const pmidx = makemon.MONS.length;
+        const pmidx = NUMMONS + game.extensions.monsters.length;
         const monster = { ...prototype, pmidx, mr: mon_mr(prototype),
             mod_id: spec.id, mod_like: prototype.pmidx, name,
             geno: withBit((prototype.geno & ~C.G_GENO) | C.G_NOGEN, C.G_NOCORPSE, spec.no_corpse), killer: spec.killer };
@@ -834,6 +837,16 @@ export function stepPayload(x, y) {
     return { from: {x:game.u.ux, y:game.u.uy}, to: {x,y}, level:extensionLevel()?.id ?? null };
 }
 
+export async function extensionStep(x, y) {
+    const { ux, uy } = game.u;
+    if (await extensionEvent('hero_step', stepPayload(x, y)) === false) {
+        game.context.move = 0;
+        (await import('./hack.js')).nomul(0);
+        return false;
+    }
+    return C.u_at(ux, uy);
+}
+
 export const extensionMonsterEvent = (event, mon, extra) => extensionEvent(event, { ...toMonsterView(mon), ...extra });
 
 export async function extensionObjectEvent(obj, how) {
@@ -843,26 +856,19 @@ export async function extensionObjectEvent(obj, how) {
     return !!result; // only true and 'used_up' stop the dispatch
 }
 
-// API.md §3: a module's monster is asked attack_monster. Where `hero` is set, any monster
-// is then asked hero_attack_monster (not for an applied polearm or a thrown potion).
-export async function extensionAttack(mon, kind, hero) {
+export async function extensionAttack(mon, kind, hero = true) {
     if (mon.data.mod_id && await extensionMonsterEvent('attack_monster', mon, {kind}) === false) return false;
     return !hero || await extensionMonsterEvent('hero_attack_monster', mon, {kind}) !== false;
 }
 
 // Reflection coordinates are a derived display overlay. Level arrival, local
 // save restore and undo rebuild it from the saved tuples.
-function setReflection(sx, sy, x, y) {
-    (game.extensions.reflections ??= Object.create(null))[reflectionIndex(x, y)] = [sx, sy];
-}
 export function restoreExtensionReflections() {
-    game.extensions.reflections = null;
+    game.extensions.reflections = {};
     const tuples = branchState(extensionLevel()?.reflectionState);
-    if (!Array.isArray(tuples)) return;
-    for (const tuple of tuples) {
-        if (!isList(tuple, 4)) continue;
-        const [sx, sy, x, y] = tuple;
-        if (onMap(sx, sy) && onMap(x, y)) setReflection(sx, sy, x, y);
+    for (const tuple of Array.isArray(tuples) ? tuples : []) {
+        const [sx, sy, x, y] = isList(tuple, 4, 4) ? tuple : [];
+        if (squareAt(sx, sy) && squareAt(x, y)) game.extensions.reflections[`${x},${y}`] = [sx,sy];
     }
 }
 undo_rebuild(restoreExtensionReflections);
@@ -927,6 +933,11 @@ export async function extensionDoorMessage(x, y, action, command, message) {
 // doorLine(action, message).
 export const extensionDoorLine = (x, y, command) => async (action, message) =>
     pline(await extensionDoorMessage(x, y, action, command, message));
+
+export const extensionBump = (x, y) => extensionEvent('hero_bump', stepPayload(x, y));
+
+export const extensionDoorHear = (x, y, action, command, line) =>
+    You_hear(line, message => extensionDoorMessage(x, y, action, command, message));
 
 export function wrapExtensionText(text, width) {
     // Break a line that is longer than `width` at its last space in reach, or else at `width`.

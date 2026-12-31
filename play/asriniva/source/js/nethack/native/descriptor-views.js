@@ -15,7 +15,8 @@ export function createNativeDescriptorViews({
     aggregateField
 }) {
     const prototypes = new Map(),
-        kinds = new WeakMap();
+        kinds = new WeakMap(),
+        embedded = new WeakMap();
 
     function view(name, input) {
         const at = address(input);
@@ -32,8 +33,14 @@ export function createNativeDescriptorViews({
                 const plan = fields[index],
                     read = plan.nativeRead ?? plan.read,
                     write = plan.nativeWrite ?? plan.write;
+                const isEmbedded = (field.d.s || field.d.a) && !aggregateField;
                 Object.defineProperty(prototype, field.name, {
-                    get() {
+                    get: isEmbedded ? function() {
+                        // An embedded record or array never moves within its owner.
+                        let views = embedded.get(this);
+                        if (!views) embedded.set(this, views = []);
+                        return views[index] ??= decode(field.d, read(this.address));
+                    } : function() {
                         const value = read(this.address);
                         return aggregateField && name === aggregateField.record && field
                             .name === aggregateField.field ? aggregateField.array(

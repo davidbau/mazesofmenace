@@ -639,7 +639,7 @@ function nhlibAlignShuffle() {
 // viaGoto: the level is entered by goto_level() (first entry), so its
 // mineralize() kelp scan and u_on_rndspot()'s place_lregion draws happen inside
 // this call; a #wizmakemap replacement draws them from
-// level_finalize_topology() and makemap_prepost() instead.
+// makelevel_fill_and_mineralize() and makemap_prepost() instead.
 // C ref: sp_lev.c lvlfill_solid(STONE, lit) on a level that is all STONE already.
 function tutSolidfillLit(lvl, lit) {
     for (let x = 2; x <= 78; x++)

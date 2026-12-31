@@ -212,8 +212,8 @@ function seedAppearance() {
 function computeBases() {
     const bases = new Array(MAXOCLASSES + 2).fill(0);
     let first = MAXOCLASSES;
-    // o_init.c:170 stops at NUM_OBJECTS. Module rows are in no class run.
-    while (first < NATIVE_OBJECT_COUNT) {
+    while (first < objects.length) {
+        if (first >= NATIVE_OBJECT_COUNT) break; // module rows are in no class run
         const oclass = objects[first]?.oclass;
         let last = first + 1;
         while (last < objects.length && objects[last]?.oclass === oclass) last++;

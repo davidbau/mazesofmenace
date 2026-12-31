@@ -423,7 +423,8 @@ export function door(x, y, action, command, print, ...args) {
     })();
 }
 // Bind only the command and square. Arm the hook when its message is due.
-export const doorAt = (x, y, command) => (action, ...args) => door(x, y, action, command, ...args);
+const doorMessageAt = (x, y, command) => (action, ...args) => door(x, y, action, command, ...args);
+export { doorMessageAt as doorAt };
 export const door_pending = () => doorEvent !== null;
 export const clear_door = () => { doorEvent = null; };
 export function door_message(message) {
@@ -532,8 +533,9 @@ export function dungeon_table(table) {
     const levels = branchLevels();
     if (!levels) return table;
     const placed = levels.map((level, index) => ({ name: level.id, base: branchDlevel(levels, index) }));
+    const ENTER_AT_LAST_DLEVEL = -1;
     return table.map((dungeon) => (dungeon.name !== 'Sokoban' ? dungeon : {
-        name: 'Sokoban', base: levels.length, alignment: 'neutral', flags: ['mazelike'], entry: -1, branches: [],
+        name: 'Sokoban', base: levels.length, alignment: 'neutral', flags: ['mazelike'], entry: ENTER_AT_LAST_DLEVEL, branches: [],
         levels: placed.toReversed(),
     }));
 }

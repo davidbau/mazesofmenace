@@ -15,7 +15,7 @@ import { dmonsfree } from './mon.js';
 import { init_rect, rnd_rect, get_rect, split_rects, within_bounded_area } from './rect.js';
 import { depth as depth_of_level, distmin } from './hacklib.js';
 import { set_mktrap_victim, bind_sp_lev_externs, filler_region, lspo_map, lspo_region, fill_special_room, themeroom_fill, themeroom_map_contents, makemaz_bigroom, makemaz_bar_strt, makemaz_bar_loca, makemaz_bar_goal, makemaz_arc_strt, makemaz_arc_loca, makemaz_arc_goal, makemaz_pri_strt, makemaz_pri_loca, makemaz_pri_goal, makemaz_tower1, makemaz_tower2, makemaz_tower3, makemaz_soko1, makemaz_soko_upper, makemaz_valley, makemaz_knox, makemaz_sanctum, makemaz_minetown2, makemaz_minetown3, makemaz_minetown5, makemaz_minetown7, makemaz_minend1, makemaz_minend2, makemaz_minend3, makemaz_medusa1, makemaz_medusa2, makemaz_medusa3, makemaz_medusa4, makemaz_asmodeus, makemaz_baalz, makemaz_juiblex, makemaz_orcus, makemaz_wizard1, makemaz_wizard2, makemaz_wizard3, makemaz_fakewiz1, makemaz_fakewiz2, makemaz_air, makemaz_earth, makemaz_fire, makemaz_water, makemaz_astral, makemaz_cav_strt, makemaz_cav_loca, makemaz_cav_goal, makemaz_cav_fila, makemaz_cav_filb, makemaz_hea_strt, makemaz_hea_loca, makemaz_hea_goal, makemaz_hea_fila, makemaz_hea_filb, makemaz_kni_strt, makemaz_kni_goal, makemaz_kni_loca, makemaz_kni_fila, makemaz_kni_filb, makemaz_mon_strt, makemaz_mon_loca, makemaz_mon_goal, makemaz_ran_strt, makemaz_ran_loca, makemaz_ran_goal, makemaz_ran_fila, makemaz_ran_filb, makemaz_rog_strt, makemaz_rog_loca, makemaz_rog_goal, makemaz_sam_strt, makemaz_sam_loca, makemaz_sam_goal, makemaz_sam_fila, makemaz_sam_filb, makemaz_tou_strt, makemaz_tou_loca, makemaz_tou_goal, makemaz_tou_fila, makemaz_tou_filb, makemaz_val_strt, makemaz_val_loca, makemaz_val_goal, makemaz_val_fila, makemaz_val_filb, makemaz_wiz_loca, makemaz_wiz_goal, makemaz_wiz_strt, shuffle,
-         sp_lev_state, gx, gy,
+         sp_lev_state,
          mapfrag_fromstr, mapfrag_match, selection_match, set_levltyp_lit, sel_set_ter, add_doors_to_room,
          splev_map_origin, reset_xystart_size, flip_level, bigrm_get_level_extends, level_flip_extents, set_door_orientation,
          vly_flip_updest, vly_flip_dndest,
@@ -53,7 +53,6 @@ import { mflags2_of } from './monflags_data.js';
 import { priestini } from './priest.js';
 import { somex, somey, somexy, somexyspace, occupied, has_dnstairs, has_upstairs, inside_room, nexttodoor } from './mkroom.js';
 import { maketrap, Can_fall_thru, Can_dig_down, t_at, Invocation_lev, deltrap, undestroyable_trap } from './trap.js';
-import { set_levltyp } from './trap.js';
 import { set_utrap } from './polyself.js';
 import { makemon, rndmonst, mkclass,
          name_to_pmidx, monster_by_pmidx, placeOnLevel,
@@ -64,7 +63,7 @@ import { mk_mplayer } from './mplayer.js';
 import { m_at, newsym, impossible, map_location, nh_delay_output } from './display.js';
 import { wiz_flip_lregions } from './levels/wiz_common.js';
 import { getbones } from './bones.js';
-import { set_corpsenm, des_object_defaults, dealloc_obj } from './mkobj.js';
+import { set_corpsenm, des_object_defaults, obj_ice_effects, dealloc_obj } from './mkobj.js';
 import { make_engr_at, des_engraving_at, random_engraving, wipe_engr_at, get_rnd_epitaph,
          make_grave } from './engrave.js';
 import {
@@ -303,7 +302,6 @@ export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, l
         for (let y = ly; y <= hy; y++)
             if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev))
                 return;
-    await impossible(`Couldn't place lregion type ${rtype}!`);
 }
 
 // C ref: stairs.c u_on_upstairs — place hero on upstairs or fallback
@@ -348,7 +346,6 @@ export async function mklev() {
     if (await getbones()) return;   // bones loaded → level already grafted
     g.in_mklev = true;
     await makelevel();
-    const built_by_load_special = !g.level._ordinary_gen;
     // C ref: mkmaze.c:1191 makemaz() purges temporary monsters after
     // load_special(), including the dead occupant used to stock a statue trap.
     if (built_by_load_special) await dmonsfree();
@@ -363,9 +360,8 @@ export async function mklev() {
     // C ref: sp_lev.c load_special() tail — every makemaz()/special-level path
     // recounts, the ordinary makerooms() path does not.
     if (built_by_load_special) count_level_features();
-    await fill_rooms();
-    await themerooms_post_level_generate();
     level_finalize_topology();
+    g.in_mklev = false;
 }
 
 // C ref: mklev.c count_level_features().  C does NOT call this from mklev():
@@ -459,10 +455,16 @@ function litstate_rnd(litstate) {
     return !!litstate;
 }
 
-// C ref: mklev.c makelevel(). Only the ordinary generation path, including
-// Rogue, fills ordinary rooms and keeps the fountain and sink counts as built.
+// C ref: mklev.c makelevel().  Every branch other than the final makerooms()
+// fall-through hands off to makemaz(), which ends in sp_lev.c load_special()
+// -> ... -> count_level_features().  Record which path ran so mklev() can
+// recount exactly where C does.
+let built_by_load_special = false;
+
+// C ref: mklev.c makelevel()
 async function makelevel() {
     const g = game;
+    built_by_load_special = true;
     setgemprobs(g.u.uz);
     clear_level_structures();
 
@@ -622,7 +624,10 @@ async function makelevel() {
     if (slev && slev.proto === 'Arc-strt') {
         await makemaz_arc_strt();
         await quest_place_branch();
-        // level_finalize_topology() will check each moat square for kelp.
+        // C ref: mineralize() (moat kelp) is NOT called here — the JS engine
+        // defers the fill phase (fill_special_room loop + mineralize) into
+        // makelevel_fill_and_mineralize(), which runs at C's level_finalize_topology
+        // point (kelp rn2(30) per MOAT cell just before the hero arrival spot).
         return;
     }
     // C ref: mklev.c:1269 makemaz(slev->proto) — the Priest quest "home"
@@ -672,7 +677,10 @@ async function makelevel() {
         // C ref: fixup_special() places the registered "branch" levregion; the
         // teleport_region is only stored (goto_level places the hero from it).
         await quest_place_branch();
-        // The branch must be in place before mklev() fills the special rooms.
+        // The fill_special_room() loop that closes lspo_finalize_level is the
+        // engine's generic post-mklev pass (makelevel_fill_and_mineralize), which
+        // runs right after mklev() returns — i.e. already in C's order, after
+        // the branch lregion and after level_finalize_topology's mineralize().
         set_wall_state();
         return;
     }
@@ -897,6 +905,9 @@ async function makelevel() {
     // Regular level generation — the only makelevel() path that does NOT go
     // through load_special(), so its fountain/sink tallies stay with
     // mkfount()/mksink() exactly as in C.
+    built_by_load_special = false;
+    // C: only this arm of makelevel() reaches the fill_ordinary_room() loop;
+    // load_special() levels never do (their needfill stays at lspo_room's default).
     g.level._ordinary_gen = true;
     // C ref: mklev.c:1294 — the Rogue-emulation level replaces makerooms()
     // wholesale and then jumps to skip0 (no themerms.lua load, no corridors,
@@ -1032,7 +1043,8 @@ async function makelevel() {
     }
 
     // C ref: mklev.c:1392-1402 — choose which fillable room gets bonus items
-    // Choose once, before any room contents use the same random stream.
+    // This rn2(fillable_room_count) call must happen here regardless of whether
+    // fill_ordinary_room is called immediately or deferred to makelevel_fill_and_mineralize.
     {
         let fillable_room_count = 0;
         for (let i = 0; i < (g.level.rooms?.length ?? 0); i++) {
@@ -1044,6 +1056,9 @@ async function makelevel() {
         }
         g.level._bonus_room_idx = (fillable_room_count > 0) ? rn2(fillable_room_count) : -1;
     }
+
+    // Fill rooms + mineralize: handled by makelevel_fill_and_mineralize
+    // or real fill loop (all other seeds), called from allmain.js.
 }
 
 // ── Rogue-emulation level (C ref: src/extralev.c) ───────────────────────────
@@ -2911,6 +2926,21 @@ function generate_stairs_find_room() {
     return g.level.rooms[rn2(g.level.nroom)];
 }
 
+// C ref: mkmaze.c set_levltyp() `was_ice && newtyp != ICE`: "frozen corpses
+// resume rotting, no more ice to melt away" -- obj_ice_effects(x, y, TRUE) +
+// spot_stop_timers(MELT_ICE_AWAY) (the live level timers are MELT_ICE_AWAY
+// only).  The Ice themed room arms a melt timer on every one of its squares
+// before the stairs / branch stairs are placed on one of them.
+function stairs_replace_ice(loc, x, y) {
+    if (loc.typ !== ICE) return;
+    obj_ice_effects(x, y, true);
+    const lts = game.level.level_timers;
+    if (!lts) return;
+    const where = (x << 16) | y;
+    for (let i = lts.length - 1; i >= 0; i--)
+        if (lts[i].where === where) lts.splice(i, 1);
+}
+
 export function mkstairs(x, y, up, croom, force = false) {
     const g = game;
     // C ref: mklev.c mkstairs() `if (force) levl[x][y].typ = ROOM;` -- des-file
@@ -2930,16 +2960,17 @@ export function mkstairs(x, y, up, croom, force = false) {
     // generate_stairs().  MEASURED 2026-08-14: +18 seed4500, seed0360 flat.
     if ((g.u?.uz?.dlevel ?? 1) === (up ? 1 : dunlevs_in_dungeon(g.u?.uz)))
         return;
+    const loc = g.level.at(x, y);
+    if (loc) {
+        stairs_replace_ice(loc, x, y); // C ref: set_levltyp(x, y, STAIRS)
+        loc.typ = STAIRS;
+        loc.ladder = up ? 1 : 2;
+    }
     const dest = {
         dnum: g.u?.uz?.dnum ?? 0,
         dlevel: (g.u?.uz?.dlevel ?? 1) + (up ? -1 : 1),
     };
     stairway_add(x, y, !!up, false, dest);
-    const loc = g.level.at(x, y);
-    if (loc) {
-        set_levltyp(x, y, STAIRS);
-        loc.ladder = up ? LA_UP : LA_DOWN;
-    }
     if (up) g.level.upstair = { x, y };
     else g.level.dnstair = { x, y };
 }
@@ -3594,7 +3625,11 @@ async function makemaz_minefill() {
     // probabilistic loop, since join_map_cleanup left svn.nroom == 0).
     await mk_fixup_branch();
 
-    // join_map_cleanup left nroom == 0. Only mineralization remains for mklev().
+    // NOTE: level_finalize_topology -> mineralize() is NOT called here; the JS
+    // engine factors mineralize() into makelevel_fill_and_mineralize(), which
+    // goto_level() runs immediately after mklev().  For minefill the room-fill
+    // loop there is a no-op (join_map_cleanup left nroom == 0) and only
+    // mineralize() runs, matching C's level_finalize_topology ordering.
 }
 
 // ============================================================
@@ -6638,7 +6673,8 @@ export async function place_branch(br, x, y) {
         stairway_add(x, y, goes_up, false, dest || { dnum: 0, dlevel: 0 });
         const loc = g.level?.at(x, y);
         if (loc) {
-            set_levltyp(x, y, STAIRS);
+            stairs_replace_ice(loc, x, y); // C ref: set_levltyp(x, y, STAIRS)
+            loc.typ = STAIRS;
             loc.ladder = goes_up ? LA_UP : LA_DOWN;
         }
         if (goes_up) g.level.upstair = { x, y };
@@ -6796,9 +6832,10 @@ function find_okay_roompos(croom, crd) {
 // C ref: sp_lev.c calls these mklev.c routines directly; this port cannot
 // import mklev.js from sp_lev.js (that edge would cycle -- see the EXT header
 // there), so hand them over through the extern seam the same way
-// set_mktrap_victim() is handed over. Other dependencies use direct imports.
+// set_mktrap_victim() is handed over.  This is the ONE binding call in the
+// tree; anything sp_lev.js can import without cycling is imported directly
+// there instead of going through EXT.
 bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features,
-    clear_level_structures, oinit: () => setgemprobs(game.u.uz),
     set_wall_state, pick_vibrasquare_location,
     induced_align, wallification, level_finalize_topology, mineralize, create_room, create_subroom, mktrap,
     // sp_lev.c:1985 create_monster(): `PM_ARCHEOLOGIST <= id <= PM_WIZARD` -> mk_mplayer(pm, x, y, FALSE)
@@ -6900,8 +6937,9 @@ function mkaltar(croom) {
     if (!croom || croom.rtype !== OROOM) return;
     const pos = { x: 0, y: 0 };
     if (!find_okay_roompos(croom, pos)) return;
-    if (!set_levltyp(pos.x, pos.y, ALTAR)) return;
-    const loc = game.level.at(pos.x, pos.y);
+    const loc = game.level?.at(pos.x, pos.y);
+    if (!loc) return;
+    loc.typ = ALTAR;
     const al = rn2(A_LAWFUL + 2) - 1;
     loc.flags = loc.altarmask = Align2amask(al);   // C: altarmask aliases levl[][].flags
 }
@@ -6937,35 +6975,59 @@ function mkgrave_room(croom) {
     if (dobell) mksobj_at(BELL, pos.x, pos.y, true, false);
 }
 
-// mklev.c makelevel(): ordinary rooms are filled first, then special rooms
-// on every kind of level. Only after both is it safe to query shopkeepers.
-async function fill_rooms() {
+// C ref: mklev.c makelevel() — the tail after the structural phase: fill each
+// ordinary room, fill the special rooms, run the themerooms post-generation
+// handlers, then mineralize().  This port runs makelevel()'s structural phase
+// in mklev() and this phase separately, so every mklev() caller that did not
+// load bones follows it with this call.
+export async function makelevel_fill_and_mineralize() {
     const rooms = game.level?.rooms ?? [];
     const bonus_idx = game.level?._bonus_room_idx ?? -1;
     let fillable_idx = 0;
-    if (game.level._ordinary_gen) {
-        for (let i = 0; i < rooms.length; i++) {
-            const r = rooms[i];
-            if (!r || r.hx <= 0) break;
-            const fillable = (r.rtype === OROOM || r.rtype === THEMEROOM) && r.needfill === FILL_NORMAL;
-            // An unfilled outer room can still have filled subrooms.
-            await fill_ordinary_room(r, fillable && fillable_idx === bonus_idx);
-            if (fillable) fillable_idx++;
-        }
-    }
-    // Use the same monster equipment rules as the special level's generator.
-    const was_full = game._full_mon_gen;
-    if (game.level?._splev_fullmon) game._full_mon_gen = true;
+    const was_in_mklev = game.in_mklev;
+    game.in_mklev = true;
     try {
         for (let i = 0; i < rooms.length; i++) {
             const r = rooms[i];
             if (!r || r.hx <= 0) break;
-            fill_special_room(r);
+            if (game.level._ordinary_gen
+                && (r.rtype === OROOM || r.rtype === THEMEROOM) && r.needfill === FILL_NORMAL) {
+                await fill_ordinary_room(r, fillable_idx === bonus_idx);
+                fillable_idx++;
+            }
         }
+        // A des.*-loaded special level asks for the faithful makemon path
+        // (m_initweap_full / m_initinv_full) for the monsters its special
+        // rooms spawn, matching what its own generator already used.
+        const was_full = game._full_mon_gen;
+        if (game.level?._splev_fullmon) game._full_mon_gen = true;
+        try {
+            for (let i = 0; i < rooms.length; i++) {
+                const r = rooms[i];
+                if (!r || r.hx <= 0) break;
+                fill_special_room(r);
+            }
+        } finally {
+            game._full_mon_gen = was_full;
+        }
+        game.level.shkready = true;
+        // C ref: mklev.c:1420 themerooms_post_level_generate() — run the
+        // queued themeroom postprocess handlers (e.g. Teleportation hub's
+        // deferred teleport traps) after the per-room fill loops.
+        await run_themeroom_postprocess();
+        // C ref: mklev.c level_finalize_topology() — `bound_digging(); mineralize(...)`.
+        // C runs the fill loops above INSIDE makelevel(), i.e. BEFORE bound_digging()
+        // stamps W_NONDIGGABLE/W_NONPASSWALL on the boundary rock, so a wall-passer
+        // (a xorn/earth elemental statue-trap monster, makemon_rnd_goodpos ->
+        // goodpos -> may_passwall) still accepts any STONE square while the level is
+        // being filled.  mineralize() reads W_NONDIGGABLE, so it follows.
+        bound_digging();
+        mineralize(-1, -1, -1, -1, false);
+        // C mklev.c:1559-1560: this follows room filling, which sets has_morgue.
+        if (game.level?.flags?.has_morgue) game.level.flags.graveyard = true;
     } finally {
-        game._full_mon_gen = was_full;
+        game.in_mklev = was_in_mklev;
     }
-    game.level.shkready = true;
 }
 
 export async function fill_ordinary_room(croom, bonus_items) {
@@ -7449,14 +7511,27 @@ export function set_wall_state() {
             xy_set_wall_state(x, y);
 }
 
-// mklev.c:1548. Room filling precedes digging bounds, which mineralize reads.
-// Wall state and room membership must describe the final terrain.
 function level_finalize_topology() {
-    bound_digging();
-    mineralize(-1, -1, -1, -1, false);
+    // C ref: mklev.c level_finalize_topology() begins `bound_digging(); mineralize(...)`,
+    // but this port runs C's fill loops after mklev() returns, in
+    // makelevel_fill_and_mineralize(), which therefore performs both (fill first,
+    // exactly C's order inside makelevel() -> level_finalize_topology()).
     game.in_mklev = false;
-    gx.xstart = gy.ystart = 0;
-    if (game.level.flags.has_morgue) game.level.flags.graveyard = true;
+    // C ref: mklev.c themerooms_post_level_generate() runs the level-wide
+    // wallification(1, 0, COLNO-1, ROWNO-1) at the very end of makelevel()
+    // (mklev.c:1190), BEFORE mklev()'s topologize + set_wall_state() pass
+    // (mklev.c:1561-1569).  It converts HWALL/VWALL spines into proper corner
+    // and T-junction wall types so the room borders (including irregular
+    // themeroom borders) carry the right typ for set_wall_state()/wall_angle().
+    // Our fill loop runs after mklev() returns, but wallification only depends
+    // on the room/corridor wall layout (fixed by makerooms/makecorridors) and
+    // consumes no RNG, so running it here is terrain-equivalent and keeps the
+    // PRNG aligned.  Without it, irregular lit rooms render straight walls
+    // instead of corners.  C ref: mklev.c wallification().
+    // C ref: sp_lev.c lspo_finalize_level() skips its level-wide wallification
+    // on a corrmaze level so the Baalzebub insect legs survive.
+    if (!game.level?.flags?.corrmaze)
+        wallification(1, 0, COLNO - 1, ROWNO - 1);
     if (!game.level?.flags?.is_maze_lev) {
         const nroom = game.level?.nroom ?? 0;
         for (let i = 0; i < nroom; i++)
@@ -7474,7 +7549,8 @@ function level_finalize_topology() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// mklev.c — additional room generation and level management functions. The
+// mklev.c — remaining functions. Except mktrap(), which every live trap
+// builder calls, INERT: nothing above calls into this section.  The
 // RNG-drawing ones (mkgrave, mkinvpos) share maketrap()/rn2() with the live
 // builders, so wiring one up reorders the shared draw stream — a measured
 // change, not a refactor.
@@ -7552,7 +7628,7 @@ export function free_luathemes(theme_group) {
 // post_level_generate() (this port queues its work and replays it in
 // sp_lev.js's run_themeroom_postprocess()), then wallify the WHOLE map.
 // `if (!themes) return` matters: a dungeon with no themes file skips the
-// wallification too. Only dungeons with themes run this pass.
+// wallification too, which is why makelevel() and not mklev() owns it.
 export async function themerooms_post_level_generate() {
     const g = game;
     const themes = g._luathemes_loaded?.[g.u?.uz?.dnum ?? 0];
@@ -7562,12 +7638,11 @@ export async function themerooms_post_level_generate() {
         return;
 
     reset_xystart_size();
-    g.iflags.in_lua = g.in_mk_themerooms = true;
-    g.themeroom_failed = false;
+    g.in_lua = g.in_mk_themerooms = true;
+    if (g.level) g.level.themeroom_failed = false;
     await run_themeroom_postprocess();      /* lua post_level_generate() */
-    g.iflags.in_lua = g.in_mk_themerooms = false;
+    g.in_lua = g.in_mk_themerooms = false;
 
-    // Garden trees can expose the center of what was a solid block of walls.
     wallification(1, 0, COLNO - 1, ROWNO - 1);
     /* C also frees gc.coder and runs lua_gc(themes, LUA_GCCOLLECT) */
 }
@@ -7785,8 +7860,11 @@ export async function mktrap(num, mktrapflags, croom, tm) {
 }
 
 // C ref: mklev.c:2316 — a sink, if a free non-doorway square can be found.
-// find_okay_roompos() draws somexyspace() per attempt. As for fountains,
-// set_levltyp() thaws any ice and recounts the level before the increment.
+// find_okay_roompos() (mklev.js:6260) draws somexyspace() per attempt. The
+// live fill_ordinary_room() (mklev.js:6529) inlines this; C's set_levltyp()
+// refuses to overwrite STAIRS/LADDER, which the inline copy doesn't honour —
+// but a sink can only lose that race on a stairs square, which occupied()
+// already rejects, so the two agree in practice.
 export function mksink(croom) {
     const m = { x: 0, y: 0 };
 

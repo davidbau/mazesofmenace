@@ -2,9 +2,9 @@
 // in JS. Copy everything reachable from one state so the checkpoint can put it
 // back in place. Closures and native mirrors keep their object identities, and
 // objects created after the copy become unreachable again.
-import { types } from 'node:util';
-
-const { isProxy } = types;
+const isProxy = globalThis.process?.versions?.node
+    ? (await import('node:util')).types.isProxy
+    : () => true;
 const unchanged = Symbol('unchanged');
 const denseArrayTag = Symbol('denseArray');
 // Snapshots of one state share the copy of every object that did not change between them.

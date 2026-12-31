@@ -39,17 +39,25 @@ function set_mon_data(mon, ptr)
     return;
 }
 
+// Compare the type bytes of each attack in place. A negative type matches any.
+function findAttack(ptr, atyp, dtyp)
+{
+    const first = ptr.address + C.pm_mattk;
+    for (let i = 0; i < C.NATTK; i++) {
+        const at = first + i * C.attackSize;
+        if ((atyp < 0 || (C.loadChar(at + C.atk_aatyp) & 255) === atyp)
+            && (dtyp < 0 || (C.loadChar(at + C.atk_adtyp) & 255) === dtyp))
+            return ptr.mattk[i];
+    }
+    return 0;
+}
+
 /* does monster-type have any attack for a specific type of damage? */
 function attacktype_fordmg(ptr, atyp, dtyp)
 {
     atyp = C.int(atyp);
     dtyp = C.int(dtyp);
-    let a;
-
-    for (a = ptr.mattk[0]; C.attackBefore(a, ptr.mattk[C.NATTK]); a = C.attackNext(a))
-        if (a.aatyp == atyp && (dtyp == C.AD_ANY || a.adtyp == dtyp))
-            return a;
-    return 0;
+    return findAttack(ptr, atyp, dtyp);
 }
 
 /* does monster-type have a particular type of attack */
@@ -676,12 +684,7 @@ function dmgtype_fromattack(ptr, dtyp, atyp)
 {
     dtyp = C.int(dtyp);
     atyp = C.int(atyp);
-    let a;
-
-    for (a = ptr.mattk[0]; C.attackBefore(a, ptr.mattk[C.NATTK]); a = C.attackNext(a))
-        if (a.adtyp == dtyp && (atyp == C.AT_ANY || a.aatyp == atyp))
-            return a;
-    return 0;
+    return findAttack(ptr, atyp, dtyp);
 }
 
 /* does monster-type deal out a particular type of damage from any attack */

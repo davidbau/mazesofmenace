@@ -7100,7 +7100,7 @@ export async function ohitmon(mtmp, otmp, range, verbose, bx, by, thrower) {
     // C ref: mthrowu.c:334 — gn.notonhead is set from bhitpos vs the monster's
     // own square (a long worm's tail); potionhit() reads it for "head"/"body".
     game.notonhead = (bx !== mtmp.mx || by !== mtmp.my);
-    if (!await extensionAttack(mtmp, 'projectile')) {
+    if (!await extensionAttack(mtmp, 'projectile', false)) {
         if (!range) await drop_thrown_missile(thrower, otmp, bx, by, 0);
         return !range;
     }
@@ -9202,8 +9202,6 @@ export async function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs,
             /* only call newsym() when not a vault guard moving to <0,0> */
             newsym(mtmp.mx, mtmp.my);
         }
-        // C ref: display.c show_glyph() prints a mention_map message inside newsym().
-        await hooks.flushNotices();
     } /* mmoved==MMOVE_MOVED */
 
     if (mmoved === MMOVE_MOVED || mmoved === MMOVE_DONE) {
