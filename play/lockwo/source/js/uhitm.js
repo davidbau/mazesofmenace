@@ -905,7 +905,7 @@ const P_DAGGER = 1, P_KNIFE = 2, P_AXE = 3, P_PICK_AXE = 4,
 // C ref: weapon.c objects[otyp].oc_wldam — large-monster damage die, used by
 // lock.c forcelock() (oc_wldam * 2) for the lock-forcing chance.  The
 // generated table covers every weapon; a module type reads its prototype's.
-export function oc_wldam(otyp) { return WEP_LDAM[objects[otyp]?.mod_like ?? otyp] ?? 0; }
+export function oc_wldam(otyp) { return WEP_LDAM[otyp] ?? 0; }
 
 
 // hitval() now lives in js/weapon.js (weapon.c:149) — complete, including

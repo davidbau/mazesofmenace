@@ -470,8 +470,7 @@ async function newgame_real() {
     // wasn't disabled in the rc, a menu asking "Do you want a tutorial?" is
     // displayed; showing that menu flushes the pending top-line message,
     // which forces its "--More--" first (if not already acknowledged).
-    if (!(await maybe_do_tutorial(preambleShownMore)) && find_level('tut-1'))
-        await rcfile_mention_decor(); // allmain.c:588
+    await maybe_do_tutorial(preambleShownMore);
     await rcfile_mention_decor(); // allmain.c:601
 }
 
@@ -517,8 +516,7 @@ async function maybe_do_tutorial(preambleShownMore) {
         // on or off, is obeyed without asking.  "OPTIONS=!tutorial" => no
         // prompt and no tutorial; "OPTIONS=tutorial" => no prompt, straight to
         // the deferred "Entering the tutorial." goto.
-        if (!g.flags.tutorial) return;
-        await do_tutorial_goto();
+        if (g.flags.tutorial) await do_tutorial_goto();
     } else {
         // Showing the menu flushes the pending top-line message.  If the moon
         // phase preamble already paged the welcome line, the message currently
@@ -551,7 +549,9 @@ async function maybe_do_tutorial(preambleShownMore) {
         // one a second time.
         game._toplin = 0;
         await enter_tutorial_level();
-        return true;
+    } else if (find_level('tut-1')) {
+        /* no tutorial, so okay to process mention_decor now */
+        await rcfile_mention_decor(); // allmain.c:588
     }
 }
 
@@ -2189,10 +2189,7 @@ async function moveloop_core_body() {
             return;
         }
 
-        // C ref: allmain.c moveloop_core() — when the hero is helpless / busy with a
-        // multi-turn action (gm.multi < 0, e.g. "jumping around" after #jump), no
-        // command is read; instead game time keeps passing (context.move stays 1)
-        // and the per-turn work runs until the multi countdown frees the hero.
+        // A helpless hero advances neither occupation nor command.
         if ((g.multi ?? 0) < 0) {
             g.context = g.context || {};
             g.context.move = 1;

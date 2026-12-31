@@ -117,7 +117,7 @@ export function enableTerminalMessages(environment, layouts) {
                     const choices = memory.readString(converted[1]);
                     if ((choices === 'yn' && converted[2] === 110) ||
                         (context.program_state.gameover && ['ynq', 'ynaq', 'ynq\x1ba'].includes(choices)))
-                        environment.promptAnswer = answer = choices;
+                        environment.promptAnswer = answer = {choices, start:environment.positionInputOffset?.()};
                 }
                 return result(policies[name](...converted));
             } finally {

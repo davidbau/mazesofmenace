@@ -21,7 +21,7 @@
 
 import { game } from './gstate.js';
 import { loadExtensions, restoreExtensionReflections } from './extensions.js';
-import { checkExtensionState, isRecord, extensionError, canonicalJSON } from './extension-validate.js';
+import { checkExtensionState, isRecord, typeError, extensionError, canonicalJSON } from './extension-validate.js';
 import { GameMap } from './game.js';
 import { Location } from './game.js';
 import { raw_print } from './rawprint.js';
@@ -348,7 +348,7 @@ const UNSAVED_GLOBALS = [
     '_parse_cleared_topl', '_picklock_box', '_travel_unsure', '_travel_leftover',
     '_touch_blasted', '_ext_tlist', '_goto_familiar', '_dowhatdoes_once',
     /* decl.c gs.simple_options_help: process global, starts FALSE */
-    '_simple_options_help',
+    '_simple_options_help', 'luaVersionCached',
     '_search_occupation', '_engrave_occupation', '_wait_occupation',
     '_takeoff_occupation', '_eat_occupation', '_study_occupation',
     '_dig_occupation', 'occupation', 'occupation_txt', '_prayer', '_already_found_flag',
@@ -416,14 +416,16 @@ function reset_iflags_type_options(fresh) {
 export async function loadSavedModules(records = [], state = {}) {
     const configured = game.extensions.choices;
     if (!Array.isArray(records) || !isRecord(state))
-        throw new TypeError('Invalid saved extension records or state');
+        typeError('Invalid saved extension records or state');
     let pos = 0;
     const enabled = new Set();
     for (const rec of records) {
         const id = rec?.id;
         const fail = extensionError(id);
-        while (configured[pos] && configured[pos].id !== id) pos++;
-        const choice = configured[pos++];
+        let choice;
+        do {
+            choice = configured[pos++];
+        } while (choice && choice.id !== id);
         if (!choice) fail('not configured in saved module order');
         const entry = state[id];
         if (entry?.__host_enabled !== true) fail('missing or invalid saved state');
@@ -433,7 +435,7 @@ export async function loadSavedModules(records = [], state = {}) {
         for (const [key, value] of Object.entries(entry)) checkExtensionState(key, value);
         enabled.add(id);
     }
-    if (Object.keys(state).some(id => !enabled.has(id))) throw new TypeError('Unexpected module in saved state');
+    if (Object.keys(state).some(id => !enabled.has(id))) typeError('Unexpected module in saved state');
     for (const choice of configured) choice.enabled = enabled.has(choice.id);
     await loadExtensions();
 }

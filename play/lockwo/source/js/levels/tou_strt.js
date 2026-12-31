@@ -4,6 +4,7 @@
 import { game } from '../gstate.js';
 import { CHEST } from '../mkobj.js';
 import { STATUE } from '../mkobj.js';
+import { delete_contents } from '../shk.js';
 import {
     splev_object_at,
     bigrm_load_map, lspo_region, quest_create_monster, quest_create_object,
@@ -121,11 +122,9 @@ export async function makemaz_tou_strt() {
             ['werewolf', 'Angua', 1],
             ['rock troll', 'Detritus'],
         ]) quest_monster({ name, givenName, female, keep_default_invent, peaceful: 1 });
-        const { delete_contents } = await import('../shk.js');
-        for (const [x, y] of [[34, 8], [37, 8], [34, 10], [37, 10]]) {
-            const statue = splev_object_at({ otyp: STATUE, montype: 'wumpus', historic: 1 }, x, y);
-            if (statue) delete_contents(statue);
-        }
+        for (const y of [8, 10])
+            for (const x of [34, 37])
+                delete_contents(splev_object_at({ otyp: STATUE, montype: 'wumpus', historic: 1 }, x, y));
         for (let i = 0; i < 9; i++) await quest_trap();
     } finally {
         g._quest_gen = false;

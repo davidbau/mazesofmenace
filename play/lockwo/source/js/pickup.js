@@ -13,6 +13,7 @@ import { read_engr_at } from './engrave.js';
 import { rn2, rnd, d } from './rng.js';
 import { pline, bot, m_at, newsym, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u } from './display.js';
 import { display_nhwindow_message } from './display.js';
+import { poly_when_stoned } from './mondata.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
 import {
@@ -449,8 +450,7 @@ export function u_safe_from_fatal_corpse(obj, tests) {
    corpse; a golem hero becomes a stone golem instead. */
 export async function fatal_corpse_mistake(obj, remotely) {
     if (u_safe_from_fatal_corpse(obj, st_all) || remotely) return false;
-    const { poly_when_stoned } = await import('./mondata.js'); /* false when stone golems are genocided */
-    if (poly_when_stoned(youmonst_data())
+    if (poly_when_stoned(youmonst_data()) /* false when stone golems are genocided */
         && await (await import('./polyself.js')).polymon(257 /* PM_STONE_GOLEM */)) {
         await display_nhwindow_message(); /* --More-- */
         return false;
@@ -909,8 +909,7 @@ export function autopick_testobj(otmp, calc_costly) {
 
     /* an unpaid item in a shop is never auto-picked */
     if (autopick_costly && !otmp.no_charge) return false;
-    if (otmp.in_use) return false;
-    if (objects[otmp.otyp]?.fixed) return false;
+    if (otmp.in_use || objects[otmp.otyp]?.fixed) return false;
 
     /* pickup_thrown/pickup_stolen/dropped_nopick override BOTH pickup_types
        and the exception list.  All three default ON in C (optlist.h Term_False
@@ -2187,3 +2186,212 @@ export async function mod_box_looted(box) {
 /* pickup.c:3505 choose_tip_container_menu(), 3562 dotip() and 3871
    tipcontainer_gettarget() are the #tip command's menu halves; they are
    rendered by js/extcmd-handlers.js and drive tipcontainer() above. */
+
+/* sys/share/posixregex.c: regex_compile(REG_EXTENDED | REG_NOSUB).
+   The Linux recorder's glibc ERE grammar (C locale) differs from ECMAScript's,
+   including its diagnostics, so it is compiled explicitly.
+
+   Both patterns and subjects are C byte strings: one JS code unit per byte
+   (0x00..0xff), terminated by NUL. UTF-8 text must be encoded once at its input
+   boundary, not here: in-game keyboard input can also contain raw high bytes.
+   The returned source is used with new RegExp(jsSource), without flags. */
+const REG_BADRPT_MSG = 'Invalid preceding regular expression';
+const REG_EBRACK_MSG = 'Unmatched [, [^, [:, [., or [=';
+const REG_EPAREN_MSG = 'Unmatched ( or \\(';
+const REG_EBRACE_MSG = 'Unmatched \\{';
+const REG_EESCAPE_MSG = 'Trailing backslash';
+const REG_BADBR_MSG = 'Invalid content of \\{\\}';
+const REG_ERANGE_MSG = 'Invalid range end';
+const REG_ECTYPE_MSG = 'Invalid character class name';
+const REG_ECOLLATE_MSG = 'Invalid collation character';
+const REG_REPTOOBIG_MSG = 'Regular expression too big';
+/* wctype(3) in the C locale. NUL is never consumed. */
+const CCLASS_JS = {
+    alnum: 'A-Za-z0-9', alpha: 'A-Za-z', blank: '\\x09\\x20',
+    cntrl: '\\x01-\\x1f\\x7f', digit: '0-9', graph: '\\x21-\\x7e',
+    lower: 'a-z', print: '\\x20-\\x7e',
+    punct: '\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e',
+    space: '\\x09-\\x0d\\x20',
+    upper: 'A-Z', xdigit: '0-9A-Fa-f',
+};
+
+/* GNU escapes. Any other escaped character but a digit is that character. */
+const GNU_ESCAPES = {
+    w: '\\w', W: '[^\\w\\x00]', s: '[\\x09-\\x0d\\x20]', S: '[^\\x00\\x09-\\x0d\\x20]',
+    b: '\\b', B: '\\B', '<': '\\b(?=\\w)', '>': '\\b(?!\\w)', '`': '^', "'": '(?![^\\x00])',
+};
+
+function ere_byte(code) {
+    return '\\x' + code.toString(16).padStart(2, '0');
+}
+
+function ere_bracket(pat, start) {
+    let i = start + 1;
+    const inverted = pat[i] === '^';
+    if (inverted) i++;
+    if (i === pat.length) return { error: 'Invalid regular expression' };
+    const first = i;
+    let body = '', pending = -1, range = false;
+    const addByte = (c) => { if (c > 0) body += ere_byte(c); };
+    for (; i < pat.length; i++) {
+        const ch = pat[i];
+        if (ch === ']' && i !== first) {
+            addByte(pending);
+            return { end: i + 1, source: '[' + (inverted ? '^\\x00' : '') + body + ']' };
+        }
+        if (ch === '-' && i !== first && !range) {
+            if (pat[i + 1] !== ']') {
+                if (pending < 0) return { error: REG_ERANGE_MSG };
+                range = true;
+                continue;
+            }
+        }
+        let c = ch.charCodeAt(0);
+        if (ch === '[') {
+            const kind = pat[i + 1];
+            if (kind === ':' || kind === '=' || kind === '.') {
+                const isClass = kind === ':';
+                if (!pat.includes(kind + ']', i + 2)) return { error: REG_EBRACK_MSG };
+                /* A class or equivalence class cannot end a range, even if
+                   its name is malformed. Collating symbols can. */
+                if (range && kind !== '.') return { error: REG_ERANGE_MSG };
+                const close = pat.indexOf(kind + ']', i + 2);
+                const error = isClass ? REG_ECTYPE_MSG : REG_ECOLLATE_MSG;
+                const name = pat.slice(i + 2, close);
+                i = close + 1;
+                if (isClass) {
+                    if (!Object.hasOwn(CCLASS_JS, name)) return { error };
+                    addByte(pending);
+                    pending = -1;
+                    body += CCLASS_JS[name];
+                    continue;
+                }
+                if (name.length !== 1) return { error };
+                c = name.charCodeAt(0);
+                if (kind === '=') {
+                    addByte(pending);
+                    addByte(c);
+                    pending = -1;
+                    continue;
+                }
+            }
+        }
+        if (range) {
+            if (c < pending) return { error: REG_ERANGE_MSG };
+            if (c > 0) body += ere_byte(Math.max(1, pending)) + '-' + ere_byte(c);
+            pending = -1;
+            range = false;
+        } else {
+            addByte(pending);
+            pending = c;
+        }
+    }
+    return { error: REG_EBRACK_MSG };
+}
+
+/* posix/regcomp.c parse_dup_op(): {n}, {n,}, {,m} or {n,m}. All bounds above
+   RE_DUP_MAX (32767) count as equal. */
+function ere_bound(src, start) {
+    let i = start + 1;
+    if (!src.includes('}', i)) return { error: REG_EBRACE_MSG };
+    if (src[i] === '}') return { error: REG_BADBR_MSG };
+    const number = () => {
+        let n = 0;
+        while (src[i] >= '0' && src[i] <= '9') n = Math.min(0x7fffffff, n * 10 + Number(src[i++]));
+        return n;
+    };
+    const min = Math.min(number(), 32768);
+    let max = min;
+    if (src[i] === ',') {
+        i++;
+        max = src[i] >= '0' && src[i] <= '9' ? number() : -1;
+    }
+    if (max >= 0 && min > max) return { error: REG_BADBR_MSG };
+    if (src[i] !== '}') return { error: REG_BADBR_MSG };
+    if (min > 32767 || max > 32767) return { error: REG_REPTOOBIG_MSG };
+    return { end: i + 1, min, max };
+}
+
+export function ere_compile(pat) {
+    const src = String(pat).split('\x00', 1)[0];
+    let i = 0, error = null, capture = 0;
+    let closed = 0; /* bit n: \n may refer to group n */
+    const empty = () => ({ source: '' });
+    const fail = (message) => { error = message; return empty(); };
+    /* posix/regcomp.c parse_reg_exp(): a group closed in one alternative
+       cannot be referred to in the next one, only after them all. */
+    const expression = (inGroup) => {
+        const union = empty(), incoming = closed;
+        let alternatives = 0;
+        while (i < src.length) {
+            const ch = src[i];
+            if (ch === ')' && inGroup) {
+                i++;
+                closed |= alternatives;
+                return { ...union, source: '(?:' + union.source + ')' };
+            }
+            if (ch === '|') {
+                union.source += '|';
+                alternatives |= closed;
+                closed = incoming;
+                i++;
+                continue;
+            }
+            let atom = empty(), assertion = false;
+            if (ch === '*' || ch === '+' || ch === '?') return fail(REG_BADRPT_MSG);
+            if (ch === '{') return fail(REG_BADRPT_MSG);
+            i++;
+            if (ch === '(') {
+                const group = ++capture;
+                atom = expression(true);
+                if (error) return empty();
+                if (group <= 9) closed |= 1 << group;
+                /* JS matches a backreference to a group that took no part as
+                   empty. "seen" holds the subject's first byte if it did, so
+                   an empty subject has to come with its terminating NUL. */
+                atom.source = `(?<group${group}>(?<=^(?=(?<seen${group}>[\\s\\S]?))[^\\x00]*)${atom.source})`;
+            } else if (ch === '[') {
+                const bracket = ere_bracket(src, i - 1);
+                if (bracket.error) return fail(bracket.error);
+                atom.source = bracket.source;
+                i = bracket.end;
+            } else if (ch === '\\') {
+                if (i === src.length) return fail(REG_EESCAPE_MSG);
+                const escaped = src[i];
+                assertion = "bB<>`'".includes(escaped);
+                atom.source = GNU_ESCAPES[escaped] ?? ere_byte(src.charCodeAt(i));
+                i++;
+                if (/[1-9]/.test(escaped)) {
+                    if (!(closed & (1 << escaped))) return fail('Invalid back reference');
+                    atom.source = `(?<=^(?=\\k<seen${escaped}>(?!^))[^\\x00]*)\\k<group${escaped}>`;
+                }
+            } else if (ch === '^' || ch === '$') {
+                assertion = true;
+                /* ECMAScript '$' also matches before a final newline. C's
+                   REG_NEWLINE is off, so only the C-string end qualifies. */
+                atom.source = ch === '^' ? '^' : '(?=\\x00|(?![\\s\\S]))';
+            } else {
+                atom.source = ch === '.' ? '[^\\x00]' : ere_byte(ch.charCodeAt(0));
+            }
+            /* GNU repetition operators compose: a+? is (a+)?, not a lazy a+ */
+            while (i < src.length && '*+?{'.includes(src[i])) {
+                if (assertion) return fail(REG_BADRPT_MSG);
+                let repeat = src[i];
+                if (repeat === '{') {
+                    const bound = ere_bound(src, i);
+                    if (bound.error) return fail(bound.error);
+                    repeat = `{${bound.min},${bound.max < 0 ? '' : bound.max}}`;
+                    i = bound.end;
+                } else i++;
+                atom.source = `(?:${atom.source})${repeat}`;
+            }
+            union.source += atom.source;
+        }
+        if (inGroup) return fail(REG_EPAREN_MSG);
+        return union;
+    };
+    const out = expression(false);
+    /* Anchor the search prefix so no match can start beyond the first NUL.
+       All consuming atoms exclude NUL, just as regexec's C-string input does. */
+    return { error, jsSource: error ? src : '^[^\\x00]*?(?:' + out.source + ')' };
+}

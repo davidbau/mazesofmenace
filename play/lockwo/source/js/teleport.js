@@ -232,7 +232,6 @@ export async function rloc_to_core(mtmp, x, y, rlocflags) {
             appearmsg = false;
         }
         if (mtmp.wormno) {
-            const { remove_worm } = await import('./worm.js');
             remove_worm(mtmp);
         } else {
             mtmp.mx = 0; mtmp.my = 0;       // remove_monster(oldx, oldy)
@@ -250,7 +249,6 @@ export async function rloc_to_core(mtmp, x, y, rlocflags) {
     update_monster_region(mtmp);
 
     if (mtmp.wormno) { /* now put down tail */
-        const { place_worm_tail_randomly } = await import('./worm.js');
         place_worm_tail_randomly(mtmp, x, y, (nx, ny, w) => goodpos(nx, ny, w, 0));
     }
 
@@ -368,7 +366,8 @@ export async function rloc_to(mtmp, x, y) {
 export function rloc_mklev(mtmp) {
     const spot = random_rloc_spot(mtmp);
     if (!spot) return false;
-    const { x, y } = spot, oldx = mtmp.mx, oldy = mtmp.my;
+    const { x, y } = spot;
+    const oldx = mtmp.mx, oldy = mtmp.my;
     // rloc_to_core(): a worm takes its tail along.
     if (mtmp.wormno) remove_worm(mtmp);
     mtmp.mx = 0; mtmp.my = 0;
@@ -377,7 +376,7 @@ export function rloc_mklev(mtmp) {
     mtmp.mx = x; mtmp.my = y;
     update_monster_region(mtmp);
     if (mtmp.wormno)
-        place_worm_tail_randomly(mtmp, x, y, (nx, ny, worm) => goodpos(nx, ny, worm, 0));
+        place_worm_tail_randomly(mtmp, x, y, goodpos);
     newsym(x, y);
     set_apparxy(mtmp);
     return true;

@@ -3446,10 +3446,7 @@ export async function create_particular_parse(str, d) {
     const custom = game.extensions?.monsters.find(m => m.name.toLowerCase() === bufp.toLowerCase());
     if (custom) {
         d.which = custom.pmidx;
-        if (d.fem === -1) d.fem = NEUTRAL;
-        return true;
-    }
-    {
+    } else {
         const found = await name_to_mon_read(bufp);
         d.which = found.mndx;
         gender_name_var = found.gender;
@@ -3466,6 +3463,7 @@ export async function create_particular_parse(str, d) {
     } else {                           /* no explicit gender term specified */
         d.fem = gender_name_var;
     }
+    if (custom) return true;
     if (d.which >= LOW_PM && d.which < NUMMONS)
         return true;                   /* got one */
     {

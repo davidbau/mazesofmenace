@@ -299,7 +299,8 @@ async function med_object(o, contained = false) {
     // sp_lev.c:3735-3744: a statue's spe is its CORPSTAT_* flags. With no
     // historic/male/female key (0 here) C leaves spe random (-127), so the
     // statue keeps mksobj's gender (create_object :2248).
-    if (o.spe != null && (o.spe || o.otyp !== STATUE)) otmp.spe = o.spe;
+    if (o.otyp === STATUE && !o.spe) o.spe = otmp.spe;
+    if (o.spe != null) otmp.spe = o.spe;
     switch (o.buc) {
     case 'blessed': otmp.blessed = true; otmp.cursed = false; break;
     case 'uncursed': otmp.blessed = false; otmp.cursed = false; break;
@@ -606,8 +607,11 @@ function med_finalize(lregions) {
 
 // C ref: lspo_teleport_region() dir="up" -> LR_UPTELE -> svu.updest.  The
 // dir="down" form is vly_teleport_region(..., 'down'); a script may set both.
-function med_updest(left, upper, right, lower) {
-    vly_teleport_region(left, upper, right, lower, false, 'up');
+// Without `exclude` l_get_lregion() leaves a -1 box (sp_lev.c:5450).
+function med_updest(mx1, my1, mx2, my2) {
+    const a = vly_abs(mx1, my1), b = vly_abs(mx2, my2);
+    game.updest = { lx: a.x, ly: a.y, hx: b.x, hy: b.y,
+                    nlx: -1, nly: -1, nhx: -1, nhy: -1 };
 }
 
 // selection:set(x,y) stores an absolute coordinate and rndcoord() hands back a

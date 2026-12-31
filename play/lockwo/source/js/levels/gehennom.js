@@ -22,7 +22,6 @@ import { BOULDER, GEM_CLASS, RANDOM_CLASS, mkgold, mkobj_at, mksobj_at } from '.
 import { occupied } from '../mkroom.js';
 import { rn1, rn2, rnd } from '../rng.js';
 import {
-    carve_mazewalk,
     SET_LIT_NOCHANGE, bigrm_get_level_extends, level_flip_extents, is_ok_location, percent,
     selection_match, set_levltyp_lit, sel_set_ter, splev_map_at, splev_map_mark,
     splev_map_origin, splev_mkstairs_at, splev_find_montype, LOC_DRY,
@@ -197,6 +196,9 @@ async function geh_fill_empty_maze() {
 // form leaves fstocked at its default 1, so fill_empty_maze() DOES run (unlike
 // hellfill.lua's table form, which passes stocked=false).
 export async function geh_mazewalk(mx, my, dir) {
+    const c = geh_loc(mx, my);
+    let x = c.x, y = c.y;
+    if (!isok(x, y)) return;
     // C ref: sp_lev.c lspo_mazewalk():779 — `coordxy ftyp = ROOM;` is the
     // INITIALISER, and only the table form's `typ = "<mapchr>"` can change it.
     // The `if (ftyp < 1) ftyp = corrmaze ? CORR : ROOM;` fallback below it is
@@ -204,7 +206,28 @@ export async function geh_mazewalk(mx, my, dir) {
     // positional form never touches ftyp.  baalz.lua is the only level that
     // sets corrmaze, so it (alone) got a CORR maze here where C digs ROOM —
     // one '#' where the recorder shows the DEC room dot.
-    carve_mazewalk(geh_loc(mx, my), dir, ROOM);
+    const ftyp = ROOM;
+
+    switch (dir) {
+    case W_NORTH: y--; break;
+    case W_SOUTH: y++; break;
+    case W_EAST: x++; break;
+    case W_WEST: x--; break;
+    default: break;
+    }
+
+    let loc = game.level?.at(x, y);
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; loc.flags = 0; }
+
+    // walkfrom() needs odd parity, biased away from the entry direction.
+    if (!(x % 2)) {
+        x += (dir === W_EAST) ? 1 : -1;
+        loc = game.level?.at(x, y);
+        if (loc) { loc.typ = ftyp; loc.flags = 0; }
+    }
+    if (!(y % 2)) y += (dir === W_SOUTH) ? 1 : -1;
+
+    walkfrom(x, y, ftyp);
     await geh_fill_empty_maze();
 }
 

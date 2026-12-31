@@ -155,6 +155,7 @@ export async function doconsult(oracl) {
         return ECMD_OK;
     }
 
+    const o = game.oracles ?? {}; // no count until the first outoracle() loads the table
     const c = await ynq(`"Wilt thou settle for a minor consultation?" (${
         minor_cost} ${currency(minor_cost)})`);
     if (c === 'y') {
@@ -164,8 +165,7 @@ export async function doconsult(oracl) {
         }
         u_pay = minor_cost;
     } else if (c === 'n') {
-        /* oracle_cnt stays 0 until the first outoracle() loads the table */
-        if (umoney <= minor_cost || game.oracles?.cnt === 1) return ECMD_OK;
+        if (umoney <= minor_cost || o.cnt === 1) return ECMD_OK;
         const c2 = await y_n(`"Then dost thou desire a major one?" (${
             major_cost} ${currency(major_cost)})`);
         if (c2 !== 'y') return ECMD_OK;

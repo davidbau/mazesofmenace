@@ -27,6 +27,7 @@ import { menuHeadAttr, menuHeadStyle } from './menuattr.js';
 import { roles, align_gname, align_str } from './role.js';
 import {
     A_STR, A_INT, A_WIS, A_DEX, A_CON, A_CHA,
+    W_SWAPWEP, W_ART, W_ARTI,
     A_LAWFUL, A_NEUTRAL, A_CHAOTIC,
     ROLE_MALE, ROLE_FEMALE, ROLE_GENDMASK,
     G_GONE, G_GENOD, G_EXTINCT,
@@ -50,7 +51,6 @@ import { simpleonames, the } from './objnam.js';
 import { MFLAGS2, M2_PNAME, humanoid } from './monflags_data.js';
 import { sticks } from './monattk_data.js';
 import { NOT_HUNGRY } from './const.js';
-import { W_SWAPWEP, W_ART, W_ARTI } from './const.js';
 import { W_ARMC, W_ARM, W_ARMU, W_ARMH, W_ARMG, W_ARMF, W_ARMS, W_AMUL, W_TOOL, W_RING, W_RINGL, W_WEP } from './const.js';
 const G_UNIQ = 0x1000; // monflag.h
 import { magic_negation } from './mhitu.js';

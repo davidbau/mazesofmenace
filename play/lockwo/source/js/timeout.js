@@ -734,7 +734,7 @@ const TIMED_PROPS = [
 ];
 // livesnap.js reads each entry's youprop.h name.  An entry that does not give
 // one is named like its prop.h name (CONFUSION is Confusion).
-for (const prop of TIMED_PROPS) prop.propertyName ??= prop.name[0] + prop.name.slice(1).toLowerCase();
+for (const prop of TIMED_PROPS) prop.propertyName ??= upstart(prop.name.toLowerCase());
 
 
 
@@ -2187,7 +2187,8 @@ function _object_timer_queue() {
     scan(game.level?.buriedobjlist);
     scan(game.migrating_objs);
     for (const mon of (game.level?.monsters || [])) scan(mon.minvent);
-    for (const mon of [...(game.migrating_mons ?? []), ...(game.mydogs ?? [])]) scan(mon.minvent);
+    /* mydogs is empty between commands: it holds monsters only during a level change */
+    for (const mon of game.migrating_mons ?? []) scan(mon.minvent);
     return timers;
 }
 

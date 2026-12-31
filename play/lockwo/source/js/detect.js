@@ -8,7 +8,7 @@ import { body_part } from './polyself.js';
 import { makeplural } from './plural.js';
 import { game } from './gstate.js';
 import { pline, newsym, terrain_background_glyph, show_glyph_cell,
-         snapDisp, applyDisp, cmap_to_glyph, seen_obj_to_glyph, is_litcorr_cell,
+         snapDisp, applyDisp, cmap_to_glyph, seen_obj_to_glyph, is_litcorr_cell, DARKROOMSYM,
          back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_remembered_cell, remember_glyph,
          object_glyph, corr_glyph_cell, vobj_at, trap_glyph, engraving_glyph, bg_attr, obj_is_piletop, obj_is_generic, Deaf_hero, map_object as display_map_object, You_see, You_feel } from './display.js';
 import { engr_at } from './engrave.js';
@@ -19,17 +19,16 @@ import { COLNO, ROWNO, BOLT_LIM, SDOOR, SCORR, DOOR, CORR, A_WIS, IS_FURNITURE,
          STONE, W_NONDIGGABLE, W_NONPASSWALL, ROOMOFFSET,
          Is_rogue_level, Is_waterlevel, Is_airlevel } from './const.js';
 import { room_discovered } from './dungeon.js';
+import { update_lastseentyp, under_water, under_ground } from './display.js';
 import { BOULDER, COIN_CLASS, GOLD_PIECE, objects } from './mkobj.js';
 import { NO_COLOR, CLR_WHITE, ATR_INVERSE } from './terminal.js';
 import { rnd } from './rng.js';
 
 // Additional imports used only by the translated block at the end of this file.
 import { m_at, docrt, cls, covers_objects, map_invisible, unmap_object,
-         disp_cell_color,
          terrain_glyph, see_monsters, update_topl, flush_screen,
          Hallucination_u, impossible, warning_of, display_nhwindow_message, female_attr,
          flash_cell_at, mon_to_glyph_cell } from './display.js';
-import { update_lastseentyp, under_water, under_ground } from './display.js';
 import { Blind, cansee, unblock_point, recalc_block_point, do_clear_area_async } from './vision.js';
 import { TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, TER_FULL, SVALL,
          COULD_SEE, IN_SIGHT, I_SPECIAL, isok, IS_DOOR, ROOM,
@@ -295,10 +294,9 @@ export async function show_map_spot(x, y, cnf) {
                     corpsenm: oldcell.corpsenm, hallucotyp: oldcell.hallucotyp,
                 };
             }
-            if (shown.disp_reflection == null) applyDisp(lev, shown);
-            else { /* only a mirror's image goes, C has none */
-                show_glyph_cell(x, y, shown.disp_ch, disp_cell_color(shown), shown.disp_decgfx,
-                                shown.disp_attr, false, false, !!shown.disp_pile);
+            applyDisp(lev, shown);
+            if (lev.disp_reflection != null) { /* only a mirror's image goes, C has none */
+                lev.disp_reflection = undefined;
                 if (glyph_is_object(oldglyph)) lev.disp_objglyph = oldnum;
             }
         }
@@ -776,7 +774,7 @@ function magic_map_background(x, y, show) {
     if (!cansee(x, y) && !loc.waslit) {
         if (loc.typ === ROOM) {
             glyph = game.flags?.dark_room && game.iflags?.use_color
-                ? cmap_to_glyph(Is_rogue_level(game.u?.uz) ? S_stone : S_darkroom) : GLYPH_NOTHING;
+                ? cmap_to_glyph(DARKROOMSYM()) : GLYPH_NOTHING;
         } else if (loc.typ === CORR) {
             glyph = cmap_to_glyph(S_corr);
         }
@@ -1448,7 +1446,7 @@ export async function display_trap_map(cursed_src) {
     }
 
     /* redisplay hero unless sense_trap() revealed something at <ux,uy> */
-    if ((game.level.at(u.ux, u.uy).disp_ch ?? ' ') === ' ') {
+    if (game.level.at(u.ux, u.uy).disp_ch === ' ') {
         newsym(u.ux, u.uy);
         ter_typ |= TER_MON;
     }

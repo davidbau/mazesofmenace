@@ -221,7 +221,7 @@ async function place_hero_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype) {
             await settle(x, y);
             return;
         }
-    await (await import('./display.js')).impossible(`Couldn't place lregion type ${rtype}!`);
+    await impossible_do(`Couldn't place lregion type ${rtype}!`);
 }
 
 // C ref: mkmaze.c put_lregion_here() oneshot arm: delete a destroyable trap

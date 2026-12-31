@@ -1583,9 +1583,10 @@ export class NethackGame {
             _statusClsBlank: true, _menuTruncCarry: null, _utf8Forget: null, _statusCuts: null,
             _toplin: 0, _yn_need_more: false, _toplRowsShown: 1,
         };
-        const state = Object.fromEntries([...Object.keys(defaults), '_modal_screen', '_menuOffx',
+        const state = {};
+        for (const k of [...Object.keys(defaults), '_modal_screen', '_menuOffx',
             '_botl_blanked', '_sweepLastRow', '_statusSweepBotlx', '_toplinSoft', '_pending_message',
-            '_toplPromptMsg', '_dismissMore'].map(k => [k, game[k]]));
+            '_toplPromptMsg', '_dismissMore']) state[k] = game[k];
         Object.assign(game, defaults);
         disp.clearScreen();
         const entries = [
@@ -1594,7 +1595,7 @@ export class NethackGame {
         ];
         game.extensions.choices.forEach((c, i) => {
             entries.push({ text: c.name, item: {
-                value: c, sel: i < 26 ? String.fromCharCode(97 + i) : undefined,
+                value: c, sel: i < 26 ? keyChar(97 + i) : undefined,
                 selected: c.enabled,
             } });
             if (c.description) for (const line of wrapExtensionText(c.description,72))
@@ -1638,6 +1639,7 @@ export class NethackGame {
         // race (samurai) or gender (valkyrie) or alignment (rogue), race forces
         // alignment (orc).  Each still-forced facet costs one rn2(1).
         rigid_role_checks(sel);
+        apply_selection(sel); // C fills in flags.initrole &c themselves
 
         if (sel.role === ROLE_NONE || sel.race === ROLE_NONE
             || sel.gender === ROLE_NONE || sel.align === ROLE_NONE) {

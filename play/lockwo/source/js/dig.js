@@ -1542,8 +1542,9 @@ export async function dig() {
             if (!does_block(dpx, dpy, game.level.at(dpx, dpy)))
                 unblock_point(dpx, dpy); /* vision: can see through */
             feel_newsym(dpx, dpy);
-            if (digtxt && !dg.quiet) await pline(brokeDoor
-                ? await extensionDoorMessage(dpx, dpy, 'broken', 'dig', digtxt) : digtxt);
+            if (brokeDoor && !dg.quiet)
+                digtxt = await extensionDoorMessage(dpx, dpy, 'broken', 'dig', digtxt);
+            if (digtxt && !dg.quiet) await pline(digtxt);  /* after newsym */
             if (dmgtxt) {
                 const { pay_for_damage } = await import('./shk.js');
                 await pay_for_damage(dmgtxt, false);

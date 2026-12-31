@@ -271,13 +271,6 @@ export function getprice(obj, shk_buying) {
     return tmp;
 }
 
-// The same appearance raises the asking price and lowers the offer.
-function tourist_or_dunce() {
-    return game.uarmh?.otyp === DUNCE_CAP
-        || (game.urole?.mnum === PM_TOURIST && game.u.ulevel < MAXULEV / 2)
-        || (game.uarmu && !game.uarm && !game.uarmc);
-}
-
 // C ref: u.ubirthday, assigned at game start; shk.c casts the saved
 // time_t to signed int before the remainder.
 function ubirthday() {
@@ -320,7 +313,11 @@ export function get_cost(obj, shkp) {
             multiplier *= 4; divisor *= 3;
         }
     }
-    if (tourist_or_dunce()) {
+    if (game.uarmh && game.uarmh.otyp === DUNCE_CAP) {
+        multiplier *= 4; divisor *= 3;
+    } else if ((game.urole?.mnum === PM_TOURIST
+                && (game.u?.ulevel || 1) < Math.trunc(MAXULEV / 2))
+               || (game.uarmu && !game.uarm && !game.uarmc)) {
         multiplier *= 4; divisor *= 3;
     }
 
@@ -351,7 +348,13 @@ export function get_cost(obj, shkp) {
 export function set_cost(obj, shkp) {
     const unit_price = getprice(obj, true);
     let tmp = get_pricing_units(obj) * unit_price;
-    let multiplier = 1, divisor = tourist_or_dunce() ? 3 : 2;
+    let multiplier = 1, divisor = 1;
+
+    if (game.uarmh && game.uarmh.otyp === DUNCE_CAP) divisor *= 3;
+    else if ((game.urole?.mnum === PM_TOURIST
+              && (game.u?.ulevel || 1) < Math.trunc(MAXULEV / 2))
+             || (game.uarmu && !game.uarm && !game.uarmc)) divisor *= 3;
+    else divisor *= 2;
 
     if (!obj.dknown || !objects[obj.otyp]?.oc_name_known) {
         if (obj.oclass === GEM_CLASS) {
@@ -2223,7 +2226,7 @@ export function gem_learned(oindx) {
     for (let shkp = next_shkp(fmon()[0], true); shkp;
          shkp = next_shkp(nmon(shkp), true)) {
         const eshk = shkp.eshk;
-        for (let i = 0; i < eshk.billct; i++) {
+        for (let ct = (eshk.billct || 0) - 1, i = 0; ct >= 0; --ct, ++i) {
             const bp = eshk.bill[i];
             if (bp.useup) continue;
             const obj = find_oid(bp.bo_id);

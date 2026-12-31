@@ -282,7 +282,7 @@ export function set_tin_variety(obj, forcetype) {
 // is the eucalyptus leaf; 288 was called CRAM_RATION but is the candy bar)
 // and defaulted the other 25 foods to [1, 50], so a candy bar was eaten over
 // 3 turns instead of 1 and a lembas wafer delivered 50 nutrition, not 800.
-const FOOD_PROPS = {
+export const FOOD_PROPS = {
     264: [2, 200],   // tripe ration
     265: [1, 0],     // corpse (nutrition comes from mons[].cnutrit)
     266: [1, 80],    // egg
@@ -350,8 +350,8 @@ function foodword(otmp) {
     return FOODWORDS[oc_material(otmp.otyp)];
 }
 
-function food_delay(otyp) { return FOOD_PROPS[objectFieldIndex(otyp)]?.[0] ?? 0; }
-export function food_nutrit(otyp) { return FOOD_PROPS[objectFieldIndex(otyp)]?.[1] ?? 0; }
+function food_delay(otyp) { const p = FOOD_PROPS[otyp]; return p ? p[0] : 0; }
+export function food_nutrit(otyp) { const p = FOOD_PROPS[otyp]; return p ? p[1] : 0; }
 
 // C ref: eat.c:325 obj_nutrition(otmp) — a corpse's nutrition is the species
 // cnutrit, a glob's is its current weight, everything else is the objects[]

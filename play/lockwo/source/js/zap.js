@@ -51,7 +51,7 @@ import { WAND_CLASS, GEM_CLASS, TOOL_CLASS, POTION_CLASS, SCROLL_CLASS, WEAPON_C
          has_omonst, get_mtraits, has_omid, OMID, free_omid, free_omonst,
          obj_ice_effects, dealloc_obj, eaten_stat, weight, age_is_relative } from './mkobj.js';
 import { A_WIS, A_STR, A_INT, A_CON, A_DEX, A_CHA, ROWNO, COLNO, ZAP_POS, IS_DOOR, IS_ROOM, IS_WALL, isok, ROOM, STONE,
-         has_mgivenname, MGIVENNAME,
+         has_mgivenname, MGIVENNAME, REFLECTING,
          D_CLOSED, D_LOCKED, CORPSTAT_INIT, EXT_ENCUMBER, HEADSTONE, ENGRAVE, TELEDS_TELEPORT,
          DUST, MM_NOMSG, In_mines, W_ARM, W_ARMC, W_ARMH, W_ARMS, W_ARMG,
          W_ARMF, W_ARMU, POOL, IS_FOUNTAIN, Is_waterlevel,
@@ -1380,7 +1380,7 @@ async function bhit(ddx, ddy, range, obj) {
     let shopdoor = false;
     /* dozap() tracks the wand being zapped through current_wand: it is
        cleared when the wand, or one wand of a stack, is destroyed */
-    const tracked = (obj === game.current_wand);
+    const tracked = obj === game.current_wand;
     game.bhitpos = { x: u.ux, y: u.uy };
     while (range-- > 0) {
         game.bhitpos.x += ddx;
@@ -1476,7 +1476,7 @@ export async function bhitm(mtmp, otmp) {
     if (!mtmp || !otmp) return 0;
     /* dozap() tracks the wand being zapped through current_wand: it is
        cleared when the wand, or one wand of a stack, is destroyed */
-    const tracked = (otmp === game.current_wand);
+    const tracked = otmp === game.current_wand;
     if (otmp.otyp !== WAN_NOTHING && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
     const u = game.u;
     let ret = 0;
@@ -2041,7 +2041,7 @@ export async function weffects(obj) {
     exercise(A_WIS, true);
     /* dozap() tracks the wand being zapped through current_wand: it is
        cleared when the wand, or one wand of a stack, is destroyed */
-    const tracked = (obj === game.current_wand);
+    const tracked = obj === game.current_wand;
     const u = game.u;
     if (u.usteed && objects[otyp]?.dir !== NODIR && !u.dx && !u.dy
         && (u.dz | 0) > 0 && await zap_steed(obj)) {
@@ -3256,8 +3256,6 @@ export async function burn_floor_objects(x, y, give_feedback, u_caused) {
 // message and the makeknown are the observable.
 const SHIELD_OF_REFLECTION_OTYP = 158, AMULET_OF_REFLECTION_OTYP = 208;
 export async function ureflects(fmt, str) {
-    const { makeknown } = await import('./invent.js');
-    const { REFLECTING } = await import('./const.js');
     const reflecting = worn_extrinsic(REFLECTING);
     if (reflecting & W_ARMS) {
         if (fmt != null && str != null) {
@@ -4369,7 +4367,7 @@ export async function zapyourself(obj, ordinary) {
     let learn_it = false;
     /* dozap() tracks the wand being zapped through current_wand: it is
        cleared when the wand, or one wand of a stack, is destroyed */
-    const tracked = (obj === game.current_wand);
+    const tracked = obj === game.current_wand;
     let damage = 0;
     let orig_dmg = 0;   /* for passing to destroy_items() */
     const u = game.u;
@@ -5818,8 +5816,11 @@ export async function revive(corpse, by_hero) {
     }
 
     /* monster retains its name */
-    if (use_corpse_name && has_oname(corpse) && !unique_corpstat(mtmp.data))
-        mtmp = christen_monst(mtmp, ONAME(corpse));
+    if (use_corpse_name) {
+        if (has_oname(corpse) && !unique_corpstat(mtmp.data)) {
+            mtmp = christen_monst(mtmp, ONAME(corpse));
+        }
+    }
     /* partially eaten corpse yields wounded monster */
     if (corpse.oeaten)
         mtmp.mhp = eaten_stat(mtmp.mhp, corpse);

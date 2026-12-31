@@ -161,7 +161,8 @@ function regionLit(cx1, cy1, cx2, cy2, lit) {
 // C ref: sp_lev.c:3957 lspo_engraving() passes engraving time 0L.
 function engrave(cx, cy, type, text) {
     const { x, y } = A(cx, cy);
-    const ep = make_engr_at(x, y, text, text, 0, type);
+    const ep = make_engr_at(x, y, text, text, game.moves ?? 1, type);
+    if (ep) ep.engr_time = 0;
     if (ep) ep.nowipeout = true;
 }
 
@@ -348,7 +349,8 @@ function runTutProgram() {
     // svd.dndest; goto_level()/u_on_rndspot() later place the hero there.
     {
         const p = A(9, 3);
-        const rgn = { lx: p.x, ly: p.y, hx: p.x, hy: p.y, nlx: -1, nly: -1, nhx: -1, nhy: -1 };
+        const rgn = { lx: p.x, ly: p.y, hx: p.x, hy: p.y, nlx: 0, nly: 0, nhx: 0, nhy: 0 };
+        Object.assign(rgn, { nlx: -1, nly: -1, nhx: -1, nhy: -1 }); // no exclude (sp_lev.c:5450)
         game.updest = { ...rgn };
         game.dndest = { ...rgn };
     }

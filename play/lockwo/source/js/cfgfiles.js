@@ -215,8 +215,8 @@ export async function do_write_config_file() {
     const { paranoid_query } = await import('./eat.js');
     const { game } = await import('./gstate.js');
     const { vfsWriteFile } = await import('./storage.js');
-    const { all_options_strbuf, configfile } = await import('./options.js');
-    const name = configfile();
+    const { all_options_strbuf } = await import('./options.js');
+    const name = (await import('./options.js')).configfile();
     if (((game.flags?.suppress_alert) | 0) < ((3 << 24) | (7 << 16))) {
         await pline('Warning: saveoptions is highly experimental!');
         await pline('Some settings are not saved!');

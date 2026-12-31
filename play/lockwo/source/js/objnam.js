@@ -65,7 +65,7 @@ import {
     GOLD_PIECE,
     Is_box,
 } from './mkobj.js';
-import { base_armcat as oc_armcat } from './objarmor_data.js';
+import { OBJ_ARMCAT } from './objarmor_data.js';
 import { OBJ_COST } from './objcost_data.js';
 import { MFLAGS2, M2_PNAME } from './monflags_data.js';
 import { monster_by_pmidx } from './makemon.js';
@@ -401,14 +401,12 @@ export function rnd_otyp_by_namedesc(name, oclass, xtra_prob) {
     let lo, hi;
     if (oclass) {
         lo = bases[oclass & 0xff];
-        hi = bases[(oclass & 0xff) + 1] - 1;
     } else {
         lo = MAXOCLASSES; // STRANGE_OBJECT + 1
-        hi = NUM_OBJECTS - 1;
     }
+    hi = objects.length - 1; // module rows of any class follow the native ones
 
-    // Native classes occupy contiguous ranges. Module rows follow all of them.
-    for (let i = lo; i < objects.length; i = (i === hi ? NUM_OBJECTS : i + 1)) {
+    for (let i = lo; i <= hi; ++i) {
         if (oclass && objects[i].oclass !== oclass) continue;
         // C ref: options.c:7341 — SLIME_MOLD is renamed "fruit".
         let zn = i === SLIME_MOLD_ ? 'fruit' : OBJ_NAME(objects[i]);
@@ -507,6 +505,7 @@ const CXN_NORMAL = 0, CXN_SINGULAR = 1, CXN_ARTICLE = 8, CXN_NOCORPSE = 16;
 const CXN_ADDGNDR = 32;
 /* objnam.c:1217-1219 */
 const DONAME_WITH_PRICE = 1, DONAME_VAGUE_QUAN = 2, DONAME_FOR_MENU = 4;
+const DONAME_FORCE_GENDER = 8;
 
 /* prop.h:101-127 owornmask bits.  NOTE js/invent.js deliberately REMAPS these
    (see its W_* block); this port uses the real prop.h values. */
@@ -601,6 +600,7 @@ register_process_static(() => { gd_distantname = 0; });
 // ── objclass field accessors ──────────────────────────────────────────────
 function oc_charged(otyp) { return !!(objects[otyp]?.flags & F_CHARGED); }
 function oc_unique(otyp) { return !!(objects[otyp]?.flags & F_UNIQUE); }
+function oc_armcat(otyp) { return OBJ_ARMCAT[otyp] | 0; }
 
 // ── obj/mon predicates (obj.h, objclass.h, mondata.h) ─────────────────────
 function is_weptool(o) {
@@ -1010,8 +1010,8 @@ export function obj_is_pname(obj) {
     if (!obj.oartifact || !has_oname(obj))
         return false;
     if (!program_state().gameover && !iflags().override_ID) {
-        const known = artilist[obj.oartifact]?.identified ? { ...obj, bknown: 1, lknown: 1 } : obj;
-        if (not_fully_identified(known))
+        if (artilist[obj.oartifact]?.identified) obj = { ...obj, bknown: 1, lknown: 1 };
+        if (not_fully_identified(obj))
             return false;
     }
     return true;
@@ -1665,7 +1665,7 @@ export function singular(otmp, func) {
 // The two internal goto labels are hoisted out of the switch as the
 // `goto_charges` / `goto_ring` blocks below; each label is only ever entered at
 // its top and is followed by `break`, so running it after the switch is exact.
-export function doname_base(obj, doname_flags, corpseGender = false) {
+export function doname_base(obj, doname_flags) {
     let ispoisoned = false;
     const with_price = (doname_flags & DONAME_WITH_PRICE) !== 0,
           vague_quan = (doname_flags & DONAME_VAGUE_QUAN) !== 0,
@@ -1866,7 +1866,7 @@ export function doname_base(obj, doname_flags, corpseGender = false) {
             const cxarg = (((obj.quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE);
             const save_xnamep = gx.xnamep;
 
-            const cxstr = corpse_xname(obj, prefix, cxarg | (corpseGender ? CXN_ADDGNDR : 0));
+            const cxstr = corpse_xname(obj, prefix, cxarg | (doname_flags & DONAME_FORCE_GENDER ? CXN_ADDGNDR : 0));
             prefix = `${cxstr} `;
             releaseobuf(cur_obuf()); /* avoid consuming an extra obuf */
             gx.xnamep = save_xnamep;
@@ -2027,6 +2027,7 @@ export function doname_base(obj, doname_flags, corpseGender = false) {
             bp += ` (${obj.owt} aum)`;
     }
 
+    bp = bp.slice(0, BUFSZ - 1 - PREFIX); /* what Concat() had room for */
     bp = strprepend(bp, prefix);
 
     /* last-gasp bounds check (objnam.c:1713-1748) */

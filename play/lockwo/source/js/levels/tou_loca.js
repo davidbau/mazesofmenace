@@ -168,9 +168,8 @@ export async function makemaz_tou_loca() {
             ['dwarf', 'Cheery', 1],
             ['clay golem', 'Dorfl'],
             ['clay golem', 'Gladys', 1],
-        ]) {
+        ])
             if (percent(10)) quest_monster({ name, givenName, female, keep_default_invent, peaceful: 1 });
-        }
     } finally {
         g._quest_gen = false;
         g._full_mon_gen = false;

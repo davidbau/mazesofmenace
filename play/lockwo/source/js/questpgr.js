@@ -92,7 +92,7 @@ function convert_line(line, rolenum, alignType, female) {
 // plain "--More--" prompt on the row after the last line at column
 // offx+1.  C ref: wintty.c tty_display_nhwindow + process_text_window.
 export async function com_pager_legacy() {
-    quest_lua_init();
+    quest_lua_reload_shuffle();
     const g = game;
     const disp = g.nhDisplay;
     if (!disp?.putstr) return;
@@ -2841,11 +2841,13 @@ function qt_convert_line(line) {
 // game._questlua_loaded says that call has run: FIELDS.md 11.3 ScriptState
 // questTextLoaded (livesnap.js). A native save leaves it out (save.js
 // SAVE_SKIP_KEYS), as the restoring process starts without the interpreter.
-function quest_lua_init() {
-    if (!game._questlua_loaded) {
-        rn2(3);
-        rn2(2);
-        game._questlua_loaded = true;
+function quest_lua_reload_shuffle() {
+    if (game._questlua_loaded) return;
+    game._questlua_loaded = true;
+    const a = ['law', 'neutral', 'chaos'];
+    for (let i = a.length; i >= 2; i--) {
+        const j = 1 + rn2(i);
+        const t = a[i - 1]; a[i - 1] = a[j - 1]; a[j - 1] = t;
     }
 }
 
@@ -2897,7 +2899,7 @@ async function deliver_by_window(lines) {
 // retry under common without reinitializing the cached interpreter.
 async function com_pager_core(section, msgid) {
     if (skip_pager(true)) return false;
-    quest_lua_init();
+    quest_lua_reload_shuffle();
     const sec = QUEST_TEXT[section];
     let m = sec?.[msgid];
     // C: questtext.msg_fallbacks[msgid] names an alternate id to retry in the
@@ -3647,7 +3649,7 @@ export function skip_pager(_common) {
 function com_pager_core_rawtext(section, msgid) {
     if (skip_pager(true))
         return null;
-    quest_lua_init();
+    quest_lua_reload_shuffle();
     const sec = QUEST_TEXT[section];
     let m = sec?.[msgid];
     if (!m && MSG_FALLBACKS[msgid]) m = sec?.[MSG_FALLBACKS[msgid]];

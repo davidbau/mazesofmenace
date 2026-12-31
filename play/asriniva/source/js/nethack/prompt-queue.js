@@ -8,11 +8,11 @@ export class PromptQueue {
     // The same command can prompt several times, with different dismissal keys.
     #dismissals = {};
 
-    constructor(ring, recalledMessages) {
-        // Prompts with yn, ynq and ynaq ring and reprompt on other printable keys. Ctrl-P can change the next read.
+    constructor(ring) {
+        // Prompts with yn, ynq and ynaq ring and reprompt on other printable keys.
         const question = previewKey => ({previewKey, ring,
-            rejects: (code, choices) => code > SPACE && code < 127
-                && !choices.includes(String.fromCharCode(code).toLowerCase()) && !recalledMessages()});
+            rejects: (code, choices) => choices && code > SPACE && code < 127
+                && !choices.includes(String.fromCharCode(code).toLowerCase())});
         // Disclosures often repeat a response. Keep the actual question visible until its key arrives.
         this.#disclosure = question('y');
         this.decline = question('n');
@@ -22,9 +22,9 @@ export class PromptQueue {
 
     // Describe the current input read, if its answer is predictable.
     findWait(env, usesExtensions) {
-        const {waitingForSpace, promptAnswer:choices} = env;
-        if (waitingForSpace || usesExtensions || !choices) return waitingForSpace;
-        if (choices !== 'yn') return this.#disclosure;
+        const {waitingForSpace, promptAnswer} = env;
+        if (waitingForSpace || usesExtensions || !promptAnswer) return waitingForSpace;
+        if (promptAnswer.choices !== 'yn') return this.#disclosure;
         return (this.previousMessage || env.globals.program_state.gameover) && this.decline;
     }
     hasRoom(wait) {

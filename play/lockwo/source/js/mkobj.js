@@ -76,7 +76,6 @@ export const TIN = 296;
 export const SLIME_MOLD = 285;
 export const KELP_FROND = 275;
 export const CANDY_BAR = 288;
-export const MEATBALL = 267, MEAT_STICK = 268, ENORMOUS_MEATBALL = 269;
 export const MEAT_RING = 270;
 export const GLOB_OF_GRAY_OOZE = 271;
 export const GLOB_OF_BROWN_PUDDING = 272;
@@ -2080,9 +2079,8 @@ export function continue_fobj_stamps(objs) {
 // display-rng pick first), the Wizard's item hunt, etc.
 // Stable oldest-first order keeps a split stack just before its parent.
 // Reversing it gives the C links even for equal stamps (mkobj.c splitobj).
-export const oldestPlacedFirst = (a, b) => (a.fobj_seq ?? -1) - (b.fobj_seq ?? -1);
 export function fobj(lev = game.level) {
-    return lev?.objects?.slice().sort(oldestPlacedFirst).reverse() ?? [];
+    return lev?.objects?.slice().sort((a, b) => (a.fobj_seq ?? -1) - (b.fobj_seq ?? -1)).reverse() ?? [];
 }
 // C ref: do.c:893 obj_no_longer_held(), reached from place_object() before the
 // object joins the floor chain: an ordinary crysknife reverts to a worm tooth

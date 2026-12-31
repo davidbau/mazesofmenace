@@ -253,7 +253,7 @@ const BIMANUAL = new Set([
     70 /*bec de corbin*/, 71 /*dwarvish mattock*/, 79 /*quarterstaff*/,
     261 /*unicorn horn*/,
 ]);
-export function bimanual(o) {
+function bimanual(o) {
     const cls = o?.oclass ?? objects[o?.otyp]?.oclass;
     return (cls === WEAPON_CLASS || cls === TOOL_CLASS)
         && BIMANUAL.has(objects[o?.otyp]?.mod_like ?? o?.otyp);
@@ -579,7 +579,7 @@ export const is_embedded_skin = (mask) => (mask & W_ARM) && (mask & I_SPECIAL);
 // stores `struct obj **w_obj` (the address of uarm, uarmc, ...); this port
 // keeps those slots as named properties, so each row carries a get/set pair.
 // recalc_telepat_range() above walks the same list in the same order.
-export const worn_table = [
+const worn_table = [
     { w_mask: W_ARM,     key: 'uarm',      on: 'game', w_what: 'suit' },
     { w_mask: W_ARMC,    key: 'uarmc',     on: 'game', w_what: 'cloak' },
     { w_mask: W_ARMH,    key: 'uarmh',     on: 'game', w_what: 'helmet' },
@@ -598,6 +598,7 @@ export const worn_table = [
     { w_mask: W_BALL,    key: 'uball',     on: 'u',    w_what: 'chained ball' },
     { w_mask: W_CHAIN,   key: 'uchain',    on: 'u',    w_what: 'attached chain' },
 ];
+export { bimanual, worn_table };
 function worn_slot_owner(row) { return row.on === 'u' ? game.u : game; }
 function worn_slot_read(row) { return worn_slot_owner(row)?.[row.key] ?? null; }
 function worn_slot_write(row, val) {

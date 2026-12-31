@@ -2,18 +2,15 @@
 // every linked structure is checked and the last frame has been displayed.
 import { game } from './gstate.js';
 import * as C from './const.js';
-import { show_glyph_cell, draw_remembered_cell, glyph_to_cmap, flush_screen,
-    remembered_cell, symOverrideChar, nh_delay_output, docrt, display_nhwindow_message } from './display.js';
+import * as display from './display.js';
 import { get_wall_for_db } from './dbridge.js';
-import { checkRecord, inRange, isList, typeError as invalid } from './extension-validate.js';
+import { checkRecord, inRange, isList, invalid, typeError } from './extension-validate.js';
 import { S_stone, S_room, S_darkroom, S_corr, S_litcorr } from './symbols.js';
-import { vision_recalc, vision_reset } from './vision.js';
-import { translate_melt_ice_timers } from './timeout.js';
-import { fix_wall_spines, set_wall_state } from './mklev.js';
+import * as vision from './vision.js';
+import * as timeout from './timeout.js';
+import * as mklev from './mklev.js';
 
-const zero = { dx: 0, dy: 0 };
 const launchPoints = trap => [trap.launch, trap.launch2, trap.teledest];
-const openGround = [S_stone, S_room, S_darkroom, S_corr, S_litcorr];
 const index = (x, y) => y * C.COLNO + x;
 
 export async function permuteRectangles(rectangles, order, options = {}) {
@@ -24,31 +21,31 @@ export async function permuteRectangles(rectangles, order, options = {}) {
     if (reason) return { ok: false, reason };
 
     await animateSlides(slides, delta, timing);
-    vision_recalc(2);
+    vision.vision_recalc(2);
     // All source locations were retained before the first write, even for
     // solid stone which has no animation. Cycles cannot clobber their inputs.
     for (const { cells, dx, dy } of slides)
         for (const { x, y, loc } of cells) game.level.locations[x + dx][y + dy] = loc;
     moveContents(delta, areas);
-    fix_wall_spines(1, 0, C.COLNO - 1, C.ROWNO - 1);
-    set_wall_state();
-    vision_reset();
-    await docrt();
+    mklev.fix_wall_spines(1, 0, C.COLNO - 1, C.ROWNO - 1);
+    mklev.set_wall_state();
+    vision.vision_reset();
+    await display.docrt();
     return { ok: true };
 }
 
 function planSlides(rectangles, order) {
     if (!isList(rectangles, 1) || !isList(order, rectangles.length, rectangles.length)
         || new Set(order).size !== order.length)
-        invalid('Invalid rectangle permutation');
+        invalid('rectangle permutation');
     for (const n of order) if (!inRange(n, 1, order.length))
-        invalid('Invalid permutation destination');
+        invalid('permutation destination');
     const { width, height } = rectangles[0] || {};
     for (const r of rectangles) {
-        checkRecord(r, { x: [], y: [], width: [], height: [] }, 'rectangle', invalid, 4);
-        if (!Number.isInteger(r.x) || ![r.y, width, height].every(Number.isInteger) || r.width !== width || r.height !== height
+        checkRecord(r, { x: [], y: [], width: [], height: [] }, 'rectangle', typeError, 4);
+        if (![r.x, r.y, width, height].every(Number.isInteger) || r.width !== width || r.height !== height
             || width < 1 || height < 1 || !C.isok(r.x, r.y) || !C.isok(r.x + width - 1, r.y + height - 1))
-            invalid('Invalid rectangle dimensions');
+            invalid('rectangle dimensions');
     }
     const at = [];
     const slides = rectangles.map((r, i) => {
@@ -56,7 +53,7 @@ function planSlides(rectangles, order) {
         const slide = { dx: target.x - r.x, dy: target.y - r.y, cells: [] };
         for (let y = r.y; y < r.y + height; y++) for (let x = r.x; x < r.x + width; x++) {
             const k = index(x, y);
-            if (at[k]) invalid('Overlapping rectangles');
+            if (at[k]) typeError('Overlapping rectangles');
             at[k] = slide;
             const loc = game.level.at(x, y), hero = C.u_at(x, y);
             slide.moving ||= target !== r && loc.typ !== C.STONE;
@@ -68,17 +65,17 @@ function planSlides(rectangles, order) {
         }
         return slide;
     });
-    return { slides, delta: (x, y) => (C.isok(x, y) && at[index(x, y)]) || zero };
+    return { slides, delta: (x, y) => (C.isok(x, y) && at[index(x, y)]) || { dx: 0, dy: 0 } };
 }
 
 function animationTiming(options) {
-    checkRecord(options, { animationWeights: [], animationStep: [] }, 'animation', invalid);
+    checkRecord(options, { animationWeights: [], animationStep: [] }, 'animation', typeError);
     // Own properties count even when not enumerable or undefined: no Object.entries or default here.
     const weighted = Object.hasOwn(options, 'animationWeights'), stepped = Object.hasOwn(options, 'animationStep');
     const weights = weighted ? options.animationWeights : [stepped ? options.animationStep : 1];
-    if ((weighted && stepped) || !isList(weights, 1, 80)) invalid('Invalid animation timing');
+    if ((weighted && stepped) || !isList(weights, 1, 80)) invalid('animation timing');
     let total = 0;
-    for (const n of weights) total += inRange(n, 1, 79) ? n : invalid('Invalid animation timing');
+    for (const n of weights) total += inRange(n, 1, 79) ? n : invalid('animation timing');
     return weighted ? { weights, total } : { step: total };
 }
 
@@ -90,11 +87,13 @@ const roomsIn = (list = [], count = 0) => list.slice(0, count).flatMap(room =>
 // not rectangle numbers, at all the squares making up a single structure.
 function splitReason(delta, areas) {
     const map = game.level;
-    const same = (a, b) => a.dx === b.dx && a.dy === b.dy;
+    function together(x, y, otherX, otherY) {
+        const here = delta(x, y), there = delta(otherX, otherY);
+        return here.dx === there.dx && here.dy === there.dy;
+    }
     function whole(lx, ly, hx, hy) {
-        const d = delta(lx, ly);
         for (let x = lx; x <= hx; x++) for (let y = ly; y <= hy; y++)
-            if (!same(d, delta(x, y))) return false;
+            if (!together(lx, ly, x, y)) return false;
         return true;
     }
     // Rooms, then arrival regions, which have a second, excluded rectangle.
@@ -102,18 +101,18 @@ function splitReason(delta, areas) {
         if (!whole(r.lx, r.ly, r.hx, r.hy) || !whole(r.nlx, r.nly, r.nhx, r.nhy))
             return 'nlx' in r ? 'split_arrival' : 'split_room';
     for (const { x, y, worm } of map.wormsegs || [])
-        if (!same(delta(x, y), delta(worm.mx, worm.my))) return 'split_worm';
+        if (!together(x, y, worm.mx, worm.my)) return 'split_worm';
     for (const trap of map.traps) {
-        const { tx, ty, conjoined } = trap, d = delta(tx, ty);
+        const { tx, ty, conjoined } = trap;
         for (const p of launchPoints(trap))
-            if (p && C.isok(p.x, p.y) && !same(d, delta(p.x, p.y))) return 'split_trap';
+            if (p && C.isok(p.x, p.y) && !together(tx, ty, p.x, p.y)) return 'split_trap';
         for (let i = 0; i < 8; i++)
-            if ((conjoined & (1 << i)) && !same(d, delta(tx + C.xdir[i], ty + C.ydir[i]))) return 'split_pit';
+            if ((conjoined & (1 << i)) && !together(tx, ty, tx + C.xdir[i], ty + C.ydir[i])) return 'split_pit';
     }
     for (let x = 1; x < C.COLNO; x++) for (let y = 0; y < C.ROWNO; y++) {
         if (!C.IS_DRAWBRIDGE(map.at(x, y).typ)) continue;
         const wall = get_wall_for_db(x, y);
-        if (!same(delta(x, y), delta(wall.x, wall.y))) return 'split_drawbridge';
+        if (!together(x, y, wall.x, wall.y)) return 'split_drawbridge';
     }
 }
 
@@ -123,7 +122,7 @@ function displaysOpenGround(loc) {
         || loc.disp_hstatue || loc.disp_trap || loc.disp_reflection != null) return false;
     const rg = loc.remembered_glyph;
     return !!rg && rg.ch === loc.disp_ch && !!rg.decgfx === !!loc.disp_decgfx
-        && openGround.includes(glyph_to_cmap(loc.glyph));
+        && [S_stone, S_room, S_darkroom, S_corr, S_litcorr].includes(display.glyph_to_cmap(loc.glyph));
 }
 
 async function animateSlides(slides, delta, { weights, total, step }) {
@@ -140,12 +139,12 @@ async function animateSlides(slides, delta, { weights, total, step }) {
         (cells.every(c => c.open) ? background : foreground).push(image);
     }
     if (!distance) return;
-    await display_nhwindow_message();
+    await display.display_nhwindow_message();
     foreground.sort((a, b) => a.hero - b.hero);
     function paint(image, dx, dy, pass) {
         for (const c of image.cells) if (c.open === pass) {
             const x = c.x + dx, y = c.y + dy;
-            show_glyph_cell(x, y, ...c.shown);
+            display.show_glyph_cell(x, y, ...c.shown);
             previous.add(index(x, y));
         }
     }
@@ -159,13 +158,13 @@ async function animateSlides(slides, delta, { weights, total, step }) {
         for (const k of previous) {
             const x = k % C.COLNO, y = Math.floor(k / C.COLNO);
             // API.md section 5 "blank stone" is show_glyph(S_stone), not an unexplored square.
-            if (delta(x, y).moving) show_glyph_cell(x, y, ...landing[k] ?? [symOverrideChar('S_stone') || ' ']);
+            if (delta(x, y).moving) display.show_glyph_cell(x, y, ...landing[k] ?? [display.symOverrideChar('S_stone') || ' ']);
             else {
                 // A slide never queries live objects when restoring the backdrop.
                 const loc = game.level.at(x, y);
-                const rg = loc.remembered_glyph ?? remembered_cell(loc.glyph, x, y);
-                if (rg) draw_remembered_cell(x, y, rg);
-                else show_glyph_cell(x, y, null);
+                const rg = loc.remembered_glyph ?? display.remembered_cell(loc.glyph, x, y);
+                if (rg) display.draw_remembered_cell(x, y, rg);
+                else display.show_glyph_cell(x, y, null);
             }
         }
         previous.clear();
@@ -176,44 +175,40 @@ async function animateSlides(slides, delta, { weights, total, step }) {
         for (const pass of [true, false]) for (const image of foreground)
             paint(image, offset(image.dx), offset(image.dy), pass);
         // Reflections are in the frozen image. Don't repaint the old targets.
-        await flush_screen(1, false);
-        await nh_delay_output();
+        await display.flush_screen(1, false);
+        await display.nh_delay_output();
     }
 }
 
 function moveContents(delta, areas) {
     const map = game.level;
+    function moved(x, y) {
+        const { dx, dy } = delta(x, y);
+        return [x + dx, y + dy];
+    }
     // Move each point of the list. Absent points and coordinates stay so.
     function points(list, kx = 'x', ky = 'y') {
-        for (const p of list ?? []) {
-            const { dx, dy } = p ? delta(p[kx], p[ky]) : zero;
-            if (dx) p[kx] += dx;
-            if (dy) p[ky] += dy;
-        }
+        for (const p of list ?? [])
+            if (p?.[kx] != null) [p[kx], p[ky]] = moved(p[kx], p[ky]);
     }
-    map.mapDescriptions &&= Object.fromEntries(Object.entries(map.mapDescriptions).map(([key, description]) => {
-        const [x, y] = key.split(',').map(Number), { dx, dy } = delta(x, y);
-        return [`${x + dx},${y + dy}`, description];
-    }));
+    map.mapDescriptions &&= Object.fromEntries(Object.entries(map.mapDescriptions).map(([key, description]) =>
+        [`${moved(...key.split(',').map(Number))}`, description]));
     points(map.objects, 'ox', 'oy');
     points(map.buriedobjlist, 'ox', 'oy');
     points(map.monsters, 'mx', 'my');
-    points(map.monsters.flatMap(mon => [mon.mgoal, mon.epri?.shrpos, mon.eshk?.shk, mon.eshk?.shd]));
-    points(map.wormsegs);
     for (const tail of map.wtails || [])
         for (let s = tail; s; s = s.nseg) points([s], 'wx', 'wy');
     points(map.traps, 'tx', 'ty');
-    points(map.traps.flatMap(launchPoints));
     points(map.engravings, 'engr_x', 'engr_y');
     for (let s = game.stairs; s; s = s.next) points([s], 'sx', 'sy');
-    points([map.upstair, map.dnstair]);
-    points(map.doors);
+    points([map.upstair, map.dnstair, ...map.doors, ...map.wormsegs ?? [], ...map.traps.flatMap(launchPoints),
+        ...map.monsters.flatMap(mon => [mon.mgoal, mon.epri?.shrpos, mon.eshk?.shk, mon.eshk?.shd])]);
     // The corners (lx, ly) and (hx, hy), and those of an arrival's excluded rectangle.
     for (const corner of ['l', 'h', 'nl', 'nh']) points(areas, corner + 'x', corner + 'y');
-    game.exclusion_zones = (game.exclusion_zones || []).flatMap(zone => moveExclusion(zone, delta));
-    translate_melt_ice_timers(where => {
-        const x = where >>> 16, y = where & 0xffff, { dx, dy } = delta(x, y);
-        return ((x + dx) << 16) | (y + dy);
+    game.exclusion_zones = (game.exclusion_zones || []).flatMap(zone => moveExclusion(zone, moved));
+    timeout.translate_melt_ice_timers(where => {
+        const [x, y] = moved(where >>> 16, where & 0xffff);
+        return (x << 16) | y;
     });
     points([game.u], 'ux', 'uy');
     game.u.ux0 = game.u.ux;
@@ -222,16 +217,14 @@ function moveContents(delta, areas) {
 
 // A zone may split. Preserve zone order and emit its horizontal runs in
 // reading order, even when successive slides divide it into smaller pieces.
-function moveExclusion(zone, delta) {
+function moveExclusion(zone, moved) {
     const cells = [], runs = [];
-    for (let y = zone.ly; y <= zone.hy; y++) for (let x = Math.max(1, zone.lx); x <= zone.hx; x++) {
-        const { dx, dy } = delta(x, y);
-        cells.push(index(x + dx, y + dy));
-    }
+    for (let y = zone.ly; y <= zone.hy; y++) for (let x = Math.max(1, zone.lx); x <= zone.hx; x++)
+        cells.push(index(...moved(x, y)));
     let run;
     for (const k of cells.sort((a, b) => a - b)) {
         const x = k % C.COLNO, y = Math.floor(k / C.COLNO);
-        if (run && run.ly === y && run.hx + 1 === x) run.hx = x;
+        if (run?.ly === y && run.hx + 1 === x) run.hx = x;
         else runs.push(run = { ...zone, lx: x, hx: x, ly: y, hy: y });
     }
     return runs;

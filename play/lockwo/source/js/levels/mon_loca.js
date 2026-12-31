@@ -5,9 +5,9 @@ import {
     LAVAPOOL, POOL, STONE,
     BURN, COLNO, DRY, LA_DOWN, LA_UP, ROOM, ROWNO, STAIRS,
 } from '../const.js';
+import { dunlevs_in_dungeon } from '../dungeon.js';
 import { des_engraving_at } from '../engrave.js';
 import { game } from '../gstate.js';
-import { mkmap } from '../mkmap.js';
 import { TIN, bless, mksobj_at, weight } from '../mkobj.js';
 import { rn2 } from '../rng.js';
 import { l_selection_rect, selection_do_grow, selection_iterate } from '../selvar.js';
@@ -17,9 +17,31 @@ import {
     remove_boundary_syms, set_ok_location_func, shuffle, splev_link_doors_rooms,
     vly_non_diggable,
     lspo_replace_terrain, percent, reset_xystart_size, selection_match, sel_set_ter,
-    splev_stairway_site, SET_LIT_NOCHANGE, wallify_map, splev_mkstairs_at,
+    SET_LIT_NOCHANGE, wallify_map,
 } from '../sp_lev.js';
 import { quest_monster_named_rnd, quest_object_rnd, quest_trap_random } from './quest_common.js';
+import { mkmap_mines } from './pri_loca.js';
+
+// C ref: mklev.c mkstairs(x, y, up, croom=NULL, force=FALSE).  sp_lev.js's own
+// lspo_stair()/quest_place_stair() are unusable here: the former routes
+// through the unwired EXT.mkstairs bridge (bind_sp_lev_externs() is never
+// called anywhere in this port — sp_lev.js:4020-4061), and the latter pushes
+// onto a plain ARRAY that every real consumer (stairway_find_dir() and
+// friends, all over js/) is blind to, since they all walk the singly-linked
+// `.next` chain js/mklev.js's stairway_add() actually builds.  Reproduced
+// locally instead (also mirrored, unexported, as js/levels/wiz_common.js's
+// wiz_mkstairs() and js/levels/rog_goal.js's rog_goal_mkstairs()).
+function mon_loca_mkstairs(x, y, up) {
+    const g = game;
+    if ((g.u?.uz?.dlevel ?? 1) === (up ? 1 : dunlevs_in_dungeon(g.u?.uz))) return;
+    const loc = g.level?.at(x, y);
+    if (loc) { loc.typ = STAIRS; loc.ladder = up ? LA_UP : LA_DOWN; }
+    g.stairs = { sx: x, sy: y, up: !!up, isladder: false,
+                 tolev: { dnum: g.u?.uz?.dnum ?? 0, dlevel: (g.u?.uz?.dlevel ?? 1) + (up ? -1 : 1) },
+                 next: g.stairs };
+    if (up) { if (g.level) g.level.upstair = { x, y }; }
+    else if (g.level) g.level.dnstair = { x, y };
+}
 
 function mon_loca_stair_random(up) {
     set_ok_location_func(good_stair_loc);
@@ -27,8 +49,7 @@ function mon_loca_stair_random(up) {
     get_location(c, DRY, null);
     set_ok_location_func(null);
     if (c.x === -1 && c.y === -1) return;
-    splev_stairway_site(c.x, c.y);
-    splev_mkstairs_at(c.x, c.y, up);
+    mon_loca_mkstairs(c.x, c.y, up);
 }
 
 const FORMATIONS = [`
@@ -63,14 +84,16 @@ export async function makemaz_mon_loca() {
     const g = game;
     // load_special -> load nhlib.lua top-level shuffle(align): rn2(3), rn2(2).
     shuffle(['law', 'neutral', 'chaos']);
-    reset_xystart_size();
-    await mkmap({ bg: STONE, fg: ROOM, smoothed: true, joined: true, lit: 1, walled: true });
+    // des.level_init: smoothed, joined, lit, walled. Its walls all turn into floor below, as neighbours of a floor square.
+    mkmap_mines(STONE, ROOM, true, true, 1, true);
     if (g.level?.flags) g.level.flags.is_maze_lev = true;
 
     const terrain = (squares, ter, tlit) => selection_iterate(squares, (x, y) => sel_set_ter(x, y, { ter, tlit }));
     terrain(selection_do_grow(selection_match('.')), ROOM, 1);
     // selection.rect(0,0,78,20) draws only the perimeter, relative to (1,0).
     terrain(l_selection_rect(null, 1, 0, COLNO - 1, ROWNO - 1), STONE, SET_LIT_NOCHANGE);
+
+    reset_xystart_size();
     quest_region_light(0, 0, 78, 20, true);
     vly_non_diggable(0, 0, 75, 20);
 

@@ -2084,14 +2084,11 @@ hooks.hideunder = hideunder;
 // levels are also read during a save. Scope the synchronous decision to
 // the level being loaded, without drawing it over the current one.
 hooks.restore_monster_cover = (mon, level) => {
-    if (mon === game.u?.usteed || !hides_under_pm(mon.data)) return;
+    if (!hides_under_pm(mon.data)) return;
     const current = game.level;
-    try {
-        game.level = level;
-        mon.mundetected = Number(hideunder_decide(mon).undetected);
-    } finally {
-        game.level = current;
-    }
+    game.level = level;
+    mon.mundetected = Number(hideunder_decide(mon).undetected);
+    game.level = current;
 };
 hooks.maybe_unhide_at = maybe_unhide_at;
 
@@ -3402,21 +3399,28 @@ function m_easy_escape_pit(mtmp) {
 // opens a door.") or hears it ("You hear a door open."). A D_TRAPPED door
 // runs mb_trapped() instead (rnd(15) damage, can kill the opener -> MMOVE_DIED).
 // UnblockDoor's recalc_block_point() step below is load-bearing — see its comment.
-// A module's wording of the message about what mon does to the door it stands
-// on, or the message itself.
-const monsterDoorText = (mon, action) => (message) =>
-    extensionDoorMessage(mon.mx, mon.my, action, 'monster', message);
+// Local versions of the three message routines for what mon does to its door;
+// action() names it when a message is shown.
+// You_see and You_hear add their sensory prefix before calling replace.
+function monsterDoorText(mon, action) {
+    const replace = message => extensionDoorMessage(mon.mx, mon.my, action(), 'monster', message);
+    return {
+        emitU: async (message, target) => emitU(await replace(message), target),
+        You_see: message => You_see(message, replace),
+        You_hear: message => You_hear(message, replace),
+    };
+}
 
 // C ref: monmove.c mb_trapped(mtmp, canseeit) — the monster set off a door
 // trap. Returns TRUE when it dies. rnd(15) is drawn unconditionally, so
 // skipping this call shifts every later draw on the level.
 export async function mb_trapped(mtmp, canseeit) {
     if (game.flags?.verbose !== false) {
-        const doorText = monsterDoorText(mtmp, 'exploded');
+        const { emitU, You_hear } = monsterDoorText(mtmp, () => 'exploded');
         if (canseeit && !Unaware()) {
-            await emitU(await doorText('KABOOM!!  You see a door explode.'), mtmp);
+            await emitU('KABOOM!!  You see a door explode.', mtmp);
         } else if (!Deaf_hero()) {
-            await You_hear(`a ${mdistu(mtmp) > 7 * 7 ? 'distant' : 'nearby'} explosion.`, doorText);
+            await You_hear(`a ${mdistu(mtmp) > 7 * 7 ? 'distant' : 'nearby'} explosion.`);
         }
     }
     await wake_nearto(mtmp.mx, mtmp.my, 7 * 7);
@@ -3466,12 +3470,6 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         vision_recalc(0);
         canseeit = didseeit || cansee(mtmp.mx, mtmp.my);
     };
-    const announce = async (action, seen, sound) => {
-        const replace = monsterDoorText(mtmp, action);
-        if (canseeit && canspotmon(mtmp)) await emitU(await replace(`${Monnam(mtmp)} ${seen}.`), mtmp);
-        else if (canseeit) await You_see(sound, replace);
-        else if (!Deaf) await You_hear(sound, replace);
-    };
     // C ref: monmove.c:1548 — an amorphous monster flows/oozes UNDER a shut
     // door: message only, the door is untouched.  This was hardcoded false, so
     // an acid blob (M1_AMORPHOUS) — which mfndpos() already lets step onto a
@@ -3479,25 +3477,34 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
     // rewriting doormask to D_BROKEN and permanently changing every later
     // mfndpos() cnt near that door (and so the rn2(4*(cnt-j)) moduli).
     const amorphousMon = amorphous(ptr);
+    let action;
+    const { emitU, You_see, You_hear } = monsterDoorText(mtmp, () => action);
     if ((here.doormask & (D_LOCKED | D_CLOSED)) !== 0 && amorphousMon) {
         if (verbose && canseemon_mm(mtmp)) {
             const PM_FOG_CLOUD = 106, S_LIGHT = 25;  // this port's mons[] indices
             const flows = monsndx_of(ptr) === PM_FOG_CLOUD || ptr?.mcls === S_LIGHT;
-            await emitU(await monsterDoorText(mtmp, 'oozed')(`${YMonnam(mtmp)} ${flows ? 'flows' : 'oozes'} under the door.`), mtmp);
+            action = 'oozed';
+            await emitU(`${YMonnam(mtmp)} ${flows ? 'flows' : 'oozes'} under the door.`, mtmp);
         }
     } else if ((here.doormask & D_LOCKED) !== 0 && can_unlock) {
         UnblockDoor(!btrapped ? D_ISOPEN : D_NODOOR);
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            await announce('unlocked', 'unlocks and opens a door', 'a door unlock and open.');
+            action = 'unlocked';
+            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} unlocks and opens a door.`, mtmp);
+            else if (canseeit) await You_see('a door unlock and open.');
+            else if (!Deaf) await You_hear('a door unlock and open.');
         }
     } else if (here.doormask === D_CLOSED && can_open) {
         UnblockDoor(!btrapped ? D_ISOPEN : D_NODOOR);
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            await announce('opened', 'opens a door', 'a door open.');
+            action = 'opened';
+            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} opens a door.`, mtmp);
+            else if (canseeit) await You_see('a door open.');
+            else if (!Deaf) await You_hear('a door open.');
         }
     } else if ((here.doormask & (D_LOCKED | D_CLOSED)) !== 0) {
         // doorbuster (is_giant): the resulting state is D_NODOOR when trapped
@@ -3507,7 +3514,10 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            await announce('crashed_open', 'smashes down a door', 'a door crash open.');
+            action = 'crashed_open';
+            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} smashes down a door.`, mtmp);
+            else if (canseeit) await You_see('a door crash open.');
+            else if (!Deaf) await You_hear('a door crash open.');
         }
         // C ref: monmove.c:1620 -- a smashed shop door is scheduled for repair.
         if (in_rooms_shk(mtmp.mx, mtmp.my, SHOPBASE_RT)[0])
@@ -4292,7 +4302,7 @@ async function m_respond_shrieker(mtmp) {
             mdat = monster_by_pmidx(((adult?.difficulty ?? 0) > maxdiff)
                                     ? PM_BABY_PURPLE_WORM : PM_PURPLE_WORM);
         }
-        await makemon_announced(mdat, 0, 0, 0);
+        await makemon_announced(mdat, 0, 0);
     }
     aggravate();
 }
@@ -5224,7 +5234,7 @@ export async function m_consume_obj(mtmp, otmp) {
     } else {
         const vis = canseemon_mm(mtmp);
         const otyp = otmp.otyp;
-        const corpsenm = (otyp === CORPSE) ? otmp.corpsenm : -1;
+        const corpsenm = otmp.corpsenm;
         const ofood = otyp === CORPSE || otyp === EGG_OTYP || otyp === TIN_OTYP;
         const fcn = ofood ? otmp.corpsenm : -1;
         const { pm_to_cham } = await import('./makemon.js');
@@ -5271,13 +5281,13 @@ export async function m_consume_obj(mtmp, otmp) {
             const { quickmimic } = await import('./dogmove.js');
             await quickmimic(mtmp);
         }
-        /* fcn, not 'corpsenm', which is only set for corpses */
-        if (otyp === EGG_OTYP && fcn === _name_to_pmidx_cf('pyrolisk')) {
+        if (otyp === EGG_OTYP && corpsenm === _name_to_pmidx_cf('pyrolisk')) {
             const { explode } = await import('./explode.js');
             await explode(mtmp.mx, mtmp.my, -11, d(3, 6), 0, 5 /* EXPL_FIERY */);
         }
-        if (corpsenm !== -1 && corpsenm != null)
-            await mon_givit(mtmp, monster_by_pmidx(corpsenm));
+        if (otyp === CORPSE)
+            if (corpsenm !== -1 && corpsenm != null)
+                await mon_givit(mtmp, monster_by_pmidx(corpsenm));
     }
 }
 

@@ -13,6 +13,7 @@ import { PARANOID_BONES, A_ORIGINAL, A_CURRENT } from './const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
 import { dungeon_display_name, stashBoxes, contentsTree } from './extension-branch.js';
+import { formatkiller, killed_by_prefix, outentry, tt_output } from './topten.js';
 import { Goodbye } from './role.js';
 import { midnight, night, getnow, yyyymmdd } from './calendar.js';
 // C ref: monflag.h G_GENOD / G_EXTINCT — the two mvitals[].mvflags "gone" bits.
@@ -313,14 +314,18 @@ async function make_hero_corpse_and_grave(how) {
         if (corpse) setONAME(corpse, plname);
         // C: Sprintf(pbuf, "%s, ", plname); formatkiller(...); make_grave().
         const loc = game.level.at(x, y), typ = loc.typ;
-        const { formatkiller } = await import('./topten.js');
-        make_grave(x, y, `${plname}, ${formatkiller(256 - 2 - plname.length, how, true)}`);
+        make_grave(x, y, `${plname}, ${killer_epitaph(how)}`);
         /* a new grave (make_grave() only ever sets GRAVE): "corpse isn't buried" (end.c:1320) */
         if (loc.typ !== typ) loc.emptygrave = 1;
         return corpse;
     } catch {
         return null;   // never break the death sequence over a bones artifact
     }
+}
+
+// C ref: end.c:1318: the headstone text, in what "<plname>, " leaves of pbuf[BUFSZ].
+function killer_epitaph(how) {
+    return formatkiller(256 - 2 - game.plname.length, how, true);
 }
 
 // C ref: end.c:851 done_object_cleanup() — deal with objects left in an
@@ -387,7 +392,6 @@ async function done_object_cleanup() {
 async function sync_killer_from_text(how) {
     const text = game._killer_name;
     const killer = svk_killer();
-    const { killed_by_prefix, formatkiller } = await import('./topten.js');
     if (!text) {
         if (!killer.name) {
             // end.c:1064-1070 supplies the default before reporting death.
@@ -501,7 +505,6 @@ async function done(how) {
             // C ref: end.c:1098-1101 — formatkiller(killbuf, BUFSZ, how, FALSE)
             // A nested death in savelife() can clear the killer. Format its
             // current value, including an()'s diagnostic, before returning.
-            const { formatkiller } = await import('./topten.js');
             const { livelog_printf, LL_LIFESAVE } = await import('./livelog.js');
             const killbuf = formatkiller(256, how, false);
             await d.flush_impossibles();
@@ -580,7 +583,6 @@ async function done(how) {
         // game._killer_name; death paths that only filled game.killer (explode.c's
         // gas spore blast) leave it empty, so derive it from the real killer.
         if (!game._killer_name && game.killer?.name) {
-            const { formatkiller } = await import('./topten.js');
             game._killer_name = formatkiller(256, how, false);
         }
         let bones_ok = false;
@@ -772,11 +774,8 @@ async function done(how) {
                 // to 'n'; with it, cmd.c:5643-5684 asks for a typed "yes".
                 // 'n' skips the bones file but the game still ends.
                 let save_bones = true;
-                if (wizard && (game.flags.paranoia_bits & PARANOID_BONES)) {
-                    save_bones = await (await import('./eat.js')).paranoid_query(true, 'Save bones?');
-                } else {
-                    if (wizard) save_bones = (await d.y_n('Save bones?', 'yn', 'n', false)) === 'y';
-                }
+                if (wizard) save_bones = await (await import('./eat.js'))
+                    .paranoid_query(game.flags.paranoia_bits & PARANOID_BONES, 'Save bones?');
                 if (save_bones) {
                     const { savebones } = await import('./bones.js');
                     await savebones(how, corpse || game._death_corpse || null);
@@ -816,7 +815,11 @@ async function topten_window(lines) {
 // topten.c wizard/discover branch: no record file update.
 async function quit_final_message() {
     const disp = game?.nhDisplay;
-    if (!disp?.putstr) return; // done() has already marked the game over.
+    if (!disp?.putstr) {
+        game.program_state = game.program_state || {};
+        game.program_state.gameover = true;
+        return;
+    }
     const NO_COLOR = 8; // terminal.js NO_COLOR
     const wizard = !!game.flags?.debug;
     disp.clearScreen();
@@ -935,8 +938,8 @@ function auto_inventory_disclosure() {
 async function disclose(how, taken = false) {
     const d = await deps();
     const end_disclose = parse_end_disclose();
-    const inv = Array.isArray(game.invent) ? game.invent
-        : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
+    // A module's stash box is shown after the pack, when it holds something.
+    const inv = game.invent.concat(stashBoxes().filter(Has_contents));
     const final = (how >= PANICKED) ? 1 : 2; // ENL_GAMEOVERALIVE : ENL_GAMEOVERDEAD
     // C ref: decl.c ynqchars = "ynq"; queued ESC is validated by cmd.c:5559.
     const ynqchars = 'ynq';
@@ -947,8 +950,7 @@ async function disclose(how, taken = false) {
         return ask ? await d.y_n(qbuf, ynqchars, defquery) : defquery;
     }
 
-    const stashes = stashBoxes().filter(Has_contents);
-    if (inv.length || stashes.length) {
+    if (inv.length) {
         // C ref: end.c:626 — when a shopkeeper confiscated everything before the
         // hero died (paybill() returned TRUE), the question is about what they
         // HAD rather than about identifying what they still carry.
@@ -963,7 +965,7 @@ async function disclose(how, taken = false) {
             // The menu overlays the existing map and quit/death topline.
             game._disclose_inventory_auto = !should_query_disclose_option(end_disclose, 'i').ask;
             try {
-                if (inv.length)
+                if (game.invent.length)
                     await invmod.display_inventory_interactive(null, false);
             } finally {
                 delete game._disclose_inventory_auto;
@@ -980,7 +982,6 @@ async function disclose(how, taken = false) {
             // FALSE)` — one "Contents of the <box>:" window per carried
             // container, recursing into nested ones.
             await container_contents(inv, true, true, false);
-            await container_contents(stashes, true, true, false);
         }
         if (c === 'q') stopprint = true;
     }
@@ -1077,10 +1078,8 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         : (female && game.urole?.name?.f)
             ? game.urole.name.f
             : (game.urole?.name?.m || 'Adventurer');
-    const carried = Array.isArray(game.invent) ? game.invent
-        : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
-    // Stash boxes count like carried ones: only their contents hold gold.
-    const inv = carried.concat(stashBoxes());
+    // As at the gold count, stash boxes count like carried ones.
+    const inv = game.invent.concat(stashBoxes());
     const umoney = game.done_money;
 
     const uz = u?.uz || { dnum: 0, dlevel: 1 };
@@ -1347,7 +1346,6 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     if (tt.notbeaten) { printLine(tt.notbeaten, false); printLine('', false); }
     if (tt.banner) { printLine(tt.banner, false); printLine('', false); }
     if (!tt.skip_scores) printLine(topten_outheader(COLNO), false);
-    const { outentry, tt_output } = await import('./topten.js');
     for (const e of tt.shown) {
         if (e.blank) { printLine('', false); continue; }
         outentry(e.rank, e.entry, e.so);
@@ -1464,7 +1462,8 @@ function topten_list(t0) {
     }
     // C: "if (rank0 >= rank) outentry(0, t0, TRUE)" — this game's entry did not
     // make the list (or fell past its end), so it is appended rankless.
-    if (!skip_scores && rank0 >= rank) shown.push({ rank: 0, entry: t0, so: true });
+    if (rank0 >= rank) shown.push({ rank: 0, entry: t0, so: true });
+    if (skip_scores) shown.length = 0;
     return { list, shown, banner, notbeaten, flg, skip_scores };
 }
 
@@ -1572,7 +1571,6 @@ export async function done_in_by(mtmp, how = DIED) {
     if (mtmp) {
         /* killer_text_for_monster() builds "killed by <name>"; the real prefix depends on `how`
            (topten.c killed_by_prefix[]: "petrified by a cockatrice", "turned to slime by ...") */
-        const { killed_by_prefix } = await import('./topten.js');
         const txt = await killer_text_for_monster(mtmp);
         game._killer_name = (how !== DIED && txt.startsWith('killed by ') && killed_by_prefix[how])
             ? killed_by_prefix[how] + txt.slice('killed by '.length) : txt;
@@ -1682,7 +1680,7 @@ function OBJ_NAME(o) { return o?.name || ''; }
 function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 // C ref: obj.h SchroedingersBox(o) — a large box with spe==1 made by the
 // bones/quantum-mechanic path; mirrors js/pickup.js:154.
-function SchroedingersBox(obj) { return !!obj && obj.otyp === 214 && obj.spe === 1; }
+function SchroedingersBox(obj) { return obj.otyp === LARGE_BOX_ && obj.spe === 1; }
 
 // C ref: objnam.c the()/upstart()/thesimpleoname() — private in js/pickup.js
 // (189/202) and js/do_name.js:411.

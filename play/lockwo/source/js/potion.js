@@ -3111,8 +3111,7 @@ async function p_check_unpaid(obj) { await (await import('./shk.js')).check_unpa
 // dodip() and any floor water is ignored.  js/cmd.js:4749 already maps the
 // 'altdip' inventory action to this name.
 export async function dip_into() {
-    const { cmdq_peek } = await import('./cmd.js');
-    if (!cmdq_peek(CQ_CANNED)) {
+    if (!(await import('./cmd.js')).cmdq_peek(CQ_CANNED)) {
         await impossible('dip_into: where is potion?');
         return ECMD_FAIL;
     }

@@ -121,8 +121,6 @@ export function serializeGameState(root) {
     }
 
     const r = enc(root);
-    if (!root.extensionModules?.length)
-        return JSON.stringify({ root: r, nodes });
     const { extensionModules, moduleState } = root;
     return JSON.stringify({ root: r, nodes, extensionModules, moduleState });
 }
@@ -221,10 +219,12 @@ export async function dosave0() {
         await pline('There seems to be an old save file.');
         // display.c suppress_map_output(): no map or status update while saving.
         game.program_state.saving = 1;
-        const overwrite = await y_n('Overwrite the old file?', 'yn', 'n');
-        game.program_state.saving = 0;
-        delete game._screenBlank;
-        if (overwrite === 'n') return 0;
+        try {
+            if (await y_n('Overwrite the old file?', 'yn', 'n') === 'n') return 0;
+        } finally {
+            game.program_state.saving = 0;
+            delete game._screenBlank;
+        }
     }
     undo_startup_luck();
     try {
@@ -953,11 +953,13 @@ export async function savelev_core(lev, mode) {
            pending detached monster without crediting the purge
            count, which the next dmonsfree() then reports as a
            count mismatch */
-        if (game.iflags?.purge_monsters)
+        if (game.iflags?.purge_monsters) {
             await dmonsfree();
+        }
         /* clear objs_deleted list too */
-        if (game.objs_deleted?.length)
+        if (game.objs_deleted?.length) {
             (await import('./mkobj.js')).dobjsfree(); /* really free deleted objects */
+        }
     }
 
     /* If we're tearing down the current level without saving anything

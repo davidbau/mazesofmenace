@@ -21,7 +21,6 @@ import { S_ANT, S_GIANT } from '../symbols.js';
 import { mkmap } from '../mkmap.js';
 import { rn2 } from '../rng.js';
 import {
-    lvlfill_solid,
     bigrm_load_map, bigrm_wallification, quest_place_stair, quest_region_light,
     set_levltyp_lit, shuffle, vly_non_diggable,
 } from '../sp_lev.js';
@@ -40,7 +39,13 @@ import {
 // Exported for val_goal.js/val_fila.js/val_filb.js to reuse.
 export function val_lvlfill_solid(filling) {
     const lit = rn2(2);                        // BOOL_RANDOM -> sp_lev.c:2992
-    lvlfill_solid(filling, lit);
+    const xmax = (COLNO - 1) & ~1, ymax = (ROWNO - 1) & ~1;
+    for (let x = 2; x <= xmax; x++)
+        for (let y = 0; y <= ymax; y++) {
+            if (!set_levltyp_lit(x, y, filling, lit)) continue;
+            const loc = game.level?.at(x, y);
+            if (loc) { loc.flags = 0; loc.horizontal = false; loc.roomno = 0; loc.edge = false; }
+        }
 }
 
 const VAL_LOCA_MAP = [

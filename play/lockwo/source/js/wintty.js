@@ -485,7 +485,7 @@ export function tty_exit_nhwindows(str) {
     // under configuration-file errors on a quit at chargen.
     const last = game._nomux_raw ?? game._nomux_raw_last;
     game._nomux_raw = null;
-    display()?.setCursor(last?.col ?? 0, last?.row ?? 0);
+    cmov(last?.col ?? 0, last?.row ?? 0);
     free_pickinv_cache();
     for (let i = 0; i < MAXWIN; i++) {
         if (i === BASE_WINDOW) continue;

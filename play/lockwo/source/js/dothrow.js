@@ -15,7 +15,6 @@ import { has_mgivenname } from './const.js';
 import { has_oname } from './const.js';
 import { Fumbling_hero, Half_physical_damage_hero } from './youprop.js';
 import { game } from './gstate.js';
-import { extension_water_support_at } from './extension-branch.js';
 import { Hallucination_u, nh_delay_output, set_msg_mon } from './display.js';
 
 import { s_suffix } from './hacklib.js';
@@ -1553,28 +1552,26 @@ export async function hurtle_step(arg, x, y) {
     const { check_special_room } = await import('./shkroom.js');
     await check_special_room(false);
 
-    if (is_pool_at(x, y) && extension_water_support_at(x, y))
-        await (await import('./do.js')).set_uinwater(0);
-    else
-    if (is_pool_at(x, y) && !u.uinwater) {
-        const { Is_waterlevel } = await import('./const.js');
-        if (IS_WATERWALL(typ_at(x, y))
-            || !(Levitation_hurtle() || Flying_hurtle() || Wwalking_hurtle())) {
-            /* couldn't move while hurtling; allow movement now so that drown()
-               gives a chance to crawl out of the pool and survive */
-            game.multi = 0;
-            await drown_hurtle();
-            return false;
-        } else if (!Is_waterlevel(u.uz) && !stopping_short) {
-            /* Norep(): suppressed when identical to the previous message */
-            const mv_msg = `You move over ${
-                an(is_moat(x, y) ? 'moat' : 'pool')}.`;
-            if (game._prevmsg !== mv_msg) await update_topl(mv_msg);
+    if (!await (await import('./trap.js')).supported_pool(x, y))
+        if (is_pool_at(x, y) && !u.uinwater) {
+            const { Is_waterlevel } = await import('./const.js');
+            if (IS_WATERWALL(typ_at(x, y))
+                || !(Levitation_hurtle() || Flying_hurtle() || Wwalking_hurtle())) {
+                /* couldn't move while hurtling; allow movement now so that drown()
+                   gives a chance to crawl out of the pool and survive */
+                game.multi = 0;
+                await drown_hurtle();
+                return false;
+            } else if (!Is_waterlevel(u.uz) && !stopping_short) {
+                /* Norep(): suppressed when identical to the previous message */
+                const mv_msg = `You move over ${
+                    an(is_moat(x, y) ? 'moat' : 'pool')}.`;
+                if (game._prevmsg !== mv_msg) await update_topl(mv_msg);
+            }
+        } else if (is_lava_at(x, y) && !stopping_short) {
+            if (game._prevmsg !== 'You move over some lava.')
+                await update_topl('You move over some lava.');
         }
-    } else if (is_lava_at(x, y) && !stopping_short) {
-        if (game._prevmsg !== 'You move over some lava.')
-            await update_topl('You move over some lava.');
-    }
 
     /* C's FIXME: each trap should really trigger on the recoil if it would
        trigger during normal movement; only the tested ones do. */

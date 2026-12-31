@@ -65,7 +65,7 @@ import { readobjnam } from './readobjnam.js';
 import { objects as OBJDATA, des_object_defaults } from './mkobj.js';
 import { flood_fill_rm, ffrm } from './mkmap.js';
 import { mkgold, mksobj, mksobj_at, set_corpsenm, obj_resists_rng,
-         MEATBALL, MEAT_STICK, ENORMOUS_MEATBALL, MEAT_RING, GLASS,
+         GLASS,
          CORPSE, CHEST, LARGE_BOX, STATUE, mk_tt_object, mkobj_at, BOULDER,
          FOOD_CLASS, GOLD_PIECE, add_to_container, weight, mkobj, RANDOM_CLASS,
          OIL_LAMP, ARROW,
@@ -140,6 +140,7 @@ export { makemaz_wiz_loca } from './levels/wiz_loca.js';
 export { makemaz_pri_strt } from './levels/pri_strt.js';
 export { makemaz_sanctum } from './levels/sanctum.js';
 export { makemaz_soko1 } from './levels/soko1.js';
+import { soko_flip_exclusions } from './levels/soko1.js';
 export { makemaz_soko_upper } from './levels/soko_upper.js';
 export { makemaz_tower1 } from './levels/tower1.js';
 export { makemaz_tower2 } from './levels/tower2.js';
@@ -223,7 +224,7 @@ import { christen_monst, lookup_novel } from './do_name.js';
 import { in_rooms } from './shkroom.js';
 import { roomAt } from './roomat.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
-import { newsym, map_background } from './display.js';
+import { glyph_parts, newsym, map_background } from './display.js';
 import { get_table_boolean_opt } from './nhlua.js';
 
 export const gx = { xstart: 1, xsize: COLNO - 1, x_maze_max: (COLNO - 1) & ~1 };
@@ -286,8 +287,9 @@ function splev_chr2typ(ch) {
 
 function mapfrag_get(mf, x, y) {
     if (y < 0 || y >= mf.hei || x < 0 || x >= mf.wid) return INVALID_TYPE;
+    const ch = mf.lines[y]?.[x];
     // Short map rows are padded with stone (the space terrain symbol).
-    const ch = mf.lines[y][x] ?? ' ';
+    if (ch == null) return STONE;
     return splev_chr2typ(ch);
 }
 
@@ -780,8 +782,6 @@ function create_light_source(croom) {
 //   if (nh.level_difficulty() > 8 and percent(75)) then
 //      des.monster({ id = "flesh golem", waiting = true });
 //   end
-const MEATS = [MEATBALL, MEATBALL, MEAT_RING, MEAT_STICK, ENORMOUS_MEATBALL];
-
 export function themeroom_fill(croom) {
     const fills = [
         { name: 'Ice room' },
@@ -860,10 +860,11 @@ export function themeroom_fill(croom) {
     } else if (pick?.name === 'Garden') {
         create_garden(croom);
     } else if (pick?.name === 'Meat') {
+        const meats = ['meatball', 'meatball', 'meat ring', 'meat stick', 'enormous meatball'];
         for (let budget = lua_d(5, 5); budget > 0; ) {
-            const index = rn2(MEATS.length);
+            const index = rn2(meats.length);
             // create_object() ends with stackobj() (sp_lev.c:2443): like meats merge.
-            splev_finish_object(splev_create_object_id(MEATS[index], croom));
+            splev_finish_object(splev_create_object_id(otyp_by_name(meats[index]), croom));
             budget -= index + 1;
         }
         if (diff > 8 && percent(75)) {
@@ -3368,9 +3369,10 @@ export function flip_level(flp, extras = false) {
         if (flp & 1) e.engr_y = FlipY(e.engr_y);
         if (flp & 2) e.engr_x = FlipX(e.engr_x);
     }
-    // rooms in use (sp_lev.c:697), and every exclusion rectangle (sp_lev.c:893)
-    const rooms = map.rooms.slice(0, map.nroom | 0).filter((room) => room && !(room.hx < 0));
-    for (const r of [...rooms, ...(g.exclusion_zones || [])]) {
+    // rooms
+    for (let i = 0; i < (map.nroom || 0); i++) {
+        const r = map.rooms[i];
+        if (!r || r.hx < 0) continue;
         if (flp & 1) {
             r.ly = FlipY(r.ly); r.hy = FlipY(r.hy);
             if (r.ly > r.hy) { const t = r.ly; r.ly = r.hy; r.hy = t; }
@@ -3414,6 +3416,7 @@ export function flip_level(flp, extras = false) {
     // timed effects — C ref: sp_lev.c:862-874, MELT_ICE_AWAY timers flip with
     // the map (arg is the packed (x << 16 | y) location).
     hooks.flip_melt_ice_timers?.(flp, FlipX, FlipY);
+    soko_flip_exclusions(flp); // sp_lev.c:876-896, the zones of any level
 
     // C ref: sp_lev.c:898-912, active-level flips move the hero too.
     if (extras) {
@@ -3813,7 +3816,19 @@ export function vly_non_diggable(mx1, my1, mx2, my2) {
 // `oclass` is a des.object("X") class char; `otyp` a des.object("name") id.
 export function vly_object({ otyp = null, oclass = null, montype = null }) {
     const { x, y } = splev_get_location_rnd(LOC_DRY);
-    return splev_object_at({ otyp, oclass, montype }, x - gx.xstart, y - gy.ystart);
+    let otmp;
+    if (otyp != null) {
+        otmp = mksobj_at(otyp, x, y, true, true);
+        splev_table_spe(otmp, { montype }); // a plain corpse, not a "cavewoman corpse"
+    }
+    else if (oclass != null) otmp = mkobj_at(oclass, x, y, true);
+    else otmp = mkobj_at(0 /* RANDOM_CLASS */, x, y, true);
+    if (otmp && montype != null) {
+        const pmidx = name_to_pmidx(montype);
+        if (pmidx >= 0) set_corpsenm(otmp, pmidx);
+    }
+    if (otmp) { des_object_defaults(otmp); stackobj(otmp); }
+    return otmp;
 }
 
 // The CORPSTAT_* gender of a species name: sp_lev.c:3708-3727, by name_gender_hint().
@@ -3824,9 +3839,9 @@ const montype_gender = (name) => [CORPSTAT_MALE, CORPSTAT_FEMALE, 0][name_gender
 export function splev_table_spe(otmp, { historic = 0, male = 0, female = 0, montype = null, laid_by_you = 0 } = {}) {
     if (!otmp) return otmp;
     const t = otmp.otyp;
+    const rolled = otmp.spe;
     if (t === STATUE || t === CORPSE || t === otyp_by_name('figurine')) {
-        const rolled = otmp.spe;
-        otmp.spe = (historic && CORPSTAT_HISTORIC) | (male && CORPSTAT_MALE) | (female && CORPSTAT_FEMALE);
+        otmp.spe = (historic ? CORPSTAT_HISTORIC : 0) | (male ? CORPSTAT_MALE : 0) | (female ? CORPSTAT_FEMALE : 0);
         if (montype) otmp.spe |= montype_gender(montype);
         else otmp.spe ||= rolled;
     }
@@ -4587,9 +4602,8 @@ export function flip_visuals(flp, minx, miny, maxx, maxy) {
             }
             // C: a wall shown by a cmap glyph is re-remembered from
             // back_to_glyph() so out-of-view corners and T's flip too.
-            const rg = lev.remembered_glyph;
             if ((IS_WALL(lev.typ) || lev.typ === SDOOR)
-                && rg && !rg.objotyp && !rg.hallucotyp && !lev.invisMon && !lev.mapped_trap_ttyp)
+                && glyph_parts(lev.glyph).kind === 'cmap')
                 map_background(x, y, 0);
         }
     }
@@ -7387,14 +7401,15 @@ export function levregion_add(lregion) {
         lregion.delarea.x2 = b.x; lregion.delarea.y2 = b.y;
     }
     if (!game.lregions) game.lregions = [];
-    const { inarea, delarea, rtype, padding, rname } = lregion;
-    game.lregions.push({
+    const { inarea, delarea, rname } = lregion;
+    Object.assign(lregion, {
         lx: inarea.x1, ly: inarea.y1,
         hx: inarea.x2, hy: inarea.y2,
         nlx: delarea.x1, nly: delarea.y1,
         nhx: delarea.x2, nhy: delarea.y2,
-        rtype, padding, rname: rname.str,
+        rname: rname.str,
     });
+    game.lregions.push(lregion);
     game.num_lregions = game.lregions.length;
 }
 
@@ -7586,13 +7601,6 @@ export function lspo_mazewalk(...args) {
 
     if (dir === W_RANDOM) dir = random_wdir();
 
-    return carve_mazewalk(c, dir, ftyp, fstocked);
-}
-
-// The rest of C's lspo_mazewalk(): step from the absolute square c towards dir
-// (W_NORTH, ...), then dig the maze.  The level builders that fill the maze
-// themselves, or leave it empty, start here.
-export function carve_mazewalk(c, dir, ftyp, fstocked) {
     /* don't use move() -- it doesn't use W_NORTH, etc. */
     switch (dir) {
     case W_NORTH: --c.y; break;
@@ -7901,7 +7909,8 @@ export function create_des_coder() {
 export async function load_special(name) {
     let result = false;
 
-    sp_level_coder_init();
+    spl.coder = null; // a native level may have left one
+    create_des_coder();
     const extension = game.extensions?.builders.get(name.replace(/\.lua$/, ''));
     if (extension) {
         // Match nhlib.lua's alignment shuffle. The alignment order is unused here.

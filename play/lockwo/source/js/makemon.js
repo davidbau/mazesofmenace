@@ -675,7 +675,8 @@ const MACID = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const MONS = MONS_RAW.map((t) => ({
+// extensions.js adds the rows of module monster types after the native ones.
+export const MONS = MONS_RAW.map((t) => ({
     pmidx: t[0],
     name: MONS_NAMES[t[0]],
     mcls: t[1],                  // numeric S_* class index
@@ -702,7 +703,7 @@ const MONS = MONS_RAW.map((t) => ({
 }));
 
 export function monster_by_pmidx(pmidx) {
-    return MONS[pmidx] ?? game.extensions?.monsters?.find(m => m.pmidx === pmidx) ?? null;
+    return MONS[pmidx] ?? null;
 }
 
 // C ref: include/mondata.h infravisible(ptr) = (mflags3 & M3_INFRAVISIBLE) —
@@ -787,7 +788,7 @@ export const MGEND_MALE = 0, MGEND_FEMALE = 1, MGEND_NEUTRAL = 2;
 // that only distinguish male/female, matching MALE=0/FEMALE=1 by value.
 // Exported for botl.c's polymorphed status title.
 export function pmname_of_pmidx(pmidx, gender) {
-    const m = monster_by_pmidx(pmidx);
+    const m = MONS[pmidx];
     if (!m) return 'monster';
     if (gender === MGEND_NEUTRAL) return m.name;
     const pair = _GENDERED_BY_NEUTRAL.get(m.name);
@@ -825,16 +826,16 @@ export function name_gender_hint(name) {
 // use real values where known and fall back (to the base statue weight) where
 // the species isn't in the slice.  Returns undefined when unavailable.
 export function mon_cwt(pmidx) {
-    const m = monster_by_pmidx(pmidx);
+    const m = MONS[pmidx];
     return m && m.cwt != null ? m.cwt : undefined;
 }
 // C ref: mons[pmidx].cnutrit — a corpse's base nutrition (eat.c obj_nutrition).
 export function mon_cnutrit(pmidx) {
-    const m = monster_by_pmidx(pmidx);
+    const m = MONS[pmidx];
     return m && m.cnutrit != null ? m.cnutrit : 0;
 }
 export function mon_msize(pmidx) {
-    const m = monster_by_pmidx(pmidx);
+    const m = MONS[pmidx];
     return m && m.msize != null ? m.msize : undefined;
 }
 
@@ -941,7 +942,7 @@ export function mon_has_cnutrit(mndx) {
 
 // G_NOCORPSE flag for a monster (mons[mndx].geno & G_NOCORPSE).
 export function mon_nocorpse(mndx) {
-    return (monster_by_pmidx(mndx)?.geno & G_NOCORPSE) !== 0;
+    return (MONS[mndx]?.geno & G_NOCORPSE) !== 0;
 }
 
 function monmin_difficulty(levdif) {
@@ -1213,6 +1214,7 @@ function init_mongen_order() {
     // entries.  We mirror exactly: maxf over all NUMMONS, order over
     // SPECIAL_PM entries.
     for (let i = 0; i < MONS.length; i++) {
+        if (MONS[i].mod_id) break; // module types follow, and are never random
         const freq = MONS[i].geno & G_FREQ;
         const mcls = MONS[i].mcls;
         if (freq > mclass_maxf[mcls]) mclass_maxf[mcls] = freq;
@@ -1340,7 +1342,7 @@ export function propagate(mndx, tally, ghostly) {
     const lim = mbirth_limit(mndx);
     const mv = (game.mvitals = game.mvitals || []);
     const e = (mv[mndx] = mv[mndx] || { died: 0, born: 0, mvflags: 0 });
-    const geno = monster_by_pmidx(mndx)?.geno ?? 0;
+    const geno = MONS[mndx]?.geno ?? 0;
     const gone = (e.mvflags & G_GONE) !== 0;      /* geno'd | extinct */
     const result = ((e.born | 0) < lim && !gone);
 
@@ -1352,7 +1354,7 @@ export function propagate(mndx, tally, ghostly) {
         e.born = (e.born | 0) + 1;
     if ((e.born | 0) >= lim && !(geno & G_NOGEN) && !(e.mvflags & G_EXTINCT))
         e.mvflags |= G_EXTINCT;
-    return result;
+    return result ? 1 : 0;
 }
 const MM_NOCOUNTBIRTH = 0x00000004;
 

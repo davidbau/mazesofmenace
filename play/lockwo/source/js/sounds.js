@@ -8,7 +8,7 @@ import { Invis_hero as Invis_hero_yp } from './youprop.js';
 
 import { letter } from './hacklib.js';
 import { game, svc_context_run } from './gstate.js';
-import { ere_compile } from './posixregex.js';
+import { ere_compile } from './pickup.js';
 import { p_coaligned, inhistemple } from './priest.js';
 import { roomAt } from './roomat.js';
 import { rn2 } from './rng.js';
@@ -21,7 +21,6 @@ import { DEADMONSTER, fmonOrder, wake_nearto_core, genus, is_vampshifter } from 
 import { inhishop } from './shk.js';
 import { in_rooms } from './shkroom.js';
 import { findgd } from './vault.js';
-import { gd_sound, vault_occupied } from './vault.js';
 import { update_topl, verbalize, You_hear, Deaf_hero } from './display.js';
 import { Hallucination_u } from './display.js';
 import {
@@ -228,6 +227,15 @@ export async function dosounds() {
     }
 }
 
+// C ref: vault.c gd_sound() = !(vault_occupied(u.urooms) || findgd()).
+function gd_sound() { return !(vault_occupied() || findgd()); }
+// C ref: vault.c vault_occupied(u.urooms) — the room number of the vault the
+// hero is standing in, else 0.  js/shkroom.js move_update() keeps u.urooms.
+function vault_occupied() {
+    for (const rno of (game.u?.urooms || []))
+        if (roomAt(rno)?.rtype === VAULT) return rno;
+    return 0;
+}
 // C ref: mkobj.c sobj_at(GOLD_PIECE, x, y) — is there floor gold at (x,y)?
 function gold_at(x, y) {
     const objs = game.level?.objects;
@@ -1589,7 +1597,8 @@ export function release_sound_mappings() {
 
 // C ref: sys/share/posixregex.c regex_compile(), shared by all config patterns.
 function compile_nhregex(text) {
-    return ere_compile(text).regex ?? null;
+    const ere = ere_compile(text);
+    return ere.error ? null : new RegExp(ere.jsSource);
 }
 // C ref: options.c msgtype_parse_add(str) — the MESG form's optional message
 // type prefix is registered as a msgtype rule.  Not ported (msgtype has no

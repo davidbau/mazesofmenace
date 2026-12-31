@@ -1,8 +1,7 @@
 // Validation for the Phase II extension host (phase2/extensions/API.md).
-// rewriteModuleImports finds specifiers for extensions.js importTree. Before
+// importTree resolves module specifiers in the validated file tree. Before
 // play, validateContent and validateDefinition check the exported declarations.
-// During play, checkExtensionState checks already-cloned JSON against portable
-// State limits, and extensionEvents tells the dispatcher when to stop a hook.
+// During play, checkExtensionState checks already-cloned JSON against portable State limits.
 
 // Manifest and declaration field helpers (API.md "Module identity and loading", §2).
 export const inRange = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
@@ -11,28 +10,13 @@ export const matches = (value, pattern) => typeof value === 'string' && pattern.
 export const plain = (value, min, max) => matches(value, /^[ -~]*$/) && inRange(value.length, min, max);
 const stateKey = value => matches(value, /^[a-z][a-z0-9_]{1,31}$/);
 // A relative path in the module tree, without a '..' component.
-export const modulePath = path => matches(path, /^(?!\/|(.*\/)?\.\.\/)[\w./-]*\.mjs$/);
+const modulePath = path => matches(path, /^(?!\/|(.*\/)?\.\.\/)[\w./-]*\.mjs$/);
+const pathParts = path => path.split('/').filter(part => part && part !== '.');
 const levelId = value => matches(value, /^[a-z][a-z0-9-]{1,31}$/);
-export const typeName = ({ id, name = id.split(':')[1].replaceAll('_', ' ') }) => name;
 export const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
 export const typeError = message => { throw new TypeError(message); };
+export const invalid = subject => typeError(`Invalid ${subject}`);
 export const extensionError = id => rule => typeError(`Extension ${id}: ${rule}`);
-
-// Hook result policies (API.md §3): the listener answers that stop dispatch.
-// An empty list is notification-only, so every listener runs.
-export const extensionEvents = {
-    cmd_before: [false, 'handled'], hero_step: [false], hero_bump: [], hero_kick: [false], hero_climb: [false],
-    door_message: [], // the first non-empty string, see stopsDispatch
-    attack_monster: [false], hero_attack_monster: [false], pick_lock: [false], pickup: [],
-    object_used: [true, 'used_up'],
-    monster_lifesave: [true], monster_action: [false], monster_attack_hero: [false],
-    monster_killed: [], chat: [true], level_leave: [], level_travel: [], end_turn: [],
-};
-export function stopsDispatch(event, result, payload) {
-    if (event === 'door_message') return matches(result, /./s);
-    // object_used: a loot or broken use never stops the dispatch.
-    return extensionEvents[event].includes(result) && !['loot', 'broken'].includes(payload?.how);
-}
 
 // Content vocabulary (API.md §2 "content"): map spec names to engine constants.
 // monattk.h: attack types are AT_ numbers, damage types AD_ numbers.
@@ -66,7 +50,7 @@ export const boxPrototypes = ['large box', 'chest'];
 // depth five in the global State document.
 export function checkExtensionState(key, value) {
     if (typeof key !== 'string') typeError('Extension state key must be a string');
-    if (key === '__host_enabled' && value !== true) typeError('Invalid extension enabled flag');
+    if (key === '__host_enabled' && value !== true) invalid('extension enabled flag');
     const tooLong = s => typeof s === 'string' && s.length > 1048576 && [...s].length > 1048576;
     function visit(k, v, depth) {
         if (k === '__proto__' || (k === 'constructor' && v && Object.hasOwn(v, 'prototype')))
@@ -79,57 +63,85 @@ export function checkExtensionState(key, value) {
     visit(key, value, 5);
 }
 
-// In-memory import rewriting (API.md "Module identity and loading").
-// Visit JavaScript tokens, skipping comments and literal text (but not the
-// expressions inside template strings). Only module specifiers are rewritten,
-// and import(...) becomes dynamicName(...), see importTree.
-// `variables` reports a top-level let or var: module state of its own.
-export function rewriteModuleImports(source, staticURL, dynamicName) {
-    // A lone quote is still a token if the literal is unfinished. The
-    // module loader reports syntax errors after rewriting its specifiers.
-    const token = /(\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)|(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2|["']|[$\w]+|./gsy;
-    const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|(\$\{))/y;
-    const regexp = /(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
-    const out = []; // the text taken so far, one entry for each match
-    let pos = 0, dynamic = false, variables = false;
-    // Take what `pattern` matches at the current position, if it does.
-    function take(pattern) {
-        pattern.lastIndex = pos;
-        const match = pattern.exec(source);
-        if (match) {
-            pos = pattern.lastIndex;
-            out.push(match[0]);
-        }
-        return match;
+// Resolve only relative imports within the supplied, validated in-memory tree.
+// A file with a top-level let or var gets a per-game URL so state starts over
+// with each install (API.md "Persistence"), as does every file importing it.
+// Other files share the native ESM cache across games.
+let installs = 0;
+export async function importTree({ record, files }, fail) {
+    const generation = ++installs;
+    const urls = { __proto__: null };
+    function resolve(from, spec) {
+        if (!/^\.\.?\//.test(spec)) fail(`external import ${spec}`);
+        const parts = [];
+        // The first '..' steps from the importing file to its directory.
+        for (const part of pathParts(`${from}/../${spec}`))
+            if (part !== '..') parts.push(part);
+            else if (!parts.pop()) fail(`import outside module tree: ${spec}`);
+        return parts.join('/');
     }
-    function scan(substitution) {
-        let prev = '', before = '', prevIndex, depth = 0;
+    // The private function appended to each file for its dynamic imports goes
+    // through the same resolver and native ESM cache. Rebind it on every install.
+    // The call keeps its text: import(v) can also head a method.
+    const bridge = `data:text/javascript,export let load;export function bind(f){load=f}#${record.id}`;
+    // Visit JavaScript tokens, skipping comments and literal text (but not
+    // expressions inside templates). Only specifiers and import(...) change.
+    function rewriteModuleImports(path, importers = []) {
+        if (urls[path]) return urls[path];
+        if (importers.includes(path)) fail(`cyclic static import ${path}`);
+        const source = files.get(path) ?? fail(`missing module file ${path}`);
+        let local = '__nh_import';
+        while (source.includes(local)) local += '_';
+        // A lone quote is still a token if the literal is unfinished. The
+        // module loader reports syntax errors after rewriting its specifiers.
+        const token = /(\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)|(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2|["']|[$\w]+|./gsy;
+        const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|(\$\{))/y;
+        const regexp = /(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
+        const out = []; // the text taken so far, one entry for each match
+        const braces = []; // those now open: true for a template's
+        let pos = 0, generationTag = '', before = '', prev = '', prevIndex;
+        function take(pattern) {
+            pattern.lastIndex = pos;
+            const match = pattern.exec(source);
+            if (match) {
+                pos = pattern.lastIndex;
+                out.push(match[0]);
+            }
+            return match;
+        }
         while (pos < source.length) {
             let [t, ignored] = take(token);
             if (ignored) continue;
-            const index = out.length - 1;
-            if (t === '`') {
-                let part = take(template);
-                for (; part?.[1]; part = take(template)) scan(true);
-                if (!part) throw new SyntaxError('Unterminated template');
+            if (t === '`' || (t === '}' && braces.pop())) {
+                braces.push(true);
+                const part = take(template);
+                if (!part) break;
+                // Code follows the opening of a substitution, else the literal ends.
+                t = part[1] ? '' : '`';
+                if (t) braces.pop();
             } else if (t === '/' && (!prev || /^(?:[([{:;,=!?&|*+%~-]|return|throw|yield|case|await|void|typeof|delete|>)$/.test(prev))) {
                 if (take(regexp)) t = '/regexp/';
-            } else if (t === '{') depth++;
-            else if (t === '}' && --depth < 0 && substitution) return;
+            } else if (t === '{') braces.push(false);
             else if (/^["']/.test(t) && (prev === 'from' || prev === 'import')) {
                 // Let the JS engine decode escapes in a quoted specifier. t
                 // is exactly one string token, never an arbitrary expression.
                 const spec = t.includes('\\') ? Function(`"use strict"; return ${t}`)() : t.slice(1, -1);
-                out[index] = JSON.stringify(staticURL(spec));
+                out[out.length - 1] = JSON.stringify(rewriteModuleImports(resolve(path, spec), [...importers, path]));
             } else if (t === '(' && prev === 'import' && before !== '.' && before !== '#') {
-                dynamic = true;
-                out[prevIndex] = dynamicName;
-            } else if (!depth && !substitution && (t === 'let' || t === 'var')) variables = true;
-            before = prev; prev = t; prevIndex = index;
+                out[prevIndex] = local;
+            } else if (!braces.length && (t === 'let' || t === 'var')) generationTag = `?${generation}`;
+            before = prev;
+            prev = t;
+            prevIndex = out.length - 1;
         }
+        if (braces.includes(true)) throw new SyntaxError('Unterminated template');
+        out.push(`\nimport {load as ${local}_load} from "${bridge}";`,
+            `\nfunction ${local}(spec,options){return ${local}_load("${path}",spec,options)}\n`);
+        return urls[path] = 'data:text/javascript,'
+            + encodeURIComponent(`${out.join('')}\n//# sourceURL=extension:${record.id}/${path}${generationTag}\n`);
     }
-    scan(false);
-    return { source: out.join(''), dynamic, variables };
+    (await import(bridge)).bind(async (from, spec, options) => import(rewriteModuleImports(resolve(from, String(spec))), options));
+    return import(rewriteModuleImports(pathParts(record.entry).join('/')));
 }
 
 const optional = check => value => value === undefined || check(value);
@@ -161,9 +173,20 @@ export function checkRecord(record, rules, label, fail, required = 0) {
 export const canonicalJSON = value => JSON.stringify(value, (name, member) => isRecord(member)
     ? Object.fromEntries(Object.keys(member).sort().map(key => [key, member[key]])) : member);
 
-// module.json (API.md "Module identity and loading"): its id and entry must
-// match the record's. The id is then taken.
-export function readModuleManifest(record, ids, fail) {
+// API.md "Module identity and loading": validate the whole record without
+// evaluating any code. Only the .mjs files go into the import tree.
+export function readModuleManifest(record, ids, files) {
+    const fail = extensionError(record?.id);
+    checkRecord(record, { id: [], entry: [], files: [] }, 'module record', fail, 3);
+    if (!isRecord(record.files)) fail('files must be an object');
+    if (!('module.json' in record.files)) fail('missing module.json');
+    for (const [path, source] of Object.entries(record.files)) {
+        if (typeof source !== 'string' || (path !== 'module.json' && !modulePath(path))) fail(`invalid file ${path}`);
+        const canonical = pathParts(path).join('/');
+        if (files.has(canonical)) fail(`duplicate file ${path}`);
+        files.set(canonical, source);
+    }
+    files.delete('module.json');
     let manifest;
     try { manifest = JSON.parse(record.files['module.json']); } catch { fail('module.json must be JSON'); }
     checkRecord(manifest, {
@@ -176,10 +199,10 @@ export function readModuleManifest(record, ids, fail) {
         replaces: [], adds: [],
     }, 'module.json', fail, 6);
     const { replaces = 'sokoban', adds } = manifest;
-    if ('replaces' in manifest && adds !== undefined) fail('adds and replaces are mutually exclusive');
-    if (adds !== undefined) fail(`unsupported added branch ${adds}`);
+    if (adds !== undefined)
+        fail('replaces' in manifest ? 'adds and replaces are mutually exclusive' : `unsupported added branch ${adds}`);
     if (replaces !== 'sokoban') fail(`unsupported replacement branch ${replaces}`);
-    return manifest;
+    return { ...manifest, files, record };
 }
 
 // Content field tables. An empty rule defers validation of a material or
@@ -208,25 +231,27 @@ const contentRules = {
     artifact: { object: [], cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] },
 };
 
-// Content declarations (API.md §2): check namespaced IDs across all type kinds,
-// admissible overrides, and artifact ownership. registerContent resolves the
-// native prototypes and turns these records into engine types.
+// Content declarations (API.md §2). One index checks uniqueness across all
+// kinds and queues each declaration for registration in that same order.
+// Do not register anything until all fields, including attacks, are valid.
 export function validateContent(content, fail) {
+    const declarations = new Map();
     checkRecord(content, { namespace: [stateKey], objects: [], monsters: [], artifacts: [] }, 'content', fail);
     // livesnap.schema.json phase2Added*Type keys: mod:<namespace>:<local>.
     const typeId = new RegExp(`^${content.namespace}:[a-z][a-z0-9_]{1,31}$`);
-    const ids = new Set();
     for (const [kind, rules] of Object.entries(contentRules)) {
         const specs = content[kind + 's'];
         if (kind === 'artifact' && specs === undefined) continue;
         if (!Array.isArray(specs)) fail(`${kind}s must be an array`);
         for (const spec of specs) {
-            if (!matches(spec?.id, typeId) || !isNew(ids, spec.id)) fail('invalid or duplicate type id');
-            if (!name(typeName(spec))) fail('invalid type name');
+            if (!matches(spec?.id, typeId) || declarations.has(spec.id)) fail('invalid or duplicate type id');
+            const { id, name: typeName = id.split(':')[1].replaceAll('_', ' ') } = spec;
+            if (!name(typeName)) fail('invalid type name');
+            declarations.set(id, { kind, spec, typeName });
             checkRecord(spec, { ...rules, id: [], name: [] }, kind, fail);
             if (kind === 'artifact') {
                 if (spec.name === undefined) fail('invalid artifact name');
-                if (!content.objects.some(object => object.id === spec.object)) fail('artifact must use an owned object type');
+                if (declarations.get(spec.object)?.kind !== 'object') fail('artifact must use an owned object type');
             }
             if (spec.holds !== undefined && !boxPrototypes.includes(spec.like)) fail('holds requires a box prototype');
             for (const attack of spec.attacks ?? []) {
@@ -235,20 +260,17 @@ export function validateContent(content, fail) {
                     damage: [optional(damage => hasName(damages, damage)), 'attack damage'],
                     dice: [], sides: [],
                 }, 'attack', fail);
-                if (attack.dice === undefined || attack.sides === undefined) fail('attack dice and sides required');
+                if ([attack.dice, attack.sides].includes(undefined)) fail('attack dice and sides required');
                 for (const key of ['dice', 'sides']) if (!inRange(attack[key], 0, 100)) fail(`invalid attack ${key}`);
             }
         }
     }
+    return declarations;
 }
 
 // Branch definition (API.md §2): only upward Sokoban replacements are supported.
 // Check entry-to-top level IDs/builders and distinct saved state keys.
-export function validateDefinition({ definition, replaces }, fail) {
-    if (definition === undefined) {
-        if (replaces) fail('branch declaration requires definition');
-        return;
-    }
+export function validateDefinition(definition, fail) {
     const ids = new Set(), keys = new Set();
     const key = value => stateKey(value) && isNew(keys, value);
     const requiredKey = [key, 'or duplicate state key'], optionalKey = [optional(key), 'or duplicate state key'];

@@ -17,7 +17,7 @@ import { s_suffix, upstart } from './hacklib.js';
 import { rn2, rnl, rn1, rnd, d } from './rng.js';
 import { newsym, pline, m_at, update_topl, urgent_topl, topl_more, impossible, canseemon_shared, Hallucination_u,
          feel_location, feel_newsym, docrt, under_water, You_feel, You_see, You_hear, set_msg_mon, have_warning, update_lastseentyp, hold_botl_hp,
-         flash_obj_glyph, show_bg_glyph, Deaf_hero,
+         show_bg_glyph,
          flush_screen, nh_delay_output, display_nhwindow_message, status_hold } from './display.js';
 import { map_trap } from './detect.js';
 import { rn2_on_display_rng } from './disprng.js';
@@ -725,7 +725,8 @@ export function maketrap(x, y, typ) {
     // C ref: maketrap() "[re-]initialize all fields except ntrap and <tx,ty>" —
     // tseen starts out as unhideable_trap(typ), i.e. TRUE only for a HOLE.
     // newtrap() zeroes the rest, conjoined included (a landmine's pit keeps it).
-    const trap = old || { tx: x, ty: y, conjoined: 0 };
+    const trap = old || { tx: x, ty: y };
+    if (!old) trap.conjoined = 0;
     trap.ttyp = typ;
     trap.tseen = unhideable_trap(typ);
     trap.once = false;
@@ -2070,8 +2071,9 @@ async function domagictrap() {
             game.botl = true;   // trap.c:4347
         }
         const { makemon_announced } = await import('./makemon.js');
-        for (let c = cnt; c-- > 0;)
-            await makemon_announced(null, u.ux, u.uy, 0); // NO_MM_FLAGS
+        for (let c = cnt; c-- > 0;) {
+            await makemon_announced(null, u.ux, u.uy); // NO_MM_FLAGS
+        }
         // "roar: wake monsters in vicinity, AFTER placing trap-created ones".
         const { wake_nearto } = await import('./mon.js');
         await wake_nearto(u.ux, u.uy, 7 * 7);
@@ -2714,6 +2716,7 @@ async function trapeffect_landmine(trap, trflags) {
     const forcetrap = (trflags & FORCETRAP) !== 0 || (trflags & FAILEDUNTRAP) !== 0;
     const forcebungle = (trflags & FORCEBUNGLE) !== 0;
     let steed_mid = 0;
+    let saddle = null;
     let saddle_oid = 0;
 
     if ((Levitation_fu() || Flying_fu()) && !forcetrap) {
@@ -2738,7 +2741,8 @@ async function trapeffect_landmine(trap, trflags) {
         // C ref: trap.c saddle = sobj_at(SADDLE, u.ux, u.uy): remembered so the
         // saddle can follow a steed that the blast turned into a corpse.  The
         // blast can throw it into lava, where it burns up, so keep its o_id.
-        saddle_oid = sobj_at_floor(SADDLE_OTYP, u.ux, u.uy)?.o_id ?? 0;
+        saddle = sobj_at_floor(SADDLE_OTYP, u.ux, u.uy);
+        if (saddle) saddle_oid = saddle.o_id;
         await set_wounded_legs(LEFT_SIDE, rn1(35, 41));
         await set_wounded_legs(RIGHT_SIDE, rn1(35, 41));
         exercise(A_DEX, false);
@@ -2749,9 +2753,8 @@ async function trapeffect_landmine(trap, trflags) {
     trap.madeby_u = 0;
     await losehp(Maybe_Half_Phys(damage), 'land mine');
     await blow_up_landmine(trap);
-    const saddle = steed_mid && saddle_oid && !u?.usteed
-        ? o_on(saddle_oid, game.level?.objects) : null;
-    if (saddle)
+    if (steed_mid && saddle_oid && !u?.usteed
+        && (saddle = o_on(saddle_oid, game.level?.objects)))
         keep_saddle_with_steedcorpse(steed_mid, game.level?.objects, saddle);
     newsym(u.ux, u.uy); /* update trap symbol */
     /* fall recursively into the pit... */
@@ -3796,8 +3799,8 @@ export async function untrap_at(x, y, force, autounlock_door = false) {
     if (here)
         for (const o of (game.level?.objects || []))
             if (o.where === OBJ_FLOOR && o.ox === x && o.oy === y
-                && Is_box_otyp(o.otyp) && !(o.tknown && !o.otrapped)
-                && ++boxcnt > 1) break;
+                && !(o.tknown && !o.otrapped)
+                && Is_box_otyp(o.otyp) && ++boxcnt > 1) break;
 
     let deal_with_floor_trap = can_reach_floor(false);
     const floor_reachable = deal_with_floor_trap && !autounlock_door;
@@ -4567,7 +4570,7 @@ export async function float_down(hmask = 0, emask = 0) {
         game.vision_full_recalc = 1; /* in case the hero moved. */
     }
     /* check for falling into pool - added by GAN 10/20/86 */
-    const supported = is_pool(u.ux, u.uy) && extension_water_support_at(u.ux, u.uy);
+    const supported = await supported_pool(u.ux, u.uy);
     let no_msg = false;
     if (!Flying_fu()) {
         if (!u.uswallow && u.ustuck) {
@@ -4578,11 +4581,9 @@ export async function float_down(hmask = 0, emask = 0) {
             set_ustuck(null);
         }
         /* drown() and lava_effects() supply their own landing messages */
-        if (supported)
-            await set_uinwater(0);
-        else
-        if (is_pool(u.ux, u.uy) && !Wwalking_fu() && !Swimming_fu() && !u.uinwater)
-            no_msg = await drown();
+        if (!supported)
+            if (is_pool(u.ux, u.uy) && !Wwalking_fu() && !Swimming_fu() && !u.uinwater)
+                no_msg = await drown();
         if (is_lava(u.ux, u.uy) && !game._in_lava_effects) {
             await lava_effects();
             no_msg = true;
@@ -4608,11 +4609,14 @@ export async function float_down(hmask = 0, emask = 0) {
                 } else if (u.usteed && (is_floater_fu(u.usteed.data)
                                         || is_flyer_fu(u.usteed.data))) {
                     await pline('You settle more firmly in the saddle.');
+                } else if (supported) {
+                    await pline(Hallucination_fu() ? "Bummer!  You've hit the ground."
+                                                   : 'You float gently to the ground.');
                 } else if (Hallucination_fu()) {
-                    await pline(`Bummer!  You've ${!supported && is_pool(u.ux, u.uy) ? 'splashed down'
+                    await pline(`Bummer!  You've ${is_pool(u.ux, u.uy) ? 'splashed down'
                                                      : 'hit the ground'}.`);
                 } else {
-                    await pline(`You float gently to the ${supported ? 'ground' : surface(u.ux, u.uy)}.`);
+                    await pline(`You float gently to the ${surface(u.ux, u.uy)}.`);
                 }
             }
         }
@@ -5249,9 +5253,8 @@ export async function lava_effects() {
         const oldInLava = game._in_lava_effects;
         game._in_lava_effects = true;
         try {
-            let list = [...inventoryArray()];
-            for (let i = 0; i < list.length; i++) {
-                const obj = list[i];
+            for (let obj = inventoryArray()[0], next; obj; obj = next) {
+                next = inventoryArray()[inventoryArray().indexOf(obj) + 1];
                 if (protect_oid.includes(obj.o_id)) {
                     obj.in_use = 1;
                     continue;
@@ -5267,7 +5270,6 @@ export async function lava_effects() {
                 /* taking off burning gloves while wielding a cockatrice
                    corpse turns the hero to stone, and life-saving then
                    uses up the amulet, which might be the next item */
-                const next = list[i + 1];
                 if (obj.owornmask) {
                     if (usurvive) {
                         await update_topl(`${Yobjnam2(obj, 'burst')} into flame!`); // C: Yobjnam2 keeps the count ("Your 59 elven arrows burst")
@@ -5278,10 +5280,7 @@ export async function lava_effects() {
                 useupall(obj);
                 ++burncount;
                 /* if so, start over; whatever was already burned is gone */
-                if (next && !inventoryArray().includes(next)) {
-                    list = [...inventoryArray()];
-                    i = -1;
-                }
+                if (next && !inventoryArray().includes(next)) next = inventoryArray()[0];
             }
             if (usurvive && burncount > burnmesgcount) {
                 const remaining = burncount - burnmesgcount;
@@ -5400,16 +5399,20 @@ export async function rescued_from_terrain(how) {
 // is_pool rather than through the full waterbody_name() phrase.
 function surface_liquid_word() { return hliquid('water'); }
 
+// A module's float carries the hero over this water square, out of the water.
+export async function supported_pool(x, y) {
+    if (!is_pool(x, y) || !extension_water_support_at(x, y)) return false;
+    await set_uinwater(0);
+    return true;
+}
+
 // C ref: hack.c:3233 pooleffects(newspot) — leaving water, then entering
 // water or lava.  `newspot` is TRUE when called by spoteffects(), FALSE from
 // the per-turn moveloop check and from property changes made while in water.
 // Returns TRUE when the rest of spoteffects() should be skipped.
 export async function pooleffects(newspot) {
     const u = game.u;
-    if (is_pool(u.ux, u.uy) && extension_water_support_at(u.ux, u.uy)) {
-        await set_uinwater(0);
-        return false;
-    }
+    if (await supported_pool(u.ux, u.uy)) return false;
     /* check for leaving water */
     if (u.uinwater) {
         let still_inwater = false; /* assume we're getting out */
@@ -5620,7 +5623,7 @@ export async function spoteffects(pick) {
            change sets <ux0,uy0> to <ux,uy>, so this check then fails, but C also
            re-runs it while iflags.terrain_typ is unclassified (hack.c:3345) */
         if (terrain_here !== game.level?.at(u.ux0, u.uy0)?.typ
-            || game.iflags?.terrain_typ === MAX_TYPE)
+            || game.iflags?.terrain_typ == null || game.iflags.terrain_typ === 37 /* MAX_TYPE */)
             await switch_terrain();
         if (await pooleffects(true)) return;
 
@@ -5786,6 +5789,7 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
     const { thitu, ohitmon } = await import('./monmove.js');
     const { dmgval } = await import('./uhitm.js');
     const { flooreffects } = await import('./do.js');
+    const { flash_obj_glyph, show_glyph_cell, You_hear, Deaf_hero } = await import('./display.js');
     const { wake_nearto } = await import('./mon.js');
     let otmp = sobj_at_floor(otyp, x1, y1);
     let otherside = false;

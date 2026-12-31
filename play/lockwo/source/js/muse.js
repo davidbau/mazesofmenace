@@ -1168,7 +1168,7 @@ export async function use_defensive(mtmp) {
         const cc = enexto_gpflags(mtmp.mx, mtmp.my, pm, 0);
         if (!cc) return 0;
         await mzapwand(mtmp, otmp, false);
-        const mon = await makemon_announced(null, cc.x, cc.y, 0);
+        const mon = await makemon_announced(null, cc.x, cc.y);
         if (mon && canspotmon(mon) && oseen) makeknown(OT().WAN_CREATE_MONSTER);
         return 2;
     }
@@ -1189,7 +1189,7 @@ export async function use_defensive(mtmp) {
         while (cnt--) {
             const cc = enexto_gpflags(mtmp.mx, mtmp.my, fish, 0);
             if (!cc) break;
-            const mon = await makemon_announced(pm, cc.x, cc.y, 0);
+            const mon = await makemon_announced(pm, cc.x, cc.y);
             if (mon && canspotmon(mon)) known = true;
         }
         if (known) makeknown(OT().SCR_CREATE_MONSTER);
@@ -1673,8 +1673,7 @@ function find_mac_muse(mon) { return worn_find_mac(mon); }
 // C ref: muse.c mbhitm(mtmp, otmp) — what the monster's beam does to whatever
 // it strikes.
 async function mbhitm(mtmp, otmp, hits_you) {
-    if (!hits_you && mtmp?.data?.mod_id
-        && !await (await import('./extensions.js')).extensionAttack(mtmp,'magic:wand',false)) return 0;
+    if (!hits_you && !await (await import('./extensions.js')).extensionAttack(mtmp,'magic:wand',false)) return 0;
     if (!hits_you && otmp.otyp !== OT().WAN_UNDEAD_TURNING) {
         mtmp.msleeping = 0;
         if (mtmp.m_ap_type) seemimicLocal(mtmp);

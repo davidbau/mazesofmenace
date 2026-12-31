@@ -150,8 +150,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     let editorFrames, cachedEditor, insideEditor = false;
 
     let resumeAfterPrompts, allowPreview = true;
-    const promptQueue = new PromptQueue(() => activeEnv().invoke('tty_nhbell'),
-        () => inputTape.includes('\x10', history.current?.end));
+    const promptQueue = new PromptQueue(() => activeEnv().invoke('tty_nhbell'));
     const {prompts} = promptQueue;
 
     const journal = new ExtensionJournal();
@@ -460,7 +459,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         editorFrames = undefined;
         if (storage) files ??= snapshotFiles();
         if (page) env.pendingTextPage = page;
-        inputTape += promptQueue.add({ ...readView(game.program, 'prompt'), files, wait, choices:env.promptAnswer, read:boundary,
+        // After Ctrl-P the next key may restore the question instead of answering it.
+        const answer = env.promptAnswer;
+        const choices = answer && !inputTape.includes('\x10', answer.start) ? answer.choices : undefined;
+        inputTape += promptQueue.add({ ...readView(game.program, 'prompt'), files, wait, choices, read:boundary,
             gameover:!!env.globals.program_state.gameover }, isInventory, inputTape[point?.end] ?? '', extended);
         phase = 'terminal';
     }

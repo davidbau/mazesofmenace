@@ -136,7 +136,8 @@ function seedAppearance() {
         DECLARED_TOUGH = objects.map((o) => o?.oc_tough ?? 0);
         DECLARED_MATERIAL = objects.map((o) => o?.material ?? 0);
     }
-    for (let i = 0; i < NATIVE_OBJECT_COUNT; i++) {
+    for (let i = 0; i < objects.length; i++) {
+        if (i >= NATIVE_OBJECT_COUNT) break; // module rows keep their own values
         const o = objects[i];
         if (!o) continue;
         o.oc_descr_idx = o.oc_name_idx = i;
@@ -211,10 +212,11 @@ function seedAppearance() {
 function computeBases() {
     const bases = new Array(MAXOCLASSES + 2).fill(0);
     let first = MAXOCLASSES;
-    while (first < NATIVE_OBJECT_COUNT) {
+    while (first < objects.length) {
+        if (first >= NATIVE_OBJECT_COUNT) break; // module rows are in no class run
         const oclass = objects[first]?.oclass;
         let last = first + 1;
-        while (last < NATIVE_OBJECT_COUNT && objects[last]?.oclass === oclass) last++;
+        while (last < objects.length && objects[last]?.oclass === oclass) last++;
         if (oclass != null) bases[oclass] = first;
         first = last;
     }

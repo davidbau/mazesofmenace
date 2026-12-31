@@ -376,7 +376,13 @@ function m_poisongas_ok_u() {
 // the hero was already inside a cloud before this one was created.
 async function make_gas_cloud(cloud, damage, insideCloud) {
     cloud.herosFault = !game.in_mklev && !game.context?.mon_moving;
-    mark_gas_cloud(cloud, damage);
+    cloud.insideF = INSIDE_GAS_CLOUD;
+    cloud.expireF = EXPIRE_GAS_CLOUD;
+    cloud.arg = damage;
+    cloud.visible = true;
+    cloud.glyph = damage
+        ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
+        : { ch: '#', color: 7 /* CLR_GRAY, S_cloud */ };
     await add_region(cloud);
 
     if (!game.in_mklev && !insideCloud && is_hero_inside_gas_cloud()) {

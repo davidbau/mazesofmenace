@@ -749,17 +749,16 @@ export function maybe_set_terrain_effects(mon) {
         || game.level?.at(mx, my)?.typ === FOUNTAIN)) return;
     const steed_aloft = mon === game.u?.usteed && (Flying_fu() || Levitation_fu());
     const above_water = (is_flyer_m(data) || is_floater(data)) && !steed_aloft;
-    const fallout = (above_water ? 0 : NONFLYER_VS_LIQUID)
+    // mon.c:5581-5591, hack.h:732-733 bits
+    mon.terrain_fallout |= (above_water ? 0 : NONFLYER_VS_LIQUID)
         | (mflags1_of(data) & (M1_SWIM | M1_AMPHIBIOUS | M1_BREATHLESS) ? 0 : CANDROWN_VS_LIQUID);
-    mon.terrain_fallout |= fallout; // mon.c:5581-5591, hack.h:732-733 bits
     game.level.pending_terrain_effects |= mon.terrain_fallout;
 }
 hooks.maybe_set_terrain_effects = maybe_set_terrain_effects;
 
 export async function terrain_effects() {
     for (const mon of fmonOrder()) {
-        if (!mon.terrain_fallout) continue;
-        if (!DEADMONSTER(mon)) await minliquid(mon);
+        if (mon.terrain_fallout && !DEADMONSTER(mon)) await minliquid(mon);
         mon.terrain_fallout = false;
     }
     game.level.pending_terrain_effects = 0;
@@ -948,7 +947,7 @@ async function m_calcdistress(mtmp) {
 // DEADMONSTER *and* mon_offmap() monsters, and the second
 // half of that filter was missing here.  A monster that is in the level list but
 // off the map — MON_MIGRATING (muse.js mon_leave / dog.js migrate_to_level),
-// MON_LIMBO, MON_STILL_ARRIVING, MON_OFFMAP — was getting a full distress pass:
+// MON_LIMBO, MON_OFFMAP — was getting a full distress pass:
 // mon_regen() healed it, decide_to_shapeshift()/were_change() DREW RNG for it,
 // and its mblinded/mfrozen/mfleetim timers ticked down a turn early.  C gives it
 // none of that.  (The movement-reallocation loop in allmain.c:233 deliberately
@@ -1295,26 +1294,17 @@ export async function mon_break_armor(mon, polyspot) {
 // true if it still has movement points left after this action.
 async function movemon_singlemon(mtmp) {
     /* mon.c:1233-1251 (9f7a9d2c8): dead or off-map monsters bank no movement */
-    if (DEADMONSTER(mtmp) || !(mtmp.mx > 0) || mon_offmap(mtmp))
+    if (DEADMONSTER(mtmp) || !(mtmp.mx > 0) || mon_offmap(mtmp)) {
         mtmp.movement = 0;
-    // C ref: mon.c:1233 — one DEAD monster still gets a move: a vault guard
-    // parked at <0,0> whose temporary corridor is still on the map.  gd_move()
-    // is what tears that corridor down and finally clears isgd.  This test
-    // precedes both the DEADMONSTER() and the off-map returns below.
-    if (mtmp.isgd && !mtmp.mx && !(mtmp.mstate & MON_MIGRATING)) {
-        if ((game.moves || 0) > (mtmp.mlstmv || 0)) {
-            await (await import('./vault.js')).gd_move(mtmp);
-            mtmp.mlstmv = game.moves || 0;
+        // A parked guard can still need to tear down the temporary corridor.
+        if (mtmp.isgd && !mtmp.mx && !(mtmp.mstate & MON_MIGRATING)) {
+            if ((game.moves || 0) > (mtmp.mlstmv || 0)) {
+                await (await import('./vault.js')).gd_move(mtmp);
+                mtmp.mlstmv = game.moves || 0;
+            }
         }
         return false;
     }
-    if (DEADMONSTER(mtmp)) return false;
-    if (mtmp.mx == null || mtmp.mx <= 0) return false; // off-map
-    // C ref: mon.c:1245 `if (mon_offmap(mtmp)) return FALSE;` — a steed that
-    // arrived with the hero on a new level keeps MON_STILL_ARRIVING (dog.c
-    // mon_arrive() returns early for it), so it does not move until dismounted
-    // (place_monster() resets mstate to MON_FLOOR).
-    if (mon_offmap(mtmp)) return false;
 
     // C ref: mon.c:1248 — m_everyturn_effect() runs BEFORE the movement-point
     // gate, so a fog cloud trails vapor every turn even on turns it is too slow

@@ -2,8 +2,6 @@
 // C refs: src/invent.c, do_wear.c, wield.c and dothrow.c.
 
 import { game, register_process_static } from './gstate.js';
-import { time_shown_changed } from './gstate.js';
-import { undo_vars } from './undo.js';
 import { dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
 import { panic } from './panic.js';
@@ -11,7 +9,7 @@ import { ONAME, has_oname, setONAME } from './const.js';
 
 import { s_suffix, plur, letter } from './hacklib.js';
 import { find_mac as worn_find_mac, clear_bypasses, bypass_obj } from './worn.js';
-import { is_embedded_skin, worn_table, armcat_to_wornmask, armor_delay, bimanual } from './worn.js';
+import { is_embedded_skin, armcat_to_wornmask, armor_delay, bimanual } from './worn.js';
 import { rn1, rn2, rnd, rnl, d } from './rng.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { docrt, flush_screen, newsym, see_monsters, set_mimic_blocking, map_object, pline, putStatusRow, StatusRows, status_sweep, status_cuts_snapshot, status_sweep_reached, status_cuts_restore, status_sweep_botlx, apply_status_cuts, blank_status_rows, render_map_to_grid, commit_stale_glyph_buffer, y_n, topl_more, topl_more_ext, update_topl, bot, bot_snapshot, status_hold, m_at, display_nhwindow_message, obj_to_glyph, youmonst_menu_glyph, object_glyph, flash_obj_glyph, menu_glyph_sym, remember_topl, yn_prompt_history, key2txt, note_topl, putmsghistory, wrap_topl, show_glyph_cell, tmp_at_flash, map_invisible, verbalize, pline_vision_flush, queue_impossible, flush_impossibles } from './display.js';
@@ -34,7 +32,7 @@ import { ATR_INVERSE, ATR_BOLD, ATR_UNDERLINE, CLR_GRAY, NO_COLOR } from './term
 
 import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import {
-    Is_container as is_container_otyp, is_lockbox_otyp, oeroded, oeroded2,
+    is_container_obj as Is_container, is_lockbox_otyp, oeroded, oeroded2,
     AMULET_CLASS,
     AMULET_OF_YENDOR,
     ARMOR_CLASS,
@@ -130,7 +128,7 @@ import { BRK_FROM_INV } from './const.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { base_armcat } from './objarmor_data.js';
 import { find_ac } from './u_init.js';
-import { queued_command_turn as moveloop_turn, moveloop_input_redraw, youHaveFast, youHaveVeryFast } from './allmain.js';
+import { queued_command_turn as moveloop_turn, moveloop_input_redraw } from './allmain.js';
 import { acurr_eff, acurr_str_encoded, exercise, set_moreluck } from './attrib.js';
 import { onbill, shk_scan, add_to_billobjs, shopper_financial_report, money_cnt_invent, hidden_gold,
          costly_spot, addtobill, stolen_value, unpaid_cost, doinvbill, oid_price_adjustment,
@@ -347,8 +345,6 @@ register_process_static(() => {
     perminv_flags = 0; in_perm_invent_toggled = false; wri_info = {};
     safeq_xprn_ctx = { let: '\0', dot: false };
 });
-undo_vars(() => [perminv_flags, in_perm_invent_toggled, wri_info],
-          (v) => [perminv_flags, in_perm_invent_toggled, wri_info] = v);
 
 // TODO(invent-port): replace these local shims as their owning C files land.
 function impossible(...args) { if (game.debugImpossible) console.warn('impossible:', ...args); }
@@ -421,13 +417,6 @@ function is_soko_prize(obj) {
     return obj.o_id != null && obj.o_id === game.context?.achieveo?.soko_prize_oid;
 }
 function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
-// C ref: obj.h:337 `Is_container(o) ((o)->otyp >= LARGE_BOX
-// && (o)->otyp <= BAG_OF_TRICKS)` — the enumerated list stopped at
-// BAG_OF_HOLDING, so a bag of tricks was never a container (and the `cobj`
-// disjunct made every object with contents one, which C does not).
-function Is_container(obj) {
-    return is_container_otyp(obj?.otyp);
-}
 function Is_pudding(obj) { return !!obj?.globby; }
 function Is_candle(obj) { return obj?.otyp === 224 || obj?.otyp === 225; }
 // C ref: obj.h is_pole() — polearms, lances, and Snickersnee ("not a polearm,
@@ -929,7 +918,7 @@ export async function trycall(obj) {
     const ocl = objects[obj.otyp];
     if (ocl && !ocl.oc_name_known && !ocl.oc_uname) await docall(obj);
 }
-function greatest_erosion(obj) { return Math.max(oeroded(obj), oeroded2(obj)); }
+function greatest_erosion(obj) { return Math.max(obj?.oeroded || 0, obj?.oeroded2 || 0); }
 // C ref: shk.c:955 same_price(obj1, obj2) — both objects on the same shk's bill
 // at the same price (a surcharged item must not merge with a base-cost one).
 function same_price(obj1, obj2) {
@@ -1281,8 +1270,16 @@ export function setnotworn(obj) {
     // C ref: worn.c setnotworn() — for each slot the object occupies,
     // cancel_doff(obj, wp->w_mask) first (wearing or removal may be in progress
     // or pending via 'A'), then clear the slot pointer.
+    const slots = [
+        ['uarm', WA_ARM], ['uarmc', WA_ARMC], ['uarmh', WA_ARMH],
+        ['uarms', WA_ARMS], ['uarmg', WA_ARMG], ['uarmf', WA_ARMF],
+        ['uarmu', WA_ARMU], ['uleft', W_RINGL], ['uright', W_RINGR],
+        ['uwep', W_WEP], ['uswapwep', W_SWAPWEP], ['uquiver', W_QUIVER],
+        ['uamul', W_AMUL], ['ublindf', W_BLINDF], ['uball', W_BALL],
+        ['uchain', W_CHAIN],
+    ];
     let unworn = 0;
-    for (const { key: slot, w_mask: mask } of worn_table) {
+    for (const [slot, mask] of slots) {
         if (obj === game[slot]) {
             cancel_doff(obj, mask);
             game[slot] = null;
@@ -1874,15 +1871,17 @@ function reassign_if_nofixinv() {
 // C's letter table starts as species 0 of no sex, so a giant ant corpse is
 // ambiguous whenever any letter holds no corpse.
 function check_for_puzzling_nonmerge(list) {
-    const slots = Array.from({ length: invlet_basic }, () => ({ species: 0 }));
-    const slot = (o) => slots[invletter_value(o.invlet) - 2];
+    const slots = Array(invlet_basic).fill({ species: 0 });
+    const slot = o => invletter_value(o.invlet) - 2;
     for (const o of list) {
-        if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm) || !slot(o)) continue;
-        slot(o).species = o.corpsenm;
-        slot(o).sex = (o.spe & CORPSTAT_MALE) ? 'male' : 'female';
+        if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm) || !slots[slot(o)]) continue;
+        slots[slot(o)] = { species: o.corpsenm, sex: (o.spe & CORPSTAT_MALE) ? 'male' : 'female' };
     }
-    return (o, price = 0) => on_doname_base(o, price,
-        slots.some((other) => other.species === slot(o)?.species && other.sex !== slot(o).sex));
+    return (o, price = 0) => {
+        const corpse = slots[slot(o)];
+        const puzzling = slots.some(other => other.species === corpse?.species && other.sex !== corpse.sex);
+        return on_doname_base(o, price | (puzzling ? 8 /*DONAME_FORCE_GENDER*/ : 0));
+    };
 }
 
 function inventoryRows(lets = null, ofilter = null, wantReply = false) {
@@ -2057,7 +2056,7 @@ export function paintMenuLine(display, x, y, line, isMenu = false) {
 }
 
 function paintMenuLineBody(display, x, y, line, isMenu = false) {
-    const mc = isMenu && !line.bodyStyle ? menuColorStyle(line) : null;
+    const mc = line.bodyStyle || (isMenu && menuColorStyle(line));
     if (mc) {
         if (mc.whole) {
             display.putstr(x, y, line.text, mc.color, mc.attr);
@@ -2071,16 +2070,7 @@ function paintMenuLineBody(display, x, y, line, isMenu = false) {
         }
         return;
     }
-    if (!line.bodyStyle) {
-        display.putstr(x, y, line.text, line.color ?? NO_COLOR, line.attr || 0);
-        return;
-    }
-    display.putstr(x, y, line.text.slice(0, 4), NO_COLOR, 0);
-    display.putstr(x + 4, y, line.text.slice(4),
-        line.bodyStyle.color, line.bodyStyle.attr);
-    if (line.text[2] === '+' || line.text[2] === '#' || line.selRepaint)
-        display.putstr(x + 2, y, line.text[2],
-            line.bodyStyle.color, line.bodyStyle.attr);
+    display.putstr(x, y, line.text, line.color ?? NO_COLOR, line.attr || 0);
 }
 
 // C ref: wintty.c tty_display_nhwindow(NHW_MENU) corner (offx > 0) branch only
@@ -2248,7 +2238,8 @@ export async function tty_text_window(lines, maxcol = null) {
         for (;;) {
             const c = await nhgetch();
             // xwaitforspace(quitchars): ESC leaves dismiss_more == 1, which then also lets ^A dismiss.
-            if (xwaitforspace_quit(c)) { morc = c; return c !== 27; }
+            morc = c;
+            if (xwaitforspace_quit(c)) return c !== 27;
             /* xwaitforspace(): anything else rings the bell and waits on */
         }
     };
@@ -2341,17 +2332,14 @@ export async function menu_page_pending() {
 // wintty.c: getlin and ^P can erase lines until we change pages. Only
 // set_item_state's indicator, including its color and attributes, repaints.
 export function menu_screen_snapshot() {
-    return game.nhDisplay.grid.map(row => row.map(cell => ({ ...cell })));
+    return structuredClone(game.nhDisplay.grid);
 }
 export function menu_screen_restore(snap, entries) {
     const display = game.nhDisplay;
     const col = (game._menuOffx ?? 0) + 3;
-    for (let y = 0; y < snap.length; y++) {
-        const row = snap[y];
-        if (entries?.[y]?.item?._changed)
-            Object.assign(row[col], display.grid[y][col]);
-        for (let x = 0; x < row.length; x++)
-            display.setCell(x, y, row[x].ch, row[x].color, row[x].attr);
+    for (const [y, row] of snap.entries()) {
+        if (entries?.[y]?.item?._changed) row[col] = { ...display.grid[y][col] };
+        row.forEach((cell, x) => display.setCell(x, y, cell.ch, cell.color, cell.attr));
     }
 }
 
@@ -2404,8 +2392,9 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
         paintedPage = page;
         const lines = pageEntries.map((e) => {
             if (e.item) menu_note_paint(e.item);
+            if (e.hidden) return { text: e.text };
             return {
-                text: e.item && !e.hidden ? `${e.item.sel} ${e.item._shown} ${e.text}` : e.text,
+                text: e.item ? `${e.item.sel} ${e.item._shown} ${e.text}` : e.text,
                 attr: e.attr,
                 color: e.color,
                 header: e.header,
@@ -2503,7 +2492,8 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
             searchSnap = menu_screen_snapshot();
             if (!reply || reply[0] === '\x1b') continue;
             for (const e of entries) {
-                if (!e.item || e.hidden || !pmatchi(`*${reply}*`, `${e.item.sel} - ${e.text}`)) continue;
+                if (e.hidden) continue;
+                if (!e.item || !pmatchi(`*${reply}*`, `${e.item.sel} - ${e.text}`)) continue;
                 // C ref: wintty.c toggle_menu_curr(): a counted search takes the count
                 // (a selected item just changes its count, an unselected one is
                 // selected with it; a bare 0 does nothing), an uncounted one flips.
@@ -2918,9 +2908,7 @@ export async function dismiss_invent_screen(textWindow = false) {
     }
     // The same docorner() replays the glyph buffer, which a held goto_level()
     // frame (hero died on arrival) has not yet flushed to the physical screen.
-    else {
-        corner_menu_destroyed();
-    }
+    else corner_menu_destroyed();
     // docorner() while drag_down()'s cls() left the screen blank (hero died in
     // transit): the glyph buffer is row_refresh()ed over the vacated corner.
     // flush_screen(-1) postponement: a hero who died inside goto_level() (stairs
@@ -3129,6 +3117,8 @@ export function invletter_value(c) {
     return invlet_basic + 3;
 }
 
+// The same for any class: rot, dilution and norevive share the two C fields.
+function greatest_erosion_sl(o) { return Math.max(oeroded(o), oeroded2(o)); }
 export function sortloot_cmp(sli1, sli2) {
     const obj1 = sli1.obj;
     const obj2 = sli2.obj;
@@ -3162,7 +3152,7 @@ export function sortloot_cmp(sli1, sli2) {
         if (v1 !== v2) return v2 - v1;
         v1 = obj1.greased | 0; v2 = obj2.greased | 0;
         if (v1 !== v2) return v2 - v1;
-        v1 = greatest_erosion(obj1); v2 = greatest_erosion(obj2);
+        v1 = greatest_erosion_sl(obj1); v2 = greatest_erosion_sl(obj2);
         if (v1 !== v2) return v1 - v2;
         v1 = (obj1.rknown && obj1.oerodeproof) ? 1 : 0;
         v2 = (obj2.rknown && obj2.oerodeproof) ? 1 : 0;
@@ -3177,23 +3167,17 @@ export function sortloot_cmp(sli1, sli2) {
 }
 
 // invent.c:635 sorts via hacklib.c:62's index array with libc qsort(), which
-// glibc implements as msort_with_tmp: it visits the left half, the right
-// half, then merges. The comparison order
-// matters: loot_classify observes each object on its first comparison,
-// appending its appearance to the discoveries list.
+// glibc implements as msort_with_tmp: it sorts the left half, then the right
+// half, then merges them, taking the rest unseen once one half is empty.
+// The comparison order matters: loot_classify observes each object on its
+// first comparison, appending its appearance to the discoveries list.
 export function c_qsort(arr, cmp) {
-    const sort = (lo, hi) => {
-        if (hi - lo < 2) return;
-        const mid = lo + ((hi - lo) >> 1);
-        sort(lo, mid);
-        sort(mid, hi);
-        const left = arr.slice(lo, mid);
-        let next = 0, right = mid;
-        while (next < left.length && right < hi)
-            arr[lo++] = cmp(left[next], arr[right]) <= 0 ? left[next++] : arr[right++];
-        while (next < left.length) arr[lo++] = left[next++];
-    };
-    sort(0, arr.length);
+    if (arr.length < 2) return arr;
+    const mid = arr.length >> 1;
+    const left = c_qsort(arr.slice(0, mid), cmp), right = c_qsort(arr.slice(mid), cmp);
+    for (let i = 0; i < arr.length; i++)
+        arr[i] = !right.length || (left.length && cmp(left[0], right[0]) <= 0) ? left.shift() : right.shift();
+    return arr;
 }
 
 export function sortloot(olist, mode = 0, by_nexthere = false, filterfunc = null) {
@@ -4165,7 +4149,7 @@ async function getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra = f
             // An object symbol may stand in place of the line's '-'.
             const pmi0 = game._pickinv_menu?.info;
             const isSelector = shownLets.has(ch) && (!pmi0?.multipage
-                || pmi0.lines.some((ln) => !ln.header && ln.text[0] === ch && ln.text[1] === ' '));
+                || pmi0.lines.some(ln => !ln.header && ln.text.startsWith(`${ch} `)));
             if (!isSelector && !(special && ch === special.ch)
                 && !" 0123456789\x1b\n\r".includes(ch)
                 && !default_menu_cmds.includes(ch) && !mapped_menu_cmds().includes(ch))
@@ -4229,11 +4213,8 @@ async function getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra = f
             // C ref: invent.c getobj():1963-1994 re-issues the menu after the
             // '*'/'?' pick; tty_select_menu() has already erased this one
             // (docorner), so a narrower menu leaves none of it behind.
-            if (special && ch === special.ch) {
-                await dismiss_invent_screen();
-                allowed = !allowed;
-                break;
-            }
+            if (special && ch === special.ch) await dismiss_invent_screen();
+            if (special && ch === special.ch) { delete game._modal_screen; allowed = !allowed; break; }
             // C ref: tty_select_menu() -> destroy_nhwindow() erases the menu
             // (docorner over the map) before getobj() returns the pick, so a
             // following getlin()/prompt frame already shows the restored map.
@@ -4292,9 +4273,10 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     const queue = _cmdq(game.in_doagain ? CQ_REPEAT : CQ_CANNED);
     const counted = allowcnt && queue[0]?.typ === CMDQ_INT ? 1 : 0;
     const queued = queue[counted];
-    const interactive = !queued || queued.typ === CMDQ_USER_INPUT;
-    if (interactive)
-    switch (obj_ok(null)) {
+    let lets = '';
+    let buf = '';
+    if (!queued || queued.typ === CMDQ_USER_INPUT) {
+        switch (obj_ok(null)) {
         case GETOBJ_SUGGEST: allownone = true; bufHands = HANDS_SYM + ' '; break;
         case GETOBJ_DOWNPLAY:
         case GETOBJ_EXCLUDE_INACCESS:
@@ -4302,36 +4284,32 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             allownone = true; altlets.push(HANDS_SYM); break;
         case GETOBJ_EXCLUDE_NONINVENT: forceprompt = false; inaccess++; break;
         default: break;
-    }
+        }
 
-    // C ref: invent.c getobj():1856 `if (!flags.invlet_constant) reassign();`
-    // — with 'nofixinv' the letters are not bound to objects, so every prompt
-    // re-letters the pack consecutively before collecting candidate letters.
-    if (interactive)
+        // C ref: invent.c getobj():1856. With 'nofixinv', re-letter the
+        // pack before collecting candidate letters.
         if (!flags().invlet_constant) reassign();
 
-    let lets = '';
-    let suggested = 0;
-    if (interactive)
-    for (const otmp of [...inventoryArray()].sort(compareInvlet)) {
-        const v = obj_ok(otmp);
-        if (v === GETOBJ_EXCLUDE_INACCESS) { inaccess++; continue; }
-        if (v === GETOBJ_EXCLUDE || v === GETOBJ_EXCLUDE_SELECTABLE) continue;
-        if (v === GETOBJ_DOWNPLAY) { altlets.push(otmp.invlet); forceprompt = true; continue; }
-        if (v === GETOBJ_SUGGEST) { lets += otmp.invlet; suggested++; }
-    }
+        let suggested = 0;
+        for (const otmp of [...inventoryArray()].sort(compareInvlet)) {
+            const v = obj_ok(otmp);
+            if (v === GETOBJ_EXCLUDE_INACCESS) { inaccess++; continue; }
+            if (v === GETOBJ_EXCLUDE || v === GETOBJ_EXCLUDE_SELECTABLE) continue;
+            if (v === GETOBJ_DOWNPLAY) { altlets.push(otmp.invlet); forceprompt = true; continue; }
+            if (v === GETOBJ_SUGGEST) { lets += otmp.invlet; suggested++; }
+        }
 
-    // The prompt buf is the hands prefix ("- ") then the suggested letters; if
-    // nothing was suggested, drop the trailing space after a lone '-'.
-    let buf = bufHands + lets;
-    if (suggested === 0 && buf.endsWith(' ')) buf = buf.slice(0, -1);
-    if (suggested > 5) buf = bufHands + compactify(lets);
+        // The prompt buf is the hands prefix ("- ") then the suggested letters; if
+        // nothing was suggested, drop the trailing space after a lone '-'.
+        buf = bufHands + lets;
+        if (suggested === 0 && buf.endsWith(' ')) buf = buf.slice(0, -1);
+        if (suggested > 5) buf = bufHands + compactify(lets);
 
-    if (interactive)
-    if (suggested === 0 && !forceprompt && !allownone) {
-        queue.splice(0, counted + 1); /* the count and the user-input request, if any */
-        await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
-        return null;
+        if (suggested === 0 && !forceprompt && !allownone) {
+            queue.splice(0, counted + 1); /* the count and the user-input request, if any */
+            await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
+            return null;
+        }
     }
 
     const qbufPlain = `What do you want to ${word}?`;
@@ -4535,9 +4513,9 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
         // which the next flush_screen() publishes (T: included).
         // A key taken from the command queue returns at the top of getobj()
         // (invent.c:1779-1823), before this line, so it leaves botl alone.
-        if (!queued) game.botl = true;
-        // A canned user-input request does not record the prompt's answer.
-        if (otmp && !game.in_doagain && !queued) {
+        if (!canned) game.botl = true;
+        // C: a key taken from the command queue returns before this recording.
+        if (otmp && !game.in_doagain && !canned) {
             if (cntgiven && cnt > 0) cmdq_add_int(CQ_REPEAT, cnt);
             cmdq_add_key(CQ_REPEAT, pick.charCodeAt(0), true);
         }
@@ -4634,7 +4612,8 @@ const WA_ARMOR_ALL = 0x7f;
 export { WA_ARMOR_ALL as W_ARMOR_WORN, W_ACCESSORY as W_ACCESSORY_WORN,
          W_WEAPONS as W_WEAPONS_WORN };
 
-export { armor_delay as oc_delay };
+// worn.js keeps the delay and two-hander tables.
+export { armor_delay as oc_delay, bimanual, record_canned_repeat };
 
 // C ref: objclass.h is_cloak/is_suit/is_helmet/... — classify a piece of armor
 // by the slot it occupies, returning its WA_* mask (0 if not wearable armor).
@@ -6347,8 +6326,7 @@ function wield_ok(obj) {
 // swords, the tsurugi, all the polearms, the dwarvish mattock, the
 // quarterstaff and the unicorn horn (the one WEPTOOL with bi == 1).  Used both
 // for the wield-with-shield restriction and for the
-// "(weapon in hands)" inventory phrasing.  worn.js keeps the table.
-export { bimanual };
+// "(weapon in hands)" inventory phrasing.  worn.js bimanual() keeps the table.
 // C ref: obj.h is_sword(otmp) — WEAPON_CLASS with oc_skill in
 // P_SHORT_SWORD..P_SABER.  The range here was P_BROAD_SWORD..P_TWO_HANDED_SWORD
 // (6..8), so short swords, scimitars and sabers were not swords, and a wielded
@@ -7828,27 +7806,29 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
         if (rn2(100)) {
             if (tethered_weapon) await land.flash.end(true); /* BACKTRACK */
             else await DT.sho_obj_return_to_u(otmp); /* display its flight */
-            if (!impaired && rn2(100)) {
+            const caught = !impaired && rn2(100);
+            let dmg;
+            if (caught) {
                 await update_topl(`${Tobjnam(otmp, 'return')} to your hand!`);
-                /* C: obj = addinv_before(obj, oldslot); encumber_msg(); */
+            } else {
+                dmg = rn2(2);
+                if (tethered_weapon) otmp.owornmask = 0;
+            }
+            // dothrow.c:1733,1749: a tether brings even a missed catch back
+            // into inventory. Only a clean catch puts it back in your hand.
+            if (caught || tethered_weapon) {
                 const back = addinv_before(otmp, oldslot);
                 await encumber_msg();
                 /* addinv autoquivers an aklys if quiver is empty;
                    if obj is quivered, remove it before wielding */
                 if (((back.owornmask | 0) & QW_QUIVER) !== 0) setuqwep(null);
-                await setuwep_c(back);
-                (await import('./wield.js')).set_twoweap(twoweap); /* u.twoweap = twoweap */
-                if (cansee(land.x, land.y)) newsym(land.x, land.y);
-            } else {
-                let dmg = rn2(2);
-                if (tethered_weapon) {
-                    /* dothrow.c:1733 it's tethered, so it returns to inventory */
-                    otmp.owornmask = 0;
-                    const back = addinv_before(otmp, oldslot);
-                    await encumber_msg();
-                    if (((back.owornmask | 0) & QW_QUIVER) !== 0) setuqwep(null);
-                    if (cansee(land.x, land.y)) newsym(land.x, land.y);
+                if (caught) {
+                    await setuwep_c(back);
+                    (await import('./wield.js')).set_twoweap(twoweap); /* u.twoweap = twoweap */
                 }
+                if (cansee(land.x, land.y)) newsym(land.x, land.y);
+            }
+            if (!caught) {
                 const arm = body_part(0 /*ARM*/);
                 if (!dmg) {
                     const lev = Levitation_hero() ? 'beneath' : 'at';
@@ -8375,12 +8355,11 @@ async function dofire_first_turn() {
     game.context.move = 0;
     game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
     game._cmdqAbandonRetry = false;
-    const moves_before = game.moves;
     const hp_before = game.u.uhp, pw_before = game.u.uen;
     await moveloop_turn();
     if (game.botl || game.botlx
         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-        || time_shown_changed(moves_before))
+        || game.time_botl)
         await flush_screen(1);
     return !!game._cmdqAbandonRetry;
 }
@@ -8397,7 +8376,6 @@ async function record_canned_repeat(fn) {
     cmd.cmdq_add_ec(CQ_REPEAT, fn);
     game._itemaction_repeat = true; /* rhack()'s epilogue records nothing over it */
 }
-export { record_canned_repeat };
 
 // C ref: cmd.c rhack() — is the next canned entry the extended command `name`?
 // getlin()/getdir()/getobj() reached during a queued command's turn consume
@@ -8599,7 +8577,6 @@ export async function dofire(getDir) {
             game.context.move = 0;
             game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue, as above
             game._cmdqAbandonRetry = false;
-            const moves_before = game.moves;
             const hp_before = game.u.uhp, pw_before = game.u.uen;
             await moveloop_turn();
             // C ref: the queued dofire runs from rhack()'s canned-command queue,
@@ -8614,7 +8591,7 @@ export async function dofire(getDir) {
             // flag for regen, so compare the values.
             if (game.botl || game.botlx
                 || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                || time_shown_changed(moves_before))
+                || game.time_botl)
                 await flush_screen(1);
             // C ref: dothrow.c:568-569 `cmdq_add_ec(doswapweapon);
             // cmdq_add_ec(dofire); return res;` — the requeued dofire is a
@@ -8647,7 +8624,7 @@ export async function dofire(getDir) {
             // redraw's fresh (hallucinated) glyphs reach the terminal after it.
             if (game.botl || game.botlx
                 || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                || time_shown_changed(moves_before))
+                || game.time_botl)
                 await flush_screen(1);
             // retry dofire: now the launcher is wielded.
             obj = game.uquiver;
@@ -8730,7 +8707,6 @@ export async function dofire(getDir) {
                     game.context.move = 0;
                     game.kickedloc = { x: 0, y: 0 }; // rhack() epilogue
                     game._cmdqAbandonRetry = false;
-                    const moves_before = game.moves;
                     const hp_before = game.u.uhp, pw_before = game.u.uen;
                     await moveloop_turn();
                     // C ref: same flush analysis as the fireassist swap turn
@@ -8740,7 +8716,7 @@ export async function dofire(getDir) {
                     // status line or the T: counter republishes the map.
                     if (game.botl || game.botlx
                         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                        || time_shown_changed(moves_before))
+                        || game.time_botl)
                         await flush_screen(1);
                     // C: an interrupt during the wield's turn dropped the
                     // queued dofire (cmdq_clear(CQ_CANNED)).
@@ -8753,7 +8729,7 @@ export async function dofire(getDir) {
                     await moveloop_input_redraw(); /* next moveloop_core() head, before the requeued dofire */
                     if (game.botl || game.botlx
                         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                        || time_shown_changed(moves_before))
+                        || game.time_botl)
                         await flush_screen(1);
                 } else {
                     // C ref: cmd.c rhack() — a queued dowield that took no time
@@ -9133,9 +9109,10 @@ async function tty_select_menu(items, plan, how) {
             const text = menu_item_line(p.item);
             /* a toggled indicator was redrawn by set_item_state() as '-'/'+'/'#',
                over the object symbol the first paint showed */
-            if (showSyms && p.item.sym && text[2] === '-' && !p.item._repainted)
-                return { text: text.slice(0, 2) + p.item.sym.ch + text.slice(3),
-                         attr: p.item.attr || 0, symColor: p.item.sym.color };
+            if (!p.item._repainted)
+                if (showSyms && p.item.sym && text[2] === '-')
+                    return { text: text.slice(0, 2) + p.item.sym.ch + text.slice(3),
+                             attr: p.item.attr || 0, symColor: p.item.sym.color };
             return { text, attr: p.item.attr || 0, selRepaint: p.item._repainted };
         });
         if (npages > 1) renderPagedMenu(lines, curr_page, npages, lmax);
@@ -9872,7 +9849,8 @@ function container_of(obj) {
 // — choose the payment method (menu for every menustyle but Traditional) and
 // then buy the picked items one at a time for as long as the money lasts.
 // Returns false when the caller must skip the thank-you message.
-async function pay_billed_items(shkp, ibill, stashed_gold, paidRef, purchase) {
+async function pay_billed_items(shkp, ibill, stashed_gold, paidRef) {
+    const { purchase } = paidRef;
     const shk = await import('./shk.js');
     const eshkp = shkp.eshk;
     const ibillct = ibill.length;
@@ -9888,13 +9866,14 @@ async function pay_billed_items(shkp, ibill, stashed_gold, paidRef, purchase) {
     const ebillct = eshkp.billct;
     const more_than_one = (ebillct > 1 || (otmp && otmp.quan < bp.bquan)
                            || ibill[0].usedup === shk.UndisclosedContainer);
-    if (!purchase && (umoney + (eshkp.credit || 0)) < shk.cheapest_item(ibillct, ibill)) {
-        await update_topl(`You don't have enough gold to buy${
-            more_than_one ? ' any of' : ''} the item${more_than_one ? 's' : ''} ${
-            (ebillct > 1) ? "you've picked" : 'on your bill'}.`);
-        if (stashed_gold) await update_topl('Maybe you have some gold stashed away?');
-        return true;
-    }
+    if (!purchase)
+        if ((umoney + (eshkp.credit || 0)) < shk.cheapest_item(ibillct, ibill)) {
+            await update_topl(`You don't have enough gold to buy${
+                more_than_one ? ' any of' : ''} the item${more_than_one ? 's' : ''} ${
+                (ebillct > 1) ? "you've picked" : 'on your bill'}.`);
+            if (stashed_gold) await update_topl('Maybe you have some gold stashed away?');
+            return true;
+        }
 
     // flags.menu_style defaults to MENU_FULL, so via_menu starts TRUE; the 'm'
     // prefix (iflags.menu_requested) inverts it, which for a non-Traditional
@@ -9998,16 +9977,15 @@ export async function dopay(purchase = null) {
     const blind_telepat = Blind_telepat();
     let shkp = null;
     if (purchase) {
-        let warning;
         if (!resident || !shk.onbill(purchase, resident))
-            warning = "This item is not on this shop's bill.";
+            await pline("This item is not on this shop's bill.");
         else if (!m_next2u(resident) && !canspotmon(resident))
-            warning = 'You cannot see the shopkeeper to pay.';
+            await pline('You cannot see the shopkeeper to pay.');
         else if (resident.eshk.debit)
-            warning = 'You must settle your shop debt first.';
-        if (warning) await pline(warning);
+            await pline('You must settle your shop debt first.');
         else shkp = resident;
-    } else if (nxtm && nexttosk === 1) {
+    } else /* the 'p' command */
+    if (nxtm && nexttosk === 1) {
         shkp = nxtm;
     } else if ((!sk && (!blind || blind_telepat)) || (!blind && !seensk)) {
         await pline('There appears to be no shopkeeper here to receive your payment.');
@@ -10064,7 +10042,7 @@ export async function dopay(purchase = null) {
     const eshkp = shkp.eshk;
     const ltmp = eshkp.robbed || 0;
     const stashed_gold = shk.hidden_gold(true) > 0;
-    const paidRef = { paid: false };
+    const paidRef = { paid: false, purchase };
 
     /* wake sleeping shk when someone who owes money offers payment */
     if (ltmp || eshkp.billct || eshkp.debit) await shk.rouse_shk(shkp, true);
@@ -10166,7 +10144,7 @@ export async function dopay(purchase = null) {
     if (eshkp.billct) {
         const ibill = shk.make_itemized_bill(shkp);
         if (ibill.length
-            && !await pay_billed_items(shkp, ibill, stashed_gold, paidRef, purchase))
+            && !await pay_billed_items(shkp, ibill, stashed_gold, paidRef))
             pay_done = false;               /* skip thank you message */
     }
 
@@ -10851,14 +10829,17 @@ export async function reroll_menu() {
         { str: 'Reroll this character?', ...menuHeadStyle() }, { str: '' },
         { item: items[0] }, { item: items[1] }, { str: '' },
     ];
-    // C reroll_menu() shows full names without discovering the discarded roll.
+    // C reroll_menu() shows full names without discovering the discarded roll,
+    // and before ini_inv_use_obj() has the hero wear or wield any of it.
     game.iflags = game.iflags || {};
     const savedOverrideID = game.iflags.override_ID;
     game.iflags.override_ID = true;
     distantname_adjust(1);
     try {
         for (const obj of inv) {
-            plan.push({ str: on_doname_base(obj, 0) });
+            const worn = obj.owornmask;
+            obj.owornmask = 0;
+            try { plan.push({ str: on_doname_base(obj, 0) }); } finally { obj.owornmask = worn; }
         }
     } finally {
         distantname_adjust(-1);
@@ -11839,11 +11820,10 @@ async function itemactions_run(otmp, act, getDir) {
         await recordRepeat('do_reqmenu', 'dosacrifice');
         seedInvlet();
         const { dosacrifice } = await import('./pray.js');
-        const iflags = game.iflags || (game.iflags = {});
-        iflags.menu_requested = true;
+        iflags().menu_requested = true;
         try {
             return (await dosacrifice()) === 1 ? ECMD_TIME : ECMD_OK;
-        } finally { iflags.menu_requested = false; }
+        } finally { iflags().menu_requested = false; }
     }
     case IA_BUY_OBJ:
         await recordRepeat('ia_buy');
@@ -12775,7 +12755,7 @@ function stairs_description(sway, stcase = true) {
                || onl(game.fire_level) || onl(game.water_level))
                 ? 'to the Elemental Planes' : 'to the end game'}`;
     }
-    const dname = (dungeon_display_name(game.dungeons?.[sway.tolev.dnum]) || '').replace(/^The /, 'the ');
+    const dname = dungeon_display_name(game.dungeons[sway.tolev.dnum]).replace(/^The /, 'the ');
     return `branch ${stairs} ${updown} to ${dname}`;
 }
 
@@ -13412,7 +13392,11 @@ export function mergable(otmp, obj) {
     if ((obj.dknown | 0) !== (otmp.dknown | 0)
         || ((obj.bknown | 0) !== (otmp.bknown | 0) && !Role_if(PM_CLERIC)
             && (Blind_for_wear() || Hallucination_hero()))
-        || oeroded(obj) !== oeroded(otmp) || oeroded2(obj) !== oeroded2(otmp)
+        || (obj.oeroded | 0) !== (otmp.oeroded | 0)
+        || (obj.oeroded2 | 0) !== (otmp.oeroded2 | 0)
+        /* C: odiluted is oeroded, norevive is oeroded2 (obj.h:130-132) */
+        || (obj.odiluted | 0) !== (otmp.odiluted | 0)
+        || (obj.norevive | 0) !== (otmp.norevive | 0)
         || (obj.greased | 0) !== (otmp.greased | 0))
         return false;
     if (erosion_matters(obj)
@@ -14124,6 +14108,8 @@ export async function display_binventory(x, y, as_if_seen) {
     return n + n2;
 }
 
+// Undo saves iflags.perminv_mode itself. This tty's private window request
+// cache is derived from that mode, checked again before each sync.
 export function prepare_perminvent(_window) {
     const invmode = iflags().perminv_mode || 0;
     if (perminv_flags !== invmode) {

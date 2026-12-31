@@ -408,7 +408,7 @@ export async function makemaz_tou_fila() {
         quest_monster({ name: 'dwarf', peaceful: 1 });
         for (const name of ['dwarf', 'rock troll'])
             if (percent(50))
-                for (let count = 0; count < 2; count++) quest_monster({ name, peaceful: 1 });
+                for (let i = 0; i < 2; i++) quest_monster({ name, peaceful: 1 });
     } finally {
         g._quest_gen = false;
         g._full_mon_gen = false;

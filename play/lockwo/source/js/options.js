@@ -3,12 +3,13 @@
 
 import { game, register_process_static } from './gstate.js';
 import { applyModsOption } from './extensions.js';
+import { getBases } from './o_init.js';
 import { panic } from './panic.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, putstr } from './windows.js';
 import { nhgetch } from './input.js';
 import { NO_COLOR } from './terminal.js';
 import { raw_print as capture_raw_print } from './rawprint.js';
-import { ere_compile } from './posixregex.js';
+import { ere_compile } from './pickup.js';
 import { EXTCMD_TABLE } from './cmd_data.js';
 // role.c str2role()/str2race()/str2gend()/str2align() and the races/genders/
 // aligns tables: optfn_role() &c validate their value with these, and
@@ -810,9 +811,16 @@ function add_autopickup_exception(mapping, result, report_error = config_error_a
         report_error(`${APE_regex_error}: ${ere.error}`);
         return 0;
     }
+    let re;
+    try {
+        re = new RegExp(ere.jsSource);
+    } catch (e) {
+        report_error(`${APE_regex_error}: ${e.message}`);
+        return 0;
+    }
     /* ape->next = ga.apelist: newest first, which is the order
        check_autopickup_exceptions() walks */
-    result.apelist.unshift({ pattern: r.text, grab, regex: ere.regex });
+    result.apelist.unshift({ pattern: r.text, grab, regex: re });
     return 1;
 }
 
@@ -1078,9 +1086,9 @@ function parseautocomplete(autocomplete, condition, result) {
     }
     for (const e of EXTCMD_TABLE) {
         if (autocomplete === e.txt) {
+            result.autocomplete[e.txt] = condition;
             // only what differs from the compiled-in flag (C's AUTOCOMP_ADJ)
             if (condition === /AUTOCOMPLETE/.test(e.flags)) delete result.autocomplete[e.txt];
-            else result.autocomplete[e.txt] = condition;
             return;
         }
     }
@@ -3135,9 +3143,12 @@ function add_menu_coloring_parsed(str, c, a, result) {
         config_error_add(`Menucolor regex error: ${ere.error}`);
         return false;
     }
+    let re;
+    try { re = new RegExp(ere.jsSource); }
+    catch (e) { config_error_add(`Menucolor regex error: ${e.message}`); return false; }
     /* tmp->next = gm.menu_colorings: newest first, which is the order
        get_menu_coloring() walks */
-    result.menucolors.unshift({ origstr: str, regex: ere.regex, color: c, attr: a });
+    result.menucolors.unshift({ origstr: str, regex: re, color: c, attr: a });
     result.flags.menucolors = true;
     return true;
 }
@@ -3190,8 +3201,11 @@ function msgtype_add(typ, pattern, result) {
         config_error_add(`MSGTYPE regex error: ${ere.error}`);
         return false;
     }
+    let re;
+    try { re = new RegExp(ere.jsSource); }
+    catch (e) { config_error_add(`MSGTYPE regex error: ${e.message}`); return false; }
     /* tmp->next = gp.plinemsg_types: newest first */
-    result.msgtypes.unshift({ msgtype: typ, pattern, regex: ere.regex });
+    result.msgtypes.unshift({ msgtype: typ, pattern, regex: re });
     return true;
 }
 
@@ -3229,7 +3243,7 @@ export function msgtype_type(msg, norepeat) {
     const list = game.msgtypes;
     if (list) {
         for (const t of list)
-            if (t.regex.test(msg)) return t.msgtype;
+            if (t.regex.test(msg || '\0')) return t.msgtype; // see ere_compile()
     }
     return norepeat ? MSGTYP_NOREP : MSGTYP_NORMAL;
 }
@@ -3915,7 +3929,7 @@ export function set_playmode() {
 }
 
 // C ref: options.c set_menuobjsyms_flags().
-export function set_menuobjsyms_flags(osyms, result) {
+function set_menuobjsyms_flags(osyms, result) {
     result.iflags.menuobjsyms = osyms;
     result.iflags.menu_head_objsym = (osyms === 1 || osyms === 3 || osyms === 5);
     result.iflags.use_menu_glyphs = (osyms === 2 || osyms === 3 || osyms === 4
@@ -4032,13 +4046,13 @@ function parseoptions(optstr, tinitial, result) {
     if (result.reread !== undefined && result.reread !== match_optname(opts, 'mention_decor', 9, true))
         return retval;
 
-    if (tinitial && /^mods(?:\s*[:=]|$)/i.test(opts)) {
-        const value = negated ? '' : opts.replace(/^mods\s*[:=]?/i, '').trim();
-        applyModsOption(value, msg => {
+    const mods = tinitial && /^mods(?:\s*[:=]|$)/i.exec(opts);
+    if (mods) {
+        applyModsOption(negated ? '' : opts.slice(mods[0].length).trim(), msg => {
             config_error_add(msg);
             retval = false; // keep applying valid ids, as for a partially valid list option
         });
-        if (game.extensions) game.extensions.modsSetInConfig = true;
+        game.extensions.modsSetInConfig = true;
         return retval;
     }
 
@@ -4528,7 +4542,7 @@ export {
     // continues that file's port and must not grow a second copy).
     match_str2clr, match_str2attr, add_menu_coloring_parsed,
     // the 'O' menu's perminv_mode texts, for js/doset.js
-    PERMINV_MODE_DESCR,
+    PERMINV_MODE_DESCR, set_menuobjsyms_flags,
 };
 
 // ===========================================================================
@@ -7185,11 +7199,9 @@ const FOOD_CLASS = 7; /* objclass.h */
 // call from initoptions_finish() (which runs BEFORE init_objects()) sees 0,
 // objects[0] is STRANGE_OBJECT/ILLOBJ_CLASS, and the scan does nothing -- which
 // is exactly why the default "slime mold" is not renamed to "candied slime
-// mold".  js/o_init.js and js/objnam.js each keep a PRIVATE bases[]; when one
-// of them publishes it (as game.svb.bases), this reads the real value and the
-// post-init_objects behaviour follows with no other change.
+// mold". During play use init_objects()'s own class bases.
 function svb_bases_food() {
-    return game.u?.ux ? objects.findIndex((o, i) => i >= MAXOCLASSES && o.oc_class === FOOD_CLASS) : 0;
+    return game.u?.ux ? getBases()[FOOD_CLASS] : 0;
 }
 
 // C ref: options.c optfn_fruit() do_set, the !go.opt_initial half: the value a

@@ -15,7 +15,7 @@ import { dmonsfree } from './mon.js';
 import { init_rect, rnd_rect, get_rect, split_rects, within_bounded_area } from './rect.js';
 import { depth as depth_of_level, distmin } from './hacklib.js';
 import { set_mktrap_victim, bind_sp_lev_externs, filler_region, lspo_map, lspo_region, fill_special_room, themeroom_fill, themeroom_map_contents, makemaz_bigroom, makemaz_bar_strt, makemaz_bar_loca, makemaz_bar_goal, makemaz_arc_strt, makemaz_arc_loca, makemaz_arc_goal, makemaz_pri_strt, makemaz_pri_loca, makemaz_pri_goal, makemaz_tower1, makemaz_tower2, makemaz_tower3, makemaz_soko1, makemaz_soko_upper, makemaz_valley, makemaz_knox, makemaz_sanctum, makemaz_minetown2, makemaz_minetown3, makemaz_minetown5, makemaz_minetown7, makemaz_minend1, makemaz_minend2, makemaz_minend3, makemaz_medusa1, makemaz_medusa2, makemaz_medusa3, makemaz_medusa4, makemaz_asmodeus, makemaz_baalz, makemaz_juiblex, makemaz_orcus, makemaz_wizard1, makemaz_wizard2, makemaz_wizard3, makemaz_fakewiz1, makemaz_fakewiz2, makemaz_air, makemaz_earth, makemaz_fire, makemaz_water, makemaz_astral, makemaz_cav_strt, makemaz_cav_loca, makemaz_cav_goal, makemaz_cav_fila, makemaz_cav_filb, makemaz_hea_strt, makemaz_hea_loca, makemaz_hea_goal, makemaz_hea_fila, makemaz_hea_filb, makemaz_kni_strt, makemaz_kni_goal, makemaz_kni_loca, makemaz_kni_fila, makemaz_kni_filb, makemaz_mon_strt, makemaz_mon_loca, makemaz_mon_goal, makemaz_ran_strt, makemaz_ran_loca, makemaz_ran_goal, makemaz_ran_fila, makemaz_ran_filb, makemaz_rog_strt, makemaz_rog_loca, makemaz_rog_goal, makemaz_sam_strt, makemaz_sam_loca, makemaz_sam_goal, makemaz_sam_fila, makemaz_sam_filb, makemaz_tou_strt, makemaz_tou_loca, makemaz_tou_goal, makemaz_tou_fila, makemaz_tou_filb, makemaz_val_strt, makemaz_val_loca, makemaz_val_goal, makemaz_val_fila, makemaz_val_filb, makemaz_wiz_loca, makemaz_wiz_goal, makemaz_wiz_strt, shuffle,
-         sp_lev_state, carve_mazewalk,
+         sp_lev_state,
          mapfrag_fromstr, mapfrag_match, selection_match, set_levltyp_lit, sel_set_ter, add_doors_to_room,
          splev_map_origin, reset_xystart_size, flip_level, bigrm_get_level_extends, level_flip_extents, set_door_orientation,
          vly_flip_updest, vly_flip_dndest,
@@ -4022,7 +4022,8 @@ function mtown1_object_random(otyp) {
 // des.object({id="corpse", montype=...}) with no coordinate.
 function mtown1_corpse_random(montype) {
     const c = bigrm_get_location_dry();
-    const otmp = splev_table_spe(mksobj_at(CORPSE, c.x, c.y, true, true), { montype });
+    const otmp = splev_table_spe(mksobj_at(CORPSE, c.x, c.y, true, true));
+    splev_table_spe(otmp, { montype }); // the gender in the name
     const pmidx = name_to_pmidx(montype);
     if (pmidx >= 0) set_corpsenm(otmp, pmidx);
     return splev_finish_object(otmp);
@@ -4517,7 +4518,32 @@ function hf_lvlfill_maze_grid(x1, y1, x2, y2, filling) {
 // direction and stocked=false, so neither random_wdir() nor fill_empty_maze()
 // runs; the RNG cost is entirely walkfrom()'s.
 function hf_mazewalk(mx, my, dir, ftyp) {
-    carve_mazewalk(hf_loc(mx, my), dir, ftyp);
+    const c = hf_loc(mx, my);
+    let x = c.x, y = c.y;
+    if (!isok(x, y)) return;
+    if (ftyp == null || ftyp < 1)
+        ftyp = game.level?.flags?.corrmaze ? CORR : ROOM;
+
+    switch (dir) {
+    case W_NORTH: y--; break;
+    case W_SOUTH: y++; break;
+    case W_EAST: x++; break;
+    case W_WEST: x--; break;
+    default: break;
+    }
+
+    let loc = game.level?.at(x, y);
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; loc.flags = 0; }
+
+    // walkfrom() needs odd parity, biased away from the entry direction.
+    if (!(x % 2)) {
+        x += (dir === W_EAST) ? 1 : -1;
+        loc = game.level?.at(x, y);
+        if (loc) { loc.typ = ftyp; loc.flags = 0; }
+    }
+    if (!(y % 2)) y += (dir === W_SOUTH) ? 1 : -1;
+
+    walkfrom(x, y, ftyp);
 }
 
 // C ref: include/defsym.h MONSYM() — monster class letter -> S_* index, used

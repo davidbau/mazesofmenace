@@ -625,10 +625,7 @@ export async function monkilled_mm(mdef, adtyp, cause = '') {
     const { completelyburns, completelyrusts, completelyrots } = await import('./mondata.js');
     const disintegested = adtyp === AD_DGST || adtyp === -AD_RBRE
         || (adtyp === AD_FIRE && completelyburns(mdef.data));
-    // gd.disintegested stays set after monkilled() (mon.c:3411); only xkilled()
-    // clears it (mon.c:3565).  mondead()'s vamprises() reads it (mon.c:2919).
-    game.disintegested = disintegested;
-    await killMonster(mdef, !disintegested, be_sad);
+    await killMonster(mdef, !disintegested, be_sad, disintegested);
 
     if (!DEADMONSTER(mdef)) return;          /* life-saved */
     /* extra message if pet golem is completely destroyed; if not visible,
@@ -808,7 +805,7 @@ function accessible(x, y) {
 // mondead(): no corpse_chance() roll and no corpse.
 export async function mondied_mm(mdef) { return await killMonster(mdef); }
 export async function mondead_mm(mdef) { return await killMonster(mdef, false); }
-async function killMonster(mdef, withCorpse = true, be_sad = false) {
+async function killMonster(mdef, withCorpse = true, be_sad = false, disintegested) {
     /* the deferred pet message is set by minliquid() or monkilled() and is
        consumed (and printed after lifesaving) by mondead() itself */
     game.iflags = game.iflags || {};
@@ -817,6 +814,10 @@ async function killMonster(mdef, withCorpse = true, be_sad = false) {
     /* C leaves mx,my alone in remove_monster(); worm.js's local copy zeroes
        them for a long worm's head, so read them before mondead() */
     const mx0 = mdef.mx, my0 = mdef.my;
+    // Only monkilled() supplies this flag. It stays set for vamprises()
+    // until another monkilled() or xkilled() changes it (mon.c:3411,3565).
+    if (disintegested !== undefined)
+        game.disintegested = disintegested;
     const { mondead } = await import('./mon.js');
     await mondead(mdef);
     if (!DEADMONSTER(mdef)) return;          /* life-saved or revived */

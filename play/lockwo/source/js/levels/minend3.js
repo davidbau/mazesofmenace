@@ -4,7 +4,6 @@
 
 import { level_difficulty } from '../dungeon.js';
 import {
-    W_WEST,
     COLNO, CROSSWALL, FOUNTAIN, HOLE, HWALL, IS_DOOR, IS_ROOM, LADDER, LEVEL_TELEP,
     MAGIC_TRAP, NO_TRAP, ROCKTRAP, ROOM, ROWNO, RUST_TRAP, SQKY_BOARD, STAIRS, STONE,
     TRAPDOOR, VWALL, WEB, is_pit,
@@ -16,7 +15,6 @@ import { GEM_CLASS, SCROLL_CLASS, SPBOOK_CLASS, uncurse } from '../mkobj.js';
 import { rn2, rnd } from '../rng.js';
 import { Can_fall_thru, maketrap } from '../trap.js';
 import {
-    carve_mazewalk,
     LOC_DRY, VLY_S_MUMMY, VLY_S_VAMPIRE, VLY_S_ZOMBIE, _mktrap_victim,
     bigrm_wallification, flip_level, gx, gy, lspo_map, quest_place_stair,
     remove_boundary_syms, map_cleanup, set_levltyp_lit, shuffle, splev_create_monster, splev_door_at,
@@ -103,6 +101,31 @@ function minend3_wallify_map(x1, y1, x2, y2) {
     }
 }
 
+// C ref: sp_lev.c lspo_mazewalk() (sp_lev.c:5769) for the table form with an
+// explicit dir and stocked=false: the target cell is stepped one square in
+// `dir`, floored to ftyp unless it is a door, then nudged to ODD parity before
+// walkfrom() runs.  fill_empty_maze() is skipped when stocked is false.
+function minend3_mazewalk(mx, my, dir, ftyp) {
+    const c = vly_abs(mx, my);
+    let x = c.x, y = c.y;
+    switch (dir) {
+    case 'north': y--; break;
+    case 'south': y++; break;
+    case 'east': x++; break;
+    case 'west': x--; break;
+    default: break;
+    }
+    let loc = game.level?.at(x, y);
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; loc.flags = 0; }
+    if (!(x % 2)) {
+        x += (dir === 'east') ? 1 : -1;
+        loc = game.level?.at(x, y);
+        if (loc) { loc.typ = ftyp; loc.flags = 0; }
+    }
+    if (!(y % 2)) y += (dir === 'south') ? 1 : -1;
+    walkfrom(x, y, ftyp);
+}
+
 // C ref: sp_lev.c create_trap() with no type and no coordinate — see
 // js/levels/minend2.js for the full note on the flags.
 async function minend3_trap_random() {
@@ -165,7 +188,7 @@ export async function makemaz_minend3() {
         splev_door_at('closed', 73, 5);
         splev_door_at('closed', 2, 15);
         // des.mazewalk({ x=36, y=8, dir="west", stocked=false })
-        carve_mazewalk(vly_abs(36, 8), W_WEST, ROOM);
+        minend3_mazewalk(36, 8, 'west', ROOM);
         quest_place_stair(42, 8, true);
         // des.wallify() with no args — the map's box grown by one each way.
         minend3_wallify_map(gx.xstart - 1, gy.ystart - 1,

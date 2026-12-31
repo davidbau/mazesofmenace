@@ -1812,8 +1812,9 @@ function terrain_description(x, y, full = false) {
     const trap = t_at_hk(x, y);
     const glyph = trap?.tseen && trap_glyph(trap);
     const shown = glyph && loc.disp_ch === glyph.ch;
+    const rememberedShown = loc.remembered_glyph?.ch === loc.disp_ch;
     if (!tm || (tm & TER_TRP) || (shown && loc.disp_color === glyph.color)) {
-        if (loc.mapped_trap_ttyp && loc.remembered_glyph?.ch === loc.disp_ch)
+        if (loc.mapped_trap_ttyp && rememberedShown)
             return trap_description(loc.mapped_trap_ttyp, x, y);
         if (glyph && (tm || shown) && !covers_objects(loc))
             return trap_description(trap.ttyp, x, y);
@@ -1839,7 +1840,7 @@ function terrain_description(x, y, full = false) {
     // C ref: pager.c lookat() cmap arms: S_water goes through waterbody_name()
     // on the CURRENT terrain (an AIR square under a remembered S_water reads
     // plain "water"), S_cloud and S_air keep their own wording.
-    if (loc.remembered_glyph?.ch === loc.disp_ch) {
+    if (rememberedShown) {
         if (rcm === S_water) return waterbody_name(x, y);
         if (rcm === S_cloud)
             return Is_airlevel(game.u?.uz) ? 'cloudy area' : 'fog/vapor cloud';
@@ -1859,7 +1860,7 @@ function terrain_description(x, y, full = false) {
         : (loc.drawbridgemask & DB_UNDER) === DB_ICE ? ICE : ROOM;
     // Bridges can change out of sight. A custom '#' does not make a
     // closed door into a portcullis.
-    if (!_td_full && loc.remembered_glyph?.ch === loc.disp_ch) {
+    if (!_td_full && rememberedShown) {
         if (rcm >= S_vodbridge && rcm <= S_hcdbridge) return defsyms[rcm].explanation;
         if (rcm === S_ndoor && typ === DBWALL)
             return 'open drawbridge portcullis';
@@ -2477,7 +2478,7 @@ export function gather_locs_interesting(x, y, gloc, validfn, detectMode = false)
     // glyph_at() is the reflected monster or object glyph. gather_locs_interesting()
     // leaves out a single boulder or rock.
     if (loc.disp_reflection != null && gloc !== GLOC_VALID) {
-        const { kind, pile, otyp } = glyph_parts(loc.disp_reflection), BOULDER = 475, ROCK = 474;
+        const { kind, pile, otyp } = glyph_parts(loc.disp_reflection), ROCK = 474;
         if (gloc === GLOC_OBJS) return kind !== 'monster' && (pile || (otyp !== BOULDER && otyp !== ROCK));
         return gloc === GLOC_INTERESTING || (gloc === GLOC_MONS && kind === 'monster');
     }
@@ -2713,11 +2714,15 @@ async function getpos_render(message, cx, cy, hist = 'append', line = message) {
     // includes the topline it was concatenated onto (`line` is the new one).
     if (hist !== 'append') remember_topl();
     // topl.c update_topl() stores the line that WIN_STOP hides; keep that one.
-    if (hist !== 'suppress' && !game._winStop) game._toplines = wrap_topl(message).join('\n');
+    if (!game._winStop) {
+        if (hist !== 'suppress') game._toplines = wrap_topl(message).join('\n');
+    }
     game._pending_message = message || '';
-    // C ref: pline.c vpline():281-282 — every one of these is a vpline()
-    // message, so it becomes gp.prevmsg and resets iflags.last_msg.
-    if (line) { game._prevmsg = line; game.last_msg = 0; }
+    // pline.c vpline():281-282: gp.prevmsg is the individual message.
+    if (line) {
+        game._prevmsg = line;
+        game.last_msg = 0;
+    }
     // C ref: tty_putstr() with ATR_NOHISTORY (auto_describe()'s
     // SUPPRESS_HISTORY) calls show_topl()/addtopl(), NOT update_topl(): no
     // word-wrap and no --More--, topl_putsym() just hard-wraps at column CO-1
@@ -3386,7 +3391,6 @@ export async function do_farlook() {
     // as '/' ("<sym>        <class> (<lookat>)"), monsters included.
     const picked = look_pick_description(cc.x, cc.y);
     const desc = picked.text;
-    note_dec_prefix_msg(picked.cell);
     // C ref: pager.c:1919 `putmixed(WIN_MESSAGE, 0, out_str)` — tty routes that
     // through update_topl(), so a description too wide for one row wraps and
     // blocks on --More-- before do_look returns.
@@ -3680,8 +3684,8 @@ export async function reveal_terrain(which_subset) {
             if (rg && rg.objotyp == null && !rg.pile && !rg.darkroom && !rg.bwEngr
                 && !(!keep_traps && remembered_trap)) {
                 // the closing "dirty hack": S_litcorr is shown as S_corr
-                const c = is_litcorr_cell(rg) ? corr_glyph_cell(false) : { ...rg, dec: rg.decgfx };
-                show_glyph_cell(x, y, c.ch, c.color, c.dec, bg_attr(rg));
+                const c = is_litcorr_cell(rg) ? corr_glyph_cell(false) : rg;
+                show_glyph_cell(x, y, c.ch, c.color, c.decgfx ?? c.dec, bg_attr(rg));
                 continue;
             }
             const bg = terrain_background_glyph(loc, x, y);
@@ -3917,10 +3921,13 @@ function whatis_menu_overlay() {
 // putmixed() line through g_putch(): `cell` is what the capture shows there.
 function look_pick_description(x, y) {
     const r = look_pick_description_raw(x, y);
-    if (!r.text) return r;
-    const utf8 = utf8_marker_bytes(r.text[0]), raw = utf8 ?? glyph_prefix_is_symset_meta(x, y);
-    r.cell = !utf8 && raw ? r.text[0] : null;
-    r.text = (raw ?? r.text[0]) + decode_mixed(r.text.slice(1));
+    let cell;
+    if (r.text) {
+        const utf8 = utf8_marker_bytes(r.text[0]), raw = utf8 ?? glyph_prefix_is_symset_meta(x, y);
+        cell = !utf8 && raw ? r.text[0] : null;
+        r.text = (raw ?? r.text[0]) + decode_mixed(r.text.slice(1));
+    }
+    note_dec_prefix_msg(cell);
     return r;
 }
 
@@ -4415,20 +4422,18 @@ async function do_look_engrs(nearby) {
             const engrCh = eg.dec ? (DEC_TO_UNICODE[eg.ch] || eg.ch) : eg.ch;
             const shown = (coverChar === engrCh) || (isHeadstone && coverChar === graveCh);
             const symCh = isHeadstone ? graveCh : engrCh;
-            /* engraving or grave covered by object(s); kept separate from
-               the text so that truncating it can't cut the encoded glyph */
-            const obsc = !shown ? `, obscured by ${coverDropped ? '' : coverChar}` : '';
+            // pager.c look_engrs() clips before putmixed() decodes escapes.
+            // Reserve encglyph plus a space (11) and any ", obscured by " + encglyph (24).
+            const coords = look_coord_prefix(x, y, look_cmode(), false);
+            full = full.slice(0, BUFSZ - 1 - coords.length - 11 - (shown ? 0 : 24));
+            if (!shown) full += `, obscured by ${coverDropped ? '' : coverChar}`;
             count++;
             if (count === 1) {
                 lines.push(nearby ? 'Nearby seen or remembered engravings:'
                                   : 'Seen or remembered engravings on this level:');
                 lines.push('    '); // Qt fixed-width separator (renders blank)
             }
-            // pager.c look_engrs() clips before putmixed() decodes escapes.
-            // Reserve encglyph plus a space (11) and any ", obscured by " + encglyph (24).
-            const coords = look_coord_prefix(x, y, look_cmode(), false);
-            const keep = BUFSZ - 1 - coords.length - 11 - (obsc ? 24 : 0);
-            lines.push(coords + symCh + ' ' + decode_mixed(full.slice(0, keep) + obsc));
+            lines.push(coords + symCh + ' ' + decode_mixed(full));
         }
     }
     if (count)
@@ -4730,8 +4735,7 @@ export async function do_look_full() {
         // top line NEED_MORE; the data-file query (when the key exists in
         // data.base) fires its own --More-- via y_n.  Otherwise the NEED_MORE
         // line is flushed with --More-- by the next loop's "Pick..." or exit.
-        const { text, firstmatch, cell } = look_pick_description(cc.x, cc.y);
-        note_dec_prefix_msg(cell);
+        const { text, firstmatch } = look_pick_description(cc.x, cc.y);
         // C ref: pager.c:1919 putmixed(WIN_MESSAGE, ...) -> update_topl(): a
         // description that wraps onto a second row blocks on its own --More--
         // right here (redotoplin()), and an ESC there sets WIN_STOP, which

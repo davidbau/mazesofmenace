@@ -907,7 +907,8 @@ async function get_count(inkey) {
     }
     // C parse(): clear the count echo from the top line once a command key
     // arrives, then hand the count to the move loop via gm.multi.
-    if (game._toplinStale !== game._pending_message) game._pending_message = '';
+    if (game._toplinStale !== game._pending_message)
+        game._pending_message = '';
     // cmd.c:5192 clears WIN_MESSAGE; wintty.c:1051 homes a nonempty topline.
     if (echoed) game.nhDisplay?.setCursor?.(0, 0);
     game.command_count = cnt;
@@ -1027,7 +1028,7 @@ export async function rhack(key) {
         // g/G/m prefix is that command's continuation, not a new command, and
         // one read while a modal window still shows is C's menu or text-window
         // read (wintty.c process_menu_window(), dmore()), a prompt.
-        if (!replay) game.awaiting_command = !game.context?._prefix_seen && !mPrefixSeen && !game._modal_screen;
+        if (!replay) game.awaiting_command = !game.context._prefix_seen && !game._modal_screen;
         key = replay ? replay.key : await nhgetch();
         // C ref: cmd.c readchar_core() ALTMETA arm — with rc `altmeta` on, a
         // bare ESC read at the START of a fresh top-level command combines
@@ -1060,16 +1061,21 @@ export async function rhack(key) {
         if (!replay) {
             // The wipe also takes the cells a dropped high byte had kept (a look-at
             // line's symbol), so a ^P recall of that line shows them blank.
-            if (!staleTopl) { game._pending_message = ''; game._toplCells = null; }
+            if (!staleTopl) {
+                game._pending_message = '';
+                game._toplCells = null;
+            }
             // The keystroke acknowledged the top line: wintty.c:1080 toplin =
             // TOPLINE_EMPTY. _yn_need_more stands in for NEED_MORE at the
             // getobj/yn prompt sites, so it ends with the command too.
             game._toplin = 0;
             game._yn_need_more = false;
         }
-        if (replay && !canned && game._parse_cleared_topl && !game._pending_message) {
-            await flush_screen(1);
-            game.nhDisplay?.setCursor?.(0, 0);
+        if (replay && !canned && game._parse_cleared_topl) {
+            if (!game._pending_message) {
+                await flush_screen(1);
+                game.nhDisplay?.setCursor?.(0, 0);
+            }
         }
         // C ref: cmd.c rhack() `cq.typ == CMDQ_EXTCMD ... goto do_cmdq_extcmd` --
         // a queued extended command (#repeat of a '#'-typed command) runs
@@ -1078,7 +1084,7 @@ export async function rhack(key) {
             const { run_extcmd_txt } = await import('./extcmd-handlers.js');
             const res = await run_extcmd_txt(replay.ec_entry.ef_txt);
             if (replay.ec_entry.flags & PREFIXCMD)
-                return got_prefix_input(replay.ec_entry, res, mPrefixSeen || replay.ec_entry.ef_txt === 'reqmenu');
+                return got_prefix_input(replay.ec_entry, res);
             return;
         }
 
@@ -1179,18 +1185,18 @@ export async function rhack(key) {
     let npExt = null, npBad = null, npBound = null;
     if (!game._modal_screen && key !== 27)
         game.cmd_bind = cmdbind_get(key & 0xff);
+    const bound = !game._modal_screen && key !== 27 && game.cmd_bind?.cmd;
     // Dispatch uses e.g. "move:4" internally. Extensions see ext_func_tab's "moveeast".
-    const bound = key !== 27 && game.cmd_bind?.cmd;
-    if (!game._modal_screen && bound) {
+    if (bound) {
         const result = await cmd_before(bound.ef_txt);
         if (result !== null) {
-            const fn = bound.ef_funct;
-            if (result && !repeatingCommand && fn !== 'doextcmd' && fn !== 'do_repeat' && !(bound.flags & PREFIXCMD)) {
-                if (!game.context._prefix_seen && !mPrefixSeen) cmdq_clear(CQ_REPEAT);
-                cmdq_add_ec(CQ_REPEAT, fn);
-            }
+            if (result && !repeatingCommand && bound.ef_funct !== 'doextcmd'
+                && bound.ef_funct !== 'do_repeat' && !(bound.flags & PREFIXCMD))
+                record_command(bound);
             return;
         }
+        if (bound.flags & PREFIXCMD)
+            return got_prefix_input(bound, await run_extcmd_by_name(bound.ef_txt));
     }
     const commandName = live_bind_name(key & 0xff);
 
@@ -1225,9 +1231,8 @@ export async function rhack(key) {
     }
 
     // C ref: cmd.c rhack():3680-3722 for a command that follows a prefix.
-    if (!game._modal_screen && bound?.flags & PREFIXCMD)
-        return got_prefix_input(bound, await run_extcmd_by_name(bound.ef_txt), mPrefixSeen || ch === 'm');
-    if (game.context._prefix_seen && bound && !game._modal_screen
+    if (game.context._prefix_seen
+        && bound
         && !(bound.flags & (mPrefixSeen ? CMD_M_PREFIX : CMD_gGF_PREFIX))) {
         if (await can_do_extcmd(bound)) {
             const which = cmd_visctrl(cmd_from_func(game.context._prefix_seen));
@@ -1578,7 +1583,6 @@ export async function rhack(key) {
         // "There is no command available to repeat." message).
         const res = await do_repeat();
         travelTimed = !!(res & ECMD_TIME);
-        if (!travelTimed) game.context.move = 0;
         // C ref: cmd.c rhack():3810-3816 — do_repeat() returns ECMD_OK when the replayed
         // command took no time (savelife() clears context.move when a wizard-mode death is
         // declined, so ^A of a fatal F-attack lands here), and an ECMD_OK result runs
@@ -1830,7 +1834,7 @@ export async function rhack(key) {
         // runs reset_cmd_vars(TRUE) after the ext_tlist recording: nothing to ^A.
         const res = ecmd_note(await doextcmd());
         const command = commandByName(game._ext_tlist);
-        if (command?.flags & PREFIXCMD) return got_prefix_input(command, res, mPrefixSeen);
+        if (command?.flags & PREFIXCMD) return got_prefix_input(command, res, true);
     } else if (ch === '?') {
         // C ref: cmd.c { '?', "help", dohelp, IFBURIED | GENERALCMD } ->
         // pager.c dohelp(): the help-topic PICK_ONE menu ("Select one item:").
@@ -1958,7 +1962,10 @@ export async function rhack(key) {
         }
         game.context.nopick = game.iflags?.menu_requested ? 1 : 0; // set_move_cmd()
         game.iflags && (game.iflags.menu_requested = false);
-        await do_run_prefixed(RUN_DX[ch], RUN_DY[ch], staleRush ? staleRun : 1);
+        if (staleRush)
+            await do_run_prefixed(RUN_DX[ch], RUN_DY[ch], staleRun);
+        else
+            await do_run(RUN_DX[ch], RUN_DY[ch]);
     } else if (CTRL_RUSH_DIR[key] !== undefined) {
         // C ref: cmd.c reset_commands() — Ctrl+<direction letter> is bound to
         // the rush movement (do_rush_*, set_move_cmd(dir, 3)).  Rush goes until
@@ -2074,25 +2081,30 @@ export async function rhack(key) {
         await pline(`Unknown command '${visctrl_code(key & 0xff)}'.`, { suppressHistory: true });
     }
 
-    // C ref: cmd.c rhack():3729-3735 — after any resolved command (not
-    // do_repeat/doextcmd, not mid-replay) record it as #repeat's (^A)
-    // target. Stores the raw KEY, not a function pointer like C: replay
-    // re-drives the same key through this dispatch (key===0 branch above).
-    // cmdbind_get()/extcmdlist give the same key->command identity as C, so
-    // one lookup covers every path uniformly. Was entirely unwired before:
-    // do_repeat() had nothing to replay.
-    //
-    // C ref: cmd.c rhack():3833-3835 — bad_command's own
-    // `cmdq_clear(CQ_REPEAT)` is separate from the reset_cmd_vars()
-    // skip: an unbound key clears any queued repeat even though context.run
-    // survives. Without this, 3 "Unknown command ' '." in a row left a stale
-    // move queued forever for ^A to replay (bl018 -511). Tested against the
-    // resolved BINDING, not the `badCommand` local, since several branches
-    // print "Unknown command" without setting that flag — an absent binding
-    // is C's faithful "tlist == 0" test regardless of which branch handled it.
-    // C ref: cmd.c rhack() records the command bound to the key AS TYPED; `key` was already
-    // rewritten to its alphabetic form (number_pad:-1 z -> y), whose own binding is another command
-    // (or none), which cleared the count of a counted move.
+    // cmd.c:3729-3735. Each prefix and a command handled by cmd_before
+    // are queued by function. A prefix already on CQ_REPEAT stays there.
+    function record_command(command) {
+        if (!game.context._prefix_seen) cmdq_of(CQ_REPEAT).length = 0;
+        cmdq_add_ec(CQ_REPEAT, command.ef_funct);
+    }
+
+    // cmd.c:3762-3773. Only a direct do_reqmenu (including one on CQ_REPEAT)
+    // sets was_m_prefix. For #reqmenu the outer command is doextcmd.
+    async function got_prefix_input(command, res, via_ext = false) {
+        if (res & ECMD_CANCEL) return reset_cmd_vars(true);
+        if (!game.in_doagain) record_command(command);
+        const savedSeen = game.context._prefix_seen;
+        game.context._prefix_seen = command.ef_funct;
+        if (mPrefixSeen || (!via_ext && command.ef_funct === 'do_reqmenu'))
+            game.context._m_seen = true;
+        await rhack(0);
+        game.context._prefix_seen = savedSeen;
+    }
+
+    // A missing binding is C's bad_command even if a dispatch branch
+    // printed "Unknown command" without setting badCommand.
+    // Record the key AS TYPED: number_pad:-1 rewrites z to y, whose own
+    // binding can be another command (or none).
     const repeatBind = cmdbind_get(origKey & 0xff)?.cmd;
     const repeatName = npExt || bindExt || repeatBind?.ef_funct;
     // C ref: cmd.c rhack():3810-3813 — a command returning ECMD_CANCEL/
@@ -2108,14 +2120,13 @@ export async function rhack(key) {
     // effects and timed commands can clear it while leaving multi negative.
     // The no-time handler must capture its result before those effects.
     // _cmdq_reset: a count result whose CANCEL/FAIL bits reset even with time spent.
-    const getobjCancelled = (!!game.context._getobj_cancelled && !game.context.move) || game.context._cmdq_reset;
-    game.context._cmdq_reset = false;
+    const getobjCancelled = !!game.context._getobj_cancelled && !game.context.move;
     const itemactionRepeat = game._itemaction_repeat;
     game._itemaction_repeat = false;
     game.context._getobj_cancelled = false;
     if (windowKey) {
         // Consumed by the open window: CQ_REPEAT still holds its command.
-    } else if (badCommand || !repeatName || getobjCancelled) {
+    } else if (badCommand || !repeatName || getobjCancelled || game.context._cmdq_reset) {
         cmdq_of(CQ_REPEAT).length = 0;
         // C ref: cmd.c rhack():3810-3816's reset_cmd_vars() (ECMD_CANCEL/
         // ECMD_FAIL, or a cancelled getobj pick) and the bad_command tail
@@ -2164,6 +2175,8 @@ export async function rhack(key) {
         }
     }
 
+    game.context._cmdq_reset = false;
+
     // C ref: cmd.c rhack(): the run == 8 a finished travel leaves behind (see
     // hack.js travel_walk) survives bad_command and ECMD_TIME commands; a
     // no-time command (reset_cmd_vars) or a movement command (set_move_cmd's
@@ -2184,20 +2197,21 @@ export async function rhack(key) {
     // A run cut short by savelife() is not this command's result: in C the
     // run went on in moveloop_core() long after rhack() returned, and
     // savelife()'s context.move = 0 must not look like ECMD_OK here.
-    if (!badCommand && !npBad && repeatName && !game.context.move && !game.context._savelife_run) {
-        game.travelmap = null;
-        if (!travelTimed && !isMovementKey(ch) && !isRunKey(ch) && !(repeatBind?.flags & PREFIXCMD))
-            game.context.mv = false, game.context.run = 0; // reset_cmd_vars()
+    if (!badCommand && !npBad && repeatName && !game.context.move) {
+        if (!game.context._savelife_run) {
+            game.travelmap = null;
+            if (!travelTimed && !isMovementKey(ch) && !isRunKey(ch) && !(repeatBind?.flags & PREFIXCMD)) {
+                game.context.mv = false;
+                game.context.run = 0;
+            }
+        }
+        // reset_cmd_vars() clears the pending fight or rush after a no-time command.
+        if (!travelTimed && !(repeatBind?.flags & (PREFIXCMD | MOVEMENTCMD))) {
+            game.context.forcefight = 0;
+            game.domove_attempting = 0;
+        }
     }
     delete game.context._savelife_run;
-    // C ref: cmd.c:3810-3815 reset_cmd_vars() clears both forcefight and
-    // domove_attempting after a completed no-time command. Leaving WALK set
-    // after a failed command makes the next rush take just one step.
-    if (!badCommand && !npBad && repeatName && !game.context.move && !travelTimed
-        && !(repeatBind?.flags & (PREFIXCMD | MOVEMENTCMD))) {
-        game.context.forcefight = 0;
-        game.domove_attempting = 0;
-    }
     if (!badCommand && !npBad && repeatName && !game.context.move
         && (game.multi ?? 0) > 0 && !game._wait_occupation
         && !isMovementKey(ch) && !isRunKey(ch)
@@ -6875,7 +6889,7 @@ export async function doprev_message() {
     // that wraps onto a second row blocks on --More-- at once.
     const redotoplin = async (str) => {
         if (parseCleared && game.nhDisplay?.setCell)
-            for (let x = 0; x < game.nhDisplay.cols; x++) game.nhDisplay.setCell(x, 0, ' ', NO_COLOR, 0);
+            put_topl_line(game.nhDisplay, 0, '');
         parseCleared = false;
         // C ref: recorder topl.c:350 and termcap.c:842: a signed symbol
         // byte (a look-at line's raw prefix) advances the cursor without
@@ -7951,21 +7965,6 @@ export async function do_fight() {
     svc.forcefight = 1;
     game.domove_attempting = (game.domove_attempting | 0) | DOMOVE_WALK;
     return ECMD_OK;
-}
-
-// C ref: cmd.c rhack() after a PREFIXCMD returned `res`: queue it for #repeat, then
-// `goto got_prefix_input` for the command it applies to.
-async function got_prefix_input(command, res, was_m_prefix) {
-    const { context } = game;
-    if (!game.in_doagain) {
-        if (!context._prefix_seen) cmdq_clear(CQ_REPEAT);
-        cmdq_add_ec(CQ_REPEAT, command.ef_funct);
-    }
-    if (res & ECMD_CANCEL) return reset_cmd_vars(true);
-    context._prefix_seen = command.ef_funct;
-    context._m_seen = was_m_prefix;
-    await rhack(0);
-    context._prefix_seen = null;
 }
 
 let repeat_copy = null;

@@ -57,17 +57,21 @@ import { rn2 } from './rng.js';
 import { rn2_on_display_rng, NUMMONS } from './disprng.js';
 import { dist2 } from './hacklib.js';
 import { MFLAGS1, MFLAGS2, MFLAGS3, MSOUND,
-    M1_FLY, M1_BREATHLESS, M1_CARNIVORE } from './monflags_data.js';
+    M1_FLY, M1_BREATHLESS } from './monflags_data.js';
 import { MATTK } from './monattk_data.js';
+import { OBJ_ARMCAT } from './objarmor_data.js';
+import { WEP_SDAM, WEP_LDAM, WEP_HITBON } from './weapondmg_data.js';
+import { FOOD_PROPS } from './eat.js';
 import { MON_MR, mon_mr } from './monmr_data.js';
 import { newsym, m_at, pline, impossible, vobj_at, You_hear, map_object, stairway_at, back_to_glyph, map_background,
     remembered_cell, Hallucination_u, extensionReflection } from './display.js';
 import * as C from './const.js';
 import * as mkobj from './mkobj.js';
 import { objects, weight, rndmonnum, BOULDER } from './mkobj.js';
-import { validateContent, validateDefinition, extensionEvents, stopsDispatch, rewriteModuleImports, checkExtensionState,
-    extensionError, typeError, checkRecord, readModuleManifest, modulePath, boolean, plain, matches, isList, inRange, hasName, isRecord, typeName, canonicalJSON,
+import { validateContent, validateDefinition, importTree, checkExtensionState,
+    extensionError, typeError, invalid, readModuleManifest, boolean, plain, matches, isList, inRange, hasName, canonicalJSON,
     attacks, damages, diets, resistances, sounds, monsterNumbers, boxPrototypes } from './extension-validate.js';
+import { permuteRectangles } from './extension-map.js';
 import { undo_rebuild } from './undo.js';
 import { NO_COLOR } from './terminal.js';
 import { artilist, artifact_name, artifact_exists, artifact_origin, discover_artifact, add_module_artifact,
@@ -80,7 +84,7 @@ import { cansee, Blind, vision_recalc, recalc_block_point } from './vision.js';
 import { mobile_light_at } from './light.js';
 import { goodpos, teleds, rloc_to, In_W_tower, enexto_gpflags } from './teleport.js';
 import * as dungeon from './dungeon.js';
-import { o_on, oname, useup, obfree, obj_extract_self, acurr_attr, useupf, freeinv, sobj_at, aobjnam, tty_text_window,
+import { o_on, oname, useup, obfree, obj_extract_self, acurr_attr, useupf, freeinv, sobj_at, aobjnam, tty_text_window, objects_at,
     update_inventory, hold_another_object } from './invent.js';
 import { levltyp_to_name, obstructed } from './cmd.js';
 import { pooleffects } from './trap.js';
@@ -97,56 +101,33 @@ import { bury_an_obj, liquid_flow } from './dig.js';
 import { hurtle, tamedog } from './dothrow.js';
 import { vampshifted } from './insight.js';
 import { mstrength } from './mondata.js';
+import { place_lregion } from './mklev.js';
+import { The } from './objnam.js';
+import { map_trap } from './detect.js';
 
-const pathParts = path => path.split('/').filter(part => part && part !== '.');
-const invalid = subject => typeError(`Invalid ${subject}`);
+const jsonCopy = value => JSON.parse(JSON.stringify(value));
 // The map cell at integer coordinates (x, y), or null off the map.
 const squareAt = (x, y) => [x, y].every(Number.isInteger) && C.isok(x, y) ? game.level.at(x, y) : null;
 const mapSquare = (x, y) => squareAt(x, y) ?? invalid('map coordinate');
 const here = ({ dnum, dlevel }) => dnum === game.u.uz.dnum && dlevel === game.u.uz.dlevel;
 const water = typ => typ === C.POOL || typ === C.MOAT;
 let nativeObjectTypes;
-let moduleGeneration = 0;
-
-// Listing and selection (API.md "Module identity and loading", "The mods option").
-// Reading manifests never evaluates module JavaScript.
-// A module record holds module.json and .mjs files at safe relative paths,
-// each canonical path once.
-function checkModuleFiles(record, fail) {
-    checkRecord(record, { id: [], entry: [], files: [] }, 'module record', fail, 3);
-    if (!isRecord(record.files)) fail('files must be an object');
-    if (!('module.json' in record.files)) fail('missing module.json');
-    const files = new Map();
-    for (const [path, source] of Object.entries(record.files)) {
-        if (typeof source !== 'string' || (path !== 'module.json' && !modulePath(path))) fail(`invalid file ${path}`);
-        const canonical = pathParts(path).join('/');
-        if (files.has(canonical)) fail(`duplicate file ${path}`);
-        files.set(canonical, source);
-    }
-    files.delete('module.json'); // no module can import it
-    return files;
-}
-
-// Drop the types an earlier configuration added to the native tables.
-function resetNativeTables() {
-    objects.length = mkobj.NATIVE_OBJECT_COUNT;
-    nativeObjectTypes ||= objects.map(o => ({ ...o }));
-    for (const table of [MFLAGS1, MFLAGS2, MFLAGS3, MSOUND, MATTK, MON_MR]) table.length = NUMMONS;
-}
+// The native tables, besides objects[], with a row for each object type that has one.
+const objectTables = () => [OBJ_ARMCAT, WEP_SDAM, WEP_LDAM, WEP_HITBON, FOOD_PROPS];
 
 export function configureExtensions(records = []) {
     if (!Array.isArray(records)) typeError('jsModules must be an array');
-    resetNativeTables();
+    // Drop the types an earlier configuration added to the native tables.
+    for (const { otyp } of objects.splice(mkobj.NATIVE_OBJECT_COUNT))
+        for (const table of objectTables()) delete table[otyp];
+    nativeObjectTypes ||= objects.map(o => ({ ...o }));
+    for (const table of [MFLAGS1, MFLAGS2, MFLAGS3, MSOUND, MATTK, MON_MR, makemon.MONS]) table.length = NUMMONS;
     const ids = new Set();
-    const choices = Array.from(records, record => {
-        const fail = extensionError(record?.id);
-        const files = checkModuleFiles(record, fail);
-        return { ...readModuleManifest(record, ids, fail), files, record };
-    });
+    const choices = Array.from(records, record => readModuleManifest(record, ids, new Map()));
     game.moduleState = {};
     // The display uses native symbols even when no optional content is enabled.
     game.extensions = { choices, symbols, matchColor: match_str2clr, modules: [], objects: [], monsters: [], listeners: new Map(),
-        builders: new Map(), types: new Map(), generation: ++moduleGeneration };
+        builders: new Map(), types: new Map() };
     selectExtensions();
 }
 
@@ -168,75 +149,6 @@ export function selectExtensions(names, complain) {
         if (!choice) complain?.(`mods: no extension named '${id}'`);
         else if (conflict) complain?.(`mods: '${id}' replaces the same branch as '${conflict.id}'`);
         else choice.enabled = true;
-    }
-}
-
-// Resolve only relative imports within the supplied, validated in-memory tree.
-// No filesystem or network module lookup is involved. Node and browsers keep
-// every imported module for the life of the process, so a file's URL is the
-// same in every game and its one instance serves them all. A file with a
-// top-level let or var gets a per-game URL so that state starts over with each
-// install (API.md "Persistence"), and so does every file importing it.
-async function importTree({ record, files }, fail) {
-    const urls = { __proto__: null };
-    function resolve(from, spec) {
-        if (!/^\.\.?\//.test(spec)) fail(`external import ${spec}`);
-        const parts = [];
-        // The first '..' steps from the importing file to its directory.
-        for (const part of pathParts(`${from}/../${spec}`))
-            if (part !== '..') parts.push(part);
-            else if (!parts.pop()) fail(`import outside module tree: ${spec}`);
-        return parts.join('/');
-    }
-    // Each dynamic import uses the same private resolver and native ESM cache
-    // as static imports, even when its specifier is computed during play.
-    // rewriteModuleImports turns import(spec) into a call of a function private
-    // to the file, under a name its text does not use. It is appended, so lines,
-    // columns and a file without dynamic imports stay as written. It asks the
-    // bridge module for the resolver, which every install rebinds to its own tree.
-    const bridge = `data:text/javascript,export let load;export function bind(f){load=f}#${record.id}`;
-    function url(path, importers = []) {
-        if (urls[path]) return urls[path];
-        if (importers.includes(path)) fail(`cyclic static import ${path}`);
-        if (!files.has(path)) fail(`missing module file ${path}`);
-        const original = files.get(path);
-        let local = '__nh_import';
-        while (original.includes(local)) local += '_';
-        let { source, dynamic, variables } = rewriteModuleImports(original,
-            spec => url(resolve(path, spec), [...importers, path]), local);
-        if (dynamic) source += `\nimport {load as ${local}_load} from "${bridge}";`
-            + `\nfunction ${local}(spec,options){return ${local}_load("${path}",spec,options)}\n`;
-        const tag = variables ? `?${game.extensions.generation}` : '';
-        return urls[path] = 'data:text/javascript,'
-            + encodeURIComponent(`${source}\n//# sourceURL=extension:${record.id}/${path}${tag}\n`);
-    }
-    (await import(bridge)).bind(async (from, spec, options) => import(url(resolve(from, String(spec))), options));
-    return import(url(pathParts(record.entry).join('/')));
-}
-
-// Snapshot the branch declaration (API.md §2 "definition"). An install
-// function may retain the exported object, but cannot change the registered
-// branch later.
-function registerBranchDefinition(host, module, fail) {
-    const { levels, ...metadata } = module.definition;
-    const def = module.definition = {
-        ...structuredClone(metadata),
-        levels: levels.map(({ build, ...fields }) => ({ ...structuredClone(fields), build })),
-    };
-    if (host.branch) fail(`branch already replaced by ${host.branch.id}`);
-    // A refused branch leaves nothing registered, so check every id first.
-    for (const level of def.levels)
-        if (dungeon.nativeSpecialLevel(level.id)) fail(`native level id ${level.id}`);
-    host.branch = module;
-    for (const level of def.levels) host.builders.set(level.id, { module, ...level });
-}
-
-// Native special-level builders a module exports as `levels`.
-function validateLevelBuilders(host, module, fail, levels = {}) {
-    if (Object.prototype.toString.call(levels) !== '[object Object]') fail('levels must be an object');
-    for (const [id, build] of Object.entries(levels)) {
-        if (!/^[A-Za-z0-9_-]{1,31}$/.test(id) || typeof build !== 'function') fail(`invalid builder ${id}`);
-        host.builders.set(id, { module, build });
     }
 }
 
@@ -265,16 +177,6 @@ function installApi(mod, api, fail) {
     playing = true;
 }
 
-// API.md §2 "notices": pager.js adds these to the help menu.
-function readLicenseNotices(fail, notices = []) {
-    if (!Array.isArray(notices)) fail('notices must be an array');
-    return Array.from(notices, notice => {
-        if (!plain(notice?.title,1,60) || !matches(notice.text, /^[ -~]{0,79}(\n[ -~]{0,79})*$/))
-            fail('invalid license notice');
-        return { title:notice.title, text:notice.text };
-    });
-}
-
 // One enabled choice becomes an installed module: import its files, validate
 // its declarations, then register its branch, builders and listeners through
 // install(api).
@@ -282,21 +184,46 @@ async function installModule(host, module) {
     const fail = extensionError(module.id);
     const mod = await importTree(module, fail);
     if (typeof mod.install !== 'function') fail('install must be a function');
-    module.definition = mod.definition;
     if (mod.content !== undefined) {
         try { module.content = structuredClone(mod.content); }
         catch { fail('content must contain only static data'); }
-        validateContent(module.content, fail);
         registerContent(module, fail);
     }
-    validateDefinition(module, fail);
+    const { definition } = mod;
+    if (definition !== undefined) {
+        validateDefinition(definition, fail);
+        if (host.branch) fail(`branch already replaced by ${host.branch.id}`);
+        host.branch = module;
+        // A snapshot of the branch declaration (API.md §2 "definition"). An
+        // install function may retain the exported object, but cannot change
+        // the registered branch later.
+        const { levels, ...metadata } = definition;
+        module.definition = { ...structuredClone(metadata),
+            levels: levels.map(({ build, ...fields }) => ({ ...structuredClone(fields), build })) };
+        for (const level of module.definition.levels) {
+            if (dungeon.nativeSpecialLevel(level.id)) fail(`native level id ${level.id}`);
+            host.builders.set(level.id, { module, ...level });
+        }
+    } else if (module.replaces) fail('branch declaration requires definition');
     module.api = extensionAPI(module);
     host.modules.push(module);
     game.moduleState[module.id] = { __host_enabled: true };
-    if (module.definition) registerBranchDefinition(host, module, fail);
-    validateLevelBuilders(host, module, fail, mod.levels);
+    // Native special-level builders a module exports as `levels`.
+    const { levels = {} } = mod;
+    if (Object.prototype.toString.call(levels) !== '[object Object]') fail('levels must be an object');
+    for (const [id, build] of Object.entries(levels)) {
+        if (!/^[A-Za-z0-9_-]{1,31}$/.test(id) || typeof build !== 'function') fail(`invalid builder ${id}`);
+        host.builders.set(id, { module, build });
+    }
     installApi(mod, module.api, fail);
-    module.notices = readLicenseNotices(fail, mod.notices);
+    // API.md §2 "notices": pager.js adds these to the help menu.
+    const { notices = [] } = mod;
+    if (!Array.isArray(notices)) fail('notices must be an array');
+    module.notices = Array.from(notices, notice => {
+        if (!plain(notice?.title,1,60) || !matches(notice.text, /^[ -~]{0,79}(\n[ -~]{0,79})*$/))
+            fail('invalid license notice');
+        return { title:notice.title, text:notice.text };
+    });
 }
 
 // Install-time declarations (API.md §2): keep builders, listeners and type
@@ -314,12 +241,25 @@ export async function loadExtensions() {
     for (const choice of enabled) await installModule(host, choice);
 }
 
+// Hook result policies (API.md §3): the listener answers that stop dispatch.
+// An empty list is notification-only, except for door_message below.
+const extensionEvents = {
+    cmd_before: [false, 'handled'], hero_step: [false], hero_bump: [], hero_kick: [false], hero_climb: [false],
+    door_message: [], attack_monster: [false], hero_attack_monster: [false], pick_lock: [false], pickup: [],
+    object_used: [true, 'used_up'],
+    monster_lifesave: [true], monster_action: [false], monster_attack_hero: [false],
+    monster_killed: [], chat: [true], level_leave: [], level_travel: [], end_turn: [],
+};
+
 // Event dispatch (API.md §3): await listeners in registration order and give
 // each a fresh copy of the payload, including data from native entity views.
 export async function extensionEvent(event, payload) {
     for (const fn of game.extensions?.listeners.get(event) ?? []) {
-        const result = await fn(payload && JSON.parse(JSON.stringify(payload)));
-        if (stopsDispatch(event, result, payload)) return result;
+        const result = await fn(payload && jsonCopy(payload));
+        // door_message takes the first nonempty string. A loot or broken
+        // object_used never stops the dispatch.
+        if (event === 'door_message' ? matches(result, /./s)
+            : extensionEvents[event].includes(result) && !['loot', 'broken'].includes(payload?.how)) return result;
     }
 }
 
@@ -401,8 +341,9 @@ function setLevltyp(x, y, loc, typ, doormask = 0, horizontal = 0) {
 // For des calls during play, use a temporary coder and absolute coordinates.
 // Restore the previous coder, map origin and dimensions even on failure.
 const wrapDesForRuntime = fn => async (...args) => {
-    if (game.extensions.building || game.extensions.runtimeDes) return await fn(...args);
+    if (game.extensions.building || game.extensions.runtimeDes) return fn(...args);
     const state=sp.sp_lev_state(), saved={...state}, gx={...sp.gx}, gy={...sp.gy};
+    // A build leaves a container open when it asks for several with contents.
     Object.assign(state, { coder: { croom: null, n_subroom: 1, tmproomlist: [null], failed_room: [false] },
         container_idx: 0, container_obj: [], invent_carrying_monster: null });
     sp.gx.xstart=sp.gy.ystart=0; sp.gx.xsize=80; sp.gy.ysize=21;
@@ -416,7 +357,7 @@ const wrapDesForRuntime = fn => async (...args) => {
 };
 
 function extensionAPI(mod) {
-    const ownsType = type => type?.mod_owners?.includes(mod.id);
+    const ownsType = type => mod.declarations?.has(type?.mod_id);
     // A live monster of a type this module owns, else null.
     const ownedMonster = mid => liveMonster(mid, m => ownsType(m.data)) ?? null;
 
@@ -433,10 +374,8 @@ function extensionAPI(mod) {
         sel.selection_iterate(lit === 'lit' ? sel.l_selection_grow(region) : region,
             (x, y) => sp.sel_set_lit(x, y, lit === 'lit'));
     };
-    des.map_description = spec => {
-        // A missing text is reported before any other member is read.
-        if (spec.text === null) typeError('Missing map description');
-        const { x, y, text, color, glyph } = spec;
+    des.map_description = ({ x, y, text, color, glyph }) => {
+        if (text === null) typeError('Missing map description');
         describeSquare(x + sp.gx.xstart, y + sp.gy.ystart, { text, glyph, color }, true);
     };
     // Both construction operations expose semantic views, including inside
@@ -465,7 +404,6 @@ function extensionAPI(mod) {
                     const boulder = sobj_at(BOULDER, x, y);
                     if(boulder) map_object(boulder,1);
                 }
-                const { map_trap } = await import('./detect.js');
                 for (const trap of game.level.traps) if (inRange(trap.tx, x1, x2) && inRange(trap.ty, y1, y2)) {
                     trap.tseen = 1;
                     map_trap(trap, 1);
@@ -473,7 +411,7 @@ function extensionAPI(mod) {
                 for(let x=x1;x<=x2;x++) for(let y=y1;y<=y2;y++)
                     if(cansee(x,y) || C.u_at(x,y)) newsym(x,y);
             },
-            permuteRectangles: async (...args) => (await import('./extension-map.js')).permuteRectangles(...args),
+            permuteRectangles,
             getmap(x, y) {
                 mapSquare(x, y);
                 const view = nhl_getmap(x - sp.gx.xstart, y - sp.gy.ystart);
@@ -485,7 +423,7 @@ function extensionAPI(mod) {
             async canSee(x, y) {
                 mapSquare(x, y);
                 if (game.vision_full_recalc) vision_recalc(0);
-                return !Blind() && !!cansee(x, y);
+                return !Blind() && cansee(x, y);
             },
             isLit: (x, y) => !!mapSquare(x, y).lit || mobile_light_at(x, y),
             async setDescription(x, y, text, color, glyph) {
@@ -537,22 +475,20 @@ function extensionAPI(mod) {
         monster: {
             async create(spec,x,y) {
                 mapSquare(x,y);
-                if (typeof spec?.id !== 'string'
-                    || ![spec.tame, spec.peaceful].every(boolean)
-                    || (spec.inventory !== undefined && !Array.isArray(spec.inventory)))
+                const { id, tame, peaceful, inventory = [] } = spec ?? {};
+                if (typeof id !== 'string' || ![tame, peaceful].every(boolean) || !Array.isArray(inventory))
                     invalid('monster specification');
-                const type = game.extensions.monsters.find(m => m.mod_id === spec.id && ownsType(m));
+                const type = game.extensions.monsters.find(m => m.mod_id === id && ownsType(m));
                 if(!type) typeError('Monster type is not owned by module');
-                const inventory = spec.inventory ?? [];
                 for (const entry of inventory) itemType(entry);
                 if(!goodpos(x,y,{data:type},C.GP_AVOID_MONPOS)) return null;
-                const mon=makemon.makemon(type,x,y,C.NO_MINVENT|C.MM_NOMSG|(spec.peaceful===false?C.MM_ANGRY:0));
+                const mon=makemon.makemon(type,x,y,C.NO_MINVENT|C.MM_NOMSG|(peaceful===false?C.MM_ANGRY:0));
                 if(!mon) return null;
                 // makemon()'s own end: dochugw() lets a new threat stop an occupation.
                 await makemon.makemon_appears_msg(mon,x,y,C.MM_NOMSG);
-                if(spec.tame) {
+                if(tame) {
                     if (!await tamedog(mon, null, false)) { await mongone(mon); return null; }
-                } else if(spec.peaceful) { mon.mpeaceful=1; makemon.set_malign(mon); }
+                } else if(peaceful) { mon.mpeaceful=1; makemon.set_malign(mon); }
                 for (const entry of inventory) makemon.mpickobj(mon, makeItem(entry));
                 newsym(x,y); return toMonsterView(mon);
             },
@@ -615,10 +551,10 @@ function extensionAPI(mod) {
         state: {
             get(key) {
                 const state = game.moduleState[mod.id];
-                return Object.hasOwn(state, key) ? JSON.parse(JSON.stringify(state[key])) : undefined;
+                return Object.hasOwn(state, key) ? jsonCopy(state[key]) : undefined;
             },
             set(key, value) {
-                const saved = JSON.parse(JSON.stringify(value ?? null));
+                const saved = jsonCopy(value ?? null);
                 checkExtensionState(key, saved);
                 game.moduleState[mod.id][key] = saved;
             },
@@ -637,7 +573,7 @@ function extensionAPI(mod) {
             let distance = dist2(mx, my, x, y), target;
             for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
                 const nx = mx + dx, ny = my + dy, d = dist2(nx, ny, x, y);
-                if (!C.isok(nx, ny) || d >= distance || !goodpos(nx, ny, m, 0)
+                if (d >= distance || !goodpos(nx, ny, m, 0)
                     || (dx && dy && (game.level.at(nx, ny).typ === C.DOOR || game.level.at(mx, my).typ === C.DOOR))) continue;
                 distance = d;
                 target = [nx, ny];
@@ -650,16 +586,16 @@ function extensionAPI(mod) {
         },
         async shove(mid,x,y) {
             mapSquare(x,y); const m = mobileMonster(mid);
-            if (!m || (m.mx === x && m.my === y) || C.u_at(x,y) || !goodpos(x,y,m,0)) return false;
+            if (!m || (m.mx === x && m.my === y) || !goodpos(x,y,m,0)) return false;
             await rloc_to(m,x,y); return true;
         },
         async moveObject(oid,x,y) {
             const { typ } = mapSquare(x, y), obj = game.level.objects.find(o => o.o_id === oid);
             if (!obj || obj.otyp === BOULDER || obj === game.uball || obj === game.uchain || !C.ACCESSIBLE(typ)) return false;
             const { ox, oy } = obj;
-            mkobj.obj_extract_self_mkobj(obj); mkobj.place_object(obj,x,y); newsym(ox,oy); newsym(x,y); return true;
+            obj_extract_self(obj); mkobj.place_object(obj,x,y); newsym(ox,oy); newsym(x,y); return true;
         },
-        hurtle: async (...args) => hurtle(...args, false),
+        hurtle,
         async createObject(spec,x,y) {
             if(x!==undefined||y!==undefined) mapSquare(x,y);
             const otyp=itemType(spec);
@@ -680,21 +616,20 @@ function extensionAPI(mod) {
                 obj.dknown=obj.known=obj.rknown=1; discover_artifact(artifact);
             }
             if(x!==undefined) { mkobj.place_object(obj,x,y); newsym(x,y); return toObjectView(obj); }
-            const {The}=await import('./objnam.js');
             const held=await hold_another_object(obj,'Oops!  %s out of your grasp!',The(aobjnam(obj,'slip')),null);
             return held?.where===C.OBJ_INVENT?toObjectView(held):null;
         },
         async consume(oid) {
             const obj=accessibleObject(oid);
-            if(!obj || (obj.owornmask & ~(C.W_WEP|C.W_SWAPWEP|C.W_QUIVER))) return false;
+            if(!obj || (obj.owornmask & ~C.W_WEAPONS)) return false;
             const artifact = artilist[obj.oartifact]?.mod_id && obj.oartifact;
             const known = artifact && game.artiinfo[artifact].found ? C.ONAME_KNOW_ARTI : 0;
             if(obj.where===C.OBJ_INVENT) useup(obj);
             else if(obj.where===C.OBJ_FLOOR) await useupf(obj,1);
             else if (obj.quan > 1) { obj.quan--; mkobj.container_weight(obj); }
             else { obj_extract_self(obj); obfree(obj,null); }
-            // The module keeps the artifact: it exists, without an origin.
-            if (artifact) artifact_origin({ oartifact: artifact }, known);
+            // The module keeps an artifact of its own: it exists, without an origin.
+            artifact_origin({ oartifact: artifact }, known);
             return true;
         },
         async setLock(oid,lock,known) {
@@ -729,13 +664,12 @@ function extensionAPI(mod) {
             if (at !== undefined) mapSquare(...isList(at, 2, 2) ? at : invalid('transfer landing'));
             if(game.context.extensionTransfer) return false;
             game.context.extensionTransfer={...dest,at:at??null};
-            schedule_goto(dest,0,null,message||null); return true;
+            schedule_goto(dest,0,null,message); return true;
         },
         async teleport(x,y) {
             if (x === undefined && y === undefined) {
                 // Without an arrival region place_lregion takes the whole map and excludes nothing.
                 const { lx, ly, hx, hy, nlx, nly, nhx, nhy } = game.updest || {};
-                const { place_lregion } = await import('./mklev.js');
                 await place_lregion(lx,ly,hx,hy,nlx,nly,nhx,nhy,C.LR_UPTELE,null,(...spot) => { [x, y] = spot; });
                 if (x === undefined) { await impossible("Couldn't place lregion type 4!"); return false; }
             }
@@ -761,8 +695,9 @@ function extensionAPI(mod) {
             const m = squareAt(x, y) && m_at(x, y);
             return m?.mhp > 0 ? toMonsterView(m) : null;
         },
-        objects_at: (x, y) => game.level.objects.filter(o => o.where === C.OBJ_FLOOR && o.ox === x && o.oy === y)
-            .sort(mkobj.oldestPlacedFirst).map(toObjectView),
+        // The reverse of C's fobj order (mkobj.c place_object). Halves of a split stack share a number.
+        objects_at: (x, y) => objects_at(x, y).reverse()
+            .sort((a, b) => (a.fobj_seq ?? -1) - (b.fobj_seq ?? -1)).map(toObjectView),
         on(event, callback) {
             if (!hasName(extensionEvents, event)) typeError(`Unknown extension event ${event}`);
             if (typeof callback !== 'function') typeError('Extension callback must be a function');
@@ -782,88 +717,85 @@ const F_CONTAINER = 8, F_UNIQUE = 64, NODIR = 1;
 // "potion of water", "spellbook of sleep", and the plain "novel" and "large box".
 const nativeObjectName = ({ oclass, name }, kind = symbols.def_oc_syms[oclass].explain) =>
     name !== 'novel' && /^(ring|potion|scroll|spellbook|wand)$/.test(kind) ? `${kind} of ${name}` : name;
-function registerObjectType(spec, fail) {
-    const name = typeName(spec);
-    const prototype = nativeObjectTypes.find(o => o.name && nativeObjectName(o) === spec.like);
-    if (!prototype) fail(`invalid object prototype ${spec.like}`);
-    if (objects.some(o => o.name?.toLowerCase() === name.toLowerCase())) fail(`duplicate object name ${name}`);
-    // No coins, iron ball, chain, venom, or spellbook but the novel.
-    if (/^(gold piece|generic coin|.*iron (ball|chain)$|.* venom$|spellbook of )/.test(spec.like)) fail('forbidden object prototype');
-    const otyp = objects.length;
-    const object = { ...prototype, otyp, mod_id: spec.id, mod_like: prototype.otyp,
-        name, sym: spec.id, // its own identity, also for native enum-symbol lookups
-        oc_prob: 0, oc_unique: 0, oc_name_known: 1, oc_encountered: 1,
-        oc_uname: null, oc_descr_idx: otyp, oc_name_idx: otyp,
-        oc_weight: spec.weight ?? mkobj.base_oc_weight({ otyp: prototype.otyp }),
-        oc_cost: spec.cost ?? mkobj.base_oc_cost(prototype.otyp), fixed: spec.fixed,
-        invokable: !!spec.invokable, holds: spec.holds !== false,
-        mod_box: boxPrototypes.includes(spec.like),
-    };
-    if (spec.material !== undefined) object.material = C.materialnm.indexOf(spec.material);
-    if (object.material < 0) fail('invalid material');
-    object.flags &= ~(F_UNIQUE | (object.mod_box ? 0 : F_CONTAINER));
-    if (prototype.oclass === mkobj.WAND_CLASS) object.dir = NODIR;
-    objects.push(object);
-    game.extensions.objects.push(object);
-    return object;
-}
-
 // The prototype's flags with `bit` as the declaration sets it, if it does.
 const withBit = (flags, bit, set) => set === undefined ? flags : set ? flags | bit : flags & ~bit;
-function registerMonsterType(spec, fail) {
-    const name = typeName(spec);
-    const prototype = makemon.monster_by_pmidx(makemon.name_to_pmidx(spec.like));
-    if (!prototype || prototype.mod_id || (prototype.geno & C.G_UNIQ)
-        || makemon.name_gender_hint(spec.like) === C.FEMALE)
-        fail(`invalid monster prototype ${spec.like}`);
-    if (makemon.nativeMonsterName(name) || makemon.name_to_pmidx(name) >= 0) fail(`duplicate monster name ${name}`);
-    const pmidx = NUMMONS + game.extensions.monsters.length;
-    const monster = { ...prototype, pmidx, mr: mon_mr(prototype),
-        mod_id: spec.id, mod_like: prototype.pmidx, name,
-        geno: withBit((prototype.geno & ~C.G_GENO) | C.G_NOGEN, C.G_NOCORPSE, spec.no_corpse), killer: spec.killer };
-    for (const [field, [native]] of Object.entries(monsterNumbers))
-        monster[native] = spec[field] ?? monster[native];
-    if (spec.color !== undefined) monster.mcolor = extensionColor(spec.color);
-    if (spec.resistances)
-        monster.mresists = spec.resistances.reduce((bits, r) => bits | (1 << resistances.indexOf(r)), 0);
-    // The new type starts with its prototype's row in the other native tables.
-    for (const table of [MFLAGS2, MFLAGS3, MSOUND, MATTK])
-        table[pmidx] = structuredClone(table[prototype.pmidx]);
-    MON_MR[pmidx] = monster.mr;
-    let f1 = withBit(withBit(MFLAGS1[prototype.pmidx], M1_FLY, spec.flying), M1_BREATHLESS, spec.breathless);
-    if (spec.diet !== undefined) f1 = (f1 & ~(diets.omnivore | diets.metal)) | diets[spec.diet];
-    MFLAGS1[pmidx] = f1;
-    monster.carnivore = !!(f1 & M1_CARNIVORE);
-    if (spec.sound !== undefined) MSOUND[pmidx] = sounds.indexOf(spec.sound);
-    if (spec.attacks) MATTK[pmidx] = spec.attacks.map(({ type, damage = 'physical', dice, sides }) =>
-        [attacks[type], damages[damage], dice, sides]);
-    monster.difficulty = mstrength(monster);
-    (game.mvitals ??= [])[pmidx] ??= { born: 0, died: 0, mvflags: monster.geno & C.G_NOCORPSE };
-    game.extensions.monsters.push(monster);
-    return monster;
-}
+// How each kind of declaration becomes a type: the row its spec makes of the native prototype.
+const register = {
+    object(spec, fail, name) {
+        const prototype = nativeObjectTypes.find(o => o.name && nativeObjectName(o) === spec.like);
+        if (!prototype) fail(`invalid object prototype ${spec.like}`);
+        if (objects.some(o => o.name?.toLowerCase() === name.toLowerCase())) fail(`duplicate object name ${name}`);
+        // No coins, iron ball, chain, venom, or spellbook but the novel.
+        if (/^(gold piece|generic coin|.*iron (ball|chain)$|.* venom$|spellbook of )/.test(spec.like)) fail('forbidden object prototype');
+        const otyp = objects.length;
+        const object = { ...prototype, otyp, mod_id: spec.id, mod_like: prototype.otyp,
+            name, sym: spec.id, // its own identity, also for native enum-symbol lookups
+            oc_prob: 0, oc_unique: 0, oc_name_known: 1, oc_encountered: 1,
+            oc_descr_idx: otyp,
+            oc_weight: spec.weight ?? mkobj.base_oc_weight(prototype),
+            oc_cost: spec.cost ?? mkobj.base_oc_cost(prototype.otyp), fixed: spec.fixed,
+            invokable: spec.invokable, holds: spec.holds,
+            mod_box: boxPrototypes.includes(spec.like),
+        };
+        if (spec.material !== undefined) object.material = C.materialnm.indexOf(spec.material);
+        if (object.material < 0) fail('invalid material');
+        object.flags &= ~(F_UNIQUE | (object.mod_box ? 0 : F_CONTAINER));
+        if (prototype.oclass === mkobj.WAND_CLASS) object.dir = NODIR;
+        // The new type starts with its prototype's row in the other native tables, or with none.
+        for (const table of objectTables()) table[otyp] = table[prototype.otyp];
+        objects.push(object);
+        game.extensions.objects.push(object);
+        return object;
+    },
+    monster(spec, fail, name) {
+        const prototype = makemon.monster_by_pmidx(makemon.name_to_pmidx(spec.like));
+        if (!prototype || prototype.mod_id || (prototype.geno & C.G_UNIQ)
+            || makemon.name_gender_hint(spec.like) === C.FEMALE)
+            fail(`invalid monster prototype ${spec.like}`);
+        if (makemon.nativeMonsterName(name) || makemon.name_to_pmidx(name) >= 0) fail(`duplicate monster name ${name}`);
+        const pmidx = NUMMONS + game.extensions.monsters.length;
+        const monster = { ...prototype, pmidx, mr: mon_mr(prototype),
+            mod_id: spec.id, mod_like: prototype.pmidx, name,
+            geno: withBit((prototype.geno & ~C.G_GENO) | C.G_NOGEN, C.G_NOCORPSE, spec.no_corpse), killer: spec.killer };
+        for (const [field, [native]] of Object.entries(monsterNumbers))
+            monster[native] = spec[field] ?? monster[native];
+        if (spec.color !== undefined) monster.mcolor = extensionColor(spec.color);
+        if (spec.resistances)
+            monster.mresists = spec.resistances.reduce((bits, r) => bits | (1 << resistances.indexOf(r)), 0);
+        // The new type starts with its prototype's row in the other native tables.
+        for (const table of [MFLAGS2, MFLAGS3, MSOUND, MATTK])
+            table[pmidx] = table[prototype.pmidx];
+        MON_MR[pmidx] = monster.mr;
+        let f1 = withBit(withBit(MFLAGS1[prototype.pmidx], M1_FLY, spec.flying), M1_BREATHLESS, spec.breathless);
+        if (spec.diet !== undefined) f1 = (f1 & ~(diets.omnivore | diets.metal)) | diets[spec.diet];
+        MFLAGS1[pmidx] = f1;
+        monster.carnivore = !!(f1 & diets.carnivore);
+        if (spec.sound !== undefined) MSOUND[pmidx] = sounds.indexOf(spec.sound);
+        if (spec.attacks) MATTK[pmidx] = spec.attacks.map(({ type, damage = 'physical', dice, sides }) =>
+            [attacks[type], damages[damage], dice, sides]);
+        monster.difficulty = mstrength(monster);
+        (game.mvitals ??= [])[pmidx] ??= { born: 0, died: 0, mvflags: monster.geno & C.G_NOCORPSE };
+        makemon.MONS.push(monster);
+        game.extensions.monsters.push(monster);
+        return monster;
+    },
+    artifact(spec, fail) {
+        if (artifact_name(spec.name)) fail('duplicate artifact name');
+        // validateContent requires an object declared by the same module.
+        const object = game.extensions.types.get(spec.object).value;
+        add_module_artifact({ ...spec, cost: spec.cost ?? object.oc_cost }, object.otyp);
+        return {};
+    },
+};
 
-function registerArtifactType(spec, fail) {
-    if (artifact_name(spec.name)) fail('duplicate artifact name');
-    // validateContent requires an object declared by the same module.
-    const object = game.extensions.types.get(spec.object).value;
-    add_module_artifact({ ...spec, cost: spec.cost ?? object.oc_cost }, object.otyp);
-    return {};
-}
-
-// Several modules may own one type if their declarations match. Ids are
-// distinct within a module (validateContent), so each adds itself once.
-function registerContent({ id, content }, fail) {
+// Several modules may own one type if their declarations match.
+function registerContent(module, fail) {
     const { types } = game.extensions;
-    for (const [kind, register] of Object.entries({
-        object: registerObjectType, monster: registerMonsterType, artifact: registerArtifactType,
-    })) for (const spec of content[kind + 's'] ?? []) {
-        const text = kind + canonicalJSON(spec);
-        if (!types.has(spec.id))
-            types.set(spec.id, { text, value: Object.assign(register(spec, fail), { mod_owners: [] }) });
-        const type = types.get(spec.id);
-        if (type.text !== text) fail(`conflicting declaration ${spec.id}`);
-        type.value.mod_owners.push(id);
+    module.declarations = validateContent(module.content, fail);
+    for (const [key, { kind, spec, typeName }] of module.declarations) {
+        const text = kind + canonicalJSON(spec), type = types.get(key);
+        if (!type) types.set(key, { text, value: register[kind](spec, fail, typeName) });
+        else if (type.text !== text) fail(`conflicting declaration ${key}`);
     }
 }
 
@@ -888,7 +820,7 @@ export function toObjectView(obj) {
     const type = objects[obj.otyp];
     return { oid: obj.o_id, id: type.name, type: type.mod_id ?? type.name,
         quantity: obj.quan, class: symbols.def_oc_syms[type.oclass].sym,
-        material: C.materialnm[type.material] ?? 'mysterious',
+        material: C.materialnm[type.material],
         called: obj.oextra?.oname ?? null, eroded: mkobj.oeroded(obj),
         artifact: artilist[obj.oartifact]?.mod_id ?? null,
         locked: !!obj.olocked, broken: mkobj.obroken(obj) };
@@ -982,7 +914,7 @@ function describeSquare(x, y, description, once) {
     if (text !== null && !matches(text, /^[^\0\r\n]{1,160}$/)) invalid('map description');
     if (color != null) extensionColor(color);
     if (glyph != null && !matches(glyph, /^[!-~]$/)
-        && !(typeof glyph === 'string' && glyph.startsWith('S_') && inRange(symbols[glyph], 0, symbols.MAXPCHARS - 1)))
+        && !(matches(glyph, /^S_/) && inRange(symbols[glyph], 0, symbols.MAXPCHARS - 1)))
         invalid('map description glyph');
     const key = `${x},${y}`, descriptions = game.level.mapDescriptions ||= {};
     if (once && descriptions[key]) typeError('Duplicate map description');
