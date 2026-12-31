@@ -8,16 +8,29 @@ export function createInsightEnvironment(services,L,state){
  const raw=v=>CAdapter.unsignedPointer(v),addr=v=>Number(raw(typeof v==='string'?services.literal(v):v)),view=()=>CAdapter.currentDataView(services);
  const C=Object.assign(Object.create(services),L),key=t=>t.replace(/\b(?:const|volatile)\s+/g,'').trim().replace(/^(struct|union) /,'').replaceAll(' ','_');
  const primitive={char:[1,true],schar:[1,true],uchar:[1,false],boolean:[1,true],aligntyp:[1,true],'signed char':[1,true],'unsigned char':[1,false],short:[2,true],xint16:[2,true],'unsigned short':[2,false],int:[4,true],'unsigned int':[4,false],long:[8,true],'long long':[8,true],'unsigned long long':[8,false],ulong:[8,false],'unsigned long':[8,false]};
- const bare=t=>t.replace(/\b(?:const|volatile)\s*/g,'').trim();
+ const memo=fn=>{const values=new Map();return t=>{let v=values.get(t);if(v===undefined)values.set(t,v=fn(t));return v;};};
+ const bare=memo(t=>t.replace(/\b(?:const|volatile)\s*/g,'').trim());
+ const arrayType=memo(t=>{const a=t.match(/^(.*?)\[([^\]]*)\](.*)$/);return a?{element:a[1]+a[3],length:Number(a[2])}:null;});
  // Nested topology entries use the struct tag. Its typedef describes both
  // coordinates needed to identify a level in the main dungeon (dnum 0).
  const recordAliases={'struct d_level':'d_level',dungeon:'struct dungeon'};
  function record(t){const name=bare(t);return schema.records[recordAliases[name]??name];}
- function size(t){t=bare(t);if(t.endsWith('*'))return 8;const a=t.match(/^(.*?)\[([^\]]*)\](.*)$/);if(a)return size(a[1]+a[3])*Number(a[2]);if(primitive[t])return primitive[t][0];return L[key(t)+'_size'];}
+ function size(t){t=bare(t);if(t.endsWith('*'))return 8;const a=arrayType(t);if(a)return size(a.element)*a.length;if(primitive[t])return primitive[t][0];return L[key(t)+'_size'];}
  function scalar(p,n,s,v,write){const method=(n===8?'Big':'')+(s?'Int':'Uint')+(n*8);if(write){view()['set'+method](addr(p),n===8?BigInt(v):Number(v),true);return v;}return view()['get'+method](addr(p),true);}
- function read(p,t){t=bare(t);const a=t.match(/^(.*?)\[([^\]]*)\](.*)$/);if(a){const elem=a[1]+a[3],stride=size(elem);if(elem==='char')return addr(p);return new Proxy({address:addr(p),length:Number(a[2])},{get:(o,k)=>/^\d+$/.test(String(k))?read(addr(p)+Number(k)*stride,elem):o[k],set:(o,k,v)=>{if(/^\d+$/.test(String(k))){write(addr(p)+Number(k)*stride,elem,v);return true;}return false;}});}if(t.endsWith('*')){const ptr=view().getBigUint64(addr(p),true),target=t.slice(0,-1).trim();return record(target)?wrap(ptr,target):Number(ptr);}if(record(t)||/^(?:struct|union) /.test(t))return wrap(p,t);const [n,s]=primitive[t]??[];if(!n)throw Error('Review INSIGHT native scalar '+t);return scalar(p,n,s);}
+ function read(p,t){t=bare(t);const a=arrayType(t);if(a){const elem=a.element,stride=size(elem);if(elem==='char')return addr(p);return new Proxy({address:addr(p),length:a.length},{get:(o,k)=>/^\d+$/.test(String(k))?read(addr(p)+Number(k)*stride,elem):o[k],set:(o,k,v)=>{if(/^\d+$/.test(String(k))){write(addr(p)+Number(k)*stride,elem,v);return true;}return false;}});}if(t.endsWith('*')){const ptr=view().getBigUint64(addr(p),true),target=t.slice(0,-1).trim();return record(target)?wrap(ptr,target):Number(ptr);}if(record(t)||/^(?:struct|union) /.test(t))return wrap(p,t);const [n,s]=primitive[t]??[];if(!n)throw Error('Review INSIGHT native scalar '+t);return scalar(p,n,s);}
  function write(p,t,v){t=bare(t);if(t.endsWith('*'))return view().setBigUint64(addr(p),raw(typeof v==='string'?services.literal(v):v),true);const [n,s]=primitive[t]??[];if(!n)throw Error('Review INSIGHT native write '+t);return scalar(p,n,s,v,true);}
- function wrap(p,t){if(!raw(p))return 0;const at=addr(p),o={address:raw(p)>BigInt(Number.MAX_SAFE_INTEGER)?raw(p):at},fields=record(t);if(!fields)return o;for(const [f,d]of Object.entries(fields)){if(d.bit){const i=bitIndex[t+':'+f];Object.defineProperty(o,f,{enumerable:true,get:()=>services.getBit(at,i),set:v=>services.setBit(at,i,Number(v))});}else{const offset=L[key(t)+'_'+f];Object.defineProperty(o,f,{enumerable:true,get:()=>read(at+offset,d.type),set:v=>write(at+offset,d.type,v)});}}return o;}
+ // Accessors for each record type are defined once and shared by all of its views.
+ const viewType=memo(t=>{
+  class View{constructor(address){this.address=address;}}
+  for(const [f,d]of Object.entries(record(t)??{})){
+   const i=bitIndex[t+':'+f],offset=L[key(t)+'_'+f];
+   Object.defineProperty(View.prototype,f,d.bit
+    ?{get(){return services.getBit(this.address,i);},set(v){services.setBit(this.address,i,Number(v));}}
+    :{get(){return read(this.address+offset,d.type);},set(v){write(this.address+offset,d.type,v);}});
+  }
+  return View;
+ });
+ function wrap(p,t){return raw(p)?new (viewType(t))(addr(p)):0;}
  const bitIndex={"struct you:uinwater": 0, "struct you:mfemale": 1, "struct you:uhandedness": 2, "struct you:uundetected": 3, "struct you:uburied": 4, "struct you:usick_type": 5, "struct you:uswallow": 6, "struct you:uedibility": 7, "struct monst:isminion": 8, "struct monst:mpeaceful": 9, "struct monst:mundetected": 10, "struct monst:mcan": 11, "struct monst:mconf": 12, "struct monst:mblinded": 13, "struct monst:mcansee": 14, "struct monst:mstun": 15, "struct monst:msleeping": 16, "struct monst:mfrozen": 17, "struct monst:mcanmove": 18, "struct monst:mflee": 19, "struct monst:mtrapped": 20, "struct monst:mspeed": 21, "struct monst:minvis": 22, "struct monst:mleashed": 23, "struct trap:ttyp": 24, "struct obj:dknown": 25, "struct obj:cursed": 26, "struct objclass:oc_name_known": 27, "struct objclass:oc_material": 28, "struct u_event:uhand_of_elbereth": 29, "struct u_event:ascended": 30, "struct u_have:bell": 31, "struct u_have:menorah": 32, "struct u_have:book": 33, "struct u_have:amulet": 34};
  for(const [i,[n,t]]of Object.entries(Object.entries(schema.globals))){Object.defineProperty(C,n,{enumerable:true,get:()=>read(services.global(Number(i)),t),set:v=>write(services.global(Number(i)),t,v)});}
  for(const n of Object.keys(L))if(/^(?:M1_|M2_|W_|LL_|STRAT_|I_SPECIAL$|TIMEOUT$|INTRINSIC$|FROMOUTSIDE$|FROMFORM$)/.test(n))C[n]=BigInt(L[n]);
@@ -266,15 +279,20 @@ export function createInsightEnvironment(services,L,state){
  C.stuck_ring=(...a)=>wrap(services.stuck_ring(...a),"struct obj");
  C.t_at=(...a)=>wrap(services.t_at(...a),"struct trap");
  C.which_armor=(...a)=>wrap(services.which_armor(...a),"struct obj");
- C.vanqorders=state.vanqorders;C.punctclasses=state.punctclasses;C.achieve_msg=state.achieve_msg;
- const branches=services.moduleKey?.extensions?.installed?.definitions;
- if(branches)for(const def of branches.values())if(def.nativeRole==='sokoban'){
-   C.achieve_msg=state.achieve_msg.slice();
-   C.achieve_msg[L.ACH_SOKO]={...C.achieve_msg[L.ACH_SOKO],msg:services.literal('entered '+def.displayName)};
- }
+ C.vanqorders=state.vanqorders;C.punctclasses=state.punctclasses;
  C.qsort=(p,n,s,fn)=>{if(fn!==core.vanqsort_cmp)throw Error('INSIGHT comparator identity');return services.qsort(p,n,s);};
  if(Object.hasOwn(services,'chronicle'))Object.defineProperty(C,'chronicle',{value:services.chronicle});
  return C;
+}
+// A game's extensions can be installed after its first call here.
+function achievementMessages(services,L,state){
+ const branches=services.moduleKey?.extensions?.installed?.definitions;
+ let messages=state.achieve_msg;
+ if(branches)for(const def of branches.values())if(def.nativeRole==='sokoban'){
+   messages=state.achieve_msg.slice();
+   messages[L.ACH_SOKO]={...messages[L.ACH_SOKO],msg:services.literal('entered '+def.displayName)};
+ }
+ return messages;
 }
 function stateFor(services,L){let state=states.get(services.moduleKey);if(!state){
  const table=services.storage(0),initialVanqorders=core.vanqorders.map((row,i)=>row.map((text,j)=>{const p=services.literal(text);new DataView(services.heap().buffer).setBigUint64(table+(i*3+j)*8,BigInt(p),true);return p;}));
@@ -283,7 +301,8 @@ function stateFor(services,L){let state=states.get(services.moduleKey);if(!state
  const achieve_msg=core.achieve_msg.map(row=>({llflag:row.llflag.reduce((a,k)=>a|BigInt(L[k]),0n),msg:services.literal(row.msg)}));state={vanqorders,punctclasses,achieve_msg};states.set(services.moduleKey,state);
  }return state;}
 export function initializeInsight(services,L){stateFor(services,L);}
-export function callInsight(services,L,name,...args){const state=stateFor(services,L),C=createInsightEnvironment(services,L,state),saved=services.stackSave();try{
+export function callInsight(services,L,name,...args){const state=stateFor(services,L),C=state.environment??=createInsightEnvironment(services,L,state),saved=services.stackSave();try{
+ C.achieve_msg=achievementMessages(services,L,state);
  if(name==='mstatusline')args[0]=C.__monster(args[0]);
  return withCEnvironment(C,()=>core[name](...args));
  }finally{services.stackRestore(saved);}}

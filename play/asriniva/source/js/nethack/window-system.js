@@ -26,13 +26,17 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
     }, environment.bitfields), W = abi.windows, T = abi.wintty, schema = T.schema, L = layouts.wintty;
     const address = environment.address,
         text = p => typeof p === 'string' ? services.literal(p) : address(p);
-    const canonical = t => {
-        t = t.replace(/\b(const|volatile)\b/g, '').replace(/\s+/g, ' ').trim();
+    const canonicalTypes = new Map();
+    const canonical = type => {
+        const known = canonicalTypes.get(type);
+        if (known !== undefined) return known;
+        let t = type.replace(/\b(const|volatile)\b/g, '').replace(/\s+/g, ' ').trim();
         const seen = new Set();
         while (schema.aliases[t] && !seen.has(t)) {
             seen.add(t);
             t = schema.aliases[t];
         }
+        canonicalTypes.set(type, t);
         return t;
     };
 

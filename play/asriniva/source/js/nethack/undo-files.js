@@ -13,7 +13,11 @@ export function trackUndoFiles(env, configPath, {invalidateCheckpoints, optionsR
     if (optionsFile?.type === 'file' && /^\/(home|nethack)\//.test(optionsPath) && smallEnough(optionsFile))
         env.undoOptionsFile = optionsFile;
     const dir = fs.root.children.get('nethack');
-    const isLevelFile = node => node.type === 'file' && '/nethack/' + node.name !== optionsPath && !shouldPersistGameFile('/nethack/' + node.name);
+    // A death writes these before its last prompts.
+    const isDeathFile = node => /^(bon.*|record|x?logfile)$/.test(node.name);
+    let deathFiles = {}; // Replaced at each of their writes.
+    const isLevelFile = node => node.type === 'file' && '/nethack/' + node.name !== optionsPath
+        && (isDeathFile(node) || !shouldPersistGameFile('/nethack/' + node.name));
 
     env.captureLevels = () => {
         const {rcWrite} = env, {mtime,ctime} = dir, {nextInode} = fs;
@@ -21,6 +25,7 @@ export function trackUndoFiles(env, configPath, {invalidateCheckpoints, optionsR
         const keep = node => files.set(node,fs.checkpointFile(node));
         if (env.undoOptionsFile) keep(env.undoOptionsFile);
         for (const node of dir.children.values()) if (isLevelFile(node)) keep(node);
+        const deaths = deathFiles;
         const maps = ['livesnapLevels','departedStashes'].map(key => [key,env[key] && new Map(env[key])]);
         return function restore() {
             if (env.restoreLevels === restore) return;
@@ -34,6 +39,8 @@ export function trackUndoFiles(env, configPath, {invalidateCheckpoints, optionsR
                 if (node !== optionsFile) dir.children.set(node.name,node);
             }
             for (const [key,map] of maps) env[key] = map && new Map(map);
+            if (deathFiles !== deaths) storageChanged();
+            deathFiles = deaths;
             env.restoreLevels = restore;
         };
     };
@@ -42,6 +49,11 @@ export function trackUndoFiles(env, configPath, {invalidateCheckpoints, optionsR
         if (path === '/rng.log') return;
         // Restoring a command removes level files it created and reattaches those it removed.
         env.restoreLevels = undefined;
+        const changed = node === dir ? entry : path === '/nethack/' + node.name && node;
+        if (changed && path !== optionsPath && isDeathFile(changed)) {
+            deathFiles = {};
+            return storageChanged();
+        }
         if (node === dir && entry && isLevelFile(entry)) return;
         const isOptions = path === optionsPath, persistent = shouldPersistGameFile(path);
         if (!isOptions && !persistent) return;

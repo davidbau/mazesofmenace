@@ -1,5 +1,6 @@
 import { setMapDescription } from './map-descriptions.js';
-import { COLNO, ROWNO } from '../const.js';
+import { AIR, CLOUD, COLNO, DBWALL, DOOR, HWALL, ICE, INVALID_TYPE, IRONBARS, LAVAPOOL, LAVAWALL,
+    ROWNO, SDOOR, TREE, W_NONDIGGABLE, W_NONPASSWALL } from '../const.js';
 
 const desNames = ['door','engraving','exclusion','feature','ladder','level_flags','level_init','levregion',
     'map','map_description','monster','non_diggable','non_passwall','object','region','stair','teleport_region','terrain','trap'];
@@ -24,7 +25,55 @@ function builderArgument(value) {
     return Object.fromEntries(Object.entries(value).map(([key,v]) => [key,builderArgument(v)]));
 }
 
+// sel_set_ter() does more for these types than set the square.
+const SPECIAL_TERRAIN = new Set([AIR,CLOUD,DOOR,ICE,SDOOR]);
+
+// Runs the common terrain operations on the native level without a Lua call.
+// Returns undefined for any other form, which then goes through Lua.
+function applyDirect(env,op) {
+    const {args,area} = op, {gc,gx,gy} = env.globals;
+    if (!gc.coder || gc.coder.croom) return;
+    const {locations} = env.globals.svl.level;
+    const onMap = (x,y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0
+        && x + gx.xstart > 0 && x + gx.xstart < COLNO && y + gy.ystart >= 0 && y + gy.ystart < ROWNO;
+    if (op.name === 'selection.area') {
+        const [x1,y1,x2,y2] = args;
+        if (args.length !== 4 || !onMap(x1,y1) || !onMap(x2,y2) || x1 > x2 || y1 > y2) return;
+        return {value:[x1 + gx.xstart,y1 + gy.ystart,x2 + gx.xstart,y2 + gy.ystart]};
+    }
+    if (op.name === 'terrain') {
+        const [x,y,symbol] = args;
+        if (args.length !== 3 || !onMap(x,y) || typeof symbol !== 'string') return;
+        const type = env.resolve('check_mapchr')(env.services.literal(symbol));
+        if (type === INVALID_TYPE || SPECIAL_TERRAIN.has(type)) return;
+        if (!env.resolve('set_levltyp')(x + gx.xstart,y + gy.ystart,type)) return {};
+        if (type === HWALL || type === IRONBARS) locations[x + gx.xstart][y + gy.ystart].horizontal = 1;
+        return {};
+    }
+    const property = {non_diggable:W_NONDIGGABLE,non_passwall:W_NONPASSWALL}[op.name];
+    if (property && (!args.length || (args.length === 1 && args[0] === AREA_ARGUMENT))) {
+        const [lx,ly,hx,hy] = area ?? [0,0,COLNO - 1,ROWNO - 1];
+        for (let x = Math.max(1,lx); x <= hx; x++) for (let y = ly; y <= hy; y++) {
+            const square = locations[x][y], {typ} = square;
+            if (typ <= DBWALL || typ === TREE || typ === IRONBARS) square.flags |= property;
+        }
+        return {};
+    }
+    if (op.name === 'region' && args.length === 2 && args[0] === AREA_ARGUMENT && ['lit','unlit'].includes(args[1])) {
+        // Light also reaches the squares around the area, as in lspo_region().
+        const lit = Number(args[1] === 'lit'), [lx,ly,hx,hy] = area;
+        for (let x = Math.max(1,lx - lit); x <= Math.min(COLNO - 1,hx + lit); x++)
+            for (let y = Math.max(0,ly - lit); y <= Math.min(ROWNO - 1,hy + lit); y++) {
+                const square = locations[x][y];
+                square.lit = lit || square.typ === LAVAPOOL || square.typ === LAVAWALL ? 1 : 0;
+            }
+        return {};
+    }
+}
+
 function callLua(env,L,label,op) {
+    const direct = applyDirect(env,op);
+    if (direct) return direct.value;
     const call = name => env.resolve(name), top = call('lua_gettop')(L);
     try {
         const {area} = op;

@@ -594,7 +594,7 @@ function tty_askname(saved) {
                      * the pre-erase char and subsequent typed chars
                      * land at the wrong column for the rest of the
                      * prompt. */
-                    if (Number((C.ttyDisplay).curx > 0)) C.bump(C.fieldRef(C.ttyDisplay, "curx"), -1, true, "short");
+                    if (Number((C.ttyDisplay).curx > 0)) moveCursorColumn(-1);
                     C.nomux_putch(32);
                 }
                 continue;
@@ -606,7 +606,7 @@ function tty_askname(saved) {
             if (Number(ct < C.int((C.int((BigInt(C.sizeof("char[32]")))) - 1)))) {
                 C.putchar(c);
                 C.nomux_putch(c);
-                C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, true, "short");
+                moveCursorColumn(1);
                 C.store(C.ptrAdd((C.svp).plname, ((ct = C.int((ct + 1))), C.int((ct - 1))), "char"), "char", C.char(c));
             }
         }
@@ -987,7 +987,7 @@ function dmore(cw, s) /* valid responses */
         let np;
         for ((np = prompt); C.deref(np, "const char"); ((np = C.ptrAdd(np, 1, "char")), C.ptrAdd(np, -1, "char"))) {
             C.nomux_putch(C.deref(np, "const char"));
-            C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, true, "short");
+            moveCursorColumn(1);
         }
         ((C.ttyDisplay).curx = C.short(save_cx));
     }
@@ -1015,7 +1015,7 @@ function set_item_state(window, lineno, item) {
     if (Number((item).color != C.NO_COLOR)) C.term_start_color((item).color);
     C.putchar(ch);
     C.nomux_putch(ch);
-    C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, true, "short");
+    moveCursorColumn(1);
     if (Number((item).color != C.NO_COLOR)) C.term_end_color();
     C.term_end_attr((item).attr);
 }
@@ -1115,6 +1115,12 @@ function invert_all(window, page_start, page_end, acc, count) /* group accelerat
             if (Number(count > C.long(0))) ((curr).count = count);
         }
     }
+}
+
+/* ttyDisplay->curx += by; returns the new column */
+function moveCursorColumn(by) {
+    const display = C.ttyDisplay;
+    return display.curx = C.short(display.curx + by);
 }
 
 /* support menucolor in addition to caller-supplied attribute */
@@ -1254,7 +1260,7 @@ function process_menu_window(window, cw, resume) {
                     tty_curs(window, 1, page_lines);
                     if ((cw).offx) C.cl_end();
                     C.putchar(32);
-                    C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, false, "short");
+                    moveCursorColumn(1);
                     (attr = (curr).attr);
                     (color = (curr).color);
 /* which character to start attribute highlighting;
@@ -1274,13 +1280,13 @@ function process_menu_window(window, cw, resume) {
                      * actually output the character.  We're faster doing
                      * this.
                      */
-                    for (((n = 0), (cp = (curr).str)); Number(!!(C.deref(cp, "char") && Number(C.int(C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, false, "short")) < C.int((C.ttyDisplay).cols)))); (((cp = C.ptrAdd(cp, 1, "char")), C.ptrAdd(cp, -1, "char")), ((n = C.int((n + 1))), C.int((n - 1))))) {
+                    for (((n = 0), (cp = (curr).str)); Number(!!(C.deref(cp, "char") && Number(C.int(moveCursorColumn(1)) < C.int((C.ttyDisplay).cols)))); (cp = C.ptrAdd(cp, 1, "char")), n++) {
                         if (Number(!!(Number(n == attr_n) && (Number(!!(Number(color != C.NO_COLOR) || Number(attr != C.ATR_NONE))))))) toggle_menu_attr(C.TRUE, color, attr);
                         if (Number(!!(Number(!!(Number(n == 2) && C.ptrCompare(((curr).identifier).a_void, 0, "!="))) && (curr).selected))) {
                             let c = C.char((((Number((curr).count == C.long((-1n))))) ? 42 : 35));
 {
                                 let svx = (C.ttyDisplay).curx;
-                                C.bump(C.fieldRef(C.ttyDisplay, "curx"), -1, true, "short");
+                                moveCursorColumn(-1);
                                 C.nomux_putch(c);
                                 ((C.ttyDisplay).curx = C.short(svx));
                             }
@@ -1295,7 +1301,7 @@ function process_menu_window(window, cw, resume) {
                             C.putchar(((curr).glyphinfo).ttychar);
 {
                                 let svx = (C.ttyDisplay).curx;
-                                C.bump(C.fieldRef(C.ttyDisplay, "curx"), -1, true, "short");
+                                moveCursorColumn(-1);
                                 C.nomux_putch(((curr).glyphinfo).ttychar);
                                 ((C.ttyDisplay).curx = C.short(svx));
                             }
@@ -1305,7 +1311,7 @@ function process_menu_window(window, cw, resume) {
                             C.putchar(C.deref(cp, "char"));
 {
                                 let svx = (C.ttyDisplay).curx;
-                                C.bump(C.fieldRef(C.ttyDisplay, "curx"), -1, true, "short");
+                                moveCursorColumn(-1);
                                 C.nomux_putch(C.deref(cp, "char"));
                                 ((C.ttyDisplay).curx = C.short(svx));
                             }
@@ -2027,7 +2033,7 @@ function tty_putstr(window, attr, str) {
             C.putchar(C.deref(str, "const char"));
             C.nomux_putch(C.deref(str, "const char"));
             ((str = C.ptrAdd(str, 1, "char")), C.ptrAdd(str, -1, "char"));
-            C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, true, "short");
+            moveCursorColumn(1);
         }
         ((cw).curx = C.long(0));
         C.bump(C.fieldRef(cw, "cury"), 1, true, "long");
@@ -2045,7 +2051,7 @@ function tty_putstr(window, attr, str) {
             C.putchar(C.deref(str, "const char"));
             C.nomux_putch(C.deref(str, "const char"));
             ((str = C.ptrAdd(str, 1, "char")), C.ptrAdd(str, -1, "char"));
-            C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, true, "short");
+            moveCursorColumn(1);
         }
         ((cw).curx = C.long(0));
         C.bump(C.fieldRef(cw, "cury"), 1, true, "long");

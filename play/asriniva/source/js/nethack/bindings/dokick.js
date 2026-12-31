@@ -162,6 +162,8 @@ export function createDokickEnvironment(services,L){
      }
  }
  env.IS_STWALL=t=>Number(t<=L.DBWALL);env.IS_OBSTRUCTED=t=>Number(t<L.POOL);env.ZAP_POS=t=>Number(t>=L.POOL);env.IS_SOFT=t=>Number(t===L.AIR||t===L.CLOUD||(t>=L.POOL&&t<=L.DRAWBRIDGE_UP));env.IS_DRAWBRIDGE=t=>Number(t===L.DRAWBRIDGE_UP||t===L.DRAWBRIDGE_DOWN);for(const[name,k]of [['IS_DOOR','DOOR'],['IS_TREE','TREE'],['IS_ALTAR','ALTAR'],['IS_FOUNTAIN','FOUNTAIN'],['IS_GRAVE','GRAVE'],['IS_SINK','SINK'],['IS_THRONE','THRONE']])env[name]=t=>Number(t===L[k]);
+ // Forest levels keep their trees as solid stone.
+ env.IS_TREE = type => Number(type === L.TREE || (type === L.STONE && Boolean(services.moduleKey.globals.svl.level.flags.arboreal)));
  env.get_iter_mons=fn=>{if(fn!==core.watchman_thief_arrest)throw Error('Unknown original DOKICK mon iterator');return monster(services.get_iter_mons());};env.get_iter_mons_xy=(fn,x,y)=>{if(fn!==core.watchman_door_damage)throw Error('Unknown original DOKICK xy iterator');return monster(services.get_iter_mons_xy(x,y));};env.singular=(o,fn)=>{if(fn!==services.doname)throw Error('Unknown DOKICK singular callback');return services.singular(o);};env.distant_name=(o,fn)=>{if(fn!==services.xname)throw Error('Unknown DOKICK distant_name callback');return services.distant_name(o);};
  for(const k of ['t_at'])env[k]=(...a)=>trap(services[k](...a));for(const k of ['stairway_at','stairway_find_from'])env[k]=(...a)=>stair(services[k](...a));for(const k of ['shop_keeper','find_objowner','makemon','bhit','christen_orc'])env[k]=(...a)=>monster(services[k](...a));for(const k of ['splitobj','mksobj','mksobj_at','rnd_treefruit_at','sobj_at'])env[k]=(...a)=>object(services[k](...a));
  env.pline1=text=>services.pline('%s',text);

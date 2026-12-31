@@ -91,7 +91,12 @@ export function enableLevelContents(environment, layouts, creation) {
     Object.defineProperty(room, 'levl', {
         value: new Proxy({}, {
             get: (_, x) => new Proxy({}, {
-                get: (_, y) => roomCell(creation.environment.levl[x][y])
+                get: (_, y) => {
+                    const { levl } = creation.environment;
+                    // A hero facing the map's edge makes inside_room() read past it, as C does.
+                    return roomCell(x < 80 && y >= 0 && y < 21 ? levl[x][y] :
+                        views.advance(levl[0][0], x * 21 + Number(y)));
+                }
             })
         })
     });

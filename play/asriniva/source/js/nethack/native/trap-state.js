@@ -206,8 +206,8 @@ export function createNativeTrapState(environment, schema, layout, owner, pointe
     };
     // Retained helpers are used for actual byte copies, locals and serialization.
     const bytes = createTrapEnvironment(local, { initialized: true });
-    // Keep the squeaky board's result buffer in the heap captured by undo.
-    materialize(data('trapnote__tnbuf').root);
+    // Keep these buffers in the heap captured by undo. Allocating one later discards the checkpoint.
+    for (const name of ['trapnote__tnbuf', 'tower_of_flame']) materialize(data(name).root);
 
     function materialize(root) {
         if (root.at === undefined) {

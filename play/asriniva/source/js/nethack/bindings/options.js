@@ -12,7 +12,8 @@ export function createOptionsEnvironment(services,suppliedLayout){
  const ptr=v=>{return CAdapter.exactAddress(v,"OPTIONS pointer exceeds exact address range",true);};
  const {env,types,memory,type,decode,kinds}=CAdapter.createScalarAdapter(services,layout,schema,ptr,{profile:"declared-enum",errors:["Review OPTIONS scalar ","Review OPTIONS cell ","Review OPTIONS field "]});
  env.global=name=>{const index=schema.globals.findIndex(g=>g.name===name);if(index<0)throw Error('Review OPTIONS global '+name);return env.cell(services.global(index),schema.globals[index].canonical);};
- env.staticAddress=name=>{const index=schema.statics.findIndex(s=>s.name===name);if(index<0)throw Error('Review OPTIONS static '+name);return ptr(services.storage(index));};
+ const staticAddresses=new Map();
+ env.staticAddress=name=>{let at=staticAddresses.get(name);if(at!==undefined)return at;const index=schema.statics.findIndex(s=>s.name===name);if(index<0)throw Error('Review OPTIONS static '+name);at=ptr(services.storage(index));staticAddresses.set(name,at);return at;};
  let automatic=null;env.enterAutomatic=slots=>{const old=automatic;automatic=new Map();for(const[key,size]of slots)automatic.set(key,ptr(services.stackAlloc(size)));return old;};env.leaveAutomatic=old=>{automatic=old;};env.automatic=(key,size)=>{if(!automatic)throw Error('OPTIONS missing source automatic frame');if(!automatic.has(key))automatic.set(key,ptr(services.stackAlloc(size)));return automatic.get(key);};
  env.local=(key,t,value)=>{const bytes=type(t)==='p'?8:+type(t).slice(1)/8;const cell=env.cell(env.automatic(key,bytes),t);if(value!==undefined)cell.value=value;return cell;};
  env.copy=(to,from,size)=>{to=ptr(to);from=ptr(from);services.heap().copyWithin(to,from,from+size);return to;};
