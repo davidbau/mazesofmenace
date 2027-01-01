@@ -268,6 +268,7 @@ figure { margin: 1.6em 0; }
 figure img { width: 100%; height: auto; display: block; }
 figcaption { font-size: 0.9em; color: var(--ink-soft); font-style: italic; margin-top: 0.5em; }
 .replay { width: 100%; height: 600px; border: 0; background: #14120f; border-radius: 4px; }
+article .participants { margin: 1.4em 0; padding-left: 1em; border-left: 3px solid var(--parchment-edge); font-size: .92em; }
 table.final { border-collapse: collapse; width: 100%; margin: 0.6em 0 1.4em; font-size: 0.95em; }
 table.final th, table.final td { padding: 0.3em 0.6em; border-bottom: 1px solid var(--rule); text-align: right; }
 table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
@@ -307,9 +308,13 @@ article .keyflow figcaption { grid-column: 1 / -1; color: var(--ink-soft); }
 <tr><td>10</td><td>Teoman21</td><td>94.88</td><td>43.43</td><td>41.21</td></tr>
 </table>
 
-<p>The full board, with each port playable in the browser, is on the <a href="/leaderboard/">leaderboard</a>.</p>
+<p>To get the total, multiply the correctness score by the maintainability percentage. A port that scores 90 on correctness and 80 on maintainability earns 72 points. You can play each port on the <a href="/leaderboard/">leaderboard</a>.</p>
 
-<h2>How Vincent got unstuck</h2>
+<aside class="participants">
+<p><strong>Participants, please fill in the <a href="https://docs.google.com/forms/d/e/1FAIpQLSdlxSqxwEgttLNoEfkOZmbVcwvgF7GlcZpnsQqA67Izpj7aYw/viewform">participant form</a> with your mailing address.</strong> I have loot for every Phase Two participant and something special for the top finishers. I&rsquo;m also looking for Best Method candidates. If you&rsquo;ve written about your approach, please point me to it in the form&rsquo;s comments box. A short <code>REFLECTION.md</code> at the top of your repository works nicely. Thank you all, and happy new year.</p>
+</aside>
+
+<h2 id="winning-port">How Vincent built the winning port</h2>
 
 <p>On October 14, Vincent&rsquo;s agents found 99 ways to make his port disagree with NetHack. On October 18 they found none. Was the port finished?</p>
 
@@ -397,19 +402,19 @@ article .keyflow figcaption { grid-column: 1 / -1; color: var(--ink-soft); }
 
 <h2>The transpilers</h2>
 
-<p>All four contestants who got a perfect score in <a href="/phase1-winners/">Phase One</a> had the same idea. Why ask an agent to understand 400,000 lines of NetHack? Give it a cleaner problem. Translate just the subset of C that NetHack uses into JavaScript. A good transpiler can reproduce the bug in <code>pager.c</code> without knowing a thing about orcs.</p>
+<p>All four perfect scores in <a href="/phase1-winners/">Phase One</a> went to transpilers. Why ask an agent to understand 400,000 lines of NetHack? Teach it to translate the subset of C that NetHack uses. It can reproduce the bug in <code>pager.c</code> without knowing a thing about orcs.</p>
 
-<p>The usual trouble with transpilers is readability. Teoman21 ran NetHack through two off-the-shelf tools, Emscripten to compile C to WebAssembly and <code>wasm2js</code> to turn that into JavaScript. Some lines ran to 2.7 million characters. In our final Phase One reading test, an AI reader answered just 8.9% of the questions about that code correctly, the lowest score in the field.</p>
+<p>Would anybody be able to read the result? Teoman21 used Emscripten to compile C to WebAssembly and <code>wasm2js</code> to turn that into JavaScript. Some lines ran to 2.7 million characters. An AI reader answered just 8.9% of our Phase One questions about his code correctly.</p>
 
-<p>Yet the two <em>most</em> readable ports were also transpiled. As I wrote in <a href="/rereading-readability/">Rereading Readability</a>, <strong>jrqc</strong> kept the C function and variable names and gave each C file its own JavaScript module. Alex Serrano (<strong>serteal</strong>) went further. His translator, <code>nh2js</code>, edits the original text, changing <code>p-&gt;f</code> to <code>p.f</code> and leaving whole stretches of code, comments and all, untouched. A library does the work of finding the field in memory. Alex finished first in Phase One, and in the final reading test his port scored 80.9%, just ahead of jrqc at 79.3%.</p>
+<p>Yet the two <em>most</em> readable ports were also transpiled. As I wrote in <a href="/rereading-readability/">Rereading Readability</a>, <strong>jrqc</strong> preserved the C names and gave each C file its own JavaScript module. Alex Serrano (<strong>serteal</strong>) went further. His translator, <code>nh2js</code>, edits the original text, changing <code>p-&gt;f</code> to <code>p.f</code> and leaving whole stretches of code untouched, comments and all. Alex won Phase One and led the reading test at 80.9%, just ahead of jrqc at 79.3%.</p>
 
 <p>For the thousand-odd upstream changes to NetHack, you could run your translator again. But in Phase Two we specified most of the coding challenges in English. We gave you the rules for undoing a move and a detailed specification for the save file format. There was no C code for either one. Each contestant had to design and write an implementation from scratch. Being an expert at transpilation was no longer enough.</p>
 
-<p>Alex had a particularly nice way to implement Undo. His translator already kept NetHack&rsquo;s memory in one big array of bytes. Suppose you drink a potion and regret it. To put the potion back in your pack and reverse whatever it did to you, do you need to know anything about potions? Alex&rsquo;s port <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/phase2/session.js#L30-L47">keeps the old contents</a> of each page of memory that changed during the move. Undo puts those pages back, rolls back any changes to the game&rsquo;s files and restores the state of the extension. The potion is back.</p>
+<p>Suppose you drink a potion and regret it. To undo the move, do you need to know anything about potions? Alex&rsquo;s translator kept NetHack&rsquo;s memory in one big array of bytes. His port <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/phase2/session.js#L30-L47">keeps the old contents</a> of each page that changed. Undo puts those pages back, rolls back the game&rsquo;s files and restores the extension&rsquo;s state. There&rsquo;s the potion, back in your pack.</p>
 
 <h3>Between the q and the a</h3>
 
-<p>There is a lovely problem hidden in the act of drinking that potion. Suppose it is item <code>a</code> in your pack. You type <code>q</code> to quaff. NetHack asks &ldquo;What do you want to drink?&rdquo; You type <code>a</code>. What was the program doing between the <code>q</code> and the <code>a</code>?</p>
+<p>Suppose that potion is item <code>a</code> in your pack. You type <code>q</code> to quaff. NetHack asks &ldquo;What do you want to drink?&rdquo; You type <code>a</code>. What was the program doing between the <code>q</code> and the <code>a</code>?</p>
 
 <p>In C the answer is easy. Waiting for input blocks the thread. The function that handles drinking, <code>dodrink</code>, calls <code>getobj</code> to ask which item you want to drink. Both functions stay on the call stack while the game waits for you to press a key. You can take all afternoon. When you type <code>a</code>, <code>getobj</code> hands the potion back to <code>dodrink</code>.</p>
 
@@ -421,19 +426,19 @@ article .keyflow figcaption { grid-column: 1 / -1; color: var(--ink-soft); }
 <figcaption>Read down the page. Solid bars show live calls. Heavy dotted lines show calls on pause. Follow the <code>a</code> to see where each game picks up.</figcaption>
 </figure>
 
-<p><strong>Alex lets the calls end.</strong> When his translated game runs out of keys, it <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/sys/c2js/nhjs_tty_api.js#L279-L289">jumps out</a> of the whole stack of calls. The judge gets its screen. Now the judge hands over the <code>a</code>, and there is nobody left to take it. The game still knows what is in your pack. It has lost its place in the middle of asking you what to drink.</p>
+<p><strong>Alex lets the calls end.</strong> When the game runs out of keys, it <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/sys/c2js/nhjs_tty_api.js#L279-L289">jumps out</a> of the whole stack of calls. The judge sees the question and hands over the <code>a</code>. Now there&rsquo;s nobody left to take it.</p>
 
 <p>So Alex <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/phase2/session.js#L11-L28">saves a snapshot just before each command</a>. When the <code>a</code> arrives he restores the snapshot and gives the game <em>two</em> keys, <code>qa</code>. NetHack obligingly asks the same question again, and this time the answer is ready. The judge sees the question only once. Even on turn 50,000 the only thing Alex has to repeat is that one <code>q</code>.</p>
 
 <p>Now imagine naming an orc Drupok of Wormtongue. You type the name once, but the game would have to read <code>D</code>, then <code>Dr</code>, then <code>Dru</code>, then <code>Drup</code>, and so on. Alex added <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/phase2/loop-resume.js#L1-L19">shortcuts</a> inside a few loops, including the one that reads a line of text, so the game can skip over the letters it has already processed.</p>
 
-<p><strong>Noah keeps the calls alive.</strong> Noah Peterson (<strong>NoahBPeterson</strong>) taught his transpiler to turn a C function into a JavaScript <em>generator</em>, a function that can pause midway through its work and pick up where it left off. The trick is that once the keyboard routine can pause, so must the routine that calls it, and the routine that calls <em>that</em> one, all the way back to the top of the game.</p>
+<p><strong>Noah keeps the calls alive.</strong> Noah Peterson (<strong>NoahBPeterson</strong>) translated C functions into JavaScript <em>generators</em>, which can pause and pick up where they left off. If the keyboard routine can pause, so must its caller, and <em>its</em> caller, all the way up the stack.</p>
 
 <p>You can see it in <a href="https://github.com/NoahBPeterson/teleport-contest/blob/94b29674f1381dc3f6451366fd31f1c36e215fcf/js/generated-y/potion.js#L1037-L1096">Noah&rsquo;s version of <code>dodrink</code></a>. Where Alex&rsquo;s code says <code>getobj(&hellip;)</code>, Noah&rsquo;s says <code>yield* getobj(&hellip;)</code>. The little star lets the request for a key pass all the way out to the judge and the answer travel all the way back in. In one analysis of the game, Noah&rsquo;s translator <a href="https://github.com/NoahBPeterson/teleport-contest/blob/94b29674f1381dc3f6451366fd31f1c36e215fcf/docs/NOTES-async-engine.md">marked 4,666 functions</a> that might have to pause, about 70% of the functions it generated.</p>
 
 <p>Vincent got to write the JavaScript directly. His <a href="https://github.com/vtjeng/teleport-contest/blob/bcfc4fa160b0051b22c6eb70ed8fc4e083bafdc1/js/potion.js#L2155"><code>dodrink</code></a> says <code>await getobj(&hellip;)</code>. Follow the calls down to <a href="https://github.com/vtjeng/teleport-contest/blob/bcfc4fa160b0051b22c6eb70ed8fc4e083bafdc1/phase2-adapter.mjs#L40-L50">the keyboard</a> and you find a JavaScript promise. The judge gets its screen, and the promise is fulfilled when the judge sends the next key.</p>
 
-<p>The other three transpilers faced the same choice. Arjun&rsquo;s port also <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/PHASE2.md#L84-L100">replays from checkpoints</a>, with shortcuts for familiar prompts like <code>--More--</code>. In <a href="https://github.com/jrqc/teleport-contest/blob/2e1e4c2ad6c77597de0c8686fb532ac0a34c8e89/js/nh/potion.js#L603-L643">jrqc&rsquo;s version</a> the line reads <code>await getobj(&hellip;)</code>. That&rsquo;s the same line Vincent wrote, right down to the <code>await</code>. Teoman let the compiler do the work, using Emscripten&rsquo;s <a href="https://github.com/Teoman21/teleport-contest/blob/75d563459d5e76b0ab57b3637565a63de970ac83/c/jsglue.c#L5-L10">Asyncify</a> to suspend the compiled game until the key arrives.</p>
+<p>Arjun&rsquo;s port <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/PHASE2.md#L84-L100">replays from checkpoints</a>, with shortcuts for prompts like <code>--More--</code>. In <a href="https://github.com/jrqc/teleport-contest/blob/2e1e4c2ad6c77597de0c8686fb532ac0a34c8e89/js/nh/potion.js#L603-L643">jrqc&rsquo;s version</a> we find the same <code>await getobj(&hellip;)</code> Vincent wrote. Teoman used Emscripten&rsquo;s <a href="https://github.com/Teoman21/teleport-contest/blob/75d563459d5e76b0ab57b3637565a63de970ac83/c/jsglue.c#L5-L10">Asyncify</a> to pause the compiled game.</p>
 
 <h3>Can you see what changed?</h3>
 
@@ -443,47 +448,53 @@ article .keyflow figcaption { grid-column: 1 / -1; color: var(--ink-soft); }
 
 <p>Much of the activity was in Noah&rsquo;s own tools. To pack the game into a single JavaScript file, his tools had added numbers to some 6,000 names. Insert one new name near the top and you could renumber every name below it. Imagine trying to spot a change to the rules for drinking a potion when half the variables in the game have just changed names.</p>
 
-<p>One of Noah&rsquo;s cleverest fixes was to <a href="https://github.com/NoahBPeterson/teleport-contest/commit/e90885c8a">teach the translator to read its own Phase One output</a>. That way it could keep the old names, numbering and even line breaks. Where the C stayed the same, the JavaScript could stay the same too.</p>
+<p>One of Noah&rsquo;s cleverest fixes was to <a href="https://github.com/NoahBPeterson/teleport-contest/commit/e90885c8a">teach the translator to read its own Phase One output</a> so it could reuse the old names, numbering and even line breaks.</p>
 
 <p>You could optimize readability by making the code easier to search. The team <strong>jrqc</strong> noticed that a reader scanning the changes in alphabetical order had to pass 61,295 lines before reaching the new code in <code>js/phase2/</code>. So they <a href="https://github.com/jrqc/teleport-contest/commit/e589e4092">renamed the directory</a> <code>js/adapter/</code>. Now the new code came before the regenerated game.</p>
 
 <p>Teoman split his <a href="https://github.com/Teoman21/teleport-contest/tree/75d563459d5e76b0ab57b3637565a63de970ac83/c">new C code for portable saves and extensions</a> into files a reader could find by name. Want to know how to save a monster? Look in <code>monsters.c</code>. That made the C easier to navigate. But the judge also counted the changes to the JavaScript his compiler produced. His Delta came to more than 11 million weighted bytes, nearly thirty times Alex&rsquo;s.</p>
 
-<p>Here are two questions you can try on Arjun Srinivasan&rsquo;s port (<strong>asriniva</strong>). Suppose a Keystone Kop hits you in the face with a cream pie and you save the game. Where does the game save the number of turns the pie will keep you blind? And when you resume play and wipe your face with a towel, where would you go to change what the towel does?</p>
+<p>Try two questions on Arjun Srinivasan&rsquo;s port (<strong>asriniva</strong>). A Keystone Kop hits you in the face with a cream pie. Where does the game save the number of turns you&rsquo;ll be blind? And if you wipe your face, where would you go to change what the towel does?</p>
 
-<p>The first question is easy. Search for <code>creamBlindnessTurns</code>, the name we gave that number in the save file specification. One line in <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/nethack/livesnap-hero.js#L10-L14">Arjun&rsquo;s table for saving the hero</a> takes you straight to the name NetHack uses, <code>ucreamed</code>.</p>
+<p>Search for <code>creamBlindnessTurns</code> from our specification. One line in <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/nethack/livesnap-hero.js#L10-L14">Arjun&rsquo;s table for saving the hero</a> takes you straight to NetHack&rsquo;s name for it, <code>ucreamed</code>.</p>
 
-<p>For the second question, search for <code>use_towel</code>. You find it in <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/ported/apply.js#L61-L124"><code>apply.js</code></a>. You can read all the way down to the line that sets <code>ucreamed</code> to zero. Change it and nothing happens. There are <em>two</em> files called <code>apply.js</code>, both with a function called <code>use_towel</code>. You just edited the Phase One version. The game runs <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/nethack/native/apply.js#L126-L190">the other one</a>. Which copy runs varies from file to file, and Arjun&rsquo;s agent wrote <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/PHASE2.md#L494-L519">a guide</a> to help readers sort it out.</p>
+<p>Now search for <code>use_towel</code>. In <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/ported/apply.js#L61-L124"><code>apply.js</code></a> you find the line that sets <code>ucreamed</code> to zero. Change it and nothing happens. There are <em>two</em> files called <code>apply.js</code>, both with a function called <code>use_towel</code>. You edited the Phase One version. The game runs <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/nethack/native/apply.js#L126-L190">the other one</a>. Arjun&rsquo;s agent wrote <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/PHASE2.md#L494-L519">a guide</a> to which copy runs for each file.</p>
 
 <p>Arjun came closest among the transpilers to a clean sweep. His port matched all 125 base games and 160 of 161 portable saves, for a correctness score of 99.15. Yet readers answered only 523 of 1,600 questions about his changes correctly, the lowest score in the field. Alex kept his change nearly as small as Vincent&rsquo;s, but readers got only 41% of the questions right about it.</p>
 
-<p>In the end, none of the five teams using transpilers managed to make their Phase Two changes both compact and easy to read. A change to one rule in the C could produce pages of changes in the JavaScript. The hard part for a reader was figuring out which rule had changed.</p>
+<p>In the end, none of the five teams using transpilers managed to make their Phase Two changes both compact and easy to read. A change to one rule in the C could produce pages of changes in the JavaScript. The challenge for the teams was to make that one rule change stand out in the JavaScript diff.</p>
 
 <h2>The last bug</h2>
 
-<p>Quendor, the extension every port had to support, includes a Dam level inspired by Zork&rsquo;s Flood Control Dam #3 puzzle. Buttons on its control console put machinery in motion: turbines spin up, and over the following turns the dam gates rise and lower and the water level changes. The extension API has calls for terrain that changes over time like this, and all the top contestants draw those changes correctly, at the moments they are supposed to happen.</p>
+<p>Quendor, the extension challenge, includes a Dam level inspired by Zork&rsquo;s Flood Control Dam #3 puzzle. Buttons on its control console put machinery in motion: turbines spin up, and over the following turns the dam gates rise and lower and the water level changes. The extension API has calls for terrain that changes over time like this, and all the top contestants draw those changes correctly, at the moments they are supposed to happen.</p>
 
-<p>What they all got wrong is how this interacts with an engulfing monster. When the hero sets the dam in motion and a dust vortex then engulfs the hero while the gates are moving, the hero should not see the gates or any other change from inside the vortex. The leading ports draw them anyway, and the walls stay on the screen even after the vortex is destroyed, in front of a hero who is blind. The leading ports each missed the same five tests, and all five are this situation. The replay below was recorded from Owen&rsquo;s port; Vincent&rsquo;s and Jon&rsquo;s show the same ten wrong cells. Step through it here; toggle <em>Reference</em> to compare.</p>
+<p>There is one tricky detail about this part of the API that we never spelled out in the specification. What happens if a monster engulfs you while the terrain is changing?</p>
+
+<p>In our test, the hero sets the dam in motion. While the gates are moving, a dust vortex engulfs the hero. NetHack switches to a view from inside the vortex. The whole outside world disappears. The gates keep moving, of course, but how could you see them?</p>
+
+<p>Every time the terrain changes, the leading ports draw the changed squares anyway. Bits of the dam appear on the otherwise blank screen. They stay there even after the hero destroys the vortex. By then the hero is blind.</p>
+
+<p>The three leading ports all missed the same five tests. All five turned on this one detail. Step through the replay from Owen&rsquo;s port below and toggle <em>Reference</em> to compare. Vincent&rsquo;s and Jon&rsquo;s ports showed the same ten squares that should have been hidden.</p>
 
 <iframe class="replay" src="/assets/raft-ride-undo-animation.html" title="Replay: undo, redo and the engulfing vortex" loading="lazy"></iframe>
 
-<p>The written specification does not call this out. It is a bit of common sense that would be clear to a playtester, who would see walls floating on a blank screen that the hero cannot see. An AI tester would notice the problem too. But it is not obvious from reading the code, and it is not obvious from reading the specification.</p>
+<p>Reading the code, I can see how easy it would be to miss this. Playing the game, I have a question right away. If I&rsquo;m blind, why can I see the dam?</p>
 
-<p>That is the lesson I take from the end of the contest. Following specifications abstractly is not enough. The challenge is to build enough test coverage to notice a hole like this in the first place: to try the system, notice when something looks wrong, and report it.</p>
+<p>That is the lesson I take from the end of the contest. When we work with AI agents, we need ways to stay in touch with the concrete details. We need to try the thing we&rsquo;ve built, notice when something looks wrong and give ourselves a chance to understand what&rsquo;s really going on. Somehow we have to hold on to our common sense amid a torrent of AI-generated complexity.</p>
+
+<p>That was the last unsolved problem, the last bug that foiled every contestant.</p>
 
 <h2>What comes next</h2>
 
-<p>During the course of this contest, AI coding agents have gotten much stronger. The question is no longer whether agents can do a task like this. It is whether we can understand what they have done, when they have done it.</p>
+<p>Over the course of this contest, AI coding agents have gotten much stronger. The question is no longer whether agents can do a task like this. It is whether we can understand what they have done, when they have done it.</p>
 
 <p>Last night, <a href="https://github.com/openai/math/blob/a2bbc6fd79ca59f967fa6599169d1e688ca75185/history.md#december-31-2026">OpenAI announced a series of potential mathematical breakthroughs</a>. What strikes me is the possibility that, in answering a question mathematicians have been asking for generations, a model may have invented concepts that nobody had thought of before.</p>
 
 <p>On a smaller scale, I keep seeing the same thing in everyday programming. How do you get a game to wait for a keystroke? Would you have thought of letting the game forget the question and then having it ask again once the answer was in hand?</p>
 
-<p>We now routinely ask AI systems to solve problems and get back ideas that go well beyond what we had in mind. What can we do to understand what these systems produce? That will be the theme of my next contest, which I will announce in the new year.</p>
+<p>We routinely ask AI systems to solve problems and get back ideas that go well beyond what we had in mind. That leaves me with a question for my next contest, which I&rsquo;ll announce in the new year.</p>
 
-<p><strong>Participants, please fill in the <a href="https://docs.google.com/forms/d/e/1FAIpQLSdlxSqxwEgttLNoEfkOZmbVcwvgF7GlcZpnsQqA67Izpj7aYw/viewform">participant form</a> with your mailing address.</strong> I have some loot to send to every Phase Two participant, and something special for the top finishers. I am also looking for Best Method candidates. If you have a moment to explain something interesting about your approach, push a short write-up to your repository (a <code>REFLECTION.md</code> at the top level works) and mention it in the form&rsquo;s comments box.</p>
-
-<p>Thank you all, and happy new year.</p>
+<p>What can we do to understand what these systems produce?</p>
 </article>
 
 <footer class="post-footer">
