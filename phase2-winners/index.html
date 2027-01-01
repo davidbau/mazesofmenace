@@ -309,6 +309,32 @@ article .keyflow figcaption { grid-column: 1 / -1; color: var(--ink-soft); }
 
 <p>The full board, with each port playable in the browser, is on the <a href="/leaderboard/">leaderboard</a>.</p>
 
+<h2>How Vincent got unstuck</h2>
+
+<p>On October 14, Vincent&rsquo;s agents found 99 ways to make his port disagree with NetHack. On October 18 they found none. Was the port finished?</p>
+
+<p>Far from it. Vincent could see from our leaderboard that thousands of screens were still wrong. But we wouldn&rsquo;t tell him which ones. To find out what to fix, he had an agent invent games and play the same keystrokes against the original C and his JavaScript. Whenever the screens disagreed, he had a bug to investigate and a game he could keep to make sure it stayed fixed.</p>
+
+<p>Vincent tells the story in <strong><a href="/someone-is-helping-you/">You Feel Like Someone Is Helping You</a></strong>, his account of building the winning port. Take a look at the <a href="/someone-is-helping-you/#how-the-dashboard-evolved-over-time">dashboards he built</a> to see what his agents were actually doing.</p>
+
+<p>In August, the typical fix took 21 minutes to implement. Choosing which fix to work on took another 13. Vincent had agents trying to estimate how many more screens each fix would buy. Consider the stairs. There were 3,515 unmatched screens in games where the player couldn&rsquo;t get downstairs. Once the player could get downstairs, how many more screens matched? Nine.</p>
+
+<p>Vincent eventually stopped ranking the fixes. He was going to need them all anyway.</p>
+
+<p>By mid-October he had seven agents running, including one whose job was to figure out what was slowing the others down. After nearly 64 hours without a new game that exposed a bug, Vincent went back to one agent. By October 24 his port matched 9,419 screens in the private games, up from 8,418.</p>
+
+<p>So is one agent the right number? On October 31 Vincent switched from Codex to Claude Code and let his lead agent recruit help again. In a little over a day the port matched 2,019 more screens on the expanded test set. Two things changed at once, so we can&rsquo;t say how much credit to give either one. Vincent kept that arrangement for Phase Two. <a href="https://github.com/vtjeng/teleport-contest/blob/bcfc4fa160b0051b22c6eb70ed8fc4e083bafdc1/AGENTS.md#L3-L15">One agent led the work</a>, checked the work of its helpers and kept a log that Vincent could read without having to follow all their conversations.</p>
+
+<p>One thing he kept was the machinery for finding games where the two versions disagreed. Vincent credits it with helping his agent take the port from 84.89 to 97.43 on correctness in the first week of Phase Two. By then he had a new use for the leaderboard. Since we reported four scores separately, he could try a fix to the base game and a fix to portable saves in the same judging round and still tell which one helped.</p>
+
+<h3>How to put a sword back</h3>
+
+<p>Here&rsquo;s something I found in Vincent&rsquo;s code. Suppose you&rsquo;re wielding a sword. The sword in your inventory and the sword in your hand have to be the very same object. If you enchant one, you&rsquo;d like the other to get sharper too.</p>
+
+<p>Now drop the sword and undo the move. Vincent&rsquo;s <a href="https://github.com/vtjeng/teleport-contest/blob/bcfc4fa160b0051b22c6eb70ed8fc4e083bafdc1/js/undo.js#L70-L106">Undo</a> keeps two lists. For each move, which objects changed? For each object, what did it look like each time it changed? The first list tells the game what to put back. The second tells it how. Undo writes the old values back into the original objects. The sword you&rsquo;re wielding and the one in your pack are still one and the same.</p>
+
+<p>There&rsquo;s a price. After each command the port has to look around for changes. One lovely shortcut is that Vincent can skip a whole dungeon level once you leave it. As long as the level stays packed away, nothing can happen to it.</p>
+
 <h2>The race for first place</h2>
 
 <p>Owen and Vincent have been trading places since the fall. In Phase One, Owen&rsquo;s port led on the held-out tests through October, until Vincent&rsquo;s agent passed it on November 1. Vincent held that lead through the end of Phase One and almost all of Phase Two.</p>
@@ -405,7 +431,9 @@ article .keyflow figcaption { grid-column: 1 / -1; color: var(--ink-soft); }
 
 <p>You can see it in <a href="https://github.com/NoahBPeterson/teleport-contest/blob/94b29674f1381dc3f6451366fd31f1c36e215fcf/js/generated-y/potion.js#L1037-L1096">Noah&rsquo;s version of <code>dodrink</code></a>. Where Alex&rsquo;s code says <code>getobj(&hellip;)</code>, Noah&rsquo;s says <code>yield* getobj(&hellip;)</code>. The little star lets the request for a key pass all the way out to the judge and the answer travel all the way back in. In one analysis of the game, Noah&rsquo;s translator <a href="https://github.com/NoahBPeterson/teleport-contest/blob/94b29674f1381dc3f6451366fd31f1c36e215fcf/docs/NOTES-async-engine.md">marked 4,666 functions</a> that might have to pause, about 70% of the functions it generated.</p>
 
-<p>The other three transpilers faced the same choice. Arjun&rsquo;s port also <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/PHASE2.md#L84-L100">replays from checkpoints</a>, with shortcuts for familiar prompts like <code>--More--</code>. In <a href="https://github.com/jrqc/teleport-contest/blob/2e1e4c2ad6c77597de0c8686fb532ac0a34c8e89/js/nh/potion.js#L603-L643">jrqc&rsquo;s version</a> the line reads <code>await getobj(&hellip;)</code>. The game pauses until the judge delivers the next keystroke, fulfilling a JavaScript promise. Teoman let the compiler do the work, using Emscripten&rsquo;s <a href="https://github.com/Teoman21/teleport-contest/blob/75d563459d5e76b0ab57b3637565a63de970ac83/c/jsglue.c#L5-L10">Asyncify</a> to suspend the compiled game until the key arrives.</p>
+<p>Vincent got to write the JavaScript directly. His <a href="https://github.com/vtjeng/teleport-contest/blob/bcfc4fa160b0051b22c6eb70ed8fc4e083bafdc1/js/potion.js#L2155"><code>dodrink</code></a> says <code>await getobj(&hellip;)</code>. Follow the calls down to <a href="https://github.com/vtjeng/teleport-contest/blob/bcfc4fa160b0051b22c6eb70ed8fc4e083bafdc1/phase2-adapter.mjs#L40-L50">the keyboard</a> and you find a JavaScript promise. The judge gets its screen, and the promise is fulfilled when the judge sends the next key.</p>
+
+<p>The other three transpilers faced the same choice. Arjun&rsquo;s port also <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/PHASE2.md#L84-L100">replays from checkpoints</a>, with shortcuts for familiar prompts like <code>--More--</code>. In <a href="https://github.com/jrqc/teleport-contest/blob/2e1e4c2ad6c77597de0c8686fb532ac0a34c8e89/js/nh/potion.js#L603-L643">jrqc&rsquo;s version</a> the line reads <code>await getobj(&hellip;)</code>. That&rsquo;s the same line Vincent wrote, right down to the <code>await</code>. Teoman let the compiler do the work, using Emscripten&rsquo;s <a href="https://github.com/Teoman21/teleport-contest/blob/75d563459d5e76b0ab57b3637565a63de970ac83/c/jsglue.c#L5-L10">Asyncify</a> to suspend the compiled game until the key arrives.</p>
 
 <h3>Can you see what changed?</h3>
 

@@ -7,7 +7,7 @@
 //     href: '/my-article/',            // optional: makes the card clickable
 //     html: `<strong>Title:</strong> body html...` },
 //
-// The first entry renders as the featured item; the rest fold into
+// Items on the most recent date stay visible. Earlier dates fold into
 // "Older news". Do not use backticks or ${ } inside html bodies.
 
 const NEWS_ITEMS = [
@@ -20,6 +20,15 @@ const NEWS_ITEMS = [
         winner, to Owen Lockwood (lockwo) after a close race, to Jon Bell
         (jon-bell), and to every participant. Plus the last bug no leading
         port fixed.`,
+    },
+    {
+        date: '2027-01-01',
+        dateText: 'January 1, 2027',
+        href: '/someone-is-helping-you/',
+        html: `<strong>You Feel Like Someone Is Helping You</strong> &mdash;
+        Guest essay by Teleport winner Vincent Tjeng. How his team grew
+        from one coding agent to seven, why he went back to one, and
+        what his dashboards told him along the way.`,
     },
     {
         date: '2026-12-27',
@@ -172,9 +181,11 @@ function newsItemHTML(n) {
 
 function newsFeedHTML(headingTag) {
     const h = headingTag || 'h3';
-    const [first, ...rest] = NEWS_ITEMS;
+    const latest = NEWS_ITEMS[0].date;
+    const featured = NEWS_ITEMS.filter(item => item.date === latest);
+    const rest = NEWS_ITEMS.slice(featured.length);
     return `<${h}>News</${h}>
-${newsItemHTML(first)}
+${featured.map(newsItemHTML).join('\n')}
 <details class="news-older">
     <summary>Older news</summary>
 ${rest.map(newsItemHTML).join('\n')}

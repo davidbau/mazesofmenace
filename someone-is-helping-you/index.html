@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Vincent Tjeng, winner of the Teleport Coding Challenge, on five lessons from working with coding agents on NetHack.">
+<meta name="theme-color" content="#f3e9cf">
+<title>You Feel Like Someone Is Helping You: Lessons from Working with Coding Agents on NetHack — Mazes of Menace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&display=swap" rel="stylesheet">
+<style>
+:root {
+    --parchment:        #f9f7f1;
+    --parchment-dark:   #f0ece3;
+    --parchment-edge:   #d0c8b8;
+    --ink:              #2b2114;
+    --ink-soft:         #555;
+    --ink-faint:        #888;
+    --accent:           #6b2c2c;
+    --accent-dark:      #4a2020;
+    --rule:             #d0c8b8;
+    --font-serif:       'EB Garamond', 'Adobe Garamond Pro', Garamond, Georgia, serif;
+    --font-mono:        'DejaVu Sans Mono', 'Consolas', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { background: var(--parchment); }
+
+body {
+    color: var(--ink);
+    font-family: var(--font-serif);
+    font-size: 19px;
+    line-height: 1.62;
+    background: var(--parchment);
+    min-height: 100vh;
+    padding: 0;
+}
+
+main {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 4em 1.5em 6em;
+    position: relative;
+}
+
+/* Top nav */
+.topnav {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 1.4em 1.5em 0;
+    font-size: 0.92em;
+    color: var(--ink-faint);
+    font-style: italic;
+}
+.topnav a {
+    color: var(--accent);
+    text-decoration: none;
+}
+.topnav a:hover { text-decoration: underline; }
+
+/* Header */
+header.post-header {
+    text-align: center;
+    margin-bottom: 2.6em;
+    padding-bottom: 1.6em;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+}
+header.post-header::after {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 18px;
+    margin: 0.9em auto -1.7em;
+    background: var(--parchment);
+    /* fleuron-ish ornament: three dots */
+    background-image:
+        radial-gradient(circle at 8px 9px, var(--accent) 2px, transparent 2.5px),
+        radial-gradient(circle at 20px 9px, var(--accent) 2.5px, transparent 3px),
+        radial-gradient(circle at 32px 9px, var(--accent) 2px, transparent 2.5px);
+}
+header.post-header h1 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 2.4em;
+    line-height: 1.15;
+    color: var(--accent-dark);
+    letter-spacing: 0.005em;
+    margin-bottom: 0.45em;
+}
+header.post-header .byline {
+    font-style: italic;
+    color: var(--ink-soft);
+    font-size: 1.02em;
+}
+header.post-header .byline a { color: var(--ink-soft); }
+header.post-header .byline a:hover { color: var(--accent); }
+
+/* Body text */
+article p {
+    margin-bottom: 1.05em;
+    text-align: left;
+    hyphens: auto;
+}
+article p.lead {
+    font-size: 1.08em;
+    color: var(--ink-soft);
+    font-style: italic;
+}
+
+/* Headings */
+article h2 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 1.55em;
+    color: var(--accent-dark);
+    margin: 2.2em 0 0.55em;
+    padding-bottom: 0.18em;
+    border-bottom: 1px solid var(--rule);
+    letter-spacing: 0.01em;
+}
+article h2 small {
+    font-style: italic;
+    font-weight: 400;
+    color: var(--ink-faint);
+    font-size: 0.7em;
+    margin-left: 0.4em;
+}
+
+/* Links */
+article a {
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px dotted rgba(107,44,44,0.45);
+    transition: border-color 0.15s, background 0.15s;
+}
+article a:hover {
+    border-bottom-color: var(--accent);
+    background: rgba(107,44,44,0.06);
+}
+
+/* Emphasis */
+article strong { color: var(--ink); font-weight: 600; }
+article em { font-style: italic; }
+
+/* Blockquote */
+article blockquote {
+    margin: 1.4em 0;
+    padding: 0.8em 1.2em 0.8em 1.4em;
+    border-left: 3px solid var(--accent);
+    background: var(--parchment-dark);
+    color: var(--ink-soft);
+    font-style: italic;
+    font-size: 0.96em;
+}
+article blockquote p { margin-bottom: 0.6em; }
+article blockquote p:last-child { margin-bottom: 0; }
+article blockquote code { font-style: normal; }
+
+/* Inline + block code */
+article code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--accent-dark);
+    background: var(--parchment-dark);
+    padding: 0.05em 0.35em;
+    border-radius: 2px;
+}
+article pre {
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--parchment-dark);
+    border: 1px solid var(--parchment-edge);
+    border-radius: 2px;
+    padding: 1em 1.2em;
+    margin: 1.5em 0 1.7em;
+    overflow-x: auto;
+}
+article pre code {
+    background: transparent;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+}
+article pre b { font-weight: 600; }
+
+/* Lists */
+article ul, article ol {
+    margin: 0.6em 0 1.2em 1.4em;
+    padding-left: 0.4em;
+}
+article li { margin-bottom: 0.35em; }
+article ul li::marker { color: var(--accent); }
+
+/* Figures */
+article figure {
+    margin: 1.6em 0 1.8em;
+    text-align: center;
+}
+article figure img {
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--parchment-edge);
+    box-shadow:
+        0 1px 0 rgba(255,255,255,0.5) inset,
+        0 6px 18px rgba(80, 50, 10, 0.18);
+    background: #fff;
+    border-radius: 2px;
+}
+article figure figcaption {
+    margin-top: 0.7em;
+    font-size: 0.92em;
+    font-style: italic;
+    color: var(--ink-faint);
+}
+
+/* Footer */
+footer.post-footer {
+    margin-top: 4em;
+    padding-top: 1.5em;
+    border-top: 1px solid var(--rule);
+    text-align: center;
+    font-style: italic;
+    color: var(--ink-faint);
+    font-size: 0.95em;
+}
+footer.post-footer a {
+    color: var(--accent);
+    text-decoration: none;
+}
+footer.post-footer a:hover { text-decoration: underline; }
+
+@media (max-width: 600px) {
+    body { font-size: 17px; }
+    header.post-header h1 { font-size: 1.9em; }
+    header.post-header-small h1 { font-size: 1.5em; }
+    main { padding: 2em 1em 4em; }
+}
+
+/* Smaller header for blog-post-scale articles (this one) */
+header.post-header-small {
+    margin-bottom: 1.8em;
+    padding-bottom: 1.0em;
+}
+header.post-header-small h1 {
+    font-size: 1.7em;
+    margin-bottom: 0.3em;
+}
+header.post-header-small::after {
+    margin: 0.6em auto -1.2em;
+}
+
+article h3, article h4 { color: var(--accent-dark); margin: 1.5em 0 0.45em; font-weight: 600; }
+article h3 { font-size: 1.25em; }
+article h4 { font-size: 1.1em; }
+article h2, article h3, article h4 { scroll-margin-top: 1em; }
+article figure a { display: block; border: 0; cursor: zoom-in; }
+article figure img { display: block; width: 100%; height: auto; }
+article table { width: 100%; border-collapse: collapse; margin-bottom: 1.3em; font-size: .95em; line-height: 1.35; font-variant-numeric: tabular-nums; }
+article th, article td { padding: .6em .45em; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+article th { font-weight: 600; color: var(--accent-dark); }
+article tr > :first-child { padding-left: 0; }
+article .team tr > :first-child { white-space: nowrap; }
+article .team tr > :nth-child(2) { width: 7em; text-align: center !important; }
+article .counts td:not(:first-child) { background: linear-gradient(to top, #e9d7c4 var(--share), transparent var(--share)); text-align: center; vertical-align: bottom; }
+article .counts th:not(:first-child) { width: 8.5%; text-align: center !important; }
+article .counts td { height: 6em; vertical-align: bottom; }
+article .counts td:first-child { vertical-align: middle; }
+article a { overflow-wrap: anywhere; }
+header.post-header .byline a { color: var(--accent); white-space: nowrap; }
+header.post-header h1 { text-wrap: balance; margin-top: .3em; }
+header.post-header h1 span { display: block; font-size: .79em; margin-top: .22em; font-weight: 500; }
+@media(max-width: 520px) {
+    article table { font-size: .9em; }
+    article th, article td { padding: .5em .18em; }
+    article .team tr > :nth-child(2) { width: 5em; }
+    article .counts th:not(:first-child) { width: 8%; }
+}
+</style>
+</head>
+<body>
+<nav class="topnav">
+    <a href="/">← Mazes of Menace</a> · <a href="/phase2-winners/">The Race to the Finish</a>
+</nav>
+<main>
+<header class="post-header post-header-small">
+    <div class="byline">Guest essay · <time datetime="2027-01-01">January 1, 2027</time></div>
+    <h1 id="you-feel-like-someone-is-helping-you-lessons-from-working-with-coding-agents-on-nethack">You Feel Like Someone Is Helping You: <span>Lessons from Working with Coding Agents on NetHack</span></h1>
+    <div class="byline">By <strong><a href="https://vtjeng.com/">Vincent Tjeng</a></strong> · December 29, 2026 · <a href="https://teleport-contest.vtjeng.com/">Interactive report</a></div>
+</header>
+<article>
+<p>My agents were stuck. It was October 19, a few weeks before the deadline for Phase I of the <a href="https://github.com/davidbau/teleport-contest">Teleport Coding Challenge</a>, and we were no longer making any measurable progress.</p>
+<p>The goal of the contest was to write a JavaScript port of NetHack that implemented every feature of the reference C/Lua version. The judge tested each entry against public sessions and a private holdout. We’d matched every screen in the public sessions, but we were stuck at <a href="https://github.com/davidbau/mazesofmenace/blob/main/leaderboard/phase1-final/data.json#L32303-L32311">8,418</a> of 11,265 screens in the private holdout.</p>
+<p>Since I (obviously) couldn’t inspect the sessions in the private holdout, I asked an exploration agent to look for parts of the game we hadn’t implemented yet. I was looking for “divergent sessions,” where the same keystrokes produced different screens in our port and the reference version. Each time we fixed a bug, we kept the session that exposed it in our regression suite.</p>
+<p>Initially, this was reasonably successful. While we were making slower progress than some of our fellow contestants (notably, see <a href="https://tc-leaderboard.vtjeng.com/?as_of=2026-10-19T04:00Z&amp;utc_end=2026-10-19T04:00Z&amp;teams=vtjeng,jon-bell,rohitgandikota,richie3366,lockwo,Hoimar,daoa0601"><code>jon-bell</code></a>), we were still matching more screens at a regular clip by fixing the bugs those sessions turned up.</p>
+<h3 id="new-divergent-sessions-by-day">New divergent sessions by day</h3>
+<table class="counts">
+<thead>
+<tr>
+<th>October 2026 (UTC)</th>
+<th style="text-align: right;">11</th>
+<th style="text-align: right;">12</th>
+<th style="text-align: right;">13</th>
+<th style="text-align: right;">14</th>
+<th style="text-align: right;">15</th>
+<th style="text-align: right;">16</th>
+<th style="text-align: right;">17</th>
+<th style="text-align: right;">18</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>New divergent sessions</td>
+<td style="--share: 44%">44</td>
+<td style="--share: 58%">58</td>
+<td style="--share: 72%">72</td>
+<td style="--share: 99%">99</td>
+<td style="--share: 25%">25</td>
+<td style="--share: 12%">12</td>
+<td style="--share: 3%">3</td>
+<td style="--share: 0%">0</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Note</strong>: We submitted sessions in parallel, so several divergent sessions could point to the same bug.</p>
+<p>Starting October 15, the rate at which the exploration agent found new divergent sessions fell sharply. By the evening of October 19, it had gone nearly 64 hours without finding one.</p>
+<p>Getting out of that rut — and a few others like it over the course of the challenge — taught me a lot about how to work effectively with coding agents. Here are five things that stood out.</p>
+<ol type="1">
+<li><a href="#1-fixed-agent-architectures-can-be-a-straitjacket">Fixed agent architectures can be a straitjacket</a></li>
+<li><a href="#2-make-understanding-what-is-going-on-easy">Make understanding what is going on easy</a></li>
+<li><a href="#3-resist-the-temptation-to-throw-more-agents-at-the-problem">Resist the temptation to throw more agents at the problem</a></li>
+<li><a href="#4-dont-add-unnecessary-process">Don’t add unnecessary process</a></li>
+<li><a href="#5-experiment-with-models">Experiment with models</a></li>
+</ol>
+<h2 id="1-fixed-agent-architectures-can-be-a-straitjacket">1 Fixed agent architectures can be a straitjacket</h2>
+<p>In July, my one agent would choose a bug, fix it, then choose the next one. Why make it stop coding to figure out what to do next? In late August, I recruited a second agent to <a href="https://github.com/vtjeng/teleport-contest/commit/82e2893d8cd06314dfc6cc4a026e3938d1d4d983">choose the next fix</a> while the first worked on the current one. I added agents incrementally, and each addition seemed to make sense at the time.</p>
+<h3 id="how-the-team-grew-and-then-shrank">How the team grew and then shrank</h3>
+<table class="team">
+<thead>
+<tr>
+<th>Date</th>
+<th style="text-align: right;">Long-running agents</th>
+<th>What changed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/vtjeng/teleport-contest/commit/bb405531d05e6162dcdfa05f3bebecd1d8eaaf5b">Jul 19</a></td>
+<td style="text-align: right;">1</td>
+<td>I started with one agent that did everything.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vtjeng/teleport-contest/commit/6bfa517e46627f4a9333ddcbd43339be9d9eb23c">Sep 14</a></td>
+<td style="text-align: right;">3</td>
+<td>That agent morphed into a lead responsible for distributing tasks, reviewing changes, and merging changes, while two workers received task assignments and returned completed work.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vtjeng/teleport-contest/commit/dd4a0ea3d750b89ee1323652c7e2694d1767d64a">Oct 8</a></td>
+<td style="text-align: right;">5</td>
+<td>I added an agent to generate divergent sessions full time, and an additional worker to churn through the task queue.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vtjeng/teleport-contest/commit/007f5424ec84d60b27a515e805a791f359b504a4">Oct 15</a></td>
+<td style="text-align: right;">7</td>
+<td>I added a coordinator whose responsibility was to talk to me, and a meta agent to figure out what was slowing the team down. At this point, we were bumping up against Codex’s limit on concurrent subagents, so I spent a bit of time deciding exactly what roles I needed.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vtjeng/teleport-contest/commit/768eeba7fed4598341a7934b4a779f7b03774039">Oct 19</a></td>
+<td style="text-align: right;">1</td>
+<td>I gave up and returned to one agent.</td>
+</tr>
+</tbody>
+</table>
+<p>At the end of the day, the whole thing became terribly unwieldy. The workers kept getting in each other’s way, and I was spending more and more time on things like reserving compute. Furthermore, I had long since stopped understanding what was happening. But it took the whole thing grinding to a halt for me to consider a different approach ... what about <a href="https://github.com/vtjeng/teleport-contest/commit/768eeba7fed4598341a7934b4a779f7b03774039">going back to one agent</a>? I did that on October 19. That got us unstuck, and by October 24 the number of screens we matched in the private holdout had climbed from <a href="https://tc-leaderboard.vtjeng.com/?as_of=2026-10-24T20:00Z&amp;duration=7d&amp;utc_end=2026-10-24T20:00Z&amp;pool=holdout&amp;display=matched&amp;teams=vtjeng&amp;y_range=8200,9600">8,418 to 9,419</a>.</p>
+<h2 id="2-make-understanding-what-is-going-on-easy">2 Make understanding what is going on easy</h2>
+<p>I'm lazy and impatient, so I often find myself reflexively agreeing with my agents, approving what they ask to do and not bothering to investigate further. That’s why I need a way to check what’s going on without waiting for an agent to reply in chat.</p>
+<p>I usually use an interactive HTML dashboard. It doesn't have to be pretty, but it is important that everything you need to make good decisions is there. Here are some examples of what my dashboard showed over time.</p>
+<ul>
+<li><strong>How are we spending our time?</strong> The <a href="img/timeline-27.png">timeline</a> showed me how long my agents spent on each step. <em>By late August, the median time to choose a fix was 13 minutes, compared with 21 minutes to implement it.</em></li>
+<li><strong>What's the next fix we should work on?</strong> The <a href="img/sep-04.png">mismatch queue</a> showed me what work was teed up and how many more screens we expected to match with each fix. The <a href="img/goals-04.png">goal history</a> showed how many more screens we <em>actually</em> matched. <em>The discrepancy between the numbers led me to give up trying to prioritize which behavior to fix first.</em></li>
+<li><strong>What are my agents working on and blocked by?</strong> The <a href="img/sep-26.png">worker timeline</a> showed me what each subagent was working on and how long it spent waiting for its changes to be merged. At one point, progress appeared completely stalled. <em>Once I saw that changes were stuck in the serial <a href="img/pending-11.png">merge queue</a>, I decided to batch changes that were ready for submission.</em></li>
+<li><strong>Are we still making progress?</strong> The <a href="img/oct-17.png">worker timeline</a>, a refined version of the initial timeline, showed which agents were busy and why. This information, combined with the count of new divergent sessions shown in the <a href="img/yield-17.png">exploration chart</a>, helped me to identify early on when my agents were spinning their wheels.</li>
+</ul>
+<h3 id="how-the-dashboard-evolved-over-time">How the dashboard evolved over time</h3>
+<p><a href="https://teleport-contest.vtjeng.com/#comparison">Explore the interactive dashboard</a></p>
+<h4 id="aug-27--how-are-we-spending-our-time">Aug 27 — How are we spending our time?</h4>
+<p><em>I labeled each step on the timeline so I could see where the agent was spending time.</em></p>
+<p>By late August, despite my best efforts, the median time spent choosing a fix (13 minutes) was more than half the time spent implementing it (21 minutes).</p>
+<figure><a href="img/timeline-27.png"><img src="img/timeline-27.png" alt="Aug 27 · Goal selection, implementation and verification" /></a></figure>
+<h4 id="sep-4--whats-the-next-fix-we-should-work-on">Sep 4 — What's the next fix we should work on?</h4>
+<p><em>While I was still attempting to prioritize fixes, I kept a table of how many more screens we might match with each fix. Sadly, these forecasts turned out to be next to useless, so I removed this section.</em></p>
+<figure><a href="img/sep-04.png"><img src="img/sep-04.png" alt="Sep 4 · Forecasts for blocked sessions" /></a></figure>
+<h4 id="sep-26--what-are-my-agents-working-on-and-blocked-by">Sep 26 — What are my agents working on and blocked by?</h4>
+<p><em>Once I had more than one persistent agent working, I needed a way to understand what each agent was working on and whether it was blocked.</em></p>
+<p>In this view, worker B spends more time waiting for its code to be integrated than working on its tasks.</p>
+<figure><a href="img/sep-26.png"><img src="img/sep-26.png" alt="Sep 26 · Worker B waited 68 minutes for integration" /></a></figure>
+<h4 id="oct-17--are-we-still-making-progress">Oct 17 — Are we still making progress?</h4>
+<p><em>The Discovery chart showed how effective my agents were at discovering new divergent sessions.</em></p>
+<p>This screenshot shows new discoveries drying up under the <a href="https://teleport-contest.vtjeng.com/#organization">old seven-agent architecture</a>. (The hours with no tasks are when I ran out of quota.)</p>
+<figure><a href="img/yield-17.png"><img src="img/yield-17.png" alt="Oct 17 · 24 hours ending Oct 17 at 06:15 UTC · 171 tasks closed, 4 qualifying cases" /></a></figure>
+<h2 id="3-resist-the-temptation-to-throw-more-agents-at-the-problem">3 Resist the temptation to throw more agents at the problem</h2>
+<p>At first, I ranked features by how many more screens I expected us to match in the public sessions.</p>
+<p>Simply counting the remaining screens per session was misleading. For example, once we implemented going downstairs, we matched just nine more screens even though the sessions blocked on stairs had a cumulative 3,515 unmatched screens.</p>
+<p>My first instinct was to throw more agents at the problem. I asked subagents to estimate how many more screens we’d match with the next fix for each session and reranked the sessions using the updated estimates after each change. Unfortunately, this only served to add more overhead, with selecting what to fix slowly taking up more and more time (by late August, the <a href="https://teleport-contest.vtjeng.com/#comparison">dashboard</a> showed a median of 13 minutes to choose a fix and 21 minutes to implement it!). To make things worse, I ended up with a system so complex that I had to create an explainer for myself to even understand it 🤣.</p>
+<h3 id="my-explainer-for-my-own-system">My explainer for my own system</h3>
+<figure><a href="img/goal-selection.png"><img src="img/goal-selection.png" alt="The agents checked the queue, then looked for a prepared candidate. Choosing one took an estimated 30 seconds if it was ready or 20 minutes if they had to run the ranking process." /></a></figure>
+<p><a href="https://teleport-contest.vtjeng.com/orchestration-loop-2026-08-29.html">View the full diagram</a></p>
+<p>At some point, I realized that we should just stop ranking fixes. I figured we’d probably need a perfect score on the public sessions to make it to Phase II, so we’d have to implement all those features anyway.</p>
+<p>Now, before I ask an agent to do something more efficiently, I ask myself whether we need to do it at all.</p>
+<h2 id="4-dont-add-unnecessary-process">4 Don’t add unnecessary process</h2>
+<p>I set aside some of the public sessions as a local holdout. I hoped the gap in scores between the two groups of public sessions would help me predict the gap between the public and private scores.</p>
+<p>To make this happen, I set up a <a href="https://github.com/vtjeng/teleport-contest/blob/a8890744786a48de9b20926acafa3c16a777dc67/AGENTS.md#L39-L58">complicated scoring procedure</a>, entailing a ton of extra bookkeeping. But it turns out that all this extra effort was for naught. Nearly half the screens in my local holdout came from a single session in which we matched just the first eight screens because we hadn’t implemented jumping. That one command had an outsized effect on our score, making the local holdout a poor proxy for generalization.</p>
+<h2 id="5-experiment-with-models">5 Experiment with models</h2>
+<p>On <a href="https://github.com/vtjeng/teleport-contest/blob/7b17b7cd1b31143b0f50de55f4da9aaecf1f7608/AGENTS.md#L3-L12">October 31</a>, I switched from Codex to Claude Code. Opus 5.5 had come out in late September, and I was excited to try it.</p>
+<p>Just before the handoff to Claude Code, we matched 10,672 of the 13,126 screens in the expanded private holdout. A little over a day later, we matched <a href="https://tc-leaderboard.vtjeng.com/?as_of=2026-11-01T20:00Z&amp;duration=2d&amp;utc_end=2026-11-02T04:00Z&amp;pool=holdout&amp;display=matched&amp;teams=vtjeng">12,691</a>. Those 2,019 additional matches closed 82% of the remaining gap. Note that I also allowed the lead agent to start using subagents again here. By November 7, we were just <a href="https://github.com/davidbau/mazesofmenace/blob/main/leaderboard/phase1-final/data.json#L32960-L32968">23 screens short</a>. By November 15, we’d reached our best score, <a href="https://tc-leaderboard.vtjeng.com/?as_of=2026-11-15T20:00Z&amp;duration=9d&amp;utc_end=2026-11-15T20:00Z&amp;pool=holdout&amp;display=matched&amp;teams=vtjeng&amp;y_range=12750,13126">two screens short of a perfect score</a>.</p>
+<h2 id="phase-ii">Phase II</h2>
+<p>I was pleasantly surprised after merging the <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md">Phase II kit</a> on November 28 that I was able to get away with just telling my agent to "make no mistakes". (I kid, but in the first week I mostly pointed the agent at the kit and made calls on priorities, like putting correctness ahead of code size.)</p>
+<p>We carried over our agent instructions from Phase I, with one lead agent that could spin up subagents when necessary. The code and instructions for generating new divergent sessions turned out to be particularly valuable, enabling our first correctness entry on the leaderboard to be a respectable 84.89 out of 100 and supporting our rapid climb in the first week to 97.43. After that, progress got harder. We’d often spot a Livesnap bug by reloading our own saves or cross-checking against the C source. However, fixes that didn’t move our Livesnap score were reverted, because the extra code cost maintainability points.</p>
+<p>One thing we did differently in Phase II was to try to learn as much as possible from each judging cycle. For example, since the judge reported separate scores for the base game and Livesnap, we could make one change to each in the same run.</p>
+<h2 id="sources">Sources</h2>
+<p>The dashboard screenshots were reconstructed from historical versions of the dashboard and saved data. The dates correspond to the dashboard revisions.</p>
+<p><a href="https://github.com/davidbau/teleport-contest">Contest repository</a> · <a href="https://github.com/vtjeng/teleport-contest">My implementation</a> · <a href="https://mazesofmenace.ai/leaderboard/phase1-final/">Phase I leaderboard</a> · <a href="https://mazesofmenace.ai/leaderboard/">Phase II leaderboard</a></p>
+</article>
+
+<footer class="post-footer">
+    <a href="/phase2-winners/">The Race to the Finish</a> · <a href="/">Mazes of Menace</a> · <a href="https://github.com/vtjeng/teleport-contest/blob/bcfc4fa160b0051b22c6eb70ed8fc4e083bafdc1/REFLECTION.md">Original manuscript</a>
+</footer>
+</main>
+</body>
+</html>
