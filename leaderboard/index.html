@@ -10,6 +10,76 @@
 <meta name="theme-color" content="#f9f7f1">
 <link rel="stylesheet" href="standings.css">
 <link rel="stylesheet" href="/assets/phase2-table.css">
+<style>
+.news-feed { --color-accent: #6b2c2c; --color-accent-dark: #4a2020; --color-text-muted: #888; --color-border: #d0c8b8; --color-row-hover: #f0ece3; }
+/* News feed */
+.news-feed {
+    margin: 0.5em 0 1.5em;
+}
+.news-feed h2 {
+    color: var(--color-accent-dark);
+    text-transform: uppercase;
+    font-size: 0.85em;
+    letter-spacing: 0.06em;
+    font-weight: 600;
+    margin-bottom: 0.5em;
+}
+.news-item {
+    border-left: 3px solid var(--color-accent);
+    background: var(--color-row-hover, rgba(0,0,0,0.03));
+    padding: 0.7em 1em 0.6em;
+    margin-bottom: 0.6em;
+    font-size: 0.98em;
+    line-height: 1.5;
+    border-radius: 0 3px 3px 0;
+}
+.news-item time {
+    display: block;
+    color: var(--color-text-muted);
+    font-size: 0.82em;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 0.25em;
+}
+.news-item p { margin-bottom: 0.5em; }
+.news-item p:last-child { margin-bottom: 0; }
+.news-item em { font-style: italic; }
+/* Whole-item link variant: makes the entire news-item clickable while
+   keeping the "title" looking like a link. Used for short news entries
+   that point at a single article. */
+.news-item-link a.news-item-link-wrap {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+    font-weight: inherit;
+}
+.news-item-link a.news-item-link-wrap:hover { text-decoration: none; }
+.news-item-link a.news-item-link-wrap strong { color: var(--color-accent); }
+.news-item-link:hover a.news-item-link-wrap strong { text-decoration: underline; }
+.news-item-link .news-arrow {
+    color: var(--color-accent);
+    margin-left: 0.15em;
+    display: inline-block;
+    transition: transform 0.15s ease;
+}
+.news-item-link:hover .news-arrow { transform: translateX(3px); }
+.news-older summary {
+    cursor: pointer;
+    color: var(--color-accent);
+    font-size: 0.9em;
+    margin: 0.4em 0 0.6em;
+    list-style: none;
+    user-select: none;
+}
+.news-older summary::-webkit-details-marker { display: none; }
+.news-older summary::before {
+    content: '▸';
+    display: inline-block;
+    width: 1em;
+    color: var(--color-text-muted);
+}
+.news-older[open] > summary::before { content: '▾'; }
+</style>
 </head>
 <body>
 <main>
@@ -17,6 +87,8 @@
 <h1>Phase II leaderboard</h1>
 <p class="lede">Total = Correctness × Maintainability / 100</p>
 </header>
+<section class="news-feed" aria-label="News feed" data-news data-heading="h2"></section>
+<script src="/assets/news.js"></script>
 <section aria-label="Scores" id="standings"></section>
 <div id="scatter"></div>
 <footer class="page-footer">

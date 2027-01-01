@@ -1,6 +1,6 @@
 // assets/news.js — single source of truth for the contest news feed.
 //
-// Both the front page and /leaderboard/ render their News section from
+// Both the front page and /leaderboard/ (and /leaderboard/phase1/) render their News section from
 // NEWS_ITEMS below. To post news, add ONE entry to the TOP of this list:
 //
 //   { date: 'YYYY-MM-DD', dateText: 'Month D, YYYY',
