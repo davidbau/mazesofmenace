@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 348 346" role="img" aria-labelledby="title desc">
+<title id="title">Alex · Replay</title><desc id="desc">On q, the game asks what to drink. The calls end. When a arrives the game restores its snapshot and runs q again with a ready.</desc>
+<style>
+text {text-anchor:middle; fill:#32291e; font:15px Georgia,serif}
+.head {font:bold 20px Georgia,serif;fill:#8a3826}
+.fn {font:14px Menlo,monospace}
+.key {font:bold 15px Menlo,monospace;fill:white}
+.note {font:italic 15px Georgia,serif;fill:#8a3826}
+</style>
+<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#8a3826"/></marker></defs>
+<path stroke="#d0c8b8" d="M0 1H348M0 345H348"/>
+<text x="174" y="27" class="head">Alex · Replay</text>
+<text x="32" y="55">Judge</text><text x="151" y="55" class="fn">dodrink</text><text x="299" y="55" class="fn">getobj</text>
+<path d="M32 64V330M151 64V330M299 64V330" stroke="#bcb4a4" stroke-dasharray="3 4"/>
+<rect x="25" y="156" width="14" height="68" fill="#dcd4c4"/>
+<rect x="145" y="81" width="12" height="79" fill="#8a3826"/>
+<rect x="293" y="116" width="12" height="44" fill="#8a3826"/>
+<path stroke="#8a3826" stroke-width="1.7" d="M32 81H144" marker-end="url(#tip)"/>
+<rect x="77.0" y="69" width="22" height="23" rx="4" fill="#8a3826"/><text x="88.0" y="86" class="key">q</text>
+<path stroke="#8a3826" stroke-width="1.7" d="M157 116H292" marker-end="url(#tip)"/>
+<text x="224.5" y="110">choose an item</text>
+<rect x="65" y="132" width="192" height="21" fill="#f9f7f1"/><path stroke="#8a3826" stroke-width="1.7" d="M293 156H40" marker-end="url(#tip)"/>
+<text x="166.5" y="150">What do you want to drink?</text>
+<rect x="67" y="170" width="198" height="30" rx="3" fill="#f2e5dc"/><text class="note" x="166" y="190">Both calls have ended</text>
+<rect x="145" y="224" width="12" height="101" fill="#8a3826"/>
+<rect x="293" y="275" width="12" height="36" fill="#8a3826"/>
+<path stroke="#8a3826" stroke-width="1.7" d="M39 224H144" marker-end="url(#tip)"/>
+<rect x="80.5" y="212" width="22" height="23" rx="4" fill="#8a3826"/><text x="91.5" y="229" class="key">a</text>
+<text x="226" y="224" class="note">Restore snapshot</text><text x="226" y="242" class="note">and replay q</text><path stroke="#8a3826" stroke-width="1.7" d="M157 275H292" marker-end="url(#tip)"/>
+<text x="224.5" y="269">choose again</text>
+<path stroke="#8a3826" stroke-width="1.7" d="M293 311H158" marker-end="url(#tip)"/>
+<text x="225.5" y="305">potion a</text>
+</svg>

@@ -271,6 +271,13 @@ figcaption { font-size: 0.9em; color: var(--ink-soft); font-style: italic; margi
 table.final { border-collapse: collapse; width: 100%; margin: 0.6em 0 1.4em; font-size: 0.95em; }
 table.final th, table.final td { padding: 0.3em 0.6em; border-bottom: 1px solid var(--rule); text-align: right; }
 table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
+article .keyflow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1em; }
+article .keyflow img { border: none; box-shadow: none; background: transparent; }
+article .keyflow figcaption { grid-column: 1 / -1; color: var(--ink-soft); }
+@media (max-width: 710px) {
+    article .keyflow { grid-template-columns: minmax(0, 1fr); row-gap: 0.8em; }
+    article .keyflow img { max-width: 400px; margin: auto; }
+}
 </style>
 <body>
 <nav class="topnav">
@@ -313,11 +320,17 @@ table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
 
 <p>It was exciting to watch the last few days, when Owen pulled into the lead and looked ready to take the victory.</p>
 
-<p><strong>How Owen pulled ahead.</strong> On December 27 and 28 Owen closed the correctness gap. Owen&rsquo;s port fixed how a module level records that it is solved, which the specification leaves for a port to get right from how the game plays, and it kept message and autopickup settings through a resume. Its correctness went from 98.92 to 99.92, level with Vincent&rsquo;s. Then Owen went after the size of the change. Overnight on December 28, commits named &ldquo;say the same in less code,&rdquo; &ldquo;shorter tables and shared helpers&rdquo; and &ldquo;save tables read the schema&rdquo; reworked close to two hundred files into a smaller change that does the same thing. The Delta score rose from 44.85 to 45.80, and in the judging round at 13:01 UTC on December 29 Owen moved ahead, and kept going: the same afternoon and evening, two more commits matched C in 106 more cases, by their messages, with less code.</p>
+<p><strong>How Owen pulled ahead.</strong> On December 27 and 28 Owen closed the correctness gap. One fix came down to timing. If you saved just after solving a Quendor puzzle, Owen&rsquo;s port marked the level as solved in the save file. NetHack waits until you open the dungeon overview or leave the level. The specification didn&rsquo;t say when to update the record, so Owen had to infer the rule from the game. He also made sure that when you resumed play, the game remembered which messages to show and which items to pick up automatically. His correctness score went from 98.92 to 99.92, level with Vincent&rsquo;s.</p>
 
-<p><strong>How Vincent took it back.</strong> Vincent&rsquo;s agent had already been using the judge as an instrument. The judge reports correctness in four parts (base NetHack, the extension, portable saves and undo), each with its count of failed tests, and it charges every byte of change through the Delta score. So a fix the held-out tests never exercise costs points and earns none. On December 26 the agent noticed that two of its commits had scored exactly alike in all four parts, although the later one added 6,426 bytes of fixes, most of them faithful to the C source or the save-format specification. Those bytes cost about 0.18 points of the total, so it dropped them. It put them all back for one scoring round, in case a fix had been masked by another bug, saw the portable-save score stay flat, and took them out again. It made the trade knowingly: its repository lists the 23 groups of fixes it left out, each with the C source or specification section that calls for it. In the final days it worked on making its change smaller without losing anything. It returned the regular-expression engine to the Phase One code, restored Phase One lines word for word in 44 older files, and tightened the new code. Its Delta score rose from 44.98 to 46.31. Meanwhile the weekly readability measurement moved the other way for the two of them: readers found Vincent&rsquo;s diff a little easier to follow and Owen&rsquo;s compacted code a little harder. Vincent was back in front from the judging round on the morning of December 30.</p>
+<p>Then Owen went after the size of the change. In our contest, the smaller the difference between your new code and your Phase I code, the higher your Delta score. So overnight on December 28, Owen reworked close to two hundred files into a smaller change. He called the commits &ldquo;say the same in less code,&rdquo; &ldquo;shorter tables and shared helpers&rdquo; and &ldquo;save tables read the schema.&rdquo; Owen&rsquo;s Delta score rose from 44.85 to 45.80. In the judging round at 13:01 UTC on December 29, Owen pulled ahead. He kept going. In two more commits that afternoon and evening, Owen reported matching C in 106 more cases with less code.</p>
 
-<p>Owen kept going to the last hours, and finished with the smallest change of any port (a Delta of 47.96). But in the final readability measurement, readers answered 1,241 of 1,600 questions correctly about Vincent&rsquo;s change and 1,100 about Owen&rsquo;s. One had the smaller change, the other the more readable one, and the total favored readability by 2.76 points. Because the final scores matter, we measured readability with eight answers per question; the measurement noise is about a fifth of that margin.</p>
+<p><strong>How Vincent took it back.</strong> Vincent&rsquo;s agent had already been probing blind spots in the judge. The judge measures and reports four dimensions of correctness (base NetHack, the extension, portable saves and undo), but it does not measure every possible detail. So code that adds functionality the judge never tests costs points for size while earning none for correctness. On December 26 the agent noticed that two of its commits had scored exactly alike in all four parts. The newer commit was more correct, but it was 6,426 bytes longer, and the judge gave no credit for the work. Those bytes cost about 0.18 points of the total, so it dropped them.</p>
+
+<p>Reward hacking is one of the main risks we face with AI agents. Instead of doing what&rsquo;s best, they do what earns the most points. What fascinates me is how explicitly Vincent&rsquo;s agent exploited the blind spots in our contest, knowingly trading correctness for points. Its repository lists the 23 groups of fixes it left out, each with the C source or specification section that calls for it.</p>
+
+<p>In the final days Vincent&rsquo;s agent worked on making its change smaller without losing points. It returned the regular-expression engine to the Phase One code, restored Phase One lines word for word in 44 older files, and tightened the new code. Its Delta score rose from 44.98 to 46.31. Meanwhile the weekly readability measurement moved the other way for the two of them: readers found Vincent&rsquo;s diff a little easier to follow and Owen&rsquo;s compacted code a little harder. By the morning of December 30, Vincent was back in the lead.</p>
+
+<p>Owen kept going to the last hours, and finished with the smallest change of any port (a Delta of 47.96). But in the final readability measurement, readers answered 1,241 of 1,600 questions correctly about Vincent&rsquo;s change and 1,100 about Owen&rsquo;s. One had the smaller change, the other the more readable one, and the total favored readability by 2.76 points. We measured readability with eight answers per question. The measurement noise is about a fifth of that margin.</p>
 
 <h2>99.93</h2>
 
@@ -325,7 +338,23 @@ table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
 
 <p>None of the contestants saw those games. The kit gave them about 59,000 words of written specification, the C source, the Quendor code and a single worked example; every scored session was private. Everything else they had to work out from the explanations.</p>
 
-<p>Arjun Srinivasan (<strong>asriniva</strong>) reached 99.15, with every base game matched, by a different road: translate the C instead of rewriting it. The team compiled the C to WebAssembly to have a reference to run, then translated it to JavaScript routine by routine, over a small C runtime that keeps all game state in one simulated C heap, laid out as C lays it out. Each routine could then be checked against the compiled C, draw for draw. The same trick carried the new Phase Two features. Undo takes a snapshot of the heap at each command and copies it back, so it is exact by construction. Portable saves read and write fields straight out of the heap by struct layout. Quendor&rsquo;s hooks go in at the C call sites. The price was a slow, hard-to-read port, and much of the late work went to moving the busiest paths onto native JavaScript without losing the match.</p>
+<h2>Foo of bar</h2>
+
+<p>What was the one game Jon got right that Vincent missed? A test of faithfulness to a bug in the C code that can make NetHack mistake a potion for an orc.</p>
+
+<p>In one of the 125 tests of ordinary NetHack, we call a potion &ldquo;foo of bar&rdquo; and name a hill orc &ldquo;Drupok of Wormtongue.&rdquo; We use the <code>/</code> command to look at the orc, then move the cursor over to the potion. NetHack asks if we would like to know more about potions. We say no. Then it asks a second question.</p>
+
+<p><code>More info about "foo of bar"? [yn] (n)</code></p>
+
+<p>Say yes and you will learn that foo of bar is a member of a marauding horde of orcs who sacked a town in the Gnomish Mines. Their leader is bar.</p>
+
+<p>The bug is in NetHack&rsquo;s <a href="https://github.com/NetHack/NetHack/blob/f08b2abe387955a52602b0e2e9495f402bd9b703/src/pager.c#L1593-L1602"><code>pager.c</code></a>. As you look around, the game remembers the last monster you examined so it can tell you a little more about it. Looking at a potion leaves that memory intact. Now the game has the name of the potion and the species of the orc. And <a href="https://github.com/NetHack/NetHack/blob/f08b2abe387955a52602b0e2e9495f402bd9b703/src/pager.c#L2274-L2319">the word &ldquo;of&rdquo; in an orc&rsquo;s name</a> tells NetHack which horde it belongs to.</p>
+
+<p>In the test we answer the second question with <code>n</code>. Vincent&rsquo;s port quite sensibly skips the question, so the <code>n</code> moves the cursor southeast. Two screens differ out of 957. Jon Bell, Arjun Srinivasan and Teoman21 all reproduced the bug and got full credit. Here Vincent lost a little for improving NetHack.</p>
+
+<p>Why on earth did we test for that? We fell into the same trap ourselves. On October 24, while comparing our own JavaScript port with the C, we found that our port forgot the orc. We recorded this little game to demonstrate the difference and added it to the Phase One tests. When we picked four particularly troublesome games to carry over into Phase Two, the session containing this one made the cut. The bug itself goes back to <a href="https://github.com/NetHack/NetHack/commit/9eb783081977d6754348a3f71196a1581d2d1d26">the Orctown changes in 2018</a>, long before the 1,197 upstream commits we asked the finalists to catch up on.</p>
+
+<p>How did Jon know? There&rsquo;s a clue in <a href="https://github.com/jon-bell/teleport-contest-soln/blob/45b35f36ccc1e4e330983b844ca78783f7819f55/js/pager.js#L1676-L1678">a comment in his Phase One code</a>. &ldquo;C do_look initializes this once and only replaces it on a non-null pm.&rdquo; In other words, forget the last monster only when you look at another monster. Jon&rsquo;s port copied that rule exactly. You could get this test right without ever imagining the potion.</p>
 
 <h2>Correct and maintainable</h2>
 
@@ -339,6 +368,68 @@ table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
 <li><strong>Jon: a model of the reader.</strong> Jon&rsquo;s agent built its own simulator of the readability measurement, with question banks drawn from the specification, and tuned the port against it. Its last waves of commits undo over-compressed code (&ldquo;de-golfing&rdquo;) and move related definitions next to each other, so that each part of the diff carries what a reader needs to understand it. Jon has published the simulator and a write-up with the port.</li>
 <li><strong>Jaden: names that explain.</strong> Jaden Zhou&rsquo;s change was about twice the size of the leaders&rsquo; (681 KiB), yet readers answered 1,224 of 1,600 questions correctly, second only to Vincent. In the final week the team made a deliberate pass for the reader: names &ldquo;that say what they hold,&rdquo; Livesnap helpers named for what they do, export and import sharing one table per record, Phase One&rsquo;s import lines kept as they were, and commit messages that state a game behavior (&ldquo;Cancelling the extended command menu is not a move&rdquo;) rather than a code change. Rare actions no recorded game reached were made to say plainly that they are not ported, rather than half work. Jaden&rsquo;s maintainability, 77.40, finished level with Jon&rsquo;s; lower correctness held back the total.</li>
 </ul>
+
+<h2>The transpilers</h2>
+
+<p>All four contestants who got a perfect score in <a href="/phase1-winners/">Phase One</a> had the same idea. Why ask an agent to understand 400,000 lines of NetHack? Give it a cleaner problem. Translate just the subset of C that NetHack uses into JavaScript. A good transpiler can reproduce the bug in <code>pager.c</code> without knowing a thing about orcs.</p>
+
+<p>The usual trouble with transpilers is readability. Teoman21 ran NetHack through two off-the-shelf tools, Emscripten to compile C to WebAssembly and <code>wasm2js</code> to turn that into JavaScript. Some lines ran to 2.7 million characters. In our final Phase One reading test, an AI reader answered just 8.9% of the questions about that code correctly, the lowest score in the field.</p>
+
+<p>Yet the two <em>most</em> readable ports were also transpiled. As I wrote in <a href="/rereading-readability/">Rereading Readability</a>, <strong>jrqc</strong> kept the C function and variable names and gave each C file its own JavaScript module. Alex Serrano (<strong>serteal</strong>) went further. His translator, <code>nh2js</code>, edits the original text, changing <code>p-&gt;f</code> to <code>p.f</code> and leaving whole stretches of code, comments and all, untouched. A library does the work of finding the field in memory. Alex finished first in Phase One, and in the final reading test his port scored 80.9%, just ahead of jrqc at 79.3%.</p>
+
+<p>For the thousand-odd upstream changes to NetHack, you could run your translator again. But in Phase Two we specified most of the coding challenges in English. We gave you the rules for undoing a move and a detailed specification for the save file format. There was no C code for either one. Each contestant had to design and write an implementation from scratch. Being an expert at transpilation was no longer enough.</p>
+
+<p>Alex had a particularly nice way to implement Undo. His translator already kept NetHack&rsquo;s memory in one big array of bytes. Suppose you drink a potion and regret it. To put the potion back in your pack and reverse whatever it did to you, do you need to know anything about potions? Alex&rsquo;s port <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/phase2/session.js#L30-L47">keeps the old contents</a> of each page of memory that changed during the move. Undo puts those pages back, rolls back any changes to the game&rsquo;s files and restores the state of the extension. The potion is back.</p>
+
+<h3>Between the q and the a</h3>
+
+<p>There is a lovely problem hidden in the act of drinking that potion. Suppose it is item <code>a</code> in your pack. You type <code>q</code> to quaff. NetHack asks &ldquo;What do you want to drink?&rdquo; You type <code>a</code>. What was the program doing between the <code>q</code> and the <code>a</code>?</p>
+
+<p>In C the answer is easy. Waiting for input blocks the thread. The function that handles drinking, <code>dodrink</code>, calls <code>getobj</code> to ask which item you want to drink. Both functions stay on the call stack while the game waits for you to press a key. You can take all afternoon. When you type <code>a</code>, <code>getobj</code> hands the potion back to <code>dodrink</code>.</p>
+
+<p>JavaScript on the browser&rsquo;s main thread works differently. The browser delivers keystrokes as events, so your code has to give back control promptly. If it blocks waiting for the next key, the browser can never deliver it. So how does <code>dodrink</code> wait for your choice? Who is going to give <code>dodrink</code> the answer <code>a</code>? There are two implementation strategies.</p>
+
+<figure class="keyflow">
+<img src="img/replay.svg" alt="Alex&rsquo;s port exits both calls to return the prompt. When a arrives it restores the snapshot and calls dodrink and getobj again.">
+<img src="img/resume.svg" alt="Noah&rsquo;s port suspends both calls. The a goes straight to the pending input read, and getobj returns the potion to dodrink.">
+<figcaption>Read down the page. Solid bars show live calls. Heavy dotted lines show calls on pause. Follow the <code>a</code> to see where each game picks up.</figcaption>
+</figure>
+
+<p><strong>Alex lets the calls end.</strong> When his translated game runs out of keys, it <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/sys/c2js/nhjs_tty_api.js#L279-L289">jumps out</a> of the whole stack of calls. The judge gets its screen. Now the judge hands over the <code>a</code>, and there is nobody left to take it. The game still knows what is in your pack. It has lost its place in the middle of asking you what to drink.</p>
+
+<p>So Alex <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/phase2/session.js#L11-L28">saves a snapshot just before each command</a>. When the <code>a</code> arrives he restores the snapshot and gives the game <em>two</em> keys, <code>qa</code>. NetHack obligingly asks the same question again, and this time the answer is ready. The judge sees the question only once. Even on turn 50,000 the only thing Alex has to repeat is that one <code>q</code>.</p>
+
+<p>Now imagine naming an orc Drupok of Wormtongue. You type the name once, but the game would have to read <code>D</code>, then <code>Dr</code>, then <code>Dru</code>, then <code>Drup</code>, and so on. Alex added <a href="https://github.com/serteal/teleport-contest/blob/3029d70f71ce2263fa849df6498ca184736fb4ff/js/phase2/loop-resume.js#L1-L19">shortcuts</a> inside a few loops, including the one that reads a line of text, so the game can skip over the letters it has already processed.</p>
+
+<p><strong>Noah keeps the calls alive.</strong> Noah Peterson (<strong>NoahBPeterson</strong>) taught his transpiler to turn a C function into a JavaScript <em>generator</em>, a function that can pause midway through its work and pick up where it left off. The trick is that once the keyboard routine can pause, so must the routine that calls it, and the routine that calls <em>that</em> one, all the way back to the top of the game.</p>
+
+<p>You can see it in <a href="https://github.com/NoahBPeterson/teleport-contest/blob/94b29674f1381dc3f6451366fd31f1c36e215fcf/js/generated-y/potion.js#L1037-L1096">Noah&rsquo;s version of <code>dodrink</code></a>. Where Alex&rsquo;s code says <code>getobj(&hellip;)</code>, Noah&rsquo;s says <code>yield* getobj(&hellip;)</code>. The little star lets the request for a key pass all the way out to the judge and the answer travel all the way back in. In one analysis of the game, Noah&rsquo;s translator <a href="https://github.com/NoahBPeterson/teleport-contest/blob/94b29674f1381dc3f6451366fd31f1c36e215fcf/docs/NOTES-async-engine.md">marked 4,666 functions</a> that might have to pause, about 70% of the functions it generated.</p>
+
+<p>The other three transpilers faced the same choice. Arjun&rsquo;s port also <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/PHASE2.md#L84-L100">replays from checkpoints</a>, with shortcuts for familiar prompts like <code>--More--</code>. In <a href="https://github.com/jrqc/teleport-contest/blob/2e1e4c2ad6c77597de0c8686fb532ac0a34c8e89/js/nh/potion.js#L603-L643">jrqc&rsquo;s version</a> the line reads <code>await getobj(&hellip;)</code>. The game pauses until the judge delivers the next keystroke, fulfilling a JavaScript promise. Teoman let the compiler do the work, using Emscripten&rsquo;s <a href="https://github.com/Teoman21/teleport-contest/blob/75d563459d5e76b0ab57b3637565a63de970ac83/c/jsglue.c#L5-L10">Asyncify</a> to suspend the compiled game until the key arrives.</p>
+
+<h3>Can you see what changed?</h3>
+
+<p>The transpilers taught me that two versions of a program can each be easy to read and still make it nearly impossible to see <em>what changed</em>.</p>
+
+<p>On November 30, Noah ran his translator on the new version of NetHack. <a href="https://github.com/NoahBPeterson/teleport-contest/commit/1629f63ac">He got 15.5 megabytes of changed lines.</a> What on earth had the NetHack developers been up to?</p>
+
+<p>Much of the activity was in Noah&rsquo;s own tools. To pack the game into a single JavaScript file, his tools had added numbers to some 6,000 names. Insert one new name near the top and you could renumber every name below it. Imagine trying to spot a change to the rules for drinking a potion when half the variables in the game have just changed names.</p>
+
+<p>One of Noah&rsquo;s cleverest fixes was to <a href="https://github.com/NoahBPeterson/teleport-contest/commit/e90885c8a">teach the translator to read its own Phase One output</a>. That way it could keep the old names, numbering and even line breaks. Where the C stayed the same, the JavaScript could stay the same too.</p>
+
+<p>You could optimize readability by making the code easier to search. The team <strong>jrqc</strong> noticed that a reader scanning the changes in alphabetical order had to pass 61,295 lines before reaching the new code in <code>js/phase2/</code>. So they <a href="https://github.com/jrqc/teleport-contest/commit/e589e4092">renamed the directory</a> <code>js/adapter/</code>. Now the new code came before the regenerated game.</p>
+
+<p>Teoman split his <a href="https://github.com/Teoman21/teleport-contest/tree/75d563459d5e76b0ab57b3637565a63de970ac83/c">new C code for portable saves and extensions</a> into files a reader could find by name. Want to know how to save a monster? Look in <code>monsters.c</code>. That made the C easier to navigate. But the judge also counted the changes to the JavaScript his compiler produced. His Delta came to more than 11 million weighted bytes, nearly thirty times Alex&rsquo;s.</p>
+
+<p>Here are two questions you can try on Arjun Srinivasan&rsquo;s port (<strong>asriniva</strong>). Suppose a Keystone Kop hits you in the face with a cream pie and you save the game. Where does the game save the number of turns the pie will keep you blind? And when you resume play and wipe your face with a towel, where would you go to change what the towel does?</p>
+
+<p>The first question is easy. Search for <code>creamBlindnessTurns</code>, the name we gave that number in the save file specification. One line in <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/nethack/livesnap-hero.js#L10-L14">Arjun&rsquo;s table for saving the hero</a> takes you straight to the name NetHack uses, <code>ucreamed</code>.</p>
+
+<p>For the second question, search for <code>use_towel</code>. You find it in <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/ported/apply.js#L61-L124"><code>apply.js</code></a>. You can read all the way down to the line that sets <code>ucreamed</code> to zero. Change it and nothing happens. There are <em>two</em> files called <code>apply.js</code>, both with a function called <code>use_towel</code>. You just edited the Phase One version. The game runs <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/nethack/native/apply.js#L126-L190">the other one</a>. Which copy runs varies from file to file, and Arjun&rsquo;s agent wrote <a href="https://github.com/asriniva/teleport-contest/blob/7e02a8871d54a471698572d3badc7c05d7a55582/js/PHASE2.md#L494-L519">a guide</a> to help readers sort it out.</p>
+
+<p>Arjun came closest among the transpilers to a clean sweep. His port matched all 125 base games and 160 of 161 portable saves, for a correctness score of 99.15. Yet readers answered only 523 of 1,600 questions about his changes correctly, the lowest score in the field. Alex kept his change nearly as small as Vincent&rsquo;s, but readers got only 41% of the questions right about it.</p>
+
+<p>In the end, none of the five teams using transpilers managed to make their Phase Two changes both compact and easy to read. A change to one rule in the C could produce pages of changes in the JavaScript. The hard part for a reader was figuring out which rule had changed.</p>
 
 <h2>The last bug</h2>
 
@@ -354,7 +445,13 @@ table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
 
 <h2>What comes next</h2>
 
-<p>During the course of this contest, AI coding agents have gotten much stronger. The question is no longer whether agents can do a task like this. It is whether we can understand what they have done, when they have done it. That will be the theme of my next contest, which I will announce in the new year.</p>
+<p>During the course of this contest, AI coding agents have gotten much stronger. The question is no longer whether agents can do a task like this. It is whether we can understand what they have done, when they have done it.</p>
+
+<p>Last night, <a href="https://github.com/openai/math/blob/a2bbc6fd79ca59f967fa6599169d1e688ca75185/history.md#december-31-2026">OpenAI announced a series of potential mathematical breakthroughs</a>. What strikes me is the possibility that, in answering a question mathematicians have been asking for generations, a model may have invented concepts that nobody had thought of before.</p>
+
+<p>On a smaller scale, I keep seeing the same thing in everyday programming. How do you get a game to wait for a keystroke? Would you have thought of letting the game forget the question and then having it ask again once the answer was in hand?</p>
+
+<p>We now routinely ask AI systems to solve problems and get back ideas that go well beyond what we had in mind. What can we do to understand what these systems produce? That will be the theme of my next contest, which I will announce in the new year.</p>
 
 <p><strong>Participants, please fill in the <a href="https://docs.google.com/forms/d/e/1FAIpQLSdlxSqxwEgttLNoEfkOZmbVcwvgF7GlcZpnsQqA67Izpj7aYw/viewform">participant form</a> with your mailing address.</strong> I have some loot to send to every Phase Two participant, and something special for the top finishers. I am also looking for Best Method candidates. If you have a moment to explain something interesting about your approach, push a short write-up to your repository (a <code>REFLECTION.md</code> at the top level works) and mention it in the form&rsquo;s comments box.</p>
 
