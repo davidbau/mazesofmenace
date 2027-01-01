@@ -12,6 +12,16 @@
 
 const NEWS_ITEMS = [
     {
+        date: '2027-01-01',
+        dateText: 'January 1, 2027',
+        href: '/phase2-winners/',
+        html: `<strong>The Race to the Finish:</strong>
+        The contest is over. Congratulations to Vincent Tjeng (vtjeng), the
+        winner, to Owen Lockwood (lockwo) after a close race, to Jon Bell
+        (jon-bell), and to every participant. Plus the last bug no leading
+        port fixed.`,
+    },
+    {
         date: '2026-12-27',
         dateText: 'December 27, 2026',
         href: '/two-perfect-saves/',
