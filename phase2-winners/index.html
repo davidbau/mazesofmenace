@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="The Teleport Coding Challenge is over. Congratulations to Vincent Tjeng, the winner, to Owen Lockwood after a close race, and to every Phase Two participant.">
+<meta name="theme-color" content="#f3e9cf">
+<title>The Contest Is Over — Mazes of Menace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&display=swap" rel="stylesheet">
+<style>
+:root {
+    --parchment:        #f9f7f1;
+    --parchment-dark:   #f0ece3;
+    --parchment-edge:   #d0c8b8;
+    --ink:              #2b2114;
+    --ink-soft:         #555;
+    --ink-faint:        #888;
+    --accent:           #6b2c2c;
+    --accent-dark:      #4a2020;
+    --rule:             #d0c8b8;
+    --font-serif:       'EB Garamond', 'Adobe Garamond Pro', Garamond, Georgia, serif;
+    --font-mono:        'DejaVu Sans Mono', 'Consolas', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { background: var(--parchment); }
+
+body {
+    color: var(--ink);
+    font-family: var(--font-serif);
+    font-size: 19px;
+    line-height: 1.62;
+    background: var(--parchment);
+    min-height: 100vh;
+    padding: 0;
+}
+
+main {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 4em 1.5em 6em;
+    position: relative;
+}
+
+/* Top nav */
+.topnav {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 1.4em 1.5em 0;
+    font-size: 0.92em;
+    color: var(--ink-faint);
+    font-style: italic;
+}
+.topnav a {
+    color: var(--accent);
+    text-decoration: none;
+}
+.topnav a:hover { text-decoration: underline; }
+
+/* Header */
+header.post-header {
+    text-align: center;
+    margin-bottom: 2.6em;
+    padding-bottom: 1.6em;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+}
+header.post-header::after {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 18px;
+    margin: 0.9em auto -1.7em;
+    background: var(--parchment);
+    /* fleuron-ish ornament: three dots */
+    background-image:
+        radial-gradient(circle at 8px 9px, var(--accent) 2px, transparent 2.5px),
+        radial-gradient(circle at 20px 9px, var(--accent) 2.5px, transparent 3px),
+        radial-gradient(circle at 32px 9px, var(--accent) 2px, transparent 2.5px);
+}
+header.post-header h1 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 2.4em;
+    line-height: 1.15;
+    color: var(--accent-dark);
+    letter-spacing: 0.005em;
+    margin-bottom: 0.45em;
+}
+header.post-header .byline {
+    font-style: italic;
+    color: var(--ink-soft);
+    font-size: 1.02em;
+}
+header.post-header .byline a { color: var(--ink-soft); }
+header.post-header .byline a:hover { color: var(--accent); }
+
+/* Body text */
+article p {
+    margin-bottom: 1.05em;
+    text-align: left;
+    hyphens: auto;
+}
+article p.lead {
+    font-size: 1.08em;
+    color: var(--ink-soft);
+    font-style: italic;
+}
+
+/* Headings */
+article h2 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 1.55em;
+    color: var(--accent-dark);
+    margin: 2.2em 0 0.55em;
+    padding-bottom: 0.18em;
+    border-bottom: 1px solid var(--rule);
+    letter-spacing: 0.01em;
+}
+article h2 small {
+    font-style: italic;
+    font-weight: 400;
+    color: var(--ink-faint);
+    font-size: 0.7em;
+    margin-left: 0.4em;
+}
+
+/* Links */
+article a {
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px dotted rgba(107,44,44,0.45);
+    transition: border-color 0.15s, background 0.15s;
+}
+article a:hover {
+    border-bottom-color: var(--accent);
+    background: rgba(107,44,44,0.06);
+}
+
+/* Emphasis */
+article strong { color: var(--ink); font-weight: 600; }
+article em { font-style: italic; }
+
+/* Blockquote */
+article blockquote {
+    margin: 1.4em 0;
+    padding: 0.8em 1.2em 0.8em 1.4em;
+    border-left: 3px solid var(--accent);
+    background: var(--parchment-dark);
+    color: var(--ink-soft);
+    font-style: italic;
+    font-size: 0.96em;
+}
+article blockquote p { margin-bottom: 0.6em; }
+article blockquote p:last-child { margin-bottom: 0; }
+article blockquote code { font-style: normal; }
+
+/* Inline + block code */
+article code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--accent-dark);
+    background: var(--parchment-dark);
+    padding: 0.05em 0.35em;
+    border-radius: 2px;
+}
+article pre {
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--parchment-dark);
+    border: 1px solid var(--parchment-edge);
+    border-radius: 2px;
+    padding: 1em 1.2em;
+    margin: 1.5em 0 1.7em;
+    overflow-x: auto;
+}
+article pre code {
+    background: transparent;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+}
+article pre b { font-weight: 600; }
+
+/* Lists */
+article ul, article ol {
+    margin: 0.6em 0 1.2em 1.4em;
+    padding-left: 0.4em;
+}
+article li { margin-bottom: 0.35em; }
+article ul li::marker { color: var(--accent); }
+
+/* Figures */
+article figure {
+    margin: 1.6em 0 1.8em;
+    text-align: center;
+}
+article figure img {
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--parchment-edge);
+    box-shadow:
+        0 1px 0 rgba(255,255,255,0.5) inset,
+        0 6px 18px rgba(80, 50, 10, 0.18);
+    background: #fff;
+    border-radius: 2px;
+}
+article figure figcaption {
+    margin-top: 0.7em;
+    font-size: 0.92em;
+    font-style: italic;
+    color: var(--ink-faint);
+}
+
+/* Footer */
+footer.post-footer {
+    margin-top: 4em;
+    padding-top: 1.5em;
+    border-top: 1px solid var(--rule);
+    text-align: center;
+    font-style: italic;
+    color: var(--ink-faint);
+    font-size: 0.95em;
+}
+footer.post-footer a {
+    color: var(--accent);
+    text-decoration: none;
+}
+footer.post-footer a:hover { text-decoration: underline; }
+
+@media (max-width: 600px) {
+    body { font-size: 17px; }
+    header.post-header h1 { font-size: 1.9em; }
+    header.post-header-small h1 { font-size: 1.5em; }
+    main { padding: 2em 1em 4em; }
+}
+
+/* Smaller header for blog-post-scale articles (this one) */
+header.post-header-small {
+    margin-bottom: 1.8em;
+    padding-bottom: 1.0em;
+}
+header.post-header-small h1 {
+    font-size: 1.7em;
+    margin-bottom: 0.3em;
+}
+header.post-header-small::after {
+    margin: 0.6em auto -1.2em;
+}
+
+article figure { margin: 1.6em 0; }
+article figure img { width: 100%; height: auto; display: block; }
+article h3 { font-family: var(--font-serif); font-weight: 600; font-size: 1.2em; color: var(--accent-dark); margin: 1.8em 0 0.4em; }
+.tablewrap { overflow-x: auto; margin: 1.4em 0 1.6em; }
+article table { border-collapse: collapse; font-size: 0.82em; line-height: 1.35; margin: 0 auto; }
+article th, article td { padding: 0.35em 0.7em; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+article th:first-child, article td:first-child { text-align: left; }
+article th { color: var(--accent-dark); font-weight: 600; border-bottom: 2px solid var(--parchment-edge); white-space: normal; }
+article ul.options { list-style: none; margin: 0.4em 0 1em 1em; }
+article ul.options li { margin-bottom: 0.15em; }
+figure { margin: 1.6em 0; }
+figure img { width: 100%; height: auto; display: block; }
+figcaption { font-size: 0.9em; color: var(--ink-soft); font-style: italic; margin-top: 0.5em; }
+.replay { width: 100%; height: 700px; border: 0; background: #14120f; border-radius: 4px; }
+table.final { border-collapse: collapse; width: 100%; margin: 0.6em 0 1.4em; font-size: 0.95em; }
+table.final th, table.final td { padding: 0.3em 0.6em; border-bottom: 1px solid var(--rule); text-align: right; }
+table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
+</style>
+<body>
+<nav class="topnav">
+    <a href="/">← Mazes of Menace</a>
+</nav>
+<main>
+<header class="post-header post-header-small">
+    <h1>The Contest Is Over</h1>
+    <div class="byline">By <a href="https://davidbau.com/">David Bau</a> · January 1, 2027</div>
+</header>
+<article>
+<p>The Teleport Coding Challenge ended at midnight UTC as 2027 began. Congratulations to the winner, Vincent Tjeng (<strong>vtjeng</strong>), whose port finished with a total of 85.04. Congratulations to Owen Lockwood (<strong>lockwo</strong>), second with 82.28 after a race that was close to the end, and to Jon (<strong>jon-bell</strong>), third with 77.38.</p>
+
+<p>And congratulations to every participant. When the contest began I expected a set of workable ports. What you built was much more interesting than I anticipated: hand-written ports and compiled ones, ports organized around C&rsquo;s own structure and ports organized around new ideas, and each of them could be read as a record of how its authors and their agents worked. Over the months of the contest, coding agents improved immensely, and you could see it in the commit logs.</p>
+
+<table class="final">
+<tr><th>#</th><th>Team</th><th>Correctness</th><th>Maintainability</th><th>Total</th></tr>
+<tr><td>1</td><td>vtjeng</td><td>99.93</td><td>85.09</td><td>85.04</td></tr>
+<tr><td>2</td><td>lockwo</td><td>99.93</td><td>82.33</td><td>82.28</td></tr>
+<tr><td>3</td><td>jon-bell</td><td>99.93</td><td>77.43</td><td>77.38</td></tr>
+<tr><td>4</td><td>JadenZhou</td><td>91.47</td><td>77.40</td><td>70.80</td></tr>
+<tr><td>5</td><td>serteal</td><td>91.16</td><td>65.93</td><td>60.10</td></tr>
+<tr><td>6</td><td>NoahBPeterson</td><td>90.70</td><td>59.63</td><td>54.08</td></tr>
+<tr><td>7</td><td>asriniva</td><td>99.15</td><td>54.34</td><td>53.88</td></tr>
+<tr><td>8</td><td>jrqc</td><td>87.69</td><td>56.32</td><td>49.38</td></tr>
+<tr><td>9</td><td>rohitgandikota</td><td>66.07</td><td>73.09</td><td>48.29</td></tr>
+<tr><td>10</td><td>Teoman21</td><td>94.88</td><td>43.43</td><td>41.21</td></tr>
+</table>
+
+<p>The full board, with each port playable in the browser, is on the <a href="/leaderboard/">leaderboard</a>.</p>
+
+<h2>The race</h2>
+
+<p>Owen and Vincent have been trading places since the fall. In Phase One, Owen&rsquo;s port led on the held-out tests through October, until Vincent&rsquo;s agent passed it on November 1. Vincent held that lead through the end of Phase One and almost all of Phase Two.</p>
+
+<figure>
+<img src="img/race.svg" alt="Two step charts. Phase One, October 9 to November 29: lockwo leads on held-out points until November 1, then vtjeng leads, finishing at 99.98 percent against 98.86. Phase Two, November 29 to January 1: vtjeng leads except for 19 hours on December 29 and 30, finishing at 85.04 against 82.28.">
+<figcaption>Vincent&rsquo;s and Owen&rsquo;s scores at every judging round. Shading marks the times Owen was ahead. The dips in early December came from revisions of the test suite, which moved every team.</figcaption>
+</figure>
+
+<p>It was exciting to watch the last few days, when Owen pulled into the lead and looked like he might take the victory.</p>
+
+<p><strong>How Owen pulled ahead.</strong> On December 27 and 28 Owen closed the correctness gap. He fixed how a module level records that it is solved, which the specification leaves for a port to get right from how the game plays, and he kept message and autopickup settings through a resume. His correctness went from 98.92 to 99.92, level with Vincent&rsquo;s. Then he went after the size of his change. Overnight on December 28, commits named &ldquo;say the same in less code,&rdquo; &ldquo;shorter tables and shared helpers&rdquo; and &ldquo;save tables read the schema&rdquo; reworked close to two hundred files into a smaller change that does the same thing. His Delta score rose from 44.85 to 45.80, and in the judging round at 13:01 UTC on December 29 he moved ahead. He kept going: the same afternoon and evening, two more commits matched C in 106 more cases, by their messages, with less code.</p>
+
+<p><strong>How Vincent took it back.</strong> Vincent&rsquo;s agent had already been using the judge as an instrument. On December 26 it removed a batch of fixes that the judge had scored as making no difference, tried them once more in a scoring round to be sure, and left them out. In the final days it worked on making its change smaller without losing anything. It returned the regular-expression engine to the Phase One code, restored Phase One lines word for word in 44 older files, and tightened the new code. Its Delta score rose from 44.98 to 46.31. Meanwhile the weekly readability measurement moved the other way for the two of them: readers found Vincent&rsquo;s diff a little easier to follow and Owen&rsquo;s compacted code a little harder. Vincent was back in front from the judging round on the morning of December 30.</p>
+
+<p>Owen kept going to the last hours, and finished with the smallest change of any port (a Delta of 47.96). But in the final readability measurement, readers answered 1,241 of 1,600 questions correctly about Vincent&rsquo;s change and 1,100 about Owen&rsquo;s. One had the smaller change, the other the more readable one, and the total favored readability by 2.76 points. Because the final scores matter, we measured readability with eight answers per question; the measurement noise is about a fifth of that margin.</p>
+
+<h2>99.93</h2>
+
+<p>The top three ports each scored 99.93 on correctness. That number hides how much is being matched. The held-out tests are 412 games, about 37,000 keystrokes and 40,000 screens in all, covering ordinary NetHack, the Quendor extension, portable saves and undo. Vincent&rsquo;s port matched the reference exactly, every screen after every keystroke, in 406 of them. Jon&rsquo;s matched 407.</p>
+
+<p>None of the contestants saw those games. The kit gave them about 59,000 words of written specification, the C source, the Quendor code and a single worked example; every scored session was private. Everything else they had to work out from the explanations.</p>
+
+<h2>The last bug</h2>
+
+<p>The leading ports each missed the same five tests, and they are all the same situation. A dust vortex engulfs the hero, who is blinded inside it. While the hero is inside, Quendor&rsquo;s turbines start up, and the extension reveals the map. The reference draws nothing while the hero is engulfed. The leading ports draw the walls, and the walls are still on the screen after the vortex is destroyed, in front of a hero who is blind. Step through it here; toggle <em>Reference</em> to compare.</p>
+
+<iframe class="replay" src="/assets/raft-ride-undo-animation.html" title="Replay: undo, redo and the engulfing vortex" loading="lazy"></iframe>
+
+<p>The written specification says that revealing the map shows the background, and it does not mention engulfing. A port that follows the words draws the walls. A player who tried it would see it at once: walls floating on a blank screen that the hero cannot see. NetHack never draws the map around the engulf box.</p>
+
+<p>That is the lesson I take from the end of the contest. Following specifications abstractly is not enough. To build something that works, you have to try the system, notice when something looks wrong, and report it.</p>
+
+<h2>What comes next</h2>
+
+<p>The ports in this contest were built largely by agents, and they succeeded. The question is no longer whether agents can do a task like this. It is whether we can understand what they have done, when they have done it. That will be the theme of my next contest, which I will announce in the new year.</p>
+
+<p><strong>Participants, please fill in the <a href="https://docs.google.com/forms/d/e/1FAIpQLSdlxSqxwEgttLNoEfkOZmbVcwvgF7GlcZpnsQqA67Izpj7aYw/viewform">participant form</a> with your mailing address.</strong> I have some loot to send to every Phase Two participant, and something special for the top finishers. I am also looking for Best Method candidates. If you have a moment to explain something interesting about your approach, push a short write-up to your repository (a <code>REFLECTION.md</code> at the top level works) and mention it in the form&rsquo;s comments box.</p>
+
+<p>Thank you all, and happy new year.</p>
+</article>
+
+<footer class="post-footer">
+    <a href="/">Mazes of Menace</a> · <a href="/leaderboard/">Leaderboard</a> · <a href="https://github.com/davidbau/teleport-contest">teleport-contest</a>
+</footer>
+
+</main>
+
+</body>
+</html>
