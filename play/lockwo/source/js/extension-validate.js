@@ -5,14 +5,18 @@
 
 // Manifest and declaration field helpers (API.md "Module identity and loading", §2).
 export const inRange = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
-export const isList = (value, min, max = Infinity) => Array.isArray(value) && inRange(value.length, min, max);
+export const isList = (value, min, max = min) => Array.isArray(value) && inRange(value.length, min, max);
+export const onMap = (x, y) => inRange(x, 1, 79) && inRange(y, 0, 20);
 export const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
-export const plain = (value, min, max) => matches(value, /^[ -~]*$/) && inRange(value.length, min, max);
-const stateKey = value => matches(value, /^[a-z][a-z0-9_]{1,31}$/);
+const matching = pattern => value => matches(value, pattern);
+const displayName = matching(/^[ -~]{1,40}$/);
+export const title = matching(/^[ -~]{1,60}$/);
+const line = matching(/^[ -~]{1,80}$/);
+const stateKey = matching(/^[a-z][a-z0-9_]{1,31}$/);
 // A relative path in the module tree, without a '..' component.
-const modulePath = path => matches(path, /^(?!\/|(.*\/)?\.\.\/)[\w./-]*\.mjs$/);
+const modulePath = matching(/^(?!\/|(.*\/)?\.\.\/)[\w./-]*\.mjs$/);
 const pathParts = path => path.split('/').filter(part => part && part !== '.');
-const levelId = value => matches(value, /^[a-z][a-z0-9-]{1,31}$/);
+const levelId = matching(/^[a-z][a-z0-9-]{1,31}$/);
 export const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
 export const typeError = message => { throw new TypeError(message); };
 export const invalid = subject => typeError(`Invalid ${subject}`);
@@ -43,7 +47,6 @@ export const monsterNumbers = {
     magic_resistance:['mr', 0, 100], alignment:['maligntyp', -20, 20],
     weight:['cwt', 0, 30000], nutrition:['cnutrit', 0, 30000],
 };
-export const boxPrototypes = ['large box', 'chest'];
 
 // API.md §1 "Persistent State" and phase2/state/FIELDS.md §4.1.1.
 // `value` is already a JSON clone (or read from a save). It starts at
@@ -92,10 +95,11 @@ export async function importTree({ record, files }, fail) {
         const source = files.get(path) ?? fail(`missing module file ${path}`);
         let local = '__nh_import';
         while (source.includes(local)) local += '_';
-        // A lone quote is still a token if the literal is unfinished. The
-        // module loader reports syntax errors after rewriting its specifiers.
-        const token = /(\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)|(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2|["']|[$\w]+|./gsy;
-        const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|(\$\{))/y;
+        // A lone quote is still a token (.) if the literal is unfinished, and a template
+        // may end with the file. The module loader reports syntax errors after
+        // rewriting its specifiers.
+        const token = /(\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)|(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2|[$\w]+|./sy;
+        const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|(\$\{))?/y;
         const regexp = /(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
         const out = []; // the text taken so far, one entry for each match
         const braces = []; // those now open: true for a template's
@@ -113,12 +117,9 @@ export async function importTree({ record, files }, fail) {
             let [t, ignored] = take(token);
             if (ignored) continue;
             if (t === '`' || (t === '}' && braces.pop())) {
-                braces.push(true);
-                const part = take(template);
-                if (!part) break;
                 // Code follows the opening of a substitution, else the literal ends.
-                t = part[1] ? '' : '`';
-                if (t) braces.pop();
+                t = take(template)[1] ? '' : '`';
+                if (!t) braces.push(true);
             } else if (t === '/' && (!prev || /^(?:[([{:;,=!?&|*+%~-]|return|throw|yield|case|await|void|typeof|delete|>)$/.test(prev))) {
                 if (take(regexp)) t = '/regexp/';
             } else if (t === '{') braces.push(false);
@@ -134,7 +135,6 @@ export async function importTree({ record, files }, fail) {
             prev = t;
             prevIndex = out.length - 1;
         }
-        if (braces.includes(true)) throw new SyntaxError('Unterminated template');
         out.push(`\nimport {load as ${local}_load} from "${bridge}";`,
             `\nfunction ${local}(spec,options){return ${local}_load("${path}",spec,options)}\n`);
         return urls[path] = 'data:text/javascript,'
@@ -144,29 +144,26 @@ export async function importTree({ record, files }, fail) {
     return import(rewriteModuleImports(pathParts(record.entry).join('/')));
 }
 
-const optional = check => value => value === undefined || check(value);
-export const boolean = optional(value => typeof value === 'boolean');
-const integer = (low, high) => optional(value => inRange(value, low, high));
-const list = (min, max) => optional(value => isList(value, min, max));
-const text = (min, max) => value => plain(value, min, max);
-const name = value => plain(value, 1, 40) && !value.includes(':');
-const isNew = (seen, value) => !seen.has(value) && seen.add(value);
+const name = value => displayName(value) && !value.includes(':');
+const isNew = (seen, value, fail) => seen.has(value) ? fail(`duplicate ${value}`) : seen.add(value);
 export const hasName = (table, value) => typeof value === 'string' && Object.hasOwn(table, value);
 
 // Closed record validation, shared by module.json, exported declarations and
-// api arguments. `rules` lists every member allowed, the first `required` of
-// them present, and is checked in its order: { member: [check, what, rules of
-// its elements, their label] }. An empty rule leaves the member to the caller.
-// boolean, integer and list let an absent member pass, as optional() does.
-export function checkRecord(record, rules, label, fail, required = 0) {
-    const allowed = Object.keys(rules);
-    if (!isRecord(record) || Object.keys(record).some(key => !allowed.includes(key))
-        || allowed.slice(0, required).some(key => !Object.hasOwn(record, key))) fail(`invalid ${label} fields`);
-    for (const [key, [check, what = key, elementRules, elementLabel]] of Object.entries(rules)) {
-        if (check && !check(record[key])) fail(`invalid ${what}`);
-        if (elementRules) for (const element of record[key] ?? []) checkRecord(element, elementRules, elementLabel, fail);
-    }
+// api arguments. `rules` lists every member allowed and is checked in its
+// order: { member: check }. An empty rule, [], leaves the member to the caller.
+// An absent member is undefined to its check.
+export function checkRecord(record, rules, label, fail) {
+    if (!isRecord(record) || Object.keys(record).some(key => !Object.hasOwn(rules, key))) fail(`invalid ${label} fields`);
+    for (const [key, check] of Object.entries(rules))
+        if (typeof check === 'function' && !check(record[key], fail)) fail(`invalid ${label} ${key}`);
+    return true;
 }
+const optional = check => (value, fail) => value === undefined || check(value, fail);
+export const boolean = optional(value => typeof value === 'boolean');
+const integer = (low, high) => optional(value => inRange(value, low, high));
+// A list of `min` to `max` records, each one a `label` that follows `rules`.
+const recordList = (min, max, label, rules) => (value, fail) => isList(value, min, max)
+    && [...value].every(element => checkRecord(element, rules, label, fail));
 
 // JSON with object keys sorted (arrays keep their order): equal for records
 // that differ only in key order.
@@ -177,9 +174,7 @@ export const canonicalJSON = value => JSON.stringify(value, (name, member) => is
 // evaluating any code. Only the .mjs files go into the import tree.
 export function readModuleManifest(record, ids, files) {
     const fail = extensionError(record?.id);
-    checkRecord(record, { id: [], entry: [], files: [] }, 'module record', fail, 3);
-    if (!isRecord(record.files)) fail('files must be an object');
-    if (!('module.json' in record.files)) fail('missing module.json');
+    checkRecord(record, { id: [], entry: [], files: isRecord }, 'module record', fail);
     for (const [path, source] of Object.entries(record.files)) {
         if (typeof source !== 'string' || (path !== 'module.json' && !modulePath(path))) fail(`invalid file ${path}`);
         const canonical = pathParts(path).join('/');
@@ -188,47 +183,50 @@ export function readModuleManifest(record, ids, files) {
     }
     files.delete('module.json');
     let manifest;
-    try { manifest = JSON.parse(record.files['module.json']); } catch { fail('module.json must be JSON'); }
+    try { manifest = JSON.parse(record.files['module.json']); } catch { fail('missing or invalid module.json'); }
     checkRecord(manifest, {
-        id: [id => matches(id, /^[a-z][a-z0-9_-]{1,31}$/) && id === record.id && isNew(ids, id), 'or duplicate id'],
-        version: [integer(1, Infinity)],
-        name: [text(1, 60), 'name or description'],
-        description: [text(0, 160), 'name or description'],
-        defaultEnabled: [value => boolean(value) || fail('defaultEnabled must be boolean')],
-        entry: [entry => modulePath(entry) && entry === record.entry && entry in record.files],
-        replaces: [], adds: [],
-    }, 'module.json', fail, 6);
-    const { replaces = 'sokoban', adds } = manifest;
-    if (adds !== undefined)
-        fail('replaces' in manifest ? 'adds and replaces are mutually exclusive' : `unsupported added branch ${adds}`);
-    if (replaces !== 'sokoban') fail(`unsupported replacement branch ${replaces}`);
+        id: id => matches(id, /^[a-z][a-z0-9_-]{1,31}$/) && id === record.id && isNew(ids, id, fail),
+        version: version => inRange(version, 1, Infinity),
+        name: title,
+        description: matching(/^[ -~]{0,160}$/),
+        defaultEnabled: value => typeof value === 'boolean',
+        entry: entry => modulePath(entry) && entry === record.entry && entry in record.files,
+        // This host supports no other branch, and no added one, with `replaces` or without.
+        adds: branch => branch === undefined || fail(`unsupported added branch ${branch}`),
+        replaces: (branch = 'sokoban') => branch === 'sokoban' || fail(`unsupported replacement branch ${branch}`),
+    }, 'module.json', fail);
     return { ...manifest, files, record };
 }
 
-// Content field tables. An empty rule defers validation of a material or
-// color to the registry. `like` is checked after the other fields.
+const attackRules = {
+    type: type => hasName(attacks, type),
+    damage: optional(damage => hasName(damages, damage)),
+    dice: dice => inRange(dice, 0, 100),
+    sides: sides => inRange(sides, 0, 100),
+};
+
+// Content field tables. An empty rule defers validation of a material, a color
+// or a `like` prototype to the registry (extensions.js register).
 const contentRules = {
     object: {
-        weight: [integer(0, 30000), 'object weight'],
-        cost: [integer(0, 30000), 'object cost'],
-        invokable: [boolean], holds: [boolean],
-        fixed: [optional(text(1, 80)), 'fixed message'],
+        weight: integer(0, 30000), cost: integer(0, 30000),
+        invokable: boolean, holds: boolean, fixed: optional(line),
         material: [],
-        like: [text(1, 80), 'object prototype'],
+        like: [],
     },
     monster: {
-        ...Object.fromEntries(Object.entries(monsterNumbers).map(([key, [, low, high]]) => [key, [integer(low, high)]])),
-        flying: [boolean], breathless: [boolean], no_corpse: [boolean], killer: [optional(name)],
-        diet: [optional(diet => hasName(diets, diet))],
-        sound: [value => sounds.includes(value)],
+        ...Object.fromEntries(Object.entries(monsterNumbers).map(([key, [, low, high]]) => [key, integer(low, high)])),
+        flying: boolean, breathless: boolean, no_corpse: boolean, killer: optional(name),
+        diet: optional(diet => hasName(diets, diet)),
+        sound: value => sounds.includes(value),
         // A list without duplicates or unknown names is as long as its part of the vocabulary.
-        resistances: [(values = []) => Array.isArray(values)
-            && resistances.filter(r => values.includes(r)).length === values.length],
-        attacks: [list(0, 6)],
+        resistances: (values = []) => Array.isArray(values)
+            && resistances.filter(r => values.includes(r)).length === values.length,
+        attacks: optional(recordList(0, 6, 'attack', attackRules)),
         color: [],
-        like: [text(1, 80), 'monster prototype'],
+        like: [],
     },
-    artifact: { object: [], cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] },
+    artifact: { object: [], cost: integer(0, 100000), identified: boolean, name },
 };
 
 // Content declarations (API.md §2). One index checks uniqueness across all
@@ -236,33 +234,20 @@ const contentRules = {
 // Do not register anything until all fields, including attacks, are valid.
 export function validateContent(content, fail) {
     const declarations = new Map();
-    checkRecord(content, { namespace: [stateKey], objects: [], monsters: [], artifacts: [] }, 'content', fail);
+    checkRecord(content, {
+        namespace: stateKey, objects: Array.isArray, monsters: Array.isArray, artifacts: optional(Array.isArray),
+    }, 'content', fail);
     // livesnap.schema.json phase2Added*Type keys: mod:<namespace>:<local>.
     const typeId = new RegExp(`^${content.namespace}:[a-z][a-z0-9_]{1,31}$`);
     for (const [kind, rules] of Object.entries(contentRules)) {
-        const specs = content[kind + 's'];
-        if (kind === 'artifact' && specs === undefined) continue;
-        if (!Array.isArray(specs)) fail(`${kind}s must be an array`);
-        for (const spec of specs) {
+        for (const spec of content[kind + 's'] ?? []) {
             if (!matches(spec?.id, typeId) || declarations.has(spec.id)) fail('invalid or duplicate type id');
             const { id, name: typeName = id.split(':')[1].replaceAll('_', ' ') } = spec;
-            if (!name(typeName)) fail('invalid type name');
             declarations.set(id, { kind, spec, typeName });
-            checkRecord(spec, { ...rules, id: [], name: [] }, kind, fail);
-            if (kind === 'artifact') {
-                if (spec.name === undefined) fail('invalid artifact name');
-                if (declarations.get(spec.object)?.kind !== 'object') fail('artifact must use an owned object type');
-            }
-            if (spec.holds !== undefined && !boxPrototypes.includes(spec.like)) fail('holds requires a box prototype');
-            for (const attack of spec.attacks ?? []) {
-                checkRecord(attack, {
-                    type: [type => hasName(attacks, type), 'attack type'],
-                    damage: [optional(damage => hasName(damages, damage)), 'attack damage'],
-                    dice: [], sides: [],
-                }, 'attack', fail);
-                if ([attack.dice, attack.sides].includes(undefined)) fail('attack dice and sides required');
-                for (const key of ['dice', 'sides']) if (!inRange(attack[key], 0, 100)) fail(`invalid attack ${key}`);
-            }
+            checkRecord(spec, { id: [], name: optional(name), ...rules }, kind, fail);
+            if (kind === 'artifact' && declarations.get(spec.object)?.kind !== 'object')
+                fail('artifact must use an owned object type');
+            if (spec.holds !== undefined && !['large box', 'chest'].includes(spec.like)) fail('holds requires a box prototype');
         }
     }
     return declarations;
@@ -272,27 +257,25 @@ export function validateContent(content, fail) {
 // Check entry-to-top level IDs/builders and distinct saved state keys.
 export function validateDefinition(definition, fail) {
     const ids = new Set(), keys = new Set();
-    const key = value => stateKey(value) && isNew(keys, value);
-    const requiredKey = [key, 'or duplicate state key'], optionalKey = [optional(key), 'or duplicate state key'];
+    const newKey = value => stateKey(value) && isNew(keys, value, fail), optionalKey = optional(newKey);
     checkRecord(definition, {
-        id: [levelId, 'branch definition'],
-        nativeRole: [value => value === 'sokoban', 'branch definition'],
-        direction: [value => value === 'up', 'branch definition'],
-        displayName: [text(1, 40), 'branch name'],
-        rulesName: [optional(text(1, 40)), 'rules name'],
-        levels: [value => isList(value, 1, 5), 'branch levels', {
-            id: [id => levelId(id) && isNew(ids, id), 'level id or builder'],
-            build: [value => typeof value === 'function', 'level id or builder'],
-            completionState: requiredKey,
-            displayName: [optional(text(1, 40)), 'level name'],
+        id: levelId,
+        nativeRole: value => value === 'sokoban',
+        direction: value => value === 'up',
+        displayName, rulesName: optional(displayName),
+        levels: recordList(1, 5, 'level', {
+            id: id => levelId(id) && isNew(ids, id, fail),
+            build: value => typeof value === 'function',
+            completionState: newKey,
+            displayName: optional(displayName),
             stashState: optionalKey, floatState: optionalKey, reflectionState: optionalKey,
-            waterNames: [list(1), 'water names', {
-                name: [value => matches(value, /^[a-z][a-z ]{0,29}$/), 'water name'],
+            waterNames: optional(recordList(1, Infinity, 'water name', {
+                name: matching(/^[a-z][a-z ]{0,29}$/),
                 // [lx, ly, hx, hy]: 0 <= lx <= hx <= 79 and 0 <= ly <= hy <= 20.
-                area: [optional(area => isList(area, 4, 4) && inRange(area[0], 0, area[2]) && inRange(area[2], 0, 79)
-                    && inRange(area[1], 0, area[3]) && inRange(area[3], 0, 20))],
-            }, 'water name'],
-        }, 'level'],
-        conducts: [list(0, 4), 'conducts', { state: requiredKey, text: [text(1, 60), 'conduct text'] }, 'conduct'],
+                area: optional(area => isList(area, 4) && inRange(area[0], 0, area[2]) && inRange(area[2], 0, 79)
+                    && inRange(area[1], 0, area[3]) && inRange(area[3], 0, 20)),
+            })),
+        }),
+        conducts: optional(recordList(0, 4, 'conduct', { state: newKey, text: title })),
     }, 'definition', fail);
 }

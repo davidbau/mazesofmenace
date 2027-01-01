@@ -574,7 +574,7 @@ function heroInvent() {
 // is append-ordered.
 function nearMagicPortal() {
     const u = game.u;
-    for (const t of (game.level?.traps || []).toReversed()) {
+    for (const t of game.level.traps.toReversed()) {
         if (t.ttyp === MAGIC_PORTAL) {
             // distu(t.tx,t.ty) <= 2 (the first magic portal found ends the scan).
             return dist2(t.tx, t.ty, u.ux, u.uy) <= 2;

@@ -14,16 +14,12 @@ import { nhgetch } from './input.js';
 import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
 import { mklev, l_nhcore_init, u_on_upstairs, makelevel_fill_and_mineralize } from './mklev.js';
 import { makedog } from './dog.js';
-import { update_mlstmv } from './dog.js';
 import { rhack, domove, dosearch, dosearch0, donull, monster_nearby, finish_do_repeat } from './cmd.js';
 import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, update_topl, have_warning, m_at, status_hold, bot_snapshot } from './display.js';
-import { disp_cell_color } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
 import { init_objects } from './o_init.js';
-import { setgemprobs } from './o_init.js';
 import { init_dungeons } from './dungeon.js';
-import { mark_level_saved, recalc_mapseen } from './dungeon.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { movemon, mcalcdistress, mcalcmove, base_mmove, fmonOrder } from './mon.js';
 import { terrain_effects } from './mon.js';
@@ -49,20 +45,18 @@ import { Unaware,
     Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC, WRITING,
     is_pool } from './const.js';
 import { near_capacity, reroll_menu, setnotworn, freeinv, clear_splitobjs, worn_extrinsic, Slow_digestion, paintMenuLine, Breathless_hero } from './invent.js';
-import { describe_decor } from './invent.js';
 import { menuHeadStyle } from './menuattr.js';
 import { exercise, acurr_eff, change_luck } from './attrib.js';
 import { settrack } from './track.js';
 import { initrack } from './track.js';
 import { nh_timeout, do_storms } from './timeout.js';
-import { genTutorialLevel } from './tutorial.js';
 import { find_level } from './dungeon.js';
 import { livelog_printf, LL_ACHIEVE, LL_DEBUG } from './livelog.js';
 import { check_special_room } from './shkroom.js';
 import { runtime_info_init } from './mdlib.js';
 import { map_menu_cmd, mapped_menu_cmds, default_menu_cmds } from './options.js';
 import { rcfile_mention_decor } from './options.js';
-import { save_currentstate } from './do.js';
+import { goto_level, save_currentstate } from './do.js';
 import { post_command_goto, runmode_delay_output, stop_occupation } from './hack.js';
 
 // C ref: allmain.c mvl_change is process-local, not part of saved context.
@@ -532,160 +526,30 @@ async function maybe_do_tutorial(preambleShownMore) {
         await ask_do_tutorial();
     }
 
-    // C ref: maybe_do_tutorial() tutorial-yes branch — ask_do_tutorial() set up
-    // game._tutorial_level via do_tutorial_goto().  Page the deferred-goto
-    // "Entering the tutorial." message (over the previous level), then swap in
-    // the tutorial level and present its arrival.
     if (g._tutorial_pending_enter) {
         g._tutorial_pending_enter = false;
-        // Step-13 screen: "Entering the tutorial.--More--" over the previous
-        // level (game.level not yet swapped).
+        // C ref: allmain.c:576-585. Pets stay behind, and goto_level() keeps the level left, makes
+        // tut-1, places the hero and pages this message over the old map.
         await pline('Entering the tutorial.');
-        // C: the --More-- comes from the docrt()/cls() of goto_level() finding
-        // toplin == NEED_MORE.  After an ESC'd --More-- (WIN_STOP) the message
-        // is silently accumulated, toplin stays empty, and no --More-- shows.
+        g._in_tutorial = true;
+        g.iflags.nofollowers = true;
+        try {
+            await goto_level(find_level('tut-1').dlevel);
+        } finally {
+            g.iflags.nofollowers = false;
+        }
+        // C's docrt() after deferred_goto() pages the engraving. After an ESC'd --More--
+        // (WIN_STOP) the message is silently dropped.
         if (!game._winStop) await topl_more();
-        // C more(): ttyDisplay->toplin = TOPLINE_EMPTY once the line is paged, so
-        // the arrival's first message starts a fresh line instead of paging this
-        // one a second time.
         game._toplin = 0;
-        await enter_tutorial_level();
+        game._pending_message = '';
+        // C recomputes armor class on the next moveloop turn, after the arrival
+        // messages, even though the worn items have already been set aside.
+        find_ac();
     } else if (find_level('tut-1')) {
         /* no tutorial, so okay to process mention_decor now */
         await rcfile_mention_decor(); // allmain.c:588
     }
-}
-
-// Deferred entry to the freshly-generated tut-1 level: swap game.level, place
-// the hero on the teleport_region, then present the arrival (the hero stands on
-// the "Move around with ..." engraving, so the engraving "feel" message pages).
-async function enter_tutorial_level() {
-    const g = game;
-    // C ref: do.c:1509-1510 goto_level() runs tutorial(TRUE) -> nhlib.lua
-    // tutorial_enter() -> nh.gamestate() BEFORE the level is made and before the
-    // Tourist's new-level more_experienced(): the saved copy of `u` (restored
-    // verbatim on tutorial exit) must not include the tutorial's XP.
-    await sequester_inventory_for_tutorial();
-    // C ref: do.c:1637,1642 goto_level() vision_recalc(2) and update_mlstmv() before savelev() of the
-    // level being left (whose lastseentyp genTutorialLevel() already set aside): the hero's starting
-    // level is kept so leaving the tutorial re-enters it (not remade).
-    const tutorialSeen = g.lastseentyp;
-    g.lastseentyp = g._tutorial_prev_lastseentyp;
-    vision_recalc(2);
-    await update_mlstmv();
-    g.lastseentyp = tutorialSeen;
-    mark_level_saved();
-    (g._level_store ||= {})[`${g.u.uz.dnum}:${g.u.uz.dlevel}`] = {
-        level: g.level, stairs: g.stairs, omoves: g.moves ?? 0,
-        billobjs: g.billobjs,
-        utrack: g._utrack, utcnt: g._utcnt, utpnt: g._utpnt,
-        regions: g.regions, regionMoves: g.moves ?? 0,
-        updest: g.updest, dndest: g.dndest,
-        exclusion_zones: g.exclusion_zones, lastseentyp: g._tutorial_prev_lastseentyp,
-    };
-    initrack(); // savelev() -> save_track(), whose release_data() arm empties the ring
-    g._tutorial_prev_lastseentyp = null;
-    // C ref: save.c savelev() -> save_regions(), whose release_data() arm runs
-    // clear_regions(): the region list belongs to the level being left (e.g. a
-    // themed cloud room on the starting level), so it must not stay live and
-    // paint gas-cloud glyphs over the tutorial map.
-    clear_regions();
-    g.billobjs = [];
-    g.level = g._tutorial_level;
-    g.stairs = g._tutorial_stairs || null;
-    [g.updest, g.dndest] = g._tutorial_dests;
-    g.fmon = g.level.monsters;
-    g._in_tutorial = true;
-
-    // Now u.uz officially becomes the tutorial level (status -> "Tutorial:1").
-    const dest = g._tutorial_dest || { dnum: g.tutorial_dnum, dlevel: 1 };
-    g.u.uz = { dnum: dest.dnum, dlevel: dest.dlevel };
-    // C ref: do.c:1697 goto_level() — the deepest level reached in this dungeon.
-    // The tutorial is entered once, on its first level.
-    g.dungeons[dest.dnum].dunlev_ureached ||= dest.dlevel;
-
-    // C ref: do.c goto_level() `if (new)` — describe_level(dloc, 2) logs
-    // "entered level 1, the Tutorial" (LL_DEBUG, still listed by #chronicle).
-    livelog_printf(LL_DEBUG, 'entered level 1, the Tutorial');
-    // C ref: do.c:1961 goto_level() `if (new)` — a Tourist gets reward XP of
-    // level_difficulty() for each new level, the tutorial included.
-    {
-        const PM_TOURIST = 10;   /* role index, as in do.js goto_level() */
-        if (g.urole?.mnum === PM_TOURIST) {
-            const { level_difficulty } = await import('./dungeon.js');
-            const { more_experienced, newexplevel } = await import('./exper.js');
-            more_experienced(level_difficulty(), 0);
-            await newexplevel();
-        }
-    }
-    // C ref: do.c:1967 goto_level() `assign_level(&u.uz0, &u.uz)` — without it
-    // domagicportal()'s `!on_level(&u.uz, &u.uz0)` guard made the tutorial's
-    // exit portal inert (uz0 still named the starting level).
-    g.u.uz0 = { dnum: g.u.uz.dnum, dlevel: g.u.uz.dlevel };
-    mark_level_saved(true);
-
-    // Hero placement: teleport_region {9,3} (Lua) -> abs cell {12,6}.
-    g.u.ux = 12; g.u.uy = 6;
-    // dungeon.c:1624 u_on_newpos() on a new level
-    g.u.ux0 = g.u.ux;
-    g.u.uy0 = g.u.uy;
-    g.u.dx = 0; g.u.dy = 0;
-    // C ref: dungeon.c u_on_newpos() — a new level leaves iflags.terrain_typ
-    // unclassified (MAX_TYPE) so the arrival re-runs classify_terrain().
-    (g.iflags = g.iflags || {}).terrain_typ = 37; /* MAX_TYPE */
-    if (g.u.umovement == null) g.u.umovement = NORMAL_SPEED;
-    // C ref: do.c:1633,1994 goto_level() check_special_room(TRUE), then
-    // (FALSE): the room lists restart on the tutorial level.
-    await check_special_room(true);
-    await check_special_room(false);
-
-    // Reset vision for the new level and redraw.  C ref: goto_level() ->
-    // vision_reset(); docrt(); flush_screen(-1).
-    vision_reset();
-    vision_recalc(0);
-    await docrt();
-    await bot();      // status line now shows "Tutorial:1" (In_tutorial true).
-    await flush_screen(1);
-
-    // C ref: arrival on an engraved square reads the engraving aloud: first
-    // "Something is engraved here on the floor.", then "You read: <text>." —
-    // each paged with --More--.  These are the recorded step-14 / step-15
-    // screens.  No PRNG (the engraving is non-degradable).
-    // C ref: do.c goto_level() pickup(1) -> check_here() -> describe_decor()
-    // (pickup.c:437): tut-1.lua turned mention_decor on, so prev_decor is set.
-    await describe_decor();
-    const ep = engr_at_tut(g.u.ux, g.u.uy);
-    if (ep) {
-        if (ep.engr_type === 3 /*BURN*/)
-            await pline('Something is burned into the floor here.');
-        else
-            await pline('Something is engraved here on the floor.');
-        // C ref: topl.c more() — an ESC at the earlier --More-- set WIN_STOP,
-        // so these plines are swallowed and there is nothing to page.
-        if (!g._winStop) await topl_more();
-        await pline(`You read: "${ep.actualText}".`);
-        if (!g._winStop) await topl_more();
-        // C ref: engrave.c read_engr_at() — Strcpy(remembered, actual);
-        // eread = erevealed = 1.  This arrival path bypasses read_engr_at().
-        ep.rememberedText = ep.actualText;
-        ep.eread = 1;
-        ep.erevealed = 1;
-    }
-    g._pending_message = '';
-
-    // C recomputes armor class on the next moveloop turn, after the arrival
-    // messages, even though the worn items have already been set aside.
-    find_ac();
-}
-
-// C ref: nhlib.lua tutorial_enter() -> nhlua.c nhl_gamestate() — stash the
-// hero's inventory and state (js/nhlua.js tutorial()).
-async function sequester_inventory_for_tutorial() {
-    await (await import('./nhlua.js')).tutorial(true);
-}
-
-function engr_at_tut(x, y) {
-    return (game.level?.engravings || []).find((e) => e.engr_x === x && e.engr_y === y) || null;
 }
 
 // Render the "Do you want a tutorial?" NHW_MENU exactly as the tty corner
@@ -739,7 +603,7 @@ async function ask_do_tutorial() {
                 const loc = game.level.at(x, 0);
                 if (!loc?.disp_ch || loc.disp_ch === ' ') continue;
                 const ch = loc.disp_decgfx ? (DEC_TO_UNICODE[loc.disp_ch] || loc.disp_ch) : loc.disp_ch;
-                disp.setCell(x - 1, 1, ch, disp_cell_color(loc), loc.disp_attr ?? 0);
+                disp.setCell(x - 1, 1, ch, loc.disp_color ?? NO_COLOR, loc.disp_attr ?? 0);
             }
         }
         // Overlay the menu: each row, cl_end() clears from offx (the leading
@@ -830,69 +694,11 @@ async function ask_do_tutorial() {
     game._pending_message = '';
 }
 
-// C ref: allmain.c maybe_do_tutorial() tutorial-yes branch:
-//   assign_level(&u.ucamefrom, &u.uz); iflags.nofollowers = TRUE;
-//   schedule_goto(&sp->dlevel, ...); deferred_goto(); ...
-// Generates the tut-1 special level (consuming its full PRNG sequence) and
-// schedules entry.  The level swap + hero placement + "Something is engraved
-// here" message are deferred to the --More-- acknowledgement (see
-// enter_tutorial_level), so the recorded step-13 screen still shows the
-// previous level under the "Entering the tutorial." top-line message.
+// The tutorial-yes answer. maybe_do_tutorial() goes there once the menu is gone.
 async function do_tutorial_goto() {
     const g = game;
     const u = g.u;
     g.u.ucamefrom = { dnum: u.uz?.dnum ?? 0, dlevel: u.uz?.dlevel ?? 1 };
-
-    // C ref: goto_level() sets u.uz to the destination BEFORE mklev() runs, so
-    // level-relative state (dungeon_alignment for align_shift, level_difficulty)
-    // reflects the tut-1 branch during generation.  The Tutorial dungeon is
-    // treated as chaotic (DUNGEON_ALIGN_BY_DNUM), which the corpse/monster
-    // generation weights depend on.  We do NOT redraw the status line here, so
-    // the recorded step-13 screen keeps the previous "Dlvl:1" line; the
-    // "Tutorial:1" line appears once bot() runs at the deferred enter.
-    // C ref: do.c:1643 goto_level() recalc_mapseen() for the level being left, before mklev();
-    // check_special_room(TRUE) has already emptied u.urooms there (do.c:1633), so the room the
-    // hero stands in is not marked seen.  enter_tutorial_level() makes that call itself.
-    const urooms = g.u.urooms;
-    g.u.urooms = [];
-    await recalc_mapseen();
-    g.u.urooms = urooms;
-    const sp = find_level('tut-1');
-    const dest = sp?.dlevel || { dnum: g.tutorial_dnum ?? u.uz.dnum, dlevel: 1 };
-    g.u.uz0 = { dnum: u.uz.dnum, dlevel: u.uz.dlevel };
-    g.u.uz = { dnum: dest.dnum, dlevel: dest.dlevel };
-
-    // The Tutorial branch isn't materialized in the (DoD-only) JS dungeon
-    // graph, but hole_destination()/dng_bottom() need its level count (2: tut-1,
-    // tut-2) so the trap door's hole_destination rolls rn2(4) like C.  Provide a
-    // minimal entry (depth_start 1 -> level_difficulty 1; NO flags.align so
-    // dungeon_alignment falls through to DUNGEON_ALIGN_BY_DNUM = chaotic).
-    if (g.dungeons && g.tutorial_dnum != null && !g.dungeons[g.tutorial_dnum]) {
-        g.dungeons[g.tutorial_dnum] = {
-            dname: 'The Tutorial', depth_start: 1, num_dunlevs: 2, flags: {},
-        };
-    }
-
-    // Generate the new tutorial level into game._tutorial_level (PRNG: getbones
-    // + align shuffle + solidfill lit + all des.* feature rolls + fixup).  This
-    // does NOT swap game.level — the previous level stays on screen under the
-    // deferred "Entering the tutorial." top-line message.
-    // C ref: save.c savelev_core() writes svl.lastseentyp into the departing
-    // level's file before mklev()'s init_mapseen() wipes the live array; keep
-    // the departing level's array for enter_tutorial_level()'s stash.
-    g._tutorial_prev_lastseentyp = g.lastseentyp;
-    setgemprobs(g.u.uz); // C ref: mklev.c makelevel() -> oinit()
-    genTutorialLevel();
-
-    // Restore u.uz to the PREVIOUS level so the step-13 screen (rendered while
-    // the "Entering the tutorial." --More-- pages) still shows the old map's
-    // "Dlvl:1" status.  enter_tutorial_level() sets u.uz to the tutorial for
-    // real once that --More-- is acknowledged.
-    g.u.uz = { dnum: g.u.uz0.dnum, dlevel: g.u.uz0.dlevel };
-    g._tutorial_dest = { dnum: dest.dnum, dlevel: dest.dlevel };
-
-    // Deferred goto: the message paging + level swap + hero placement all
-    // happen back in maybe_do_tutorial() (enter_tutorial_level).
     game._tutorial_pending_enter = true;
 }
 
@@ -2181,7 +1987,7 @@ async function moveloop_core_body() {
         if ((g.multi ?? 0) < 0) {
             g.context = g.context || {};
             g.context.move = 1;
-            if (g.extensions?.listeners.has('end_turn')) await end_turn_callbacks();
+            await end_turn_callbacks();
             g._pendingTurn = true;
             return;
         }
@@ -2422,7 +2228,7 @@ async function moveloop_core_body() {
     // tutorial registers one (nhlib.lua tutorial_turn()).
     // A run can process the next pass's monster phase inline, then hand back
     // its (helpless) command half with move set and no input to read.
-    if (g.multi < 0 && g.context.move && g.extensions?.listeners.has('end_turn'))
+    if (g.multi < 0 && g.context.move)
         g._end_turn_cb_ran = false;
     if (!g._end_turn_cb_ran) await end_turn_callbacks();
     g._end_turn_cb_ran = false;

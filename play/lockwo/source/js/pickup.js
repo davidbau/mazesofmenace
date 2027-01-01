@@ -2198,13 +2198,11 @@ export async function mod_box_looted(box) {
 const REG_BADRPT_MSG = 'Invalid preceding regular expression';
 const REG_EBRACK_MSG = 'Unmatched [, [^, [:, [., or [=';
 const REG_EPAREN_MSG = 'Unmatched ( or \\(';
-const REG_EBRACE_MSG = 'Unmatched \\{';
 const REG_EESCAPE_MSG = 'Trailing backslash';
 const REG_BADBR_MSG = 'Invalid content of \\{\\}';
 const REG_ERANGE_MSG = 'Invalid range end';
 const REG_ECTYPE_MSG = 'Invalid character class name';
 const REG_ECOLLATE_MSG = 'Invalid collation character';
-const REG_REPTOOBIG_MSG = 'Regular expression too big';
 /* wctype(3) in the C locale. NUL is never consumed. */
 const CCLASS_JS = {
     alnum: 'A-Za-z0-9', alpha: 'A-Za-z', blank: '\\x09\\x20',
@@ -2293,7 +2291,7 @@ function ere_bracket(pat, start) {
    RE_DUP_MAX (32767) count as equal. */
 function ere_bound(src, start) {
     let i = start + 1;
-    if (!src.includes('}', i)) return { error: REG_EBRACE_MSG };
+    if (!src.includes('}', i)) return { error: 'Unmatched \\{' };
     if (src[i] === '}') return { error: REG_BADBR_MSG };
     const number = () => {
         let n = 0;
@@ -2308,7 +2306,7 @@ function ere_bound(src, start) {
     }
     if (max >= 0 && min > max) return { error: REG_BADBR_MSG };
     if (src[i] !== '}') return { error: REG_BADBR_MSG };
-    if (min > 32767 || max > 32767) return { error: REG_REPTOOBIG_MSG };
+    if (min > 32767 || max > 32767) return { error: 'Regular expression too big' };
     return { end: i + 1, min, max };
 }
 
@@ -2359,8 +2357,8 @@ export function ere_compile(pat) {
                 if (i === src.length) return fail(REG_EESCAPE_MSG);
                 const escaped = src[i];
                 assertion = "bB<>`'".includes(escaped);
-                atom.source = GNU_ESCAPES[escaped] ?? ere_byte(src.charCodeAt(i));
-                i++;
+                atom.source = ere_byte(src.charCodeAt(i++));
+                atom.source = GNU_ESCAPES[escaped] ?? atom.source;
                 if (/[1-9]/.test(escaped)) {
                     if (!(closed & (1 << escaped))) return fail('Invalid back reference');
                     atom.source = `(?<=^(?=\\k<seen${escaped}>(?!^))[^\\x00]*)\\k<group${escaped}>`;

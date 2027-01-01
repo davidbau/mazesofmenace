@@ -67,18 +67,12 @@ const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8,
 
 function Role_if_WIZARD() { return game.urole?.mnum === PM_WIZARD; }
 
-// Each state's door_message action (API.md) and #apply's refusal.
-export const LOCK_DOOR_REFUSALS = {
-    [D_NODOOR]: ['is_doorway', 'This doorway has no door.'],
-    [D_BROKEN]: ['is_broken', 'This door is broken.'],
-    [D_ISOPEN]: ['is_open', 'You cannot lock an open door.'],
+// The door_message action (API.md) of each door state that stops a command.
+export const DOOR_STATE_ACTIONS = {
+    [D_NODOOR]: 'is_doorway',
+    [D_BROKEN]: 'is_broken',
+    [D_ISOPEN]: 'is_open',
 };
-// True when the door's state refuses (un)locking; that message is shown.
-export async function lock_door_refusal(mask, doorLine) {
-    const refusal = LOCK_DOOR_REFUSALS[mask];
-    if (refusal) await doorLine(...refusal);
-    return !!refusal;
-}
 
 // C ref: lock.c:1056 boxlock(obj, otmp) — obj IS a box.  Returns TRUE when
 // something happened.  Messages are returned rather than printed so the caller

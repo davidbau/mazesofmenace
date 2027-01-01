@@ -281,11 +281,12 @@ export function exportPresentation(env,history,screen){
     transferDrawn(env,globals,drawnGlyphs,first,stride);
     const messageWindow={};
     if(history.pendingMessage)messageWindow.stagedMessages=[history.pendingMessage.text];
-    if(display.toplin){
-        messageWindow.currentMessages=screen?.cells?
-            [screen.cells.slice(0,Number(window.cury)+1).map(rowText).join('\n')]:
-            messageWindow.stagedMessages?.slice()??[];
-        if(display.toplin===wintty.TOPLINE_NEED_MORE && messageWindow.currentMessages.length)messageWindow.requiresAcknowledgement=true;
+    // Ctrl-P with nothing to recall leaves a blank line, which is not a message.
+    const shown=!display.toplin ? '' : screen?.cells ? screen.cells.slice(0,Number(window.cury)+1).map(rowText).join('\n')
+        : history.pendingMessage?.text;
+    if(shown?.trim()){
+        messageWindow.currentMessages=[shown];
+        if(display.toplin===wintty.TOPLINE_NEED_MORE)messageWindow.requiresAcknowledgement=true;
     }
     const displayOptions={}, mapWindow={}, {iflags}=globals;
     const warnings=warningDefaults.map((_,index)=>globals.gw.warnsyms[index]);

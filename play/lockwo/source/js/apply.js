@@ -1811,7 +1811,7 @@ export async function use_pole(obj, autohit) {
             await _display.pline('You miss; there is no one there to hit.');
         }
     }
-    (await import('./engrave.js')).u_wipe_engr(2);
+    await ap_u_wipe_engr(2);
     return freehit ? ECMD_OK : ECMD_TIME;
 }
 

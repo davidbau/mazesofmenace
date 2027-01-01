@@ -9,7 +9,7 @@ import { nh_terminate } from './panic.js';
 import { the } from './objnam.js';
 import { rawPrintBias, setFinalCursor, raw_putstr } from './rawprint.js';
 import { MGIVENNAME, OBJ_FREE } from './const.js';
-import { PARANOID_BONES, A_ORIGINAL, A_CURRENT } from './const.js';
+import { PARANOID_BONES, A_ORIGINAL, A_CURRENT, ACH_BLND, ACH_NUDE, ACH_UWIN, BURNING } from './const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
 import { dungeon_display_name, stashBoxes, contentsTree } from './extension-branch.js';
@@ -563,7 +563,14 @@ async function done(how) {
         // C ref: end.c really_done():1167-1168 — latch before disclosure.
         game.iflags.at_night = night();
         game.iflags.at_midnight = midnight();
-        (await import('./insight.js')).record_final_achievements(how === ASCENDED);
+        // end.c:1174. Blindness and nudism count after tangible progress.
+        // Ascension always comes last.
+        const { record_achievement } = await import('./insight.js');
+        if (u.uachieved?.[0] || !game.flags.beginner) {
+            if (u.uroleplay.blind) record_achievement(ACH_BLND);
+            if (u.uroleplay.nudist) record_achievement(ACH_NUDE);
+        }
+        if (how === ASCENDED) record_achievement(ACH_UWIN);
         if (game.moves <= 1 && how < PANICKED && !stopprint) {
             const { currency } = await import('./invent.js');
             await d.update_topl(`Do not pass Go.  Do not collect 200 ${currency(200)}.`);
@@ -1060,14 +1067,12 @@ async function disclose(how, taken = false) {
 // and the 'record' file is left alone.
 async function real_death_epilogue(how, scoreSkipped = false, stopprint = false) {
     const disp = game?.nhDisplay;
-    const { nhgetch } = await import('./input.js');
     if (!disp?.putstr) return;
     const { genl_outrip } = await import('./rip.js');
     const { roles, races, genders, aligns } = await import('./role.js');
     const u = game.u;
     const NO_COLOR = 8;
     const ATR_BOLD = 2;
-    const ROWS = 24;
     const COLNO = 80;
 
     const plname = game.plname || game.svp?.plname || 'wizard';
@@ -1084,7 +1089,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
 
     const uz = u?.uz || { dnum: 0, dlevel: 1 };
     const dungeonName = Is_astralevel(uz) ? 'The Astral Plane'
-        : (dungeon_display_name(game.dungeons?.[uz.dnum]) || 'The Dungeons of Doom');
+        : dungeon_display_name(game.dungeons[uz.dnum]);
     // deepest_lev_reached(FALSE) approximated by the current depth (matches
     // outrip_and_score's own simplification for these single-descent deaths).
     const depth = (game.dungeons?.[uz.dnum]?.depth_start ?? 1) + (uz.dlevel | 0) - 1;
@@ -1210,62 +1215,8 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
             + ` hit point${plur(u?.uhpmax || 0)} when you ${ENDS[how]}.`);
         lines.push('');
 
-        const MORE = '--More--';
-        const drawMore = (row) => {
-            for (let i = 0; i < MORE.length; i++) disp.setCell(i, row, MORE[i], NO_COLOR, 0);
-            disp.setCursor(MORE.length, row);
-        };
-
-        // C ref: getline.c xwaitforspace(quitchars) behind every dmore() — only
-        // " \r\n\033" dismiss; any other key rings the bell and waits again without
-        // redrawing, so it records as a repeat of the same frame.
-        const waitforspace = async () => {
-            for (;;) {
-                const k = await nhgetch();
-                if (k === 27) game._dismissMore = 1;
-                if (k === 32 || k === 13 || k === 10 || k === 27 || (game._dismissMore && k === game._dismissMore)) return k;
-            }
-        };
-
-        // C ref: wintty.c process_text_window() — the endgame TEXT window is paged
-        // 23 lines at a time with --More-- on row 23 of EVERY page (including the
-        // last).  A death's text is exactly 24 lines (blank + 15 rip rows + 2 blank
-        // + goodbye + blank + 3 summary + trailing blank), so it pages as a full
-        // page then a blank one; a QUIT's is 6 lines -> a single page.
-        const PAGE = ROWS - 1;
-        // C ref: wintty.c compress_str() + tty_putstr() NHW_TEXT arm — a line of CO (80)
-        // or more characters has its space runs squeezed and is then broken at the last
-        // space before the final column, the remainder becoming the next window line.
-        const wrapped = [];
-        const text_putstr = (str) => {
-            const CO = 80;
-            if (str.length >= CO || str.includes('\n')) {
-                str = str.replace(/\n/g, ' ').replace(/ +/g, ' ').replace(/^ /, '').replace(/ $/, '');
-            }
-            wrapped.push(str);
-            if (str.length + 1 > CO) {
-                let i = CO - 1;
-                while (i && str[i] !== ' ' && str[i] !== '\n') i--;
-                if (i) {
-                    wrapped[wrapped.length - 1] = str.slice(0, i);
-                    text_putstr(str.slice(i + 1));
-                }
-            }
-        };
-        for (const l of lines) text_putstr(l);
-        const npages = Math.max(1, Math.ceil(wrapped.length / PAGE));
-        let ripCancelled = false;
-        // textwin_line(): under H_UTF8 the capture leaves each line's first cell blank.
-        const { textwin_line } = await deps();
-        for (let p = 0; p < npages && !ripCancelled; p++) {
-            disp.clearScreen();
-            for (let i = 0; i < PAGE; i++) {
-                const t = wrapped[p * PAGE + i];
-                if (t) disp.putstr(0, i, textwin_line(t), NO_COLOR, 0);
-            }
-            drawMore(ROWS - 1);
-            ripCancelled = (await waitforspace()) === 27;
-        }
+        // C ref: end.c display_nhwindow(endwin, TRUE), destroy_nhwindow(endwin).
+        await (await import('./pager.js')).display_text_window(lines);
     }
 
     // C ref: topten() — "assure minimum number of points": t0->points is
@@ -1302,36 +1253,6 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     };
     const tt = topten_list(entry);
 
-    // C ref: topten.c topten() gates the "You made the top ten list!" banner,
-    // outheader() and every table row on `!done_stopprint`, and end.c
-    // really_done() then raw_print("")s twice before nh_terminate().  A 'q'
-    // (or ESC) answer to any disclose() prompt therefore ends the process with
-    // nothing more to show or read: the recorder's last step is the key that
-    // answered the prompt, and its screen is the cleared tty with the cursor
-    // below those blank lines.  The record file is still updated.  The one
-    // exception is the HUP topten_print()s that are NOT gated on
-    // done_stopprint: "You didn't beat your previous score of N points."
-    // (between two blank lines) is raw_print()ed once the tty is gone, so that
-    // frame is captured as the last one.
-    if (stopprint) {
-        topten_record_write(tt);
-        if (game.flags.toptenwin) return topten_window(null);
-        disp.clearScreen();
-        const row = rawPrintBias();
-        if (tt.notbeaten) {
-            raw_putstr(disp, row + 1, tt.notbeaten, NO_COLOR, 0);
-            // topten_print("") x2 around the message, then really_done()'s two
-            // raw_print("")s for done_stopprint.
-            setFinalCursor(disp, row + 5);
-            await nh_terminate();
-        }
-        // HUP topten_print("") (topten.c:754), then really_done()'s two
-        // raw_print("")s: the screen the exit leaves, which takes no further
-        // capture because the key that answered the prompt already took it.
-        setFinalCursor(disp, row + 3);
-        return;
-    }
-
     const win = game.flags.toptenwin ? [] : null;
     disp.clearScreen();
     // No-reset reference recorder: teardown clears the shadow, but preserves
@@ -1344,16 +1265,24 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     };
     printLine('', false);              // C: HUP topten_print("") before the list
     if (tt.notbeaten) { printLine(tt.notbeaten, false); printLine('', false); }
-    if (tt.banner) { printLine(tt.banner, false); printLine('', false); }
-    if (!tt.skip_scores) printLine(topten_outheader(COLNO), false);
-    for (const e of tt.shown) {
-        if (e.blank) { printLine('', false); continue; }
-        outentry(e.rank, e.entry, e.so);
-        for (const { text } of tt_output.splice(0)) printLine(text, e.so);
+    // C ref: topten.c topten() gates the "You made the top ten list!" banner,
+    // outheader() and every table row on `!done_stopprint`. The record file is
+    // still updated.
+    if (!stopprint) {
+        if (tt.banner) { printLine(tt.banner, false); printLine('', false); }
+        if (!tt.skip_scores) printLine(topten_outheader(COLNO), false);
+        for (const e of tt.shown) {
+            if (e.blank) { printLine('', false); continue; }
+            outentry(e.rank, e.entry, e.so);
+            for (const { text } of tt_output.splice(0)) printLine(text, e.so);
+        }
     }
     topten_record_write(tt);
-    if (win) return topten_window(win);
-    setFinalCursor(disp, row);
+    if (win) return topten_window(stopprint ? null : win);
+    // end.c really_done() raw_print("")s twice for done_stopprint.
+    setFinalCursor(disp, stopprint ? row + 2 : row);
+    // The key that answered a disclose() prompt has captured this empty screen.
+    if (stopprint && !tt.notbeaten) return;
     await nh_terminate();
 }
 
@@ -1628,7 +1557,6 @@ import {
 
 // hack.h:484-495 death codes end.js did not already name.
 const CHOKING = 1, POISONING = 2, STARVING = 3, DROWNING = 4;
-const BURNING = 5;
 const STONING = 8, TURNED_SLIME = 9, TRICKED = 12;
 // hack.h:602-604 killer.format.
 const KILLED_BY_AN = 0, KILLED_BY = 1, NO_KILLER_PREFIX = 2;
@@ -2102,8 +2030,6 @@ export async function container_contents(list, identified, all_containers,
                                          reportempty) {
     const I = await import('./invent.js');
     const { discover_object } = await import('./o_init.js');
-    const { draw_corner_window } = await import('./extcmd-handlers.js');
-    const { nhgetch } = await import('./input.js');
     const d = await deps();
 
     for (const box of (list || [])) {
@@ -2152,22 +2078,9 @@ export async function container_contents(list, identified, all_containers,
                 }
                 let maxcol = 0;
                 for (const ln of lines) maxcol = Math.max(maxcol, ln.text.length + 1);
-                draw_corner_window(lines, maxcol, '--More--', 0);
-                // C ref: win/tty/wintty.c process_text_window() ->
-                // dmore(cw, quitchars); decl.c quitchars = " \r\n\033" — any
-                // other key rings the bell and leaves the window up (same
-                // xwaitforspace() loop topl_more_ext already implements for
-                // the plain --More--).
-                for (;;) {
-                    const k = await nhgetch();
-                    if (k === 27) game._dismissMore = 1;
-                    const kc = (k === 27) ? '\x1b' : String.fromCharCode(k);
-                    if (kc === ' ' || kc === '\r' || kc === '\n' || kc === '\x1b'
-                        || (game._dismissMore && k === game._dismissMore)) break;
-                }
                 // C ref: end.c:1658 destroys the contents window before
                 // recursing or displaying the next container.
-                await I.dismiss_invent_screen(true);
+                await I.tty_text_window(lines.map((line) => line.text), maxcol);
                 if (all_containers)
                     await container_contents(box.cobj, identified, true,
                                              reportempty);

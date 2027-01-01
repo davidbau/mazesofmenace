@@ -3241,9 +3241,10 @@ function msgtype_parse_add(str, result) {
 // Exported so the topline writer can consult it; the list is on `game`.
 export function msgtype_type(msg, norepeat) {
     const list = game.msgtypes;
+    msg ||= '\0'; // see ere_compile()
     if (list) {
         for (const t of list)
-            if (t.regex.test(msg || '\0')) return t.msgtype; // see ere_compile()
+            if (t.regex.test(msg)) return t.msgtype;
     }
     return norepeat ? MSGTYP_NOREP : MSGTYP_NORMAL;
 }
@@ -4046,12 +4047,9 @@ function parseoptions(optstr, tinitial, result) {
     if (result.reread !== undefined && result.reread !== match_optname(opts, 'mention_decor', 9, true))
         return retval;
 
-    const mods = tinitial && /^mods(?:\s*[:=]|$)/i.exec(opts);
-    if (mods) {
-        applyModsOption(negated ? '' : opts.slice(mods[0].length).trim(), msg => {
-            config_error_add(msg);
-            retval = false; // keep applying valid ids, as for a partially valid list option
-        });
+    if (tinitial && match_optname(opts, 'mods', 4, true)) {
+        // A complaint does not stop the valid ids, as for a partially valid list option.
+        applyModsOption(negated ? '' : string_for_opt(opts, true).trim(), config_error_add);
         game.extensions.modsSetInConfig = true;
         return retval;
     }
@@ -4482,10 +4480,8 @@ export async function parseNethackrc(rc, reread = false) {
             continue;
         }
         // cfgfiles.c:2062: the deferred pass heeds only OPTIONS=mention_decor.
-        if (!reread)
-            parse_config_line(buf, result);
-        else if (match_optname(buf, 'OPTIONS', 4, true) && find_optparam(buf) >= 0)
-            cnf_line_OPTIONS(buf, result);
+        if (reread && !(match_optname(buf, 'OPTIONS', 4, true) && find_optparam(buf) >= 0)) continue;
+        parse_config_line(buf, result);
         if (symfile_read) {
             symfile_read = false;
             st.section_chosen = st.section_current = null;
@@ -5285,6 +5281,9 @@ export async function handler_align_misc(optidx) {
 export async function handler_autounlock(optidx, giveMessages) {
     let tmpwin, chngd, i, n, presel, buf;
     game.flags = game.flags || {};
+    // The simple menu is silent. Even the full menu can have feedback
+    // disabled by an earlier idlecheckpoint choice.
+    giveMessages &&= !game.flags.give_opt_msg_off;
     // C ref: options.c:1074 optfn_autounlock(do_init).
     game.flags.autounlock ??= AUTOUNLOCK_APPLY_KEY;
     const oldflags = game.flags.autounlock | 0;
@@ -5319,7 +5318,6 @@ export async function handler_autounlock(optidx, giveMessages) {
     }
     destroy_nhwindow(tmpwin);
     chngd = (game.flags.autounlock !== oldflags);
-    // doset_simple suppresses give_opt_msg; the full menu allows feedback.
     if ((chngd || game.flags.verbose) && giveMessages) {
         buf = autounlock_val();
         await pline(`'${optname}' ${chngd ? 'changed to' : 'is still'} `
@@ -5785,7 +5783,8 @@ export async function handler_petattr() {
         game.iflags.hilite_pet = (game.iflags.wc2_petattr !== ATR_NONE);
         /* the port's readers (display.js, doset.js) use game.flags.hilite_pet */
         (game.flags = game.flags || {}).hilite_pet = game.iflags.hilite_pet;
-        if (!opt_initial) opt_need_redraw = true;
+        /* C asks for a redraw here, yet its recordings keep each pet's square as
+           drawn until the map is drawn again for another reason. */
     }
     return OPTN_OK;
 }
@@ -6458,8 +6457,6 @@ export function longest_option_name(startpass, endpass) {
 // the compound arm reads the value the parser recorded on game.flags (keep()'s
 // destination) instead of asking the option function to format it.
 export function get_option_value(optname, cnfvalid) {
-    if (optname === 'mods' && game.extensions?.choices.length)
-        return game.extensions.choices.filter(c => c.enabled).map(c => c.id).join(' ') || 'none';
     let i;
 
     for (i = 0; i < OPTCOUNT && ALLOPT[i].name; i++)
@@ -6997,8 +6994,9 @@ export async function all_options_strbuf(sbuf) {
             break;
         }
     }
-    if (game.extensions?.choices.length && game.extensions.modsSetInConfig)
-        strbuf_append(sbuf, `OPTIONS=mods:${get_option_value('mods', true)}\n`);
+    const { choices, modsSetInConfig } = game.extensions;
+    if (choices.length && modsSetInConfig)
+        strbuf_append(sbuf, `OPTIONS=mods:${choices.filter(c => c.enabled).map(c => c.id).join(' ') || 'none'}\n`);
 
     /* cond_xyz are closer to regular options than the other 'other opts'
        so put them next; [pfx_cond_] will be set if any cond_Foo were
@@ -7257,8 +7255,12 @@ export function fruitadd(str, replace_fruit, user_specified = str === game.svp?.
         for (i = svb_bases_food(); objects[i]
                                    && objects[i].oc_class === FOOD_CLASS; i++) {
             // initoptions_finish() renames obj_descr[SLIME_MOLD] once the default is registered
-            const food = objects[i].name === 'slime mold' ? 'fruit' : objects[i].name;
-            if (food === pf() || (globpfx > 0 && food === pf().slice(globpfx))) {
+            if (objects[i].name === 'slime mold') {
+                found = pf().slice(globpfx) === 'fruit';
+                continue;
+            }
+            if (objects[i].name === pf()
+                || (globpfx > 0 && objects[i].name === pf().slice(globpfx))) {
                 found = true;
                 break;
             }

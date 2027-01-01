@@ -5215,7 +5215,7 @@ export async function create_monster(m, croom) {
         if (!(m.has_invent & DEFAULT_INVENT)) {
             /* guard against e.g. a quest nemesis with custom inventory that
                lacks the Bell but was not flagged as keeping its default */
-            await EXT.mdrop_special_objs(mtmp);
+            await (await import('./steal.js')).mdrop_special_objs(mtmp);
             discard_minvent(mtmp, true);
         }
         if (m.has_invent & CUSTOM_INVENT) spl.invent_carrying_monster = mtmp;
@@ -5799,8 +5799,6 @@ export function find_montype(s, mgender) {
     mgend = name_gender_hint(s);
     const ptr = (i >= LOW_PM) ? monster_by_pmidx(i) : null;
     if (ptr) {
-        // An exact extension match skips the gender roll when no output is requested.
-        if (!mgender && ptr.mod_id && (s === ptr.mod_id || s === ptr.name)) return i;
         if (is_male_flag(ptr) || is_female_flag(ptr))
             mgend = is_female_flag(ptr) ? FEMALE : MALE;
         else
@@ -6069,8 +6067,6 @@ const CLASS_PREFIXES = [
     ['spellbook of ', '+'], ['wand of ', '/'],
 ];
 export function find_objtype(s, oclass) {
-    const custom = game.extensions?.objects?.find(o => o.mod_id === s);
-    if (custom) return custom.otyp;
     if (s && String(s).length) {
         let str = String(s);
         let cls = def_char_to_objclass(oclass);
@@ -6089,6 +6085,7 @@ export function find_objtype(s, oclass) {
 
         /* find by object name */
         for (let i = 0; i < OBJDATA.length; i++) {
+            if (OBJDATA[i].mod_id === s) return i; // a module's object id
             const objname = OBJDATA[i]?.name;
             if ((!cls || cls === OBJDATA[i].oc_class)
                 && objname && objname.toLowerCase() === str.toLowerCase())
@@ -6723,7 +6720,8 @@ export function get_traptype_byname(trapname) {
     return NO_TRAP;
 }
 
-// C ref: sp_lev.c lspo_trap: teledest and launchfrom share one coordinate.
+// C ref: sp_lev.c lspo_trap: teledest and launchfrom share one coordinate. It stays
+// local: a module may call this while a boulder in flight uses game.launchplace.
 export async function lspo_trap(...args) {
     const tmptrap = {};
     const xy = { x: -1, y: -1 };
@@ -6766,12 +6764,8 @@ export async function lspo_trap(...args) {
     else tmptrap.coord = SP_COORD_PACK(xy.x, xy.y);
 
     const trap = await create_trap(tmptrap, spl.coder?.croom);
-    if (!trap) return 0;
-    if (trap.ttyp === TELEP_TRAP) {
-        if (isok(dest.x, dest.y)) trap.teledest = vly_abs(dest.x, dest.y);
-        else delete trap.teledest;
-    }
-    if (game.extensions?.runtimeDes) newsym(trap.tx, trap.ty);
+    if (trap?.ttyp === TELEP_TRAP && isok(dest.x, dest.y)) trap.teledest = vly_abs(dest.x, dest.y);
+    if (trap && game.extensions?.runtimeDes) newsym(trap.tx, trap.ty);
 
     return 0;
 }
@@ -7903,56 +7897,44 @@ export function create_des_coder() {
     if (!spl.coder) spl.coder = sp_level_coder_init();
 }
 
-// C ref: sp_lev.c:6453 load_special(name) -- the general special-level loader.
+// C ref: sp_lev.c:6453 load_special(name) -- build a level from the builder a
+// module registered under this name, which stands in for <name>.lua. Native
+// special levels have their own makemaz_*() functions.
 // The tail (link_doors_rooms .. premap_detect) is the same sequence
 // lspo_finalize_level() runs, minus level_finalize_topology/fill_special_room.
 export async function load_special(name) {
-    let result = false;
-
     spl.coder = null; // a native level may have left one
     create_des_coder();
-    const extension = game.extensions?.builders.get(name.replace(/\.lua$/, ''));
-    if (extension) {
-        // Match nhlib.lua's alignment shuffle. The alignment order is unused here.
-        rn2(3);
-        rn2(2);
-        game.extensions.building = true;
-        try {
-            await extension.build(extension.module.api);
-        } finally {
-            game.extensions.building = false;
-        }
-    }
+    const extension = game.extensions.builders.get(name);
+    // Match nhlib.lua's alignment shuffle. The alignment order is unused here.
+    rn2(3);
+    rn2(2);
+    await extension.build(extension.module.api);
 
-    if (extension || EXT.load_lua(name, { mode: 0, memlimit: 1024 * 1024, steps: 0,
-                             stackdepth: 1024 * 1024 })) {
-        link_doors_rooms();
-        remove_boundary_syms();
+    link_doors_rooms();
+    remove_boundary_syms();
 
-        /* TODO (C): ensure_way_out() needs rewrite */
-        if (spl.coder.check_inaccessibles) ensure_way_out();
+    /* TODO (C): ensure_way_out() needs rewrite */
+    if (spl.coder.check_inaccessibles) ensure_way_out();
 
-        map_cleanup();
+    map_cleanup();
 
-        /* C FIXME kept verbatim -- see lspo_finalize_level(). */
-        if (!game.level?.flags?.corrmaze)
-            EXT.wallification(1, 0, COLNO - 1, ROWNO - 1);
+    /* C FIXME kept verbatim -- see lspo_finalize_level(). */
+    if (!game.level?.flags?.corrmaze)
+        EXT.wallification(1, 0, COLNO - 1, ROWNO - 1);
 
-        flip_level_rnd(spl.coder.allow_flips, false);
+    flip_level_rnd(spl.coder.allow_flips, false);
 
-        EXT.count_level_features();
+    EXT.count_level_features();
 
-        if (spl.coder.solidify) solidify_map();
+    if (spl.coder.solidify) solidify_map();
 
-        /* must precede premap_detect() or branch stairs won't be premapped */
-        await EXT.fixup_special();
+    /* must precede premap_detect() or branch stairs won't be premapped */
+    await (await import('./mkmaze.js')).fixup_special();
 
-        if (spl.coder.premapped) premap_detect();
-
-        result = true;
-    }
+    if (spl.coder.premapped) premap_detect();
 
     spl.coder = null;
 
-    return result;
+    return true;
 }

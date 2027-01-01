@@ -14,7 +14,7 @@ import { roles, rank_of, align_gname, align_gtitle, align_str } from './role.js'
 import { A_LAWFUL, A_NEUTRAL, A_CHAOTIC, In_quest } from './const.js';
 import { rn2 } from './rng.js';
 import { docrt, flush_screen, topl_more, update_topl, impossible, display_nhwindow_message, putmsghistory, Deaf_hero, You_hear, yn_cmdq_answer, yn_cmdq_save, textwin_line } from './display.js';
-import { forget_nul_cells } from './display.js';
+import { forget_nul_cells, y_n } from './display.js';
 import { QUEST_SYNOPSIS } from './quest_synopsis_data.js';
 import { renderWindowScreen } from './invent.js';
 import { Blind } from './vision.js';
@@ -3065,8 +3065,7 @@ async function is_pure(talk) {
             await update_topl('You have converted.');
         } else if ((u.ualign?.record ?? 0) < MIN_QUEST_ALIGN) {
             await update_topl(`You are currently ${u.ualign?.record ?? 0} and require ${MIN_QUEST_ALIGN}.`);
-            const { yn_function } = await import('./extcmd-handlers.js');
-            if (await yn_function('adjust?', null, 'y', true) === 'y') u.ualign.record = MIN_QUEST_ALIGN;
+            if (await y_n('adjust?', null, 'y') === 'y') u.ualign.record = MIN_QUEST_ALIGN;
         }
     }
     return purity_of();

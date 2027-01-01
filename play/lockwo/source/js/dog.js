@@ -1,3 +1,4 @@
+import { stashBoxes } from './extension-branch.js';
 import { MON_OFF_MAP_BITS } from './const.js';
 // dog.js - Pet creation.
 // C ref: dog.c - pet_type, makedog.
@@ -946,7 +947,7 @@ export async function mon_arrive(mtmp, when) {
         }
         /* find the arrival portal.  C walks gf.ftrap through ->ntrap; this
            port keeps the level's traps in a flat array, oldest first. */
-        t = game.level?.traps?.findLast(trap => trap.ttyp === MAGIC_PORTAL);
+        t = game.level.traps.findLast(trap => trap.ttyp === MAGIC_PORTAL);
         if (t) {
             xlocale = t.tx; ylocale = t.ty;
             break;
@@ -1324,7 +1325,6 @@ export async function discard_migrations() {
     }
 
     /* objects get similar treatment; API.md §2 level.stashState preserves active stash boxes */
-    const { stashBoxes } = await import('./extension-branch.js');
     for (let i = 0; i < g.migrating_objs.length; ) {
         const otmp = g.migrating_objs[i];
         dest.dnum = otmp.ox;

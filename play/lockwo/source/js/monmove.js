@@ -4321,15 +4321,6 @@ export async function m_respond(mtmp) {
 }
 
 export async function dochug(mtmp) {
-    if (!mtmp.data.mod_id) return dochug_native(mtmp);
-    if (await extensionMonsterEvent('monster_action', mtmp, {phase:'before'}) === false) return 0;
-    const result = await dochug_native(mtmp);
-    if (!DEADMONSTER(mtmp) && !mon_offmap(mtmp))
-        await extensionMonsterEvent('monster_action', mtmp, {phase:'after'});
-    return result;
-}
-
-async function dochug_native(mtmp) {
     const mdat = mtmp.data;
     if (DEADMONSTER(mtmp)) return 1;
 
@@ -8579,7 +8570,11 @@ export async function dochugw(mtmp, chug = true) {
     const x = mtmp.mx, y = mtmp.my;             /* pre-move position */
     const H = await import('./hack.js');
     const already_saw_mon = (chug && H.occupation_active()) ? canspotmon(mtmp) : false;
+    const module_turn = chug && mtmp.data.mod_id;
+    if (module_turn && await extensionMonsterEvent('monster_action', mtmp, {phase:'before'}) === false) chug = false;
     const rd = chug ? await dochug(mtmp) : 0;
+    if (module_turn && chug && !DEADMONSTER(mtmp) && !mon_offmap(mtmp))
+        await extensionMonsterEvent('monster_action', mtmp, {phase:'after'});
     const LIM = (BOLT_LIM + 1) * (BOLT_LIM + 1);   /* hack.h BOLT_LIM 8 -> 81 */
     const u = game.u || {};
     if (H.occupation_active() && !rd

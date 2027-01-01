@@ -364,13 +364,6 @@ export function free_egd(mtmp) {
     mtmp.isgd = 0;
 }
 
-// C: lev->flags = fc->flags, after lev->typ = fc->ftyp.  That one word is
-// wall_info on the walls and stone a fake corridor square goes back to.
-function restore_fcorr_flags(lev, fc) {
-    lev.flags = 0;
-    lev.wall_info = fc.flags;
-}
-
 // C ref: vault.c clear_fcorr(grd, forceshow) — try to erase the temporary
 // corridor; returns FALSE (leaving the rest for a later turn) as soon as a
 // square is still occupied or visible.  RNG: rloc() per displaced monster.
@@ -407,7 +400,8 @@ export async function clear_fcorr(grd, forceshow) {
         const lev = levl_at(fcx, fcy);
         if (lev.typ === CORR && cansee(fcx, fcy)) sawcorridor = true;
         lev.typ = fc.ftyp;
-        restore_fcorr_flags(lev, fc);
+        lev.flags = fc.flags;
+        lev.wall_info = fc.flags;   /* the name a wall reads that word by */
         if (IS_STWALL(lev.typ)) {
             // Destroy any trap here when the spot reverts to stone, and undo a
             // scroll/wand/spell of light that lit it.
@@ -555,7 +549,7 @@ export function vault_summon_gd() {
 // whose rtype is VAULT, else '\0'.  js/shkroom.js in_rooms() returns C's
 // buffer as an ARRAY of room numbers, which is what u.urooms holds here, so
 // the "no vault" answer is 0 rather than '\0'.  The array defaults to u.urooms.
-export function vault_occupied(array = game.u?.urooms) {
+export function vault_occupied(array) {
     for (const rno of (array || []))
         if (roomAt(rno - ROOMOFFSET)?.rtype === VAULT) return rno;
     return 0;
@@ -1147,7 +1141,8 @@ export async function gd_move(grd) {
                 grd.mpeaceful = 0;
                 await (await import('./mon.js')).mnexto(grd, RLOC_NOMSG);
                 levl_at(m, n).typ = egrd.fakecorr[0].ftyp;
-                restore_fcorr_flags(levl_at(m, n), egrd.fakecorr[0]);
+                levl_at(m, n).flags = egrd.fakecorr[0].flags;
+                levl_at(m, n).wall_info = egrd.fakecorr[0].flags;
                 recalc_block_point(m, n);
                 del_engr_at(m, n);
                 newsym(m, n);
@@ -1164,7 +1159,8 @@ export async function gd_move(grd) {
                 n = grd.my;
                 await rloc(grd, RLOC_MSG);
                 levl_at(m, n).typ = egrd.fakecorr[0].ftyp;
-                restore_fcorr_flags(levl_at(m, n), egrd.fakecorr[0]);
+                levl_at(m, n).flags = egrd.fakecorr[0].flags;
+                levl_at(m, n).wall_info = egrd.fakecorr[0].flags;
                 recalc_block_point(m, n);   /* guard corridor goes away */
                 del_engr_at(m, n);
                 newsym(m, n);

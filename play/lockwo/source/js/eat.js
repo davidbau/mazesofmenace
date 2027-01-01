@@ -6,7 +6,6 @@ import { has_oname } from './const.js';
 import { rn2, rnd, rn1, d } from './rng.js';
 import { livelog_printf, LL_CONDUCT } from './livelog.js';
 import { monster_by_pmidx, mon_cwt, mon_cnutrit, name_to_pmidx } from './makemon.js';
-import { objectFieldIndex } from './extension-types.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { undo_vars } from './undo.js';
 import { s_suffix } from './hacklib.js';
@@ -282,7 +281,7 @@ export function set_tin_variety(obj, forcetype) {
 // is the eucalyptus leaf; 288 was called CRAM_RATION but is the candy bar)
 // and defaulted the other 25 foods to [1, 50], so a candy bar was eaten over
 // 3 turns instead of 1 and a lembas wafer delivered 50 nutrition, not 800.
-export const FOOD_PROPS = {
+const FOOD_PROPS = {
     264: [2, 200],   // tripe ration
     265: [1, 0],     // corpse (nutrition comes from mons[].cnutrit)
     266: [1, 80],    // egg
@@ -4097,12 +4096,11 @@ const ARMOR_CLASS_ = 3, TOOL_CLASS_ = 6, WAND_CLASS_ = 11, GEM_CLASS_ = 13;
 const GLASS_MAT = 19, GEMSTONE_MAT = 20, MINERAL_MAT = 21;
 const AMULET_OF_YENDOR_FAKE = 212;
 function oc_nutrition(otmp) {
-    const otyp = objectFieldIndex(otmp.otyp);
+    const otyp = _mkobj?.objects[otmp.otyp]?.mod_like ?? otmp.otyp;
     if (otmp.oclass === FOOD_CLASS) return food_nutrit(otyp);
     switch (otmp.oclass) {
     case WEAPON_CLASS: case ARMOR_CLASS_: case TOOL_CLASS_:
-        if (otyp !== otmp.otyp) return _mkobj ? _mkobj.base_oc_weight({ otyp }) : 0;
-        return _mkobj ? _mkobj.weight({ ...otmp, quan: 1 }) : 0;
+        return _mkobj ? _mkobj.base_oc_weight({ otyp }) : 0;
     case RING_CLASS:   return 15;
     case AMULET_CLASS: return (otyp === AMULET_OF_YENDOR_FAKE) ? 1 : 20;
     case POTION_CLASS: return 10;
@@ -4229,3 +4227,4 @@ export async function cant_finish_meal(corpse) {
         await newuhs(false);
     }
 }
+export { FOOD_PROPS };

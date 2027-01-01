@@ -103,33 +103,22 @@ function blankStyle(cell) {
 const cellsByStyle = [];
 function recordedCell({ ch, color, attr }) {
     const fg = colorToFg(color);
-    const chars = cellsByStyle[fg * 8 + attr] ??= new Map();
-    let cell = chars.get(ch);
-    if (!cell) {
-        color = fg === DEFAULT_FG ? 'default' : fg === 90 ? 8 : color;
-        chars.set(ch, cell = { ch, color, attr });
-    }
-    return cell;
+    const chars = cellsByStyle[fg * 8 + attr] ??= {};
+    return chars[ch] ??= {
+        ch,
+        color: fg === DEFAULT_FG ? 'default' : fg === 90 ? 8 : color,
+        attr,
+    };
 }
 
-const blank = recordedCell({ ch: ' ', color: 7, attr: 0 });
-const emptyScreen = Array(24).fill(Array(80).fill(blank));
-let lastScreen = emptyScreen;
+const emptyGrid = Array(24).fill(Array(80).fill({ ch: ' ', color: 7, attr: 0 }));
+let lastScreen = emptyGrid;
 
 // Retained observations share cells and unchanged rows, never the live grid.
-export function snapshotCells(grid) {
-    if (!grid) return emptyScreen;
+export function snapshotCells(grid = emptyGrid) {
     return lastScreen = grid.map((line, y) => {
-        const previous = lastScreen[y];
-        let row = previous;
-        for (let x = 0; x < line.length; x++) {
-            const cell = recordedCell(line[x]);
-            if (cell !== previous[x]) {
-                if (row === previous) row = previous.slice();
-                row[x] = cell;
-            }
-        }
-        return row;
+        const previous = lastScreen[y], row = line.map(recordedCell);
+        return row.every((cell, x) => cell === previous[x]) ? previous : row;
     });
 }
 

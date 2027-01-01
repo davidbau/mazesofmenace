@@ -47,6 +47,7 @@ import { WAND_CLASS, GEM_CLASS, TOOL_CLASS, POTION_CLASS, SCROLL_CLASS, WEAPON_C
          SPBOOK_CLASS, mkobj as _mkobj, place_object, objects,
          mkcorpstat, CORPSE, AMULET_OF_YENDOR, BELL_OF_OPENING, nextoid,
          CANDELABRUM_OF_INVOCATION, SPE_BOOK_OF_THE_DEAD,
+         Is_box as Is_box_z,
          is_rider_pm, ROCK_CLASS, unbless, uncurse, container_weight,
          has_omonst, get_mtraits, has_omid, OMID, free_omid, free_omonst,
          obj_ice_effects, dealloc_obj, eaten_stat, weight, age_is_relative } from './mkobj.js';
@@ -3256,14 +3257,14 @@ export async function burn_floor_objects(x, y, give_feedback, u_caused) {
 // message and the makeknown are the observable.
 const SHIELD_OF_REFLECTION_OTYP = 158, AMULET_OF_REFLECTION_OTYP = 208;
 export async function ureflects(fmt, str) {
-    const reflecting = worn_extrinsic(REFLECTING);
-    if (reflecting & W_ARMS) {
+    if (worn_extrinsic(REFLECTING) & W_ARMS) {
         if (fmt != null && str != null) {
             await update_topl(fmt.replace('%s', str).replace('%s', 'shield'));
             makeknown(SHIELD_OF_REFLECTION_OTYP);
         }
         return true;
     }
+    const reflecting = worn_extrinsic(REFLECTING);
     if (reflecting & W_WEP) {
         if (fmt != null && str != null)
             await update_topl(fmt.replace('%s', str).replace('%s', 'weapon'));
@@ -4982,7 +4983,6 @@ const RIN_ADORNMENT = otyp_by_name('adornment', RING_CLASS),
       BAG_OF_HOLDING = otyp_by_name('bag of holding', TOOL_CLASS),
       LARGE_BOX = otyp_by_name('large box', TOOL_CLASS),
       CHEST = otyp_by_name('chest', TOOL_CLASS),
-      ICE_BOX = otyp_by_name('ice box', TOOL_CLASS),
       FIGURINE = otyp_by_name('figurine', TOOL_CLASS),
       SCR_BLANK_PAPER = otyp_by_name('blank paper', SCROLL_CLASS),
       SPE_BLANK_PAPER = otyp_by_name('blank paper', SPBOOK_CLASS),
@@ -5089,11 +5089,6 @@ const PM_KNIGHT_ROLE = 4;
 // js/invent.js:378 owns the private port; reading mkobj.js's F_CONTAINER flag
 // (objects.h BITS() cont field) keeps this from drifting out of sync.
 function Is_container_z(o) { return !!(objects[o?.otyp]?.flags & F_CONTAINER_Z); }
-// C ref: obj.h Is_box(o) = (otyp == LARGE_BOX || otyp == CHEST || otyp == ICE_BOX).
-function Is_box_z(o) {
-    if (objects[o?.otyp]?.mod_box) return true;
-    return o?.otyp === LARGE_BOX || o?.otyp === CHEST || o?.otyp === ICE_BOX;
-}
 // C ref: obj.h SchroedingersBox(o) = (otyp == LARGE_BOX && spe == 1).
 function SchroedingersBox_z(o) { return o?.otyp === LARGE_BOX && o?.spe === 1; }
 // Walk a C nobj chain; accepts an already-flat array unchanged.
@@ -5816,11 +5811,10 @@ export async function revive(corpse, by_hero) {
     }
 
     /* monster retains its name */
-    if (use_corpse_name) {
+    if (use_corpse_name)
         if (has_oname(corpse) && !unique_corpstat(mtmp.data)) {
             mtmp = christen_monst(mtmp, ONAME(corpse));
         }
-    }
     /* partially eaten corpse yields wounded monster */
     if (corpse.oeaten)
         mtmp.mhp = eaten_stat(mtmp.mhp, corpse);

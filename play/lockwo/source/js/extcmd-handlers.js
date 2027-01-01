@@ -25,7 +25,7 @@ import {
     doprinuse, dofire, ddoinv, dotypeinv, dodiscovered, dolook, doswapweapon,
     dotakeoff, doprring, doprtool, doprwep, doprgold, dopramulet,
     doprarm, near_capacity, worn_extrinsic,
-    youmonst_data,
+    youmonst_data, objSymsShown,
 } from './invent.js';
 import { pluslvl, losexp, rank_of } from './exper.js';
 import { MAXULEV, IS_WALL, SDOOR, BOLT_LIM, STRAT_WAITMASK, JUMPING,
@@ -40,12 +40,12 @@ import { couldsee, Blind } from './vision.js';
 import { align_gname, halu_gname } from './role.js';
 import { map_invisible, doredraw, stairway_at } from './display.js';
 import { STATUE, objects, place_object, weight, COIN_CLASS, CORPSE, STRANGE_OBJECT, CHEST } from './mkobj.js';
-import { extensionDoorMessage, extensionDoorLine, extensionMonsterEvent,
+import { extensionDoorLine, extensionMonsterEvent,
          extensionObjectEvent, extensionPickLock } from './extensions.js';
 import { delobj, stackobj, doddrop, yname, ysimple_name,
          flush_addinv_plines } from './invent.js';
 import { is_worn, wearing_armor, inventoryArray, select_off,
-         adjust_split, ia_dotakeoff,
+         adjust_split, ia_dotakeoff, tty_text_window,
          dismiss_invent_screen, corner_menu_destroyed, paintMenuLine, query_category, splitobj, unsplitobj } from './invent.js';
 import { exercise, acurr_eff } from './attrib.js';
 import { livelog_printf, LL_WISH, LL_CONDUCT, LL_ARTIFACT } from './livelog.js';
@@ -90,7 +90,7 @@ import { rn2_on_display_rng } from './disprng.js';
 import { glyph_at, Hallucination_u, obj_to_glyph, textwin_line, utf8_symhandling } from './display.js';
 import { flash_obj_glyph, menu_glyph_sym, engraving_to_glyph, pline as print } from './display.js';
 import { lock_action } from './lock.js';
-import { lock_door_refusal } from './lock.js';
+import { DOOR_STATE_ACTIONS } from './lock.js';
 import { object_from_map, pg_glyph_at } from './pager.js';
 import { dodip, dodrink } from './potion.js';
 import { dip_into } from './potion.js';
@@ -122,8 +122,8 @@ import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
 import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
-import { cmd_before, autocompletes, ecmd_note, do_repeat, offer_unlock_tool, b_trapped, here_cmd_menu,
-         dxdy_moveok, set_move_cmd, xytodir_cmd, reset_cmd_vars, getdir } from './cmd.js';
+import { cmd_before, autocompletes, doclicklook, do_repeat, offer_unlock_tool, b_trapped, here_cmd_menu,
+         dxdy_moveok, set_move_cmd, xytodir_cmd, getdir } from './cmd.js';
 import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
@@ -602,8 +602,9 @@ export async function hooked_tty_getlin(query, hook) {
             const { doprev_message } = await import('./cmd.js');
             const mode = String(game.iflags?.prevmsg_window ?? 's')[0].toLowerCase();
             // ttyDisplay->inread is temporarily 0 in C here, but redotoplin() must know it is
-            // answering a getlin (it only rewrites the top row, see doprev_message()).
-            game._getlin_inread = true;
+            // answering a getlin (it only rewrites the top row, see doprev_message()), and
+            // which: a menu search's history window is drawn over that menu.
+            game._getlin_inread = query;
             // windows.c getlin() holds gb.bot_disabled around win_getlin (the
             // ext-command hook prompt is called directly and does not), so a
             // full-width history window's erase_menu_or_text() docrt() blanks
@@ -614,8 +615,6 @@ export async function hooked_tty_getlin(query, hook) {
             // searches keeps its window (and offx) once the history is gone
             const menuOffx = game._menuOffx;
             game._menuOffx = undefined;
-            // a menu search's prompt: the history window is drawn over that menu
-            game._prevmsgOverMenu = query === 'Search for:';
             try {
                 if (mode === 's' || (mode === 'c' && !doprev)) {
                     if (!doprev) await doprev_message(); /* need two initially */
@@ -631,7 +630,6 @@ export async function hooked_tty_getlin(query, hook) {
                 }
             } finally {
                 game._getlin_inread = false;
-                game._prevmsgOverMenu = false;
                 game.bot_disabled = old_bot_disabled;
             }
             if (!hook && !old_bot_disabled && game._menuOffx === 0 && game.nhDisplay?.setCell) {
@@ -883,7 +881,7 @@ async function extcmd_via_menu() {
         game.botlx = true;
         blank_status_rows(game.nhDisplay);
     }
-    if (ret < 0) request_history('cancel', 0);
+    if (ret < 0) request_history('cancel');
     return ret;
 }
 
@@ -899,13 +897,13 @@ async function tty_get_ext_cmd() {
     buf = mungspaces(buf);
 
     if (buf === '' || buf[0] === '\x1b') {
-        request_history('cancel', 0);
+        request_history('cancel');
         return -1;
     }
     // History navigation never dispatches a gameplay command to cmd_before.
     // With undo off, the bare requests are no-ops and counts are unknown.
-    const history = /^(undo|redo)(?: (\d+))?$/i.exec(buf);
-    if (history && (!history[2] || (undo_enabled() && +history[2] > 0))) {
+    const history = /^(undo|redo)(?: 0*([1-9]\d*))?$/i.exec(buf);
+    if (history && (!history[2] || undo_enabled())) {
         request_history(history[1].toLowerCase(), history[2] && +history[2]);
         return -1;
     }
@@ -2021,17 +2019,11 @@ export function draw_corner_window(lines, maxcol, morestr, curPad) {
     for (let r = 0; r < lines.length; r++) {
         const ln = lines[r];
         if (!ln || !ln.text) continue;
-        // wintty.c process_menu_window(): these menus have headings, so an unselected
-        // entry shows its object symbol in place of '-' only with menuobjsyms bit 4 off.
-        if (ln.sym && ln.text[2] === '-' && (game.iflags?.use_menu_glyphs ?? true)
-            && !((game.iflags?.menuobjsyms ?? 4) & 4))
-            paintMenuLine(disp, textCol, r,
-                { text: ln.text.replace('-', ln.sym.ch), symColor: ln.sym.color }, true);
-        else if (isMenu)
-            paintMenuLine(disp, textCol, r, ln, true);
-        else
-            disp.putstr(textCol, r, isMenu ? ln.text : textwin_line(ln.text), ln.color ?? NO_COLOR, ln.attr || 0);
-        if (!isMenu && utf8_symhandling()) disp.setCell(textCol, r, ' ', NO_COLOR, 0);
+        paintMenuLine(disp, textCol, r, ln, true);
+        // wintty.c process_menu_window(): an unselected entry shows its object symbol in
+        // place of '-'. The window's lines are one group, under the heading in the first.
+        if (ln.sym && ln.text[2] === '-' && objSymsShown([lines]))
+            disp.setCell(textCol + 2, r, ln.sym.ch, ln.sym.color, 0);
     }
     disp.putstr(textCol, moreRow, morestr, NO_COLOR, 0);
     if (!fullScreen) {
@@ -2124,7 +2116,8 @@ async function render_container_contents(box) {
     const lines = [];
     let maxcol = 0;
     for (const t of raw) maxcol = Math.max(maxcol, tty_putstr_text(lines, t));
-    draw_corner_window(lines.map((text) => ({ text })), maxcol, '--More--', 0);
+    // C ref: end.c:1658 destroys this NHW_MENU text window before returning.
+    await tty_text_window(lines, maxcol);
 }
 
 // C ref: end.c container_contents(box, FALSE, FALSE, TRUE) — an empty box only
@@ -2140,13 +2133,6 @@ async function look_in_container(box, menuUp = false) {
         return;
     }
     await render_container_contents(box);
-    for (;;) {
-        const k = await nhgetch();
-        // process_text_window(): dmore(quitchars); ESC leaves dismiss_more == 1 (^A then dismisses too).
-        if (xwaitforspace_quit(k)) break;
-    }
-    // C ref: end.c:1658 destroys this NHW_MENU text window before returning.
-    await dismiss_invent_screen(true);
 }
 
 // C ref: use_container() inokay — the hero carries something other than the
@@ -2282,10 +2268,6 @@ async function use_container(box, more_containers) {
                 break;
             }
         }
-    } else if (!inokay && !outmaybe) {
-        // nothing to take out, nothing to put in; trying to do both will
-        // yield proper feedback
-        action = 'b';
     } else {
         // C ref: win/tty/wintty.c process_menu_window() builds `resp` from the
         // selectors of the entries ACTUALLY on the page, plus " 0123456789\033\n\r"
@@ -2301,9 +2283,11 @@ async function use_container(box, more_containers) {
         // (WIN_MESSAGE) blanks the message window outright: the getobj/#loot
         // prompt that preceded the menu is GONE once it closes; without this the
         // next flush_screen() repainted it.
-        await (await import('./display.js')).display_nhwindow_message(); // a pline()d line (_toplinSoft) is as unacknowledged as _toplin === 1
-        game._pending_message = '';
-        game._toplin = 0;
+        if (inokay || outmaybe) {
+            await (await import('./display.js')).display_nhwindow_message(); // a pline()d line (_toplinSoft) is as unacknowledged as _toplin === 1
+            game._pending_message = '';
+            game._toplin = 0;
+        }
         let deselected = false;
         let c = 'q';
         /* C ref: wintty.c process_menu_window() `counting`/`count`: a nonzero digit
@@ -2312,6 +2296,12 @@ async function use_container(box, more_containers) {
         let counting = false, cnt = 0;
         for (;;) { // repeats iff ':' (look inside) gets chosen
             outmaybe = !!(box.cobj && box.cobj.length) || !box.cknown;
+            // Once known empty, skip rebuilding the menu if the hero has
+            // nothing else to put in. Trying both gives the usual feedback.
+            if (!inokay && !outmaybe) {
+                c = sel[4]; // both
+                break;
+            }
             let respsel = sel[1]; // ':' look inside is always present
             if (outmaybe) respsel += sel[2] + sel[4];
             if (inokay) respsel += sel[3] + sel[5] + sel[6];
@@ -2426,12 +2416,11 @@ async function use_container(box, more_containers) {
         game._pickup.current_container = box;
         // A declined stash pick is not a cancel: use_container() still returns
         // ECMD_OK (pickup.c:3191), so rhack() keeps [apply, <invlet>] queued.
-        const cancelled = game.context._getobj_cancelled;
         const obj = await getobj('stash', stash_ok, GETOBJ_PROMPT | GETOBJ_ALLOWCNT);
         if (obj) {
             if (await in_container(obj)) used = 1;
             else unsplitobj(obj);
-        } else game.context._getobj_cancelled = cancelled;
+        } else game.context._getobj_cancelled = false;
         game._pickup.current_container = saved;
     }
     if ([OBJ_FREE, OBJ_ONBILL, OBJ_DELETED].includes(box.where))
@@ -2887,7 +2876,7 @@ async function pick_lock_box(pick, box) {
         await pline(`You can't fix its broken lock with ${pick ? ansimpleoname(pick) : 'a strange object'}.`);
         return -1;
     }
-    if (pick?.oartifact && !await touch_artifact(pick, game.u)) return 1;
+    if (pick && !await touch_artifact(pick, game.u)) return 1;
     if (pick && !await extensionPickLock(pick, box, game.u.ux, game.u.uy)) return 0;
 
     const isRogue = (game.urole?.mnum === PM_ROGUE);
@@ -2977,7 +2966,7 @@ async function loot_containers_menu(boxes) {
     }
     const buildLines = () => {
         const lines = [{ text: 'Loot which containers?', ...menuHeadStyle() }, { text: '' }];
-        for (const it of items) lines.push({ text: menuItemLine(it), sym: it.sym });
+        for (const it of items) lines.push({ text: menuItemLine(it), sym: it.sym, selRepaint: it.selected });
         return lines;
     };
     return await run_pickany_menu(items, buildLines);
@@ -3158,10 +3147,9 @@ export async function picklock() {
     const u = game.u;
     const xl = game.xlock;
     let action = 'gave_up';
-    const doorText = (message) => xl.door
-        ? extensionDoorMessage(u.ux + (u.dx | 0), u.uy + (u.dy | 0), action, 'lock', message)
-        : message;
-    const pline = async (message) => print(await doorText(message));
+    const pline = (message) => xl.door
+        ? extensionDoorLine(u.ux + (u.dx | 0), u.uy + (u.dy | 0), 'lock')(action, message)
+        : print(message);
     if (!xl || (!xl.box && !xl.door)) {
         game._picklock_box = null;
         game.xlock = null;
@@ -3184,8 +3172,16 @@ export async function picklock() {
         if (game.level?.at(u.ux + dx, u.uy + dy) !== door) {
             return 0;
         }
-        if (await lock_door_refusal(door.doormask,
-            extensionDoorLine(u.ux + dx, u.uy + dy, 'lock'))) {
+        action = DOOR_STATE_ACTIONS[door.doormask] ?? action;
+        switch (door.doormask) {
+        case D_NODOOR:
+            await pline('This doorway has no door.');
+            return 0;
+        case D_ISOPEN:
+            await pline('You cannot lock an open door.');
+            return 0;
+        case D_BROKEN:
+            await pline('This door is broken.');
             return 0;
         }
     }
@@ -3194,7 +3190,7 @@ export async function picklock() {
     // (every player monster has hands).
     const ydata = u?.Upolyd ? (u.data || null) : null;
     if (xl.usedtime++ >= 50 || (ydata && nohands(ydata))) {
-        await update_topl(await doorText(`You give up your attempt at ${lock_action(xl)}.`));
+        await pline(`You give up your attempt at ${lock_action(xl)}.`);
         exercise(A_DEX, true); // even if you don't succeed
         return 0;
     }
@@ -3701,7 +3697,7 @@ const HANDLERS = {
     twoweapon: dotwoweapon,
     pray: dopray,
     chat: dochat,
-    clicklook: async () => (await import('./cmd.js')).doclicklook(),
+    clicklook: doclicklook,
     name: docallcmd,
     call: docallcmd,
     ride: doride,
@@ -3737,7 +3733,10 @@ const HANDLERS = {
     wizwhere: wiz_where,
     wizmondiff: wizmondiff_extcmd,
     wizlevelport: wizlevelport_extcmd,
-    droptype: doddrop_extcmd,
+    // In menustyle:traditional doddrop() returns ggetobj()'s item COUNT, and rhack()
+    // reads that as ECMD_* bits (1 TIME, 2 CANCEL, 4 FAIL): dropping six items is
+    // CANCEL|FAIL and takes no time, two items is CANCEL, three is TIME|CANCEL.
+    droptype: doddrop,
     movewest: () => domove_extcmd(-1, 0), movenorthwest: () => domove_extcmd(-1, -1),
     movenorth: () => domove_extcmd(0, -1), movenortheast: () => domove_extcmd(1, -1),
     moveeast: () => domove_extcmd(1, 0), movesoutheast: () => domove_extcmd(1, 1),
@@ -3814,9 +3813,9 @@ const HANDLERS = {
     // Wrapped: the function's own ECMD_* convention needs translating to
     // doextcmd()'s res===1 rule, or it needs an argument (getdir/getlin) not
     // available to a bare zero-arg call.
-    // C ref: eat.c:3123, cmd.c:3819. Wielding a tin opener costs time even
-    // when the subsequent tin selection returns ECMD_TIME | ECMD_CANCEL.
-    apply: itemaction_time(doapply),
+    // C ref: eat.c:3123, cmd.c:3819. Record cancellation before masking:
+    // wielding a tin opener can return ECMD_TIME | ECMD_CANCEL.
+    apply: doapply,
     close: doclose_extcmd,
     eat: doeat,
     exploremode: exploremode_extcmd,
@@ -3831,7 +3830,7 @@ const HANDLERS = {
     remove: doremring_extcmd,
     repeat: do_repeat,
     reqmenu: do_reqmenu_extcmd,
-    retravel: dotravel_target_extcmd,
+    retravel: dotravel_target,
     run: do_run_extcmd,
     rush: do_rush_extcmd,
     save: dosave_extcmd,
@@ -3847,7 +3846,7 @@ const HANDLERS = {
     therecmdmenu: dotherecmdmenu_extcmd,
     throw: () => dothrow(getdir),
     toggle: dotoggleoption_extcmd,
-    travel: dotravel_extcmd,
+    travel: dotravel,
     undo: () => request_history('undo'),
     redo: () => request_history('redo'),
     wear: dowear,
@@ -3893,12 +3892,6 @@ const HANDLERS = {
 async function wizlevelport_extcmd() {
     const { wiz_level_tele } = await import('./do.js');
     const res = await wiz_level_tele((q) => hooked_tty_getlin(q, null));
-    // C ref: cmd.c:3814 — ECMD_OK -> reset_cmd_vars(gm.multi < 0), cancelling the
-    // multi = -1 of a survived "Go to Nowhere".
-    if (res !== 1) {
-        const { reset_cmd_vars } = await import('./cmd.js');
-        reset_cmd_vars(game.multi < 0);
-    }
     return res;
 }
 
@@ -3988,16 +3981,6 @@ async function do_reqmenu_extcmd() {
     return res;
 }
 
-// C ref: hack.c dotravel_target() — invent.js's own ECMD_TIME is 3. The walk's
-// elapsed turns (the first forced one included) were taken inline by hack.js
-// travel_walk()/travel_adjacent_step(), exactly as for dotravel_extcmd() below:
-// a blocked later step costs no turn in C, so only a helpless hero's leftover
-// context.move may reach moveloop_core().
-async function dotravel_target_extcmd() {
-    const res = await dotravel_target();
-    return ((res & ECMD_TIME) && game.context?.move) ? 1 : 0;
-}
-
 // C ref: cmd.c:1606 do_run() (the #run prefix, 'G') — never ported before
 // this pass; js/cmd.js's do_run_prefix() (added alongside this fix) mirrors
 // its sibling do_rush() exactly. Own ECMD_TIME=1, never actually returned.
@@ -4020,12 +4003,6 @@ async function do_rush_extcmd() {
 // sets game.context.move itself (always to 0, since a successful save exits
 // the process) and never signals time via its return value.
 async function dosave_extcmd() {
-    // C ref: cmd.c:505-506 doextcmd() returns ECMD_OK when the tutorial's
-    // cmd_before callback vetoes "save": no prompt, and nothing is queued.
-    if (game.u?.uz?.dnum === game.tutorial_dnum) {
-        game.context._getobj_cancelled = true;
-        return 0;
-    }
     const { dosave } = await import('./save.js');
     await dosave();
     return 0;
@@ -4047,7 +4024,10 @@ async function doprinuse_extcmd() {
     const { getdir } = await import('./cmd.js');
     return ((await doprinuse(getdir)) & ECMD_TIME) ? 1 : 0;
 }
-function itemaction_time(fn) { return async () => ((ecmd_note(await fn()) & ECMD_TIME) ? 1 : 0); }
+
+// itemactions_dispatch already handles cancellation for the menu commands.
+// The #look command returns just ECMD_OK or ECMD_TIME.
+function itemaction_time(fn) { return async () => (((await fn()) & ECMD_TIME) ? 1 : 0); }
 
 // C ref: pager.c doidtrap().  pager.js has its own static import FROM cmd.js,
 // which would otherwise close a new cycle back through this file, so it is
@@ -4072,19 +4052,6 @@ async function dotherecmdmenu_extcmd() {
 async function dotoggleoption_extcmd() {
     const { dotoggleoption } = await import('./cmd.js');
     return await dotoggleoption();
-}
-
-// C ref: hack.c dotravel() — invent.js's own ECMD_TIME is 3.  cmd.js's '_' site
-// hardcodes move=0 because hack.js travel_walk()/travel_adjacent_step() take
-// every elapsed turn (the first forced one included) inline; returning the
-// ECMD_TIME as move=1 made moveloop_core() run ONE MORE monster turn after the
-// travel finished (fz04 step 118: C stops at turn 10, JS ran turn 11).  Only a
-// helpless hero (ball drag, multi < 0) leaves context.move set for the
-// moveloop to continue, so honour that and nothing else.
-async function dotravel_extcmd() {
-    const res = await dotravel();
-    ecmd_note(res);
-    return ((res & ECMD_TIME) && game.context?.move) ? 1 : 0;
 }
 
 // C ref: pager.c dowhatdoes() — always returns 0 (prompts for one key,
@@ -4250,22 +4217,6 @@ async function wmode_extcmd() {
     return await wiz_show_wmodes();
 }
 
-// C ref: do.c doddrop() — fully implemented in invent.js and wired to the raw
-// 'D' key (js/cmd.js), but absent from HANDLERS so "#droptype<Enter>" silently
-// no-oped and its menu-answer keystrokes leaked into rhack().
-// In menustyle:traditional doddrop() returns ggetobj()'s item COUNT, and
-// rhack() reads that as ECMD_* bits (1 TIME, 2 CANCEL, 4 FAIL): dropping six
-// items is 0b110 (CANCEL|FAIL, no game time), two items is CANCEL, three is
-// TIME|CANCEL.  doextcmd()'s `res === 1` wants plain ECMD_TIME, so translate.
-async function doddrop_extcmd() {
-    const rD = await doddrop();
-    // C ref: cmd.c rhack():3810-3813 reset_cmd_vars(TRUE) zeroes gm.multi.
-    // It also clears CQ_REPEAT, even when the count's TIME bit is set.
-    if ((rD & 6) !== 0) game.multi = 0;
-    game.context._cmdq_reset = (rD & 6) !== 0;
-    return (rD & ECMD_TIME) !== 0 ? 1 : 0;
-}
-
 async function domove_extcmd(dx, dy) {
     return runrush_extcmd(dx, dy);
 }
@@ -4277,13 +4228,12 @@ async function runrush_extcmd(dx, dy, rush) {
     set_move_cmd(xytodir_cmd(dx, dy), rush ? 3 : rush === false ? 1 : 0);
     if (!dxdy_moveok()) {
         await pline("You can't get there from here...");
-        reset_cmd_vars(true);
         return ECMD_CANCEL;
     }
     game.context.nopick = game.iflags?.menu_requested ? 1 : 0;
     await do_run_prefixed(dx, dy, svc_context_run());
     if (game.iflags) game.iflags.menu_requested = false;
-    return +game.context.move;
+    return 0; // rhack() leaves context.move as the steps set it
 }
 
 // C ref: wizcmds.c:1790 wiz_mon_diff() — was fully implemented in wizcmds.js
@@ -4656,6 +4606,25 @@ async function doorganize_extcmd() {
     return 0;
 }
 
+// C ref: cmd.c rhack() `res = (*func)()` — run an extended command's ef_funct
+// straight from its extcmdlist name.  Returns the ECMD_* result; an unmodelled
+// command is a no-op.
+export async function run_extcmd_by_name(txt) {
+    const fn = HANDLERS[txt];
+    // C ref: cmd.c:3744 set_occupation(func, tlist->f_text, gm.multi) comes before the
+    // command runs: a statue trap woken by the search makemon()s a monster whose
+    // dochugw(mtmp, FALSE) (makemon.c:1503 `if (go.occupation)`) prints "You stop
+    // searching." BEFORE trap.c's "You find <mon> posing as a statue.", and a first
+    // search that finds something (nomul(0)) still leaves one more search turn.
+    if ((game.multi ?? 0) > 0) {
+        if (txt === 'search') game._search_occupation = true;
+        else if (txt === 'wait') game._wait_occupation = true;
+    }
+    let res = 0;
+    if (fn) res = await fn();
+    return res;
+}
+
 // C ref: cmd.c doextcmd().  '#' entry: read an extended command name and
 // dispatch it.  The `do { ... } while (func == doextlist)` wrapper matters:
 // after "#?" runs the extended-commands-list menu (doextlist), C re-prompts
@@ -4663,15 +4632,6 @@ async function doorganize_extcmd() {
 // the keystrokes the recording sends to that second "#" prompt (and any
 // prompt after it, for as long as the answer keeps being "?") leak into
 // rhack() as fresh top-level commands and desync the rest of the session.
-// C ref: cmd.c rhack():3810-3816 — a command that returns ECMD_OK without
-// ECMD_TIME (or ECMD_CANCEL/ECMD_FAIL) runs reset_cmd_vars(), whose
-// `gm.multi = 0` also clears the multi = -1 that savelife() set when the
-// command's own damage killed the hero and a wizard-mode "Die?" was declined
-// (a failed #ride's slip damage), so no turn passes before the next command.
-function reset_multi_no_time() {
-    if ((game.multi | 0) < 0) game.multi = 0;
-}
-
 export async function doextcmd() {
     let fn, res = 0;
     for (;;) {
@@ -4681,10 +4641,10 @@ export async function doextcmd() {
             return 0;
         }
         const [txt, flags] = EXTCMDLIST[idx];
-        const override = await cmd_before(txt);
-        if (override !== null) {
-            if (override) game._ext_tlist = txt;
-            return override;
+        res = await cmd_before(txt);
+        if (res !== null) {
+            game._ext_tlist = txt;
+            return res;
         }
         // C ref: cmd.c:463 can_do_extcmd() — a WIZMODECMD command must be
         // refused outside wizard mode even when typed by its FULL NAME (not
@@ -4721,10 +4681,7 @@ export async function doextcmd() {
         }
         if (fn !== doextlist) break;
     }
-    // C ref: doextcmd returns the command's ECMD_* result; ECMD_TIME (1)
-    // makes the move loop advance a turn.  Commands we don't model return 0.
-    game.context.move = res === 1 ? 1 : 0;
-    if (res !== 1) reset_multi_no_time();
+    // C ref: doextcmd returns the command's ECMD_* result to rhack().
     return res;
 }
 
@@ -5011,15 +4968,5 @@ async function dountrap() {
     // direction itself, then resolves the square).
     const { untrap } = await import('./trap.js');
     return await untrap(false);
-}
-
-// C ref: cmd.c rhack() `res = (*func)()` — run an extended command's ef_funct
-// straight from its extcmdlist name.  number_pad binds plain letters to
-// commands that have no non-'#' key of their own (j/#jump, l/#loot, u/#untrap,
-// N/#name, ^N/#annotate), and rhack() dispatches them exactly as doextcmd()
-// would.  Returns the ECMD_* result; an unmodelled command is a no-op.
-export async function run_extcmd_by_name(txt) {
-    const fn = HANDLERS[txt];
-    return fn ? await fn() : 0;
 }
 export { breakchestlock };

@@ -91,6 +91,7 @@ import {
 import { spot_stop_timers } from './timeout.js';
 // C ref: objects.h IRON_SHOES (js/do_wear.js:66).
 const IRON_SHOES_OTYP = 164;
+import { makemon_announced } from './makemon.js';
 import { makemon, placeOnLevel, rndmonst_adj, monster_by_pmidx, name_to_pmidx } from './makemon.js';
 import { enexto_gpflags } from './teleport.js';
 import { likes_gems_flag, M1_MINDLESS, mflags1_of, is_animal, M1_FLY,
@@ -732,6 +733,7 @@ export function maketrap(x, y, typ) {
     trap.once = false;
     trap.madeby_u = 0;
     trap.launch = { x: 0, y: 0 };
+    delete trap.teledest;
     trap.dst = { dnum: -1, dlevel: -1 };
     if (!game.level) return trap;
     if (!game.level.traps) game.level.traps = [];
@@ -805,7 +807,7 @@ export function maketrap(x, y, typ) {
             // C ref: rm.h — `doormask` and `wall_info` are #defines for `flags`, so
             // C's `lev->flags = 0` also resets the door state (a hole dug into an
             // open door leaves a D_NODOOR doorway).
-            if (clear_flags) lev.flags = 0;
+            if (clear_flags) { lev.flags = 0; lev.doormask = 0; lev.wall_info = 0; }
             recalc_block_point(x, y);
         }
         // C ref: trap.c maketrap():561 — `unearth_objs(x, y)`: whatever was
@@ -2070,7 +2072,6 @@ async function domagictrap() {
             u.uprops.HDeaf = (u.uprops.HDeaf || 0) + rn1(5, 15);
             game.botl = true;   // trap.c:4347
         }
-        const { makemon_announced } = await import('./makemon.js');
         for (let c = cnt; c-- > 0;) {
             await makemon_announced(null, u.ux, u.uy); // NO_MM_FLAGS
         }
@@ -2717,7 +2718,6 @@ async function trapeffect_landmine(trap, trflags) {
     const forcebungle = (trflags & FORCEBUNGLE) !== 0;
     let steed_mid = 0;
     let saddle = null;
-    let saddle_oid = 0;
 
     if ((Levitation_fu() || Flying_fu()) && !forcetrap) {
         if (!already_seen && rn2(3)) return;
@@ -2739,10 +2739,8 @@ async function trapeffect_landmine(trap, trflags) {
         await steedintrap(trap, null);
         landmine_recursive = false;
         // C ref: trap.c saddle = sobj_at(SADDLE, u.ux, u.uy): remembered so the
-        // saddle can follow a steed that the blast turned into a corpse.  The
-        // blast can throw it into lava, where it burns up, so keep its o_id.
+        // saddle can follow a steed that the blast turned into a corpse.
         saddle = sobj_at_floor(SADDLE_OTYP, u.ux, u.uy);
-        if (saddle) saddle_oid = saddle.o_id;
         await set_wounded_legs(LEFT_SIDE, rn1(35, 41));
         await set_wounded_legs(RIGHT_SIDE, rn1(35, 41));
         exercise(A_DEX, false);
@@ -2753,8 +2751,9 @@ async function trapeffect_landmine(trap, trflags) {
     trap.madeby_u = 0;
     await losehp(Maybe_Half_Phys(damage), 'land mine');
     await blow_up_landmine(trap);
-    if (steed_mid && saddle_oid && !u?.usteed
-        && (saddle = o_on(saddle_oid, game.level?.objects)))
+    /* the blast can throw the saddle into lava, where it burns up */
+    if (saddle) saddle = o_on(saddle.o_id, game.level?.objects);
+    if (steed_mid && saddle && !u?.usteed)
         keep_saddle_with_steedcorpse(steed_mid, game.level?.objects, saddle);
     newsym(u.ux, u.uy); /* update trap symbol */
     /* fall recursively into the pit... */

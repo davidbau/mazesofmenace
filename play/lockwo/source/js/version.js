@@ -15,8 +15,8 @@ export const TELEPORT_BUILD_DATE = '2026-04-18';
 export async function doextversion() {
     /* this build has no git info, which C would put on its own line */
     const lines = [getversionstring()];
-    const modules = game.extensions?.modules;
-    if (modules?.length)
+    const { modules } = game.extensions;
+    if (modules.length)
         lines.push('Extensions: ' + modules.map(m => `${m.name} ${m.version}`).join(', '));
     const info = [], rtcontext = { value: 0 };
     /* an outdented header gets the separator the skipped blank line would

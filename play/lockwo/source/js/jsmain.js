@@ -600,7 +600,7 @@ export class NethackGame {
         } else {
             disp.putstr(0, 4, 'NetHack, Copyright 1985-2026', NO_COLOR);
             disp.putstr(9, 5, 'By Stichting Mathematisch Centrum and M. Stephenson.', NO_COLOR);
-            disp.putstr(9, 6, nomakedefs.copyright_banner_c.trimStart(), NO_COLOR);
+            disp.putstr(0, 6, nomakedefs.copyright_banner_c, NO_COLOR);
             disp.putstr(9, 7, 'See license for details.', NO_COLOR);
         }
         const promptRow = menuLayout ? 2 : 12;
@@ -1107,8 +1107,9 @@ export class NethackGame {
             render(name);
             for (;;) {
                 const code = await nhgetch();
-                if (code === 63 && !name && !game._startup_selected_character && game.extensions?.choices.length) {
+                if (code === 63 && !name && !game._startup_selected_character && game.extensions.choices.length) {
                     await this._extensionSelector();
+                    render(name);
                     continue;
                 }
                 if (code === 10 || code === 13) break;
@@ -1576,19 +1577,9 @@ export class NethackGame {
     }
 
     async _extensionSelector() {
-        const disp = game.nhDisplay;
-        const saved = menu_screen_snapshot(), [col, row, visible] = disp.getCursor();
-        // There is no status window during character selection.
-        const defaults = {
-            _statusClsBlank: true, _menuTruncCarry: null, _utf8Forget: null, _statusCuts: null,
-            _toplin: 0, _yn_need_more: false, _toplRowsShown: 1,
-        };
-        const state = {};
-        for (const k of [...Object.keys(defaults), '_modal_screen', '_menuOffx',
-            '_botl_blanked', '_sweepLastRow', '_statusSweepBotlx', '_toplinSoft', '_pending_message',
-            '_toplPromptMsg', '_dismissMore']) state[k] = game[k];
-        Object.assign(game, defaults);
-        disp.clearScreen();
+        const saved = menu_screen_snapshot(); // a rename prompt stands over the older screen
+        game._statusClsBlank = true; // There is no status window during character selection.
+        game.nhDisplay.clearScreen();
         const entries = [
             { text: 'Enable which game extensions?', ...menuHeadStyle() }, { text: '' },
             { text: 'Selected extensions are enabled for this game.' }, { text: '' },
@@ -1601,17 +1592,14 @@ export class NethackGame {
             if (c.description) for (const line of wrapExtensionText(c.description,72))
                 entries.push({ text: '    ' + line });
         });
-        try {
-            if (await select_command_menu(entries)) {
-                const chosen = entries.flatMap(({ item }) => item?.selected ? item.value : []);
-                selectExtensions(chosen.sort((a, b) => a.enabled - b.enabled).map(c => c.id));
-            }
-        } finally {
-            Object.assign(game, state);
-            menu_screen_restore(saved);
-            disp.cursSet(visible);
-            disp.setCursor(col, row);
+        if (await select_command_menu(entries)) {
+            const chosen = entries.flatMap(({ item }) => item?.selected ? item.value : []);
+            selectExtensions(chosen.sort((a, b) => a.enabled - b.enabled).map(c => c.id));
         }
+        // No window or message has been open before: forget what the menu left.
+        for (const key of ['_statusClsBlank', '_modal_screen', '_menuOffx', '_pending_message', '_dismissMore',
+            '_statusCuts', '_statusSweepBotlx', '_sweepLastRow']) delete game[key];
+        menu_screen_restore(saved); // the prompt puts its own cursor back
     }
 
     // C ref: role.c genl_player_setup() — askname (when no name is pinned),

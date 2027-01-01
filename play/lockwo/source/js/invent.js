@@ -14,7 +14,6 @@ import { rn1, rn2, rnd, rnl, d } from './rng.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { docrt, flush_screen, newsym, see_monsters, set_mimic_blocking, map_object, pline, putStatusRow, StatusRows, status_sweep, status_cuts_snapshot, status_sweep_reached, status_cuts_restore, status_sweep_botlx, apply_status_cuts, blank_status_rows, render_map_to_grid, commit_stale_glyph_buffer, y_n, topl_more, topl_more_ext, update_topl, bot, bot_snapshot, status_hold, m_at, display_nhwindow_message, obj_to_glyph, youmonst_menu_glyph, object_glyph, flash_obj_glyph, menu_glyph_sym, remember_topl, yn_prompt_history, key2txt, note_topl, putmsghistory, wrap_topl, show_glyph_cell, tmp_at_flash, map_invisible, verbalize, pline_vision_flush, queue_impossible, flush_impossibles } from './display.js';
 import { render_map_row_to_grid, nh_delay_output } from './display.js';
-import { set_topl_cursor } from './display.js';
 import { Hallucination_u, page_topline_before_window, textwin_line, utf8_symhandling, apply_utf8_forget, note_corner_window } from './display.js';
 import { hooks } from './gstate.js';
 import { livelog_printf, LL_CONDUCT, LL_ARTIFACT } from './livelog.js';
@@ -32,7 +31,7 @@ import { ATR_INVERSE, ATR_BOLD, ATR_UNDERLINE, CLR_GRAY, NO_COLOR } from './term
 
 import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import {
-    is_container_obj as Is_container, is_lockbox_otyp, oeroded, oeroded2,
+    is_container_obj as Is_container, Is_box, oeroded, oeroded2,
     AMULET_CLASS,
     AMULET_OF_YENDOR,
     ARMOR_CLASS,
@@ -1870,7 +1869,7 @@ function check_for_puzzling_nonmerge(list) {
     const slot = o => invletter_value(o.invlet) - 2;
     for (const o of list) {
         if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm) || !slots[slot(o)]) continue;
-        slots[slot(o)] = { species: o.corpsenm, sex: (o.spe & CORPSTAT_MALE) ? 'male' : 'female' };
+        slots[slot(o)] = { species: o.corpsenm, sex: o.spe & CORPSTAT_MALE };
     }
     return (o, price = 0) => {
         const corpse = slots[slot(o)];
@@ -2041,13 +2040,12 @@ export function menuColorStyle(line) {
     return { color: rule.color === CLR_GRAY ? NO_COLOR : rule.color, attr, whole: !m };
 }
 
-// C ref: wintty.c:1478 — the object glyph char replacing the '-' is drawn in
-// the glyph's own color (CLR_GRAY is suppressed to the default by has_color()).
+// C ref: wintty.c:1478. menu_glyph_sym() already mapped CLR_GRAY to NO_COLOR.
 export function paintMenuLine(display, x, y, line, isMenu = false) {
     paintMenuLineBody(display, x, y, line, isMenu);
     if (line.symColor !== undefined)
         display.setCell(x + 2, y, line.text[2],
-                        line.symColor === CLR_GRAY ? NO_COLOR : line.symColor, 0);
+                        line.symColor, 0);
 }
 
 function paintMenuLineBody(display, x, y, line, isMenu = false) {
@@ -2060,7 +2058,7 @@ function paintMenuLineBody(display, x, y, line, isMenu = false) {
             display.putstr(x + 4, y, line.text.slice(4), mc.color, mc.attr);
             /* set_item_state() repaints the selection char with the item's
                color/attr, a toggled-off '-' included (wintty.c:1214) */
-            if (line.text[2] === '+' || line.text[2] === '#' || line.selRepaint)
+            if (line.selRepaint)
                 display.putstr(x + 2, y, line.text[2], mc.color, mc.attr);
         }
         return;
@@ -2150,10 +2148,8 @@ export function renderMenuLines(flat, cursor = [36, 8], maxcolPad = 2) {
     // plus the "(end)" line) reaches the screen height; a menu that tall can't
     // float as a partial overlay, so it takes over the whole screen (offx=0,
     // text at offx+1 == col 1) instead of the computed floating position.
-    // A putstr text window (maxcolPad 1, process_text_window) has no "(end)"
-    // entry: its maxrow is just the line count.
     const nitems = flat.length;
-    const maxrow = nitems + (maxcolPad === 1 ? 0 : 1);
+    const maxrow = nitems + 1;
     // C ref: wintty.c tty_display_nhwindow(): `|| !iflags.menu_overlay` also
     // forces offx = 0 (full-screen).
     const overlay = game.flags?.menu_overlay ?? game.iflags?.menu_overlay;
@@ -2202,6 +2198,9 @@ export function renderMenuLines(flat, cursor = [36, 8], maxcolPad = 2) {
     game._modal_screen = 'invent';
 }
 
+// C ref: wintty.c morc: the key that ended the last text window.
+export let morc;
+
 // C ref: win/tty/wintty.c tty_display_nhwindow() + process_text_window() for a
 // NHW_MENU window filled with putstr() (no menu items), e.g. ^P's "Message
 // History".  tty_putstr() records maxcol = widest line + 1; the
@@ -2227,8 +2226,8 @@ export async function tty_text_window(lines, maxcol = null) {
     let offx = Math.max(0, Math.min(Math.min(82, Math.floor(cols / 2)),
                                     cols - (widest + 1) - 1));
     if (lines.length >= rows) offx = 0;
-    game._pending_message = '';
-    let morc = 0;
+    const staleTop = snapshotStaleTopline(display);
+    if (!staleTop) game._pending_message = '';
     const waitquit = async () => {
         for (;;) {
             const c = await nhgetch();
@@ -2243,14 +2242,16 @@ export async function tty_text_window(lines, maxcol = null) {
     if (lines.length < rows
         && (game.flags?.menu_overlay ?? game.iflags?.menu_overlay) !== false) {
         const carriedCuts = status_cuts_snapshot();
-        if (game._prevmsgOverMenu) {
+        const overMenu = game._getlin_inread === 'Search for:';
+        if (overMenu) {
             // C ref: wintty.c:1942 tty_display_nhwindow() — an overlaid window only
             // clears WIN_MESSAGE; process_text_window() writes each line from offx
             // with cl_end(), so the menu being searched stays beside and below it.
-            for (let c = 0; c < cols; c++) display.setCell(c, 0, ' ', NO_COLOR, 0);
+            display.clearRow(0);
         } else {
             display.clearScreen();
             render_map_to_grid();
+            restoreStaleTopline(display, staleTop);
         }
         game._menuOffx = offx;
         const lastRow = lines.length;          /* the --More-- row */
@@ -2267,7 +2268,7 @@ export async function tty_text_window(lines, maxcol = null) {
         // `(end)` row convention (status_sweep reaches lastRow + 1).
         // The status rows only need repainting after the clearScreen() above;
         // over a menu they still hold whatever that menu drew there.
-        if (game._prevmsgOverMenu) status_sweep(Math.max(0, offx - 1), lastRow - 1);
+        if (overMenu) status_sweep(Math.max(0, offx - 1), lastRow - 1);
         else {
             putStatusLines(display, offx, lastRow, lastRow - 1);
             apply_status_cuts(display, { col: offx, lastRow }, carriedCuts);
@@ -2277,18 +2278,17 @@ export async function tty_text_window(lines, maxcol = null) {
         display.setCursor(offx + 1 + '--More--'.length, lastRow);
         game._modal_screen = 'invent';
         await waitquit();
-        // docorner() calls bot() once the sweep reaches WIN_STATUS. While
-        // recalling inside getlin(), no command-boundary flush will follow;
-        // the extended-command prompt allows bot(), unlike ordinary getlin().
-        const repaintStatus = game._getlin_inread && offx > 0
-            && status_sweep_reached() && !game.bot_disabled;
+        // docorner() calls bot() once the sweep reaches WIN_STATUS. A menu, an
+        // ordinary getlin() or a save that shows this window holds bot() back.
+        const repaintStatus = offx > 0 && status_sweep_reached()
+            && !game.bot_disabled && !game.program_state.saving;
         await dismiss_invent_screen();
         if (repaintStatus) {
             game._statusCuts = null;
             await bot();
         }
         game._menuTruncCarry = status_cuts_snapshot();
-        return morc;
+        return;
     }
     game._menuOffx = 0;
     const perPage = rows - 1;
@@ -2304,7 +2304,6 @@ export async function tty_text_window(lines, maxcol = null) {
     // Full-width history dismissal uses docrt(), leaving WIN_STATUS cleared.
     status_sweep(0, rows);
     await dismiss_invent_screen();
-    return morc;
 }
 
 // C ref: wintty.c tty_display_nhwindow() NHW_MENU: `if (toplin ==
@@ -2330,11 +2329,10 @@ export function menu_screen_snapshot() {
     return structuredClone(game.nhDisplay.grid);
 }
 export function menu_screen_restore(snap, entries) {
-    const display = game.nhDisplay;
     const col = (game._menuOffx ?? 0) + 3;
-    for (const [y, row] of snap.entries()) {
-        if (entries?.[y]?.item?._changed) row[col] = { ...display.grid[y][col] };
-        row.forEach((cell, x) => display.setCell(x, y, cell.ch, cell.color, cell.attr));
+    for (const [y, row] of snap?.entries() ?? []) {
+        if (entries?.[y]?.item?._changed) row[col] = { ...game.nhDisplay.grid[y][col] };
+        row.forEach((cell, x) => game.nhDisplay.setCell(x, y, cell.ch, cell.color, cell.attr));
     }
 }
 
@@ -2416,7 +2414,7 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                 for (let x = 0; x < game.nhDisplay.cols; x++)
                     game.nhDisplay.setCell(x, y, ' ', NO_COLOR, 0);
         }
-        if (searchSnap) menu_screen_restore(searchSnap, pageEntries);
+        menu_screen_restore(searchSnap, pageEntries);
         game._menuCount = counting; // for ^A in nhgetch()
         let c = await nhgetch();
         let ch = String.fromCharCode(c);
@@ -2544,6 +2542,7 @@ export function renderPagedMenu(lines, page, npages, lmax) {
     // A full-screen menu's dismissal runs docrt(), which blanks the status
     // window; a floating overlay's docorner() leaves it intact.
     game._botl_blanked = true;
+    game._pending_message = '';
     // C ref: wintty.c tty_display_nhwindow(): a multi-page NHW_MENU is a
     // full-screen window (offx == 0), so tty_dismiss_nhwindow() ->
     // erase_menu_or_text() runs docrt() (vision_recalc re-newsym()s every
@@ -2850,12 +2849,9 @@ export async function attr_window_advance(key) {
     return true;
 }
 
-/* C pline() runs flush_screen(1) before it prints, so the cursor is left at the
-   end of the message rather than on the hero. */
-async function renderMessageOnMap(msg) {
+function renderMessageOnMap(msg) {
     game._pending_message = msg;
-    await flush_screen(1);
-    set_topl_cursor(msg);
+    return flush_screen(1);
 }
 
 export async function dismiss_invent_screen(textWindow = false) {
@@ -2945,7 +2941,7 @@ export async function dismiss_invent_screen(textWindow = false) {
         apply_status_cuts(game.nhDisplay);
         // docorner(): `disp.botlx = TRUE; bot();` -- pending while bot is disabled.
         status_sweep_botlx();
-    } else if (sweptBot) {
+    } else if (sweptBot && game.bot_disabled) {
         // docorner(): ymax >= status offy => `disp.botlx = TRUE; bot();`, a
         // no-op under select_menu()'s gb.bot_disabled.
         status_sweep_botlx();
@@ -3168,10 +3164,10 @@ export function sortloot_cmp(sli1, sli2) {
 // first comparison, appending its appearance to the discoveries list.
 export function c_qsort(arr, cmp) {
     if (arr.length < 2) return arr;
-    const mid = arr.length >> 1;
-    const left = c_qsort(arr.slice(0, mid), cmp), right = c_qsort(arr.slice(mid), cmp);
-    for (let i = 0; i < arr.length; i++)
-        arr[i] = !right.length || (left.length && cmp(left[0], right[0]) <= 0) ? left.shift() : right.shift();
+    const left = c_qsort(arr.splice(0, arr.length >> 1), cmp), right = c_qsort(arr.splice(0), cmp);
+    while (left.length && right.length)
+        arr.push(cmp(left[0], right[0]) <= 0 ? left.shift() : right.shift());
+    arr.push(...left, ...right);
     return arr;
 }
 
@@ -4264,10 +4260,8 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     // C resolves a queued answer first (invent.c:1779): it neither re-letters
     // the pack nor calls obj_ok() on other items.  That call has effects:
     // wear_ok() learns that a welded weapon is cursed.
-    // A count may precede the answer.
-    const queue = _cmdq(game.in_doagain ? CQ_REPEAT : CQ_CANNED);
-    const counted = allowcnt && queue[0]?.typ === CMDQ_INT ? 1 : 0;
-    const queued = queue[counted];
+    let cqcnt = 0;
+    const queued = pop_choice();
     let lets = '';
     let buf = '';
     if (!queued || queued.typ === CMDQ_USER_INPUT) {
@@ -4301,7 +4295,6 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
         if (suggested > 5) buf = bufHands + compactify(lets);
 
         if (suggested === 0 && !forceprompt && !allownone) {
-            queue.splice(0, counted + 1); /* the count and the user-input request, if any */
             await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
             return null;
         }
@@ -4318,14 +4311,20 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     // _yn_need_more).  A quitchar (space/return/ESC) cancels with "Never mind.".
     let oneloop = false;
     let ilet = '';
-    for (let firstPass = true; ; firstPass = false) {
-        // After an invalid pick, what is still queued answers a later question.
-        let canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : firstPass ? cmdq_pop(CQ_CANNED) : null;
-        let cqcnt = 0;
+
+    // invent.c need_more_cq: one optional count followed by the answer.
+    function pop_choice() {
+        let canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
         if (canned && canned.typ === CMDQ_INT && allowcnt) {
             cqcnt = canned.intval;
             canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
         }
+        return canned;
+    }
+
+    // Only repeat input can supply a retry. After an invalid interactive
+    // pick, what remains on CQ_CANNED answers a later question.
+    for (let canned = queued; ; canned = game.in_doagain ? pop_choice() : null) {
         if (canned && canned.typ === CMDQ_USER_INPUT) {
             canned = null; /* pick interactively; the rest stays queued */
         } else if (canned && canned.typ !== CMDQ_KEY) {
@@ -4404,6 +4403,7 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             return found;
         }
         let cnt = cqcnt, cntgiven = cqcnt > 0;
+        cqcnt = 0;
 
         // C ref: invent.c getobj():1935 — a DIGIT at the object prompt is a
         // count, checked BEFORE quitchars.  Without a count allowance C says so
@@ -4608,7 +4608,7 @@ export { WA_ARMOR_ALL as W_ARMOR_WORN, W_ACCESSORY as W_ACCESSORY_WORN,
          W_WEAPONS as W_WEAPONS_WORN };
 
 // worn.js keeps the delay and two-hander tables.
-export { armor_delay as oc_delay, bimanual };
+export { armor_delay as oc_delay, bimanual, objSymsShown };
 
 // C ref: objclass.h is_cloak/is_suit/is_helmet/... — classify a piece of armor
 // by the slot it occupies, returning its WA_* mask (0 if not wearable armor).
@@ -8397,9 +8397,9 @@ export async function dofire(getDir) {
             return await DT.use_whip(game.uwep, getDir);
         if (fireassist && game.uswapwep && is_pole(game.uswapwep)
             && !(game.uswapwep.cursed && game.uswapwep.bknown)) {
-            const CM = await import('./cmd.js');
-            CM.cmdq_add_ec(CQ_CANNED, 'doswapweapon');
-            CM.cmdq_add_ec(CQ_CANNED, 'dofire');
+            // dothrow.c:523. The swap has its own turn and can cancel the retry.
+            (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'doswapweapon');
+            (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'dofire');
             return ECMD_OK; /* haven't taken any time yet */
         } else {
             await pline('You have no ammunition readied.');
@@ -8441,9 +8441,8 @@ export async function dofire(getDir) {
             obj = game.uquiver;
         } else if (ammo_and_launcher(game.uquiver, game.uswapwep)) {
             // C ref: dothrow.c:566 — swap weapons and retry fire.
-            const CM = await import('./cmd.js');
-            CM.cmdq_add_ec(CQ_CANNED, 'doswapweapon');
-            CM.cmdq_add_ec(CQ_CANNED, 'dofire');
+            (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'doswapweapon');
+            (await import('./cmd.js')).cmdq_add_ec(CQ_CANNED, 'dofire');
             return res;
         } else {
             // C ref: dothrow.c:571 — launcher is in the PACK (a Samurai's yumi:
@@ -8705,11 +8704,7 @@ function menuitem_invert_test(_mode, skipinvert, is_selected) {
 async function tty_select_menu(items, plan, how) {
     /* wintty.c tty_display_nhwindow() NHW_MENU: a pending topline
        (TOPLINE_NEED_MORE) is paged with --More-- before the menu is drawn. */
-    const stale = game._toplinStale;
-    await display_nhwindow_message();
-    /* the menu window then clears WIN_MESSAGE (tty_clear_nhwindow), including
-       a line whose --More-- was skipped because ESC had set WIN_CANCELLED */
-    if (stale !== game._pending_message) game._pending_message = '';
+    await page_topline_before_window();
     game._toplin = 0;
     game._toplinSoft = null;
     /* gacc[]: group accelerators; one equal to its own entry's selector is
@@ -8840,7 +8835,7 @@ async function tty_select_menu(items, plan, how) {
                 for (let x = 0; x < game.nhDisplay.cols; x++)
                     game.nhDisplay.setCell(x, y, ' ', NO_COLOR, 0);
         }
-        if (searchSnap) menu_screen_restore(searchSnap, plan.slice(curr_page * lmax, (curr_page + 1) * lmax));
+        menu_screen_restore(searchSnap, plan.slice(curr_page * lmax, (curr_page + 1) * lmax));
         // wintty.c:1533-1551: xwaitforspace rejects keys outside resp before
         // the loop can reset a pending numeric count.
         let key, ch;
@@ -10677,9 +10672,6 @@ export async function wiz_identify() {
     const items = [];
     if (!unid_cnt) {
         plan.push({ str: '(all items are permanently identified already)' });
-        // invent.c:3248 sorts and observes the pack even when none is listed.
-        sortloot(inventoryArray(), (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
-            | (flags().sortpack !== false ? SORTLOOT_PACK : 0));
     } else {
         // C wizcmds.c:53-60 and invent.c:3247-3249 use the live command key,
         // falling back to ^I when #wizidentify has no keyboard binding.
@@ -10690,46 +10682,47 @@ export async function wiz_identify() {
         items.push({ selector: '_', desc: prompt, obj: null, selected: false,
                      count: -1, gselector: identifyKey, skipinvert: true });
         plan.push({ item: items[0] });
-        const headStyle = menuHeadStyle(!!game.program_state?.gameover);
-        // C ref: wizcmds.c wiz_identify() sets iflags.override_ID before calling
-        // display_inventory(); objnam.c's doname()/xname() then report every
-        // listed item (even ones not_fully_identified() would still filter out
-        // elsewhere) with known=dknown=bknown=TRUE, so this menu shows what the
-        // item REALLY is rather than its current (partial) identification state.
-        game.iflags = game.iflags || {};
-        const savedOverrideID = game.iflags.override_ID;
-        game.iflags.override_ID = true;
-        try {
-            const sortpack = flags().sortpack !== false;
-            const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
-                | (sortpack ? SORTLOOT_PACK : 0);
-            const sorted = sortloot(inventoryArray(), sortflags).map((e) => e.obj)
-                .filter((o) => o && not_fully_identified(o));
-            const addItem = (obj) => {
-                const og = flash_obj_glyph(obj);
-                const it = { selector: obj.invlet || obj_to_let(obj),
-                             desc: doname_invent(obj), obj, selected: false,
-                             count: -1, gselector: def_oc_syms[obj.oclass]?.sym,
-                             sym: menu_glyph_sym(og), skipinvert: false };
-                items.push(it);
-                plan.push({ item: it });
-            };
-            // C ref: invent.c display_pickinv() — class passes with a heading
-            // only `if (flags.sortpack)`; with !sortpack one pass in sortloot
-            // order and no class headers.
-            if (!sortpack) {
-                for (const obj of sorted) addItem(obj);
-            } else {
-                for (const oclass of classOrder()) {
-                    const group = sorted.filter((o) => o.oclass === oclass);
-                    if (!group.length) continue;
-                    plan.push({ str: let_to_name(oclass, false, false), ...headStyle });
-                    for (const obj of group) addItem(obj);
-                }
+    }
+    // C ref: invent.c:3248 sorts, and so observes, the pack even when none of it is listed.
+    const headStyle = menuHeadStyle(!!game.program_state?.gameover);
+    // C ref: wizcmds.c wiz_identify() sets iflags.override_ID before calling
+    // display_inventory(); objnam.c's doname()/xname() then report every
+    // listed item (even ones not_fully_identified() would still filter out
+    // elsewhere) with known=dknown=bknown=TRUE, so this menu shows what the
+    // item REALLY is rather than its current (partial) identification state.
+    game.iflags = game.iflags || {};
+    const savedOverrideID = game.iflags.override_ID;
+    game.iflags.override_ID = true;
+    try {
+        const sortpack = flags().sortpack !== false;
+        const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
+            | (sortpack ? SORTLOOT_PACK : 0);
+        const sorted = sortloot(inventoryArray(), sortflags).map((e) => e.obj)
+            .filter((o) => o && not_fully_identified(o));
+        const addItem = (obj) => {
+            const og = flash_obj_glyph(obj);
+            const it = { selector: obj.invlet || obj_to_let(obj),
+                         desc: doname_invent(obj), obj, selected: false,
+                         count: -1, gselector: def_oc_syms[obj.oclass]?.sym,
+                         sym: menu_glyph_sym(og), skipinvert: false };
+            items.push(it);
+            plan.push({ item: it });
+        };
+        // C ref: invent.c display_pickinv() — class passes with a heading
+        // only `if (flags.sortpack)`; with !sortpack one pass in sortloot
+        // order and no class headers.
+        if (!sortpack) {
+            for (const obj of sorted) addItem(obj);
+        } else {
+            for (const oclass of classOrder()) {
+                const group = sorted.filter((o) => o.oclass === oclass);
+                if (!group.length) continue;
+                plan.push({ str: let_to_name(oclass, false, false), ...headStyle });
+                for (const obj of group) addItem(obj);
             }
-        } finally {
-            game.iflags.override_ID = savedOverrideID;
         }
+    } finally {
+        game.iflags.override_ID = savedOverrideID;
     }
     const picked = await tty_select_menu(items, plan, PICK_ANY);
     await dismiss_invent_screen();
@@ -11295,7 +11288,7 @@ async function itemactions(otmp, getDir) {
     let searchSnap = null;
     for (;;) {
         renderItemActionsMenu(otmp, entries);
-        if (searchSnap) menu_screen_restore(searchSnap);
+        menu_screen_restore(searchSnap);
         game._menuCount = counting; // for ^A in nhgetch()
         let c = await nhgetch();
         let ch = String.fromCharCode(c);
@@ -11370,12 +11363,12 @@ async function itemactions_dispatch(otmp, act, getDir) {
     try { res = await itemactions_run(otmp, act, getDir); }
     finally { game.in_doagain = was_doagain; game._ia_replay = false; }
     // C ref: cmd.c rhack() epilogue, run for the queued command as its own rhack():
-    // ECMD_CANCEL/ECMD_FAIL -> reset_cmd_vars(TRUE) clears CQ_CANNED and CQ_REPEAT;
-    // ECMD_OK without time clears them only while gm.multi < 0.  A key the command
+    // ECMD_CANCEL/ECMD_FAIL -> reset_cmd_vars(TRUE) clears CQ_CANNED and CQ_REPEAT.
+    // (rhack() itself clears them for ECMD_OK while gm.multi < 0.)  A key the command
     // never consumed otherwise stays queued and is read as the next command.
-    if ((res & (ECMD_CANCEL | ECMD_FAIL)) || (!(res & ECMD_TIME) && (game.multi | 0) < 0)) {
+    if (res & (ECMD_CANCEL | ECMD_FAIL)) {
         cmdq_clear(CQ_CANNED);
-        game.context._getobj_cancelled = true; /* the epilogue's CQ_REPEAT clear */
+        game.context._getobj_cancelled = true; /* for rhack(), which sees only ECMD_TIME */
     }
     return res;
 }
@@ -11414,7 +11407,7 @@ async function itemactions_run(otmp, act, getDir) {
         const cmd = await import('./cmd.js');
         cmdq_clear(CQ_REPEAT);
         for (const fn of fns) cmd.cmdq_add_ec(CQ_REPEAT, fn);
-        game._itemaction_repeat = true;
+        game._ext_tlist = null; /* #inventory itself is not recorded over it */
     };
     switch (act) {
     case IA_NAME_OBJ:
@@ -11537,10 +11530,8 @@ async function itemactions_run(otmp, act, getDir) {
         await recordRepeat('do_reqmenu', 'dosacrifice');
         seedInvlet();
         const { dosacrifice } = await import('./pray.js');
-        iflags().menu_requested = true;
-        try {
-            return (await dosacrifice()) === 1 ? ECMD_TIME : ECMD_OK;
-        } finally { iflags().menu_requested = false; }
+        iflags().menu_requested = true; // until the next rhack(), as in C
+        return (await dosacrifice()) === 1 ? ECMD_TIME : ECMD_OK;
     }
     case IA_BUY_OBJ:
         await recordRepeat('ia_buy');
@@ -12871,138 +12862,18 @@ const LOOKHERE_PICKED_SOME = 1, LOOKHERE_SKIP_DFEATURE = 2;
 // ("Unknown command ' '.").  Enabling this alone measured -1.
 const LOOKHERE_PILE_LIMIT = true;
 
-// C ref: win/tty/wintty.c tty_display_nhwindow(NHW_MENU, TRUE) for the
-// look_here() "Things that are here:" window.  The recorder consistently
-// places this overlay menu at column 41 (offx) with the morestr "--More--"
-// on the row right after the last list line and the cursor parked one column
-// past it (col 49).  The map shows through outside the menu's column band, so
-// lay the map down first and blank only the menu rows from offx rightward.
-// Blocks on a quitchar (space/return/ESC); the blocking nhgetch is captured as
-// this step's frame.
+// C ref: invent.c look_here() putstr()s "Things that are here:" and the list into a window that
+// tty_display_nhwindow() shows as text.  wintty.c tty_putstr() keeps a line of CO or more characters'
+// whole width in cw->maxcol, then breaks it at its last space.
 async function renderThingsHereMenu(header, itemLines, pre = []) {
     // C: doname()'s unpaid_cost() impossible() ran while the lines were built.
     await flush_impossibles();
-    // C ref: win/tty/wintty.c tty_display_nhwindow() NHW_MENU branch — before
-    // drawing the menu overlay, an unacknowledged top-line message is paged:
-    //   if (ttyDisplay->toplin == TOPLINE_NEED_MORE)
-    //       tty_display_nhwindow(WIN_MESSAGE, TRUE);   // more() + clear
-    // So any pending combat/etc. message (e.g. the pet's attacks during the
-    // movemon pass that triggered this look_here) fires a blocking --More--
-    // (captured as its own frame) and the message line is cleared before the
-    // "Things that are here:" menu is laid down.
-    if (game._toplin === 1
-        || (game._pending_message && game._toplinSoft === game._pending_message)) {
-        await flush_screen(1);
-        if (!game._winStop) await topl_more();
-        game._pending_message = '';
-        game._toplin = 0;
-        game._toplinSoft = null;
-    }
-    const display = game.nhDisplay;
-    // C ref: wintty.c tty_putstr() NHW_MENU: compress_str(), then a line of CO or more
-    // characters is stored whole (n0 = len + 1 still widens cw->maxcol) and broken at the
-    // last space at or before index CO-1.
     const { tty_putstr_text } = await import('./pager.js');
     const lines = [];
     let maxcol = 0;
     for (const l of [...pre, header, ...itemLines])
         maxcol = Math.max(maxcol, tty_putstr_text(lines, l));
-    // The old flat `41` is only right while every line fits: harvesting all 60
-    // "Things that are here:" windows in the public corpus gives offx 41 for
-    // widths 21/27/30 and offx 40 for width 39 ("a very heavy iron ball
-    // (chained to you)").  Note this is NOT stock wintty.c:1914
-    // (max(10, cols-(maxlen+1)-1)), which measured -3 on seed0004 and -2 on
-    // seed0012 — the recorder is a custom "MacOS NetHack 5.0.0" build.
-    // H2344_BROKEN: cw->offx = min(min(82, cols/2), cols - maxcol - 1), clamped to 0.
-    const cols80 = display?.cols ?? 80;
-    const cwOffx = Math.max(0, Math.min(Math.min(82, Math.floor(cols80 / 2)), cols80 - maxcol - 1));
-    const MENU_OFFX = cwOffx + 1;                    /* --More-- column (offx + 1) */
-    const TEXT_COL = cwOffx ? cwOffx + 1 : 0;        /* no leading blank when offx == 0 */
-    // C ref: wintty.c tty_display_nhwindow(): `cw->maxrow >= ttyDisplay->rows`
-    // or `!iflags.menu_overlay` forces offx 0 and term_clear_screen();
-    // process_text_window() then pages rows-1 lines at a time from column 0,
-    // each page ended by dmore()'s "--More--" at column 1 on the next row.
-    // Dismissal is docrt().
-    const rows = display?.rows ?? 24;
-    const overlay = (game.flags?.menu_overlay ?? game.iflags?.menu_overlay) !== false;
-    if (display?.setCell && (lines.length >= rows || !overlay)) {
-        const cols = display.cols ?? 80;
-        const clearRow = (r) => { for (let c = 0; c < cols; c++) display.setCell(c, r, ' ', NO_COLOR, 0); };
-        const clearAll = () => { for (let r = 0; r < rows; r++) clearRow(r); };
-        const dmore = async (row) => {
-            clearRow(row);
-            display.putstr(1, row, '--More--', NO_COLOR, ATR_NONE);
-            display.setCursor(1 + '--More--'.length, row);
-            for (;;) {
-                game._modal_screen = 'thingshere';
-                const c = await nhgetch();
-                if (xwaitforspace_quit(c)) { delete game._modal_screen; return c !== 27; }
-            }
-        };
-        clearAll();
-        game._pending_message = '';
-        let n = 0, cancelled = false;
-        for (let i = 0; i < lines.length; i++) {
-            if (n === rows - 1) {
-                if (!(await dmore(n))) { cancelled = true; break; }
-                clearAll();
-                n = 0;
-            }
-            display.putstr(0, n++, textwin_line(lines[i]), NO_COLOR, ATR_NONE);
-        }
-        if (!cancelled) await dmore(n);
-        const { docrt } = await import('./display.js');
-        await docrt();
-        await flush_screen(1);
-        return;
-    }
-    const moreRow = lines.length;          // row after header + items
-    const draw = () => {
-        if (!display?.clearScreen) return;
-        display.clearScreen();
-        render_map_to_grid();
-        if (cwOffx > 0) note_corner_window(cwOffx - 1, moreRow);
-        // C: the tty message window is NOT cleared by the menu overlay, so a
-        // surviving topline (getpos()'s last autodescribe) shows through.
-        {
-            const tl = game._pending_message || '';
-            for (let c = 0; c < Math.min(tl.length, display.cols ?? 80); c++)
-                display.setCell(c, 0, tl[c], NO_COLOR, 0);
-        }
-        const cols = display.cols ?? 80;
-        // C ref: win/tty/wintty.c process_text_window() — tty_curs(win,1,n) puts
-        // the cursor at the window's offx, cl_end() blanks from there to the
-        // right margin, and a leading space precedes the text, so the text
-        // starts at offx+1 and column offx itself is blank.
-        for (let r = 0; r <= moreRow && r < 22; r++)
-            for (let c = MENU_OFFX - 1; c < cols; c++)
-                if (c >= 0) display.setCell(c, r, ' ', NO_COLOR, 0);
-        let row = 0;
-        for (const ln of lines)
-            display.putstr(TEXT_COL, row++, textwin_line(ln), NO_COLOR, ATR_NONE);
-        display.putstr(MENU_OFFX, moreRow, '--More--', NO_COLOR, ATR_NONE);
-        putStatusLines(display);
-        display.setCursor(MENU_OFFX + '--More--'.length, moreRow);
-    };
-    // xwaitforspace(quitchars): read keys until space / return / escape.  Other
-    // keys ring the bell and keep the window up (re-render is identical).
-    for (;;) {
-        draw();
-        game._modal_screen = 'thingshere';
-        const c = await nhgetch();
-        if (xwaitforspace_quit(c)) break;
-    }
-    delete game._modal_screen;
-    // C ref: wintty.c tty_dismiss_nhwindow() -> erase_menu_or_text() ->
-    // docorner(cw->offx, cw->maxrow + 1, 0): tty_curs(BASE_WINDOW, offx, y) is
-    // 1-based, so cl_end() blanks row 0 from 0-based column offx-1 = MENU_OFFX-2
-    // on.  A topline that survived under the overlay (getpos()'s last
-    // autodescribe) is therefore left cut off at that column.
-    if (cwOffx > 0) {
-        game._menuOffx = cwOffx;
-        game._sweepLastRow = moreRow - 1;
-        corner_menu_destroyed();
-    } else game._pending_message = '';
+    await tty_text_window(lines, maxcol);
 }
 
 export async function dolook() {
@@ -13019,7 +12890,6 @@ export async function dolook() {
     const res = await look_here(0, 0);
     /* restore normal msgtype handling */
     hide_unhide_msgtypes(false, MSGTYP_MASK_REP_SHOW);
-    if (game._pending_message) await renderMessageOnMap(game._pending_message);
     return res;
 }
 
@@ -13729,7 +13599,7 @@ function strsubst_first(bp, orig, repl) {
 export function cinv_doname(obj) {
     let result = doname(obj);
     /* invent.c:5454 (9d18b45ff): doname() already says "trapped" when known */
-    if (obj?.otrapped && !(is_lockbox_otyp(obj.otyp) && obj.tknown && obj.dknown)
+    if (obj?.otrapped && !(Is_box(obj) && obj.tknown && obj.dknown)
         && result.length + 'trapped '.length <= 127) {
         const lc = result.toLowerCase();
         const p = lc.indexOf(' locked'), q = lc.indexOf(' unlocked');

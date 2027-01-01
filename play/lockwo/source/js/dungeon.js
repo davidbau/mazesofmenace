@@ -919,15 +919,6 @@ function special_display_name(slev) {
     return game.extensions?.builders.get(slev.proto)?.displayName || slev.proto;
 }
 
-// The dungeon model with each dungeon and special level under the name the
-// player sees (a replaced Sokoban's display names), for the level-teleport and
-// overview lists.  Not for looking levels up: a module may display a level
-// under a native name such as "dummy".
-function display_model(M = pd_model()) {
-    return { ...M, dungeons: M.dungeons.map((d) => d && { ...d, dname: dungeon_display_name(d) }),
-        sp_levchn: M.sp_levchn.map((slev) => ({ ...slev, proto: special_display_name(slev) })) };
-}
-
 // ── print_dungeon level-teleport menu (C ref: dungeon.c print_dungeon) ──
 //
 // The wizard ^V "? for a menu" path.  Renders the "Level teleport to where:"
@@ -976,7 +967,7 @@ function unplaced_floater(M, dnum) {
 function unreachable_level(M, dlev, unplaced) {
     if (unplaced) return true;
     if (In_endgame_dg(game.u?.uz) && !In_endgame_dg(dlev)) return true;
-    const dummy = pd_model().sp_levchn.find((l) => l.proto === 'dummy');
+    const dummy = find_level('dummy');
     if (dummy && dummy.dlevel.dnum === dlev.dnum
         && dummy.dlevel.dlevel === dlev.dlevel)
         return true;
@@ -987,7 +978,6 @@ function unreachable_level(M, dlev, unplaced) {
 // the given dungeon model M.  Each entry is a heading (non-selectable) or a
 // selectable level.
 function build_levtport_menu(M) {
-    M = display_model(M);
     const entries = [{ text: 'Level teleport to where:', ...menuHeadStyle() }, { text: '' }];
     let menuletter = 'a';
     const advance = () => {
@@ -1067,7 +1057,7 @@ function build_levtport_menu(M) {
 // chr_u_on_lvl(), nothing is skipped for being unreachable, and the floating
 // branches / invocation-or-portal tail is appended.  No RNG.
 export function print_dungeon_lines() {
-    const M = display_model();
+    const M = pd_model();
     const lines = [];
 
     // C ref: print_branch(win, dnum, lower, upper, FALSE, ...) — the bymenu
@@ -1140,7 +1130,7 @@ export function print_dungeon_lines() {
         let buf = '';
         if (trap) {
             buf = `Portal @ (${trap.tx},${trap.ty}), hero @ (${game.u?.ux ?? 0},${game.u?.uy ?? 0})`;
-        } else if (pd_portal_expected(pd_model(), uz)) {
+        } else if (pd_portal_expected(game, uz)) {
             buf = 'No portal found.';
         }
         if (buf) { lines.push(''); lines.push(buf); }
@@ -1179,14 +1169,14 @@ export function Invocation_lev(lev) {
     return lev.dlevel === (dun.num_dunlevs - 1);
 }
 
-// Resolve the dungeon model: gameplay sessions stub g.dungeons down to a single
-// dnum-0 level for level generation, but allmain.newgame() stashes the complete
-// model (built by init_dungeons) in g._full_dungeon.
+// The teleport menu, dungeon listing and overview all show a replacement
+// branch's display names. Identity checks read game itself: a module may
+// display a level under a native name such as "dummy".
 function pd_model() {
-    return game._full_dungeon || {
-        dungeons: game.dungeons,
+    return {
+        dungeons: game.dungeons.map((d) => d && { ...d, dname: dungeon_display_name(d) }),
         branches: game.branches,
-        sp_levchn: game.sp_levchn,
+        sp_levchn: game.sp_levchn.map((slev) => ({ ...slev, proto: special_display_name(slev) })),
         n_dgns: game.n_dgns,
         tune: game.tune,
         knox_level: game.knox_level,
@@ -1196,23 +1186,10 @@ function pd_model() {
 
 export async function print_dungeon(bymenu, _rlev, _rdgn) {
     if (!bymenu) return 0;
-    // Resolve the dungeon model: gameplay sessions stub g.dungeons down to a
-    // single dnum-0 level for level generation, but allmain.newgame() stashes
-    // the complete model (built by init_dungeons) in g._full_dungeon.  Fall
-    // back to the live game state when the full model wasn't captured.
-    const M = game._full_dungeon || {
-        dungeons: game.dungeons,
-        branches: game.branches,
-        sp_levchn: game.sp_levchn,
-        n_dgns: game.n_dgns,
-        tune: game.tune,
-        knox_level: game.knox_level,
-        stronghold_level: game.stronghold_level,
-    };
+    const M = pd_model();
 
     const entries = build_levtport_menu(M);
-    const { select_command_menu } = await import('./invent.js');
-    await select_command_menu(entries, { how: PICK_ONE });
+    await (await import('./invent.js')).select_command_menu(entries, { how: PICK_ONE });
     let result = 0;
     const sel = entries.find(({ item }) => item?.selected);
     if (sel?.reachable)
@@ -1391,7 +1368,7 @@ export async function build_overview_lines(final = 0, how = 0) {
     // for the current level before anything is listed.  (goto_level() already
     // ran it for every level the hero has left.)
     await recalc_mapseen();
-    const M = display_model();
+    const M = pd_model();
     const u = game.u;
     const uzLedger = u && u.uz ? `${u.uz.dnum}:${u.uz.dlevel}` : null;
 
@@ -1404,7 +1381,7 @@ export async function build_overview_lines(final = 0, how = 0) {
     for (const k of Object.keys(game._level_store || {})) ledgers.add(k);
     for (const k of Object.keys(game._level_annotations || {})) ledgers.add(k);
     for (const k of Object.keys(game._mapseen || {})) ledgers.add(k);
-    if (final) for (const { lev } of mapseenchn()) ledgers.add(`${lev.dnum}:${lev.dlevel}`);
+    for (const { lev } of mapseenchn()) ledgers.add(`${lev.dnum}:${lev.dlevel}`);
     // C ref: allmain.c maybe_do_tutorial() -> goto_level(): a lua-scripted
     // level entry (the tutorial redirect) assigns u.ucamefrom the level the
     // hero is leaving, exactly as goto_level() would, but our tutorial-enter
@@ -1474,7 +1451,6 @@ export async function build_overview_lines(final = 0, how = 0) {
         // automatic annotations recalc_mapseen() maintains on the C mapseen
         // chain that init_mapseen() builds for every level made.
         const cms = find_mapseen({ dnum: p.dnum, dlevel: p.dlevel });
-        if (!level) Object.assign(feat, cms?.feat); // left tutorial level
         // C ref: recalc_mapseen()'s msrooms loop — a shop counts only once the
         // hero has been INSIDE it (room_discovered), and shoptype collapses to 0
         // when two different shop types have been entered on the same level.
@@ -1483,11 +1459,12 @@ export async function build_overview_lines(final = 0, how = 0) {
             // recalc_mapseen() keeps the real counters.  They are NOT a pure
             // function of the map: every recalc bumps nshop/ntemple once per
             // seen shop/temple room (capped at 3), which is how one visited
-            // shop reads as "Some shops".
+            // shop reads as "Some shops".  An Astral altar not seen from all
+            // sides has no msalign there, and a left tutorial level has no map.
+            Object.assign(feat, cms.feat);
             feat.nshop = cms.feat.nshop | 0;
             feat.shoptype = cms.feat.shoptype | 0;
             feat.ntemple = cms.feat.ntemple | 0;
-            feat.msalign = cms.feat.msalign; // none for an Astral altar not seen from all sides
         } else if (level && ms) {
             for (const key of Object.keys(ms.msrooms)) {
                 const rt = level.rooms?.[+key]?.rtype | 0;

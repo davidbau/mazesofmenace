@@ -448,7 +448,7 @@ export function costly_spot(x, y) {
 
 // C ref: shk.c onbill(obj, shkp, silent) — obj's bill entry, if any.
 export function onbill(obj, shkp) {
-    const eshk = shkp?.eshk ?? shkp?.mextra?.eshk;
+    const eshk = shkp?.eshk;
     if (!eshk?.bill) return null;
     for (let ct = 0; ct < (eshk.billct || 0); ct++)
         if (eshk.bill[ct]?.bo_id === obj.o_id) return eshk.bill[ct];
@@ -2228,9 +2228,8 @@ export function gem_learned(oindx) {
         const eshk = shkp.eshk;
         for (let ct = (eshk.billct || 0) - 1, i = 0; ct >= 0; --ct, ++i) {
             const bp = eshk.bill[i];
-            if (bp.useup) continue;
             const obj = find_oid(bp.bo_id);
-            if (!obj) continue;
+            if (!obj) continue; /* used up items are on billobjs, which find_oid() doesn't search */
             if ((oindx !== STRANGE_OBJECT) ? (obj.otyp === oindx)
                                            : (obj.oclass === GEM_CLASS))
                 bp.price = get_cost(obj, shkp);

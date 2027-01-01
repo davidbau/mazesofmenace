@@ -219,60 +219,61 @@ function bad_location(x, y, nlx, nly, nhx, nhy) {
              || loc.typ === ROOM || loc.typ === AIR);
 }
 
+// C ref: mkmaze.c put_lregion_here().
+async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev) {
+    let mtmp;
+    if (bad_location(x, y, nlx, nly, nhx, nhy) || is_exclusion_zone(rtype, x, y)) {
+        if (!oneshot) {
+            return false; /* caller should try again */
+        } else {
+            /* Must make do with the only location possible;
+               avoid failure due to a misplaced trap.
+               It might still fail if there's a dungeon feature here. */
+            const t = t_at(x, y);
+            if (t && !undestroyable_trap(t.ttyp)) {
+                if ((mtmp = m_at(x, y)) && mtmp.mtrapped) mtmp.mtrapped = 0;
+                deltrap(t);
+            }
+            if (bad_location(x, y, nlx, nly, nhx, nhy) || is_exclusion_zone(rtype, x, y))
+                return false;
+        }
+    }
+    switch (rtype) {
+    case LR_TELE:
+    case LR_UPTELE:
+    case LR_DOWNTELE:
+        /* "something" means the player in this case */
+        if ((mtmp = m_at(x, y))) {
+            /* move the monster if no choice, or just try again */
+            if (oneshot) {
+                const { rloc } = await import('./teleport.js');
+                if (!(await rloc(mtmp, RLOC_NOMSG))) {
+                    const { m_into_limbo } = await import('./dog.js');
+                    await m_into_limbo(mtmp);
+                }
+            } else {
+                return false;
+            }
+        }
+        await u_on_newpos(x, y);
+        break;
+    case LR_PORTAL:
+        await mkportal(x, y, lev.dnum, lev.dlevel);
+        break;
+    case LR_DOWNSTAIR:
+    case LR_UPSTAIR:
+        mkstairs(x, y, rtype, null);
+        break;
+    case LR_BRANCH:
+        await place_branch(is_branchlev(), x, y);
+        break;
+    }
+    return true;
+}
+
 // C ref: mkmaze.c place_lregion — pick a location in area (lx, ly, hx, hy) but
 // not in (nlx, nly, nhx, nhy) and place something (based on rtype) there.
-export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, lev, placeHero = u_on_newpos) {
-    // C ref: mkmaze.c put_lregion_here(), with C's parameters; placeHero is place_lregion's.
-    async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev) {
-        let mtmp;
-        if (bad_location(x, y, nlx, nly, nhx, nhy) || is_exclusion_zone(rtype, x, y)) {
-            if (!oneshot) {
-                return false; /* caller should try again */
-            } else {
-                /* Must make do with the only location possible;
-                   avoid failure due to a misplaced trap.
-                   It might still fail if there's a dungeon feature here. */
-                const t = t_at(x, y);
-                if (t && !undestroyable_trap(t.ttyp)) {
-                    if ((mtmp = m_at(x, y)) && mtmp.mtrapped) mtmp.mtrapped = 0;
-                    deltrap(t);
-                }
-                if (bad_location(x, y, nlx, nly, nhx, nhy) || is_exclusion_zone(rtype, x, y))
-                    return false;
-            }
-        }
-        switch (rtype) {
-        case LR_TELE:
-        case LR_UPTELE:
-        case LR_DOWNTELE:
-            /* "something" means the player in this case */
-            if ((mtmp = m_at(x, y))) {
-                /* move the monster if no choice, or just try again */
-                if (oneshot) {
-                    const { rloc } = await import('./teleport.js');
-                    if (!(await rloc(mtmp, RLOC_NOMSG))) {
-                        const { m_into_limbo } = await import('./dog.js');
-                        await m_into_limbo(mtmp);
-                    }
-                } else {
-                    return false;
-                }
-            }
-            await placeHero(x, y);
-            break;
-        case LR_PORTAL:
-            await mkportal(x, y, lev.dnum, lev.dlevel);
-            break;
-        case LR_DOWNSTAIR:
-        case LR_UPSTAIR:
-            mkstairs(x, y, rtype, null);
-            break;
-        case LR_BRANCH:
-            await place_branch(is_branchlev(), x, y);
-            break;
-        }
-        return true;
-    }
+export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, lev) {
     if (!lx) { /* default to whole level */
         /* if there are rooms and this a branch, let place_branch choose
            the branch location (to avoid putting branches in corridors). */
@@ -6837,7 +6838,7 @@ function find_okay_roompos(croom, crd) {
 // there instead of going through EXT.
 bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features,
     set_wall_state, pick_vibrasquare_location,
-    induced_align, wallification, level_finalize_topology, mineralize, create_room, create_subroom, mktrap,
+    induced_align, wallification, mktrap,
     // sp_lev.c:1985 create_monster(): `PM_ARCHEOLOGIST <= id <= PM_WIZARD` -> mk_mplayer(pm, x, y, FALSE)
     mk_mplayer: (pm, x, y, special) => mk_mplayer(pm, x, y, special, { mongets: mongets_pub }) });
 

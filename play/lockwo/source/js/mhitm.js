@@ -805,7 +805,7 @@ function accessible(x, y) {
 // mondead(): no corpse_chance() roll and no corpse.
 export async function mondied_mm(mdef) { return await killMonster(mdef); }
 export async function mondead_mm(mdef) { return await killMonster(mdef, false); }
-async function killMonster(mdef, withCorpse = true, be_sad = false, disintegested) {
+async function killMonster(mdef, withCorpse = true, be_sad = false, disintegested = game.disintegested) {
     /* the deferred pet message is set by minliquid() or monkilled() and is
        consumed (and printed after lifesaving) by mondead() itself */
     game.iflags = game.iflags || {};
@@ -816,8 +816,7 @@ async function killMonster(mdef, withCorpse = true, be_sad = false, disintegeste
     const mx0 = mdef.mx, my0 = mdef.my;
     // Only monkilled() supplies this flag. It stays set for vamprises()
     // until another monkilled() or xkilled() changes it (mon.c:3411,3565).
-    if (disintegested !== undefined)
-        game.disintegested = disintegested;
+    game.disintegested = disintegested;
     const { mondead } = await import('./mon.js');
     await mondead(mdef);
     if (!DEADMONSTER(mdef)) return;          /* life-saved or revived */

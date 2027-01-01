@@ -10,16 +10,16 @@ import { des_engraving_at } from '../engrave.js';
 import { game } from '../gstate.js';
 import { TIN, bless, mksobj_at, weight } from '../mkobj.js';
 import { rn2 } from '../rng.js';
-import { l_selection_rect, selection_do_grow, selection_iterate } from '../selvar.js';
+import { l_selection_rect, selection_do_grow } from '../selvar.js';
 import {
     bigrm_load_map, bigrm_wallification, flip_level, get_location,
     good_stair_loc, map_cleanup, quest_level_init_solidfill, quest_region_light,
     remove_boundary_syms, set_ok_location_func, shuffle, splev_link_doors_rooms,
     vly_non_diggable,
-    lspo_replace_terrain, percent, reset_xystart_size, selection_match, sel_set_ter,
-    SET_LIT_NOCHANGE, wallify_map,
+    lspo_replace_terrain, percent, reset_xystart_size, selection_match, wallify_map,
 } from '../sp_lev.js';
 import { quest_monster_named_rnd, quest_object_rnd, quest_trap_random } from './quest_common.js';
+import { geh_terrain_sel } from './gehennom.js';
 import { mkmap_mines } from './pri_loca.js';
 
 // C ref: mklev.c mkstairs(x, y, up, croom=NULL, force=FALSE).  sp_lev.js's own
@@ -88,21 +88,18 @@ export async function makemaz_mon_loca() {
     mkmap_mines(STONE, ROOM, true, true, 1, true);
     if (g.level?.flags) g.level.flags.is_maze_lev = true;
 
-    const terrain = (squares, ter, tlit) => selection_iterate(squares, (x, y) => sel_set_ter(x, y, { ter, tlit }));
-    terrain(selection_do_grow(selection_match('.')), ROOM, 1);
+    geh_terrain_sel(selection_do_grow(selection_match('.')), ROOM, 1);
     // selection.rect(0,0,78,20) draws only the perimeter, relative to (1,0).
-    terrain(l_selection_rect(null, 1, 0, COLNO - 1, ROWNO - 1), STONE, SET_LIT_NOCHANGE);
-
-    reset_xystart_size();
-    quest_region_light(0, 0, 78, 20, true);
-    vly_non_diggable(0, 0, 75, 20);
+    geh_terrain_sel(l_selection_rect(null, 1, 0, COLNO - 1, ROWNO - 1), STONE);
 
     bigrm_load_map(FORMATIONS[rn2(FORMATIONS.length)], true);
     reset_xystart_size(); // des.map's empty contents callback restores the whole-level footprint
+    quest_region_light(0, 0, 78, 20, true); // the script lights the level before the map, which is lit anyway
     if (percent(75)) lspo_replace_terrain({ fromtyp: LAVAPOOL, totyp: POOL });
     wallify_map(1, 0, COLNO - 1, ROWNO - 1);
     mon_loca_stair_random(true);
     mon_loca_stair_random(false);
+    vly_non_diggable(0, 0, 75, 20);
 
     g._quest_gen = true;
     g._full_mon_gen = true;

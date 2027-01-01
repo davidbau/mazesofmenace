@@ -298,7 +298,7 @@ export function restore_level_chains(level) {
         damage = node;
     }
     if (level) level.damagelist = damage;
-    for (const m of level?.monsters || []) {
+    for (const m of level.monsters) {
         if (m.isgd && !m.mx && !(m.mstate & (MON_PARKED | MON_MIGRATING))) {
             m.terrain_fallout = false;
             m.mstate |= MON_PARKED;

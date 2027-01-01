@@ -50,6 +50,8 @@ export const SAVE_SKIP_KEYS = new Set([
     '_nomux_raw_last',
     // gq.quest_lua (questpgr.c:490): the quest text interpreter belongs to this process.
     '_questlua_loaded',
+    // undo.js History takes this list at a command boundary. A game without a history keeps it.
+    'unlinkedBones',
     // gc.cmd_bind points into the current process's command table.
     'cmd_bind',
     // PRNG state — savegamestate() writes no RNG state at all, and the

@@ -66,7 +66,7 @@ import { canspotmon, Monnam, mon_nam, setmangry, killed,
          seemimicLocal as seemimic, glyph_is_invisible, shade_miss } from './uhitm.js';
 import { DEADMONSTER, fmonOrder, wake_nearto } from './mon.js';
 import { map_invisible } from './display.js';
-import { remember_glyph, display_nhwindow_message } from './display.js';
+import { display_nhwindow_message } from './display.js';
 import { special_dmgval, is_pick } from './weapon.js';
 import { goodpos, rloc_to, enexto_gpflags } from './teleport.js';
 import { m_in_out_region } from './region.js';
@@ -432,8 +432,9 @@ export async function kick_nondoor(x, y, avrg_attrib) {
     if (maploc.typ === SDOOR) {
         if (!Levitation() && rn2(30) < avrg_attrib) {
             cvt_sdoor_to_door(maploc); /* ->typ = DOOR */
+            const pline = (message) => extensionDoorLine(x, y, 'kick')('revealed', message);
             // don't "kick open" when it's locked unless it's also trapped
-            await extensionDoorLine(x, y, 'kick')('revealed', `Crash!  ${((maploc.doormask & (D_LOCKED | D_TRAPPED)) === D_LOCKED)
+            await pline(`Crash!  ${((maploc.doormask & (D_LOCKED | D_TRAPPED)) === D_LOCKED)
                 ? 'Your kick uncovers' : 'You kick open'} a secret door!`);
             exercise(A_DEX, true);
             if (maploc.doormask & D_TRAPPED) {
@@ -1583,7 +1584,8 @@ export async function dokick() {
         if (DEADMONSTER(mtmp) && oldmem && glyph_is_invisible(x, y) && !oldmem.inv) {
             const kloc = game.level?.at(x, y);
             if (kloc) {
-                remember_glyph(kloc, oldmem.rg, oldmem.glyph);
+                kloc.remembered_glyph = oldmem.rg;
+                kloc.glyph = oldmem.glyph;
                 kloc.invisMon = oldmem.inv;
                 newsym(x, y);
             }

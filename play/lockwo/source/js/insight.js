@@ -499,17 +499,6 @@ const ACHIEVE_MSG = {
     31: [LL_MINORAC, "learned castle drawbridge's tune"],
 };
 
-// end.c:1174. Blindness and nudism count after tangible progress.
-// Ascension always comes last.
-export function record_final_achievements(ascended) {
-    const u = game.u;
-    if (u.uachieved?.[0] || !game.flags.beginner) {
-        if (u.uroleplay?.blind) record_achievement(ACH_BLND);
-        if (u.uroleplay?.nudist) record_achievement(ACH_NUDE);
-    }
-    if (ascended) record_achievement(ACH_UWIN);
-}
-
 // C ref: insight.c record_achievement(achidx) — append to u.uachieved (ignoring
 // duplicates) and chronicle it.  This was a `{}` stub in invent.js, so no
 // achievement ever reached the #chronicle window.  Ranks are stored as the
@@ -540,7 +529,7 @@ export function record_achievement(achidx) {
         const ach = game.context?.achieveo || {};
         const otyp = (achidx === 11) ? ach.soko_prize_otyp : ach.mines_prize_otyp;
 
-        if (achidx === 11 && game.extensions?.branch)
+        if (achidx === 11 && game.extensions.branch)
             livelog_printf(entry[0], `acquired the ${OBJECTS[otyp]?.name} of ${sokoName()}`);
         else
             livelog_printf(entry[0], `${entry[1]} ${OBJECTS[otyp]?.name}`);
@@ -613,7 +602,7 @@ async function render_conduct_menu(lines, footer = '--More--') {
     // tty_clear_nhwindow(WIN_MESSAGE) leaves an acknowledged prompt alone
     // when display_nhwindow_message() has already marked the window empty.
     if (game._toplinStale !== game._pending_message)
-        for (let c = 0; c < offx; c++) disp.setCell(c, 0, ' ', NO_COLOR, 0);
+        for (let c = 0; c < cols; c++) disp.setCell(c, 0, ' ', NO_COLOR, 0);
     const moreRow = lines.length;
     if (offx > 0) note_corner_window(offx - 1, moreRow);
     for (let r = 0; r <= moreRow; r++) {
@@ -1100,6 +1089,7 @@ const PROPKEY = {
     [FREE_ACTION]: 'Free_action', [FIXED_ABIL]: 'Fixed_abil',
     [LIFESAVED]: 'Lifesaved',
 };
+export { PROPKEY };
 // Properties whose intrinsic word js/timeout.js, js/eat.js and #wizintrinsic
 // store under a spelling other than the youprop.h macro name above.
 const PROPALIAS = {
@@ -1546,7 +1536,7 @@ export function background_enlightenment(_unused_mode, final) {
         /* this gives away the fact that the knox branch is only 1 level */
         buf = `on the ${game.dungeons?.[u.uz?.dnum ?? 0]?.dname} level`;
     } else {
-        let dgnbuf = String(dungeon_display_name(game.dungeons?.[u.uz?.dnum ?? 0]) ?? '');
+        let dgnbuf = dungeon_display_name(game.dungeons[u.uz.dnum]);
         if (/^the /i.test(dgnbuf))
             dgnbuf = lowc(dgnbuf.charAt(0)) + dgnbuf.slice(1);
         tmpbuf = `level ${In_quest(u.uz) ? (u.uz?.dlevel | 0) : depth(u.uz)}`;
@@ -3018,7 +3008,7 @@ export function show_conduct(final) {
     // Only report the rules and voluntary conducts once the branch was entered.
     if (sokoban_in_play()) {
         let presentverb = 'have violated', pastverb = 'violated';
-        const def = game.extensions?.branch?.definition;
+        const def = game.extensions.branch?.definition;
 
         if (!uc.sokocheat) {
             presentverb = 'have not violated';
@@ -3032,7 +3022,7 @@ export function show_conduct(final) {
         enl_msg(You_, presentverb, pastverb, buf, '', final);
         for (const conduct of def?.conducts || [])
             if (branchState(conduct.state) !== true)
-                enl_msg(You_, 'have been', 'were', ` ${conduct.text}`, '', final);
+                you_have_been(conduct.text, final);
     }
 
     /* UNDO.md "Undo conduct": conduct.reserved1 counts uses of undo */

@@ -256,8 +256,8 @@ export async function getbones() {
         } else if (storage.removeItem) {
             storage.removeItem(key);
         }
-        // undo puts a removed bones file back
-        if (game.historyRequest !== undefined && storage.getItem(key) === null) (game.unlinkedBones ??= []).push([key, blob]);
+        // undo puts a removed bones file back (undo.js History)
+        if (storage.getItem(key) === null) (game.unlinkedBones ??= []).push([key, blob]);
 
         // Commit the graft LAST (after both prompts) so the display kept showing
         // the departing level throughout — C's getlev swaps levl[][] here but the
@@ -590,12 +590,11 @@ export function can_make_bones() {
     if (!bones_enabled()) return false;       // C: if (!flags.bones) return FALSE;
     // No bones with a module's types, which are numbered after the native ones.
     // set_mon_data() keeps mnum equal to data's index, and every list is an array
-    const customItems = items => items?.some(customItem);
-    const customMonster = m => m && (m.mnum >= NUMMONS || m.cham >= NUMMONS || customItems(m.minvent));
-    const customItem = o => o.otyp >= NATIVE_OBJECT_COUNT || o.corpsenm >= NUMMONS
-        || customMonster(o.oextra?.omonst) || customItems(o.cobj);
-    if ([game.invent, game.level.objects, game.level.buriedobjlist].some(customItems)
-        || game.level.monsters.some(m => !DEADMONSTER(m) && customMonster(m))) return false;
+    const customType = thing => thing && (thing.otyp >= NATIVE_OBJECT_COUNT
+        || [thing.corpsenm, thing.mnum, thing.cham].some(species => species >= NUMMONS)
+        || [thing.oextra?.omonst, thing.cobj, thing.minvent].flat().some(customType));
+    if ([game.invent, game.level.objects, game.level.buriedobjlist].flat().some(customType)
+        || game.level.monsters.some(m => !DEADMONSTER(m) && customType(m))) return false;
     const uz = game.u?.uz;
 
     // C: if (ledger_no(&u.uz) <= 0 || ledger_no(&u.uz) > maxledgerno())

@@ -676,7 +676,7 @@ const MACID = [
 ];
 
 // extensions.js adds the rows of module monster types after the native ones.
-export const MONS = MONS_RAW.map((t) => ({
+const MONS = MONS_RAW.map((t) => ({
     pmidx: t[0],
     name: MONS_NAMES[t[0]],
     mcls: t[1],                  // numeric S_* class index
@@ -1214,7 +1214,6 @@ function init_mongen_order() {
     // entries.  We mirror exactly: maxf over all NUMMONS, order over
     // SPECIAL_PM entries.
     for (let i = 0; i < MONS.length; i++) {
-        if (MONS[i].mod_id) break; // module types follow, and are never random
         const freq = MONS[i].geno & G_FREQ;
         const mcls = MONS[i].mcls;
         if (freq > mclass_maxf[mcls]) mclass_maxf[mcls] = freq;
@@ -3211,7 +3210,7 @@ export function newcham(mtmp, mdat) {
         // armor exists yet).  Runtime callers go through the async newcham()
         // below, which runs mon.js mon_break_armor() and mselftouch().
         mhim(mtmp); mhis(mtmp);
-        hooks.maybe_set_terrain_effects?.(mtmp);
+        hooks.maybe_set_terrain_effects(mtmp);
         // C ref: mon.c:5489 newcham() -> check_gear_next_turn(mtmp): the new
         // form re-assesses its gear (m_dowear) on its next move.
         mtmp.misc_worn_check = (mtmp.misc_worn_check | 0) | I_SPECIAL;
@@ -3520,12 +3519,12 @@ export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
 }
 export async function makemon_announced(mdat, x, y, mmflags = 0) {
     const steps = makemon_steps(mdat, x, y, mmflags);
-    let r;
-    while (!(r = steps.next()).done)
-        await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags | MM_NOGRP);
-    delete r.value?._grpMembers;
-    if (r.value) await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags);
-    return r.value;
+    for (;;) {
+        const { value: monster, done } = steps.next();
+        if (done) delete monster?._grpMembers;
+        if (monster) await makemon_appears_msg(monster, monster.mx, monster.my, mmflags);
+        if (done) return monster;
+    }
 }
 function* makemon_steps(mdat, x, y, mmflags) {
     let ptr = mdat;
@@ -4261,7 +4260,7 @@ export function makemon_rnd_spawn() {
     // (select_newcham_form -> rn2(3) + pick_animal for a chameleon).  It also
     // skipped the long-worm tail and the cleric/Angel minion rolls.  It prints
     // its arrival lines (makemon.c:1474) too.
-    return makemon_announced(null, 0, 0, 0);
+    return makemon_announced(null, 0, 0);
 }
 
 
@@ -4297,7 +4296,7 @@ export async function create_critters(cnt, mptr, neverask) {
             const c = hooks.enexto_gpflags(x, y, monster_by_pmidx(name_to_pmidx('giant eel')), 0);
             if (c) { x = c.x; y = c.y; }
         }
-        const mon = await makemon_announced(mptr, x, y, 0); // makemon.c:1474
+        const mon = await makemon_announced(mptr, x, y); // makemon.c:1474
         if (!mon) continue; /* try again [should probably stop instead] */
         if ((canseemon_shared(mon) && (M_AP_TYPE(mon) === M_AP_NOTHING
                                        || M_AP_TYPE(mon) === M_AP_MONSTER))
@@ -4738,7 +4737,7 @@ export async function bagotricks(bag, tipping, seencount) {
         do {
             // makemon() announces the new monster ("A newt suddenly appears
             // next to you!") and each member of its group, makemon.c:1472.
-            const mtmp = await makemon_announced(null, game.u.ux, game.u.uy, 0 /* NO_MM_FLAGS */);
+            const mtmp = await makemon_announced(null, game.u.ux, game.u.uy);
             if (mtmp) {
                 ++moncount;
                 if ((await bagotricks_canseemon(mtmp)
@@ -4811,3 +4810,4 @@ export async function summon_furies(limit) {
 export function m_initweap(mtmp) { return m_initweap_full(mtmp); }
 export function m_initinv(mtmp) { return m_initinv_full(mtmp); }
 export function peace_minded(ptr) { return peace_minded_bigrm(ptr); }
+export { MONS };

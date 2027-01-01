@@ -6,7 +6,7 @@
 // display.js/game_display.js; this file provides the coherent tty window
 // state and behavior that callers can move to incrementally.
 
-import { menuHeadAttr, menuHeadColor } from './menuattr.js';
+import { menuHeadStyle } from './menuattr.js';
 import { game } from './gstate.js';
 import { register_process_static } from './gstate.js';
 import { raw_print } from './rawprint.js';
@@ -1045,11 +1045,13 @@ export function tty_end_menu(window, prompt) {
     }
     cw.mlist = reverse(cw.mlist);
     if (prompt) {
+        /* adjust_menu_promptstyle(WIN_INVEN, &iflags.menu_headings) */
+        const tty_menu_promptstyle = menuHeadStyle();
         const arr = menuArray(cw.mlist);
         arr.unshift({ identifier: {}, count: -1, selected: false, itemflags: 0, selector: '',
             gselector: '', attr: ATR_NONE, color: NO_COLOR, str: '', glyphinfo: {}, next: null });
         arr.unshift({ identifier: {}, count: -1, selected: false, itemflags: 0, selector: '',
-            gselector: '', attr: menuHeadAttr(), color: menuHeadColor(),
+            gselector: '', attr: tty_menu_promptstyle.attr, color: tty_menu_promptstyle.color,
             str: prompt, glyphinfo: {}, next: null });
         setMenuArray(cw, arr);
         cw.nitems += 2;

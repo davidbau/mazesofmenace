@@ -59,7 +59,6 @@ import { fuzzymatch, strstri } from './objnam.js';
 import { clr2colorname, query_color, query_attr } from './coloratt.js';
 import { pline, impossible, status_hold, rogue_symset, symOverrideRaw } from './display.js';
 import { Hallucination_u } from './display.js';
-import { reuse_equal } from './display.js';
 import { pmname_of_pmidx, name_to_pmidx } from './makemon.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading,
          end_menu, select_menu, nul_glyphinfo, menu_ctx } from './windows.js';
@@ -394,7 +393,7 @@ function In_tutorial(uz) {
 }
 function Is_knox(uz) { return !!Is_knox_level(uz); }
 // extensions/API.md "Branch name in game text": a replacement branch's displayName.
-function dname_of(uz) { return dungeon_display_name(game.dungeons?.[uz?.dnum]) || ''; }
+function dname_of(uz) { return dungeon_display_name(game.dungeons[uz.dnum]); }
 
 /* C reads gu.urole directly; the port's game.urole.rank is only the cached
    current title ({ m }, see exper.js update_rank), so the nine-entry rank
@@ -1122,17 +1121,7 @@ function engine_snapshot() {
     };
 }
 function engine_restore(sv) {
-    for (let k = 0; k < sv.bl.length; k++)
-        for (let f = 0; f < sv.bl[k].length; f++) {
-            const e = gb.blstats[k][f];
-            for (const key of Object.keys(e)) if (!(key in sv.bl[k][f])) delete e[key];
-            const s = sv.bl[k][f];
-            // This preview snapshot is consumed here. Keep unchanged objects
-            // in the live state so undo snapshots can share them.
-            s.a = reuse_equal(e.a, s.a);
-            s.rawval = reuse_equal(e.rawval, s.rawval);
-            Object.assign(e, sv.bl[k][f]);
-        }
+    gb.blstats = sv.bl;
     gn.now_or_before_idx = sv.idx; gu.update_all = sv.ua;
     Object.assign(tty_hl, sv.hl);
     [_oldrndencode, _oldgoldsym] = sv.old;
@@ -1149,6 +1138,9 @@ export function status_hilite_poll(transient) {
        first bot() of a new game; anything else is a preview */
     const commit = !!(game._ttyCommit || transient);
     const saved = commit ? null : engine_snapshot();
+    // The preview fills the copies. The untouched fields come back as the same
+    // objects, so undo snapshots can share them.
+    if (saved) [gb.blstats, saved.bl] = [saved.bl, gb.blstats];
     /* C ref: polyself.c set_uasmon() -> status_initialize(REASSESS_ONLY) sets
        gu.update_all, so the next bot() resends every field (HP last, which
        re-arms the hitpointbar's inverse attr on the title) */
@@ -3462,14 +3454,9 @@ export async function status_hilite_menu() {
             any.a_int = fld + 1;
             any.a_void = fld + 1;
             /* botl.c:4542 (b08c4f92b) */
-            if (game.iflags?.menu_tab_sep) {
-                buf = `${initblstats[i].fldname}\t`;
-                if (count) buf += `(${count} defined)`;
-            } else {
-                buf = padr(initblstats[i].fldname, 18);
-                if (count) buf += ` (${count} defined)`;
-                else buf += ' ';
-            }
+            buf = padr(initblstats[i].fldname, 18);
+            buf = game.iflags.menu_tab_sep ? initblstats[i].fldname + '\t' : buf + ' ';
+            if (count) buf += `(${count} defined)`;
             add_menu(tmpwin, nul_glyphinfo, any, 0, 0, ATR_NONE,
                      clr, buf, MENU_ITEMFLAGS_NONE);
         }

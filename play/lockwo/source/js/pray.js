@@ -110,16 +110,11 @@ function ugod_is_angry() {
     return (game.u?.ualign?.record ?? 0) < 0;
 }
 
-// gy.youmonst.data: the current form.  It is not part of `u`, so it can
-// disagree with u.umonnum/u.mh after nhl_gamestate() copies a saved `u`
-// back (leaving the tutorial while polymorphed); C still asks the form.
-function hero_form() {
-    return game.u?.data || _mkm?.monster_by_pmidx(game.u?.umonnum ?? 0);
-}
-
 // C ref: angrygods()'s gy.youmonst.data->mlet == S_HUMAN test (pray.c:738,770).
+// After leaving the tutorial while polymorphed, the form can disagree
+// with the restored u.umonnum. Ask youmonst.data for both human tests.
 function heroIsHuman() {
-    return hero_form()?.mcls === 53 /* S_HUMAN */;
+    return _inv.youmonst_data()?.mcls === 53 /* S_HUMAN */;
 }
 
 function ABASE(i) { return game.u?.acurr?.a?.[i] ?? 0; }
@@ -913,7 +908,7 @@ function setHProp_pr(key, val) {
 
 // C ref: pray.c:1227 is_human(gy.youmonst.data).
 function hero_is_human_pr() {
-    const ptr = hero_form();
+    const ptr = _inv.youmonst_data();
     return (mflags2_of(ptr) & M2_HUMAN) !== 0;
 }
 
@@ -995,24 +990,24 @@ async function pleased(g_align) {
                 let repair_buf = (uwep.oeroded || uwep.oeroded2)
                     ? ` and ${_inv.otense(uwep, 'are')} now as good as new` : '';
                 if (uwep.cursed) {
-                    if (!Blind()) {
+                    if (!Blind())
                         await update_topl(`${await Yobjnam2_local(uwep, 'softly glow')} `
                             + `${hcolor('amber')}${repair_buf}.`);
-                        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1184
-                    } else
+                    else
                         await You_feel(`the power of ${u_gname()} `
                             + `over ${_inv.yname(uwep)}.`);
+                    if (!Blind()) game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1184
                     await uncurse(uwep);
                     uwep.bknown = 1;
                     repair_buf = '';
                 } else if (!uwep.blessed) {
-                    if (!Blind()) {
+                    if (!Blind())
                         await update_topl(`${await Yobjnam2_local(uwep, 'softly glow')} `
                             + `with ${an(hcolor('light blue'))} aura${repair_buf}.`);
-                        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1196
-                    } else
+                    else
                         await You_feel(`the blessing of ${u_gname()} `
                             + `over ${_inv.yname(uwep)}.`);
+                    if (!Blind()) game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1196
                     await bless(uwep);
                     uwep.bknown = 1;
                     repair_buf = '';
@@ -2042,12 +2037,10 @@ export async function dosacrifice() {
 
     const { floorfood } = await import('./eat.js');
     const otmp = await floorfood('sacrifice', 1);
-    if (!otmp) {
-        // C ref: pray.c:1871-1872 returns ECMD_OK (not ECMD_CANCEL) when
-        // floorfood() yields nothing, so [offer] stays in CQ_REPEAT for ^A.
-        game.context._getobj_cancelled = false;
-        return 0; // ECMD_OK
-    }
+    // C ref: pray.c:1871-1872 returns ECMD_OK (not ECMD_CANCEL) when
+    // floorfood() yields nothing, so [offer] stays in CQ_REPEAT for ^A.
+    if (!otmp) game.context._getobj_cancelled = false;
+    if (!otmp) return 0; // ECMD_OK
 
     if (otmp.otyp === AMULET_OF_YENDOR) {
         if (!highaltar) {

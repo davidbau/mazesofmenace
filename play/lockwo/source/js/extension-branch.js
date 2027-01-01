@@ -16,17 +16,14 @@ const branch = () => game.extensions?.branch;
 
 // These queries only read the installed declaration and saved module state.
 // Rendering a saved floor's overview must never enter a builder or callback.
-// API.md "Replacing Sokoban during dungeon setup": entry first, dlevel N;
-// last declaration is the top floor at dlevel 1.
-const sokobanIndexAndDlevel = (levels, n) => levels.length - n;
+// API.md "Replacing Sokoban during dungeon setup": levels[0] is the entry, at
+// dlevel N; the last declaration is the top floor at dlevel 1.
 export function extensionLevel(lev = game.u?.uz) {
-    const levels = branch()?.definition.levels;
-    return levels && lev?.dnum === game.sokoban_dnum
-        ? levels[sokobanIndexAndDlevel(levels, lev.dlevel)] : null;
+    return lev?.dnum === game.sokoban_dnum ? branch()?.definition.levels.at(-lev.dlevel) : null;
 }
 
 export const branchWaterName = (x, y) =>
-    extensionLevel()?.waterNames?.find(({ area }) => !area || within_bounded_area(x, y, ...area))?.name ?? null;
+    extensionLevel()?.waterNames?.find(({ area }) => !area || within_bounded_area(x, y, ...area))?.name;
 
 export const branchState = key => key && game.moduleState?.[branch()?.id]?.[key];
 
@@ -51,12 +48,12 @@ function* stashRecords() {
     const levels = branch()?.definition.levels ?? [];
     const dnum = game.sokoban_dnum;
     for (const [i, level] of levels.entries()) {
-        const oid = branchState(level.stashState), dlevel = sokobanIndexAndDlevel(levels, i);
+        const oid = branchState(level.stashState), dlevel = levels.length - i;
         const map = extensionLevel() === level ? game.level : game._level_store?.[`${dnum}:${dlevel}`]?.level;
         for (const chain of [map?.objects, map?.buriedobjlist, game.migrating_objs]) {
             const box = chain?.find(o => o.o_id === oid && Is_container(o.otyp)
                 && (chain !== game.migrating_objs || (o.ox === dnum && o.oy === dlevel)));
-            if (box) { yield { box, chain, dnum, dlevel }; break; }
+            if (box) yield { box, chain, dnum, dlevel };
         }
     }
 }

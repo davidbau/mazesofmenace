@@ -586,13 +586,13 @@ const OPT_VALUE = {
     fruit: () => fruitStr(),
     perminv_mode: () => {
         const mode = game.iflags?.perminv_mode | 0;
-        const text = OPTS.PERMINV_MODE_DESCR[mode] || OPTS.PERMINV_MODE_DESCR[0];
+        const text = OPTS.PERMINV_MODE_DESCR[mode] || OPTS.PERMINV_MODE_DESCR[0]; // a save may hold 5 or 6
         if (!mode || game.iflags.perm_invent) return text;
-        return mode === 8 ? text.replace(' currently', '') + ' (Off)'
-            : text.replace(' inventory', ' invent') + " ('perm_invent' is Off)";
+        // squeeze out enough for it to barely fit
+        return text.replace(' currently', '').replace(' inventory', ' invent') + " ('perm_invent' is Off)";
     },
     versinfo: () => {
-        const bits = game.flags?.versinfo ?? 1;
+        const bits = game.flags.versinfo;
         const names = [bits & 2 && 'name', bits & 4 && 'branch', bits & 1 && 'number'].filter(Boolean);
         return `${bits}: ${names.join('+')} (${status_version_str(false)})`;
     },
@@ -1398,7 +1398,9 @@ async function dosetSimpleLoop() {
             // no top-line "toggled" message (give_opt_msg is FALSE) — the menu
             // simply re-renders with the new value.
             toggleSimpleBool(it.name);
-            if (REDRAW_ON_TOGGLE.has(it.name)) game._optNeedRedraw = true;
+            if (REDRAW_ON_TOGGLE.has(it.name)) {
+                game._optNeedRedraw = true;
+            }
         } else if (it.name === 'pickup_types') {
             await runPickupTypesHandler();
         } else if (it.name === 'fruit') {
@@ -1418,7 +1420,7 @@ async function dosetSimpleLoop() {
             const { cond_menu } = await import('./botl.js');
             await runOptionsHandler(cond_menu);
         } else if (it.name === 'symset') {
-            await runOptionsHandler(() => runSymbolSetHandler(!!Is_rogue_level()));
+            await runOptionsHandler(() => runSymbolSetHandler(Is_rogue_level()));
         } else if (it.name === 'statuslines') {
             await runStatuslinesHandler();
         }
@@ -1498,7 +1500,7 @@ async function dosetPass(skiphelp) {
         } else if (e.name === 'number_pad') {
             await runOptionsHandler(handler_number_pad);
         } else if (e.name === 'autounlock') {
-            await runOptionsHandler(() => handler_autounlock('autounlock', !game.flags.give_opt_msg_off));
+            await runOptionsHandler(() => handler_autounlock('autounlock', true));
         } else if (e.name === 'autopickup exceptions') {
             await runOptionsHandler(handler_autopickup_exception);
         } else if (e.name === 'menu colors') {

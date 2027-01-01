@@ -372,6 +372,11 @@ const UNSAVED_GLOBALS = [
     /* nhlua.c nhcore_call_available[]: file static, all TRUE again once
        restore_luadata() runs l_nhcore_init() (nhlua.c:1506, :148) */
     '_tutorial_gone',
+    /* display.js rogue_symset(): a new process takes its symbol set from the level */
+    '_rogueSet',
+    /* decl.c ga.A_first_hint / ga.A_second_hint (pickup.c:1335/1339, the full-menu
+       'A' hints) count from 0; gi.invent is another name for game.invent */
+    'gi',
 ];
 
 /* `fresh` is a shallow copy of `game` taken before the blob was spliced in. */
@@ -414,29 +419,21 @@ function reset_iflags_type_options(fresh) {
 // Compare against the configured files before importing any code. A save
 // records a subsequence of the installed modules, never a new source of code.
 export async function loadSavedModules(records = [], state = {}) {
-    const configured = game.extensions.choices;
-    if (!Array.isArray(records) || !isRecord(state))
-        typeError('Invalid saved extension records or state');
-    let pos = 0;
-    const enabled = new Set();
-    for (const rec of records) {
-        const id = rec?.id;
-        const fail = extensionError(id);
-        let choice;
-        do {
-            choice = configured[pos++];
-        } while (choice && choice.id !== id);
-        if (!choice) fail('not configured in saved module order');
-        const entry = state[id];
+    if (!isRecord(state)) typeError('Invalid saved extension state');
+    const unread = [...records];
+    for (const choice of game.extensions.choices) {
+        const { id, version } = choice, fail = extensionError(id), entry = state[id];
+        choice.enabled = id === unread[0]?.id;
+        if (!choice.enabled) continue;
         if (entry?.__host_enabled !== true) fail('missing or invalid saved state');
-        if ('schema_version' in entry && entry.schema_version !== choice.version)
-            fail(`saved schema_version ${entry.schema_version} differs from version ${choice.version}`);
-        if (canonicalJSON(rec) !== canonicalJSON(choice.record)) fail('saved module files differ from configuration');
+        if ('schema_version' in entry && entry.schema_version !== version)
+            fail(`saved schema_version ${entry.schema_version} differs from version ${version}`);
+        if (canonicalJSON(unread.shift()) !== canonicalJSON(choice.record)) fail('saved module files differ from configuration');
         for (const [key, value] of Object.entries(entry)) checkExtensionState(key, value);
-        enabled.add(id);
     }
-    if (Object.keys(state).some(id => !enabled.has(id))) typeError('Unexpected module in saved state');
-    for (const choice of configured) choice.enabled = enabled.has(choice.id);
+    if (unread.length) extensionError(unread[0]?.id)('not configured in saved module order');
+    // Every record had its own entry, so one more names another module.
+    if (Object.keys(state).length !== records.length) typeError('Unexpected module in saved state');
     await loadExtensions();
 }
 
@@ -484,8 +481,8 @@ export async function dorestore() {
     const keepSeed = game.currentSeed;
     const fresh = { ...game };
     Object.assign(game, saved);
-    if (moduleState) game.moduleState = moduleState;
-    if (game.extensions.modules.length) restoreExtensionReflections();
+    game.moduleState = moduleState;
+    restoreExtensionReflections();
     reset_unsaved_globals(fresh);
     reset_iflags_type_options(fresh);
     game.nhDisplay = keepDisplay;
@@ -497,10 +494,9 @@ export async function dorestore() {
     game.coreCtx = keepCoreCtx;
     game.iflags = keepIflags;
     /* restore.c:596-600: an explore rc over a normal save asks after welcome */
-    game.iflags.deferred_X = !!fresh.flags?.explore && !fresh.flags.debug && !is_discover();
+    game.iflags.deferred_X = fresh.flags.explore && !fresh.flags.debug && !is_discover();
     /* restgamestate(): playmode:debug overrides the mode the game was saved in */
-    if (fresh.flags?.debug)
-        Object.assign(game.flags, { debug: true, explore: false, discover: false, playmode: 'debug' });
+    if (fresh.flags.debug) Object.assign(game.flags, { debug: true, explore: false, playmode: 'debug' });
     // See_invisible is a derived C property, exposed by jsmain as a
     // non-enumerable accessor. Replacing u with its saved graph drops it.
     const { See_invisible_hero } = await import('./youprop.js');
@@ -564,12 +560,6 @@ export async function dorestore() {
     delete game._ate_brains;
     delete game._align_shift_moves;
     delete game._align_shift_lev;
-    // C ref: decl.c ga.A_first_hint / ga.A_second_hint (pickup.c:1335/1339,
-    // the full-menu 'A' hints) are process globals savegamestate() never
-    // writes: the restoring process counts from 0.  This port keeps them in
-    // game.gi, which the blob brings back.
-    delete game.gi?.A_first_hint;
-    delete game.gi?.A_second_hint;
     // C ref: decl.c gm.multi / gc.command_count / gc.cmd_key are process
     // globals that savegamestate() never writes, so a restored process starts
     // with no pending count: "3S" saved with gm.multi == 2 must not make the
@@ -687,7 +677,6 @@ export async function dorestore() {
        (a lit_corridor S_litcorr memory that is not in sight re-darkens to S_corr
        under dark_room).  The fresh process's viz_array is all zero, so cansee()
        is false everywhere. */
-    delete game._rogueSet;
     reglyph_darkroom();
     vision_reset();
     /* C ref: restore.c dorecover() — vision_reset() (which sets

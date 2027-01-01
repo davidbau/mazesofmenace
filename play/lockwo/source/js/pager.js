@@ -13,6 +13,7 @@
 // No dungeon RNG is consumed and no game time elapses (dohelp returns ECMD_OK).
 
 import { coord_desc as gp_coord_desc } from './getpos.js';
+import { goodpos_shown } from './getpos.js';
 import { Detect_monsters_hero, See_invisible_hero, Invis_hero } from './youprop.js';
 import { Unblind_telepat } from './worn.js';
 import { mimic_obj_corpsenm, has_mcorpsenm, MCORPSENM, MENU_FIRST_PAGE, MENU_LAST_PAGE, MENU_NEXT_PAGE, MENU_PREVIOUS_PAGE, MENU_SELECT_ALL, MENU_UNSELECT_ALL, MENU_INVERT_ALL, MENU_SELECT_PAGE, MENU_UNSELECT_PAGE, MENU_INVERT_PAGE, MENU_SEARCH } from './const.js';
@@ -844,6 +845,7 @@ import { COLNO, ROWNO, BOLT_LIM, BUFSZ, isok, STONE, SCORR, SDOOR, ROOM, CORR,
          AM_MASK, AM_SANCTUM, Amask2align, A_CHAOTIC,
          A_NEUTRAL, A_LAWFUL, A_NONE, OBJ_FLOOR, OBJ_BURIED, ECMD_CANCEL } from './const.js';
 import { defsyms, def_oc_syms, def_monsyms, MAXPCHARS, MAXMCLASSES,
+         S_goodpos,
          MAXOCLASSES, DEF_INVISIBLE, S_stone, S_room, S_darkroom, S_corr,
          S_litcorr, S_ndoor, S_altar, S_grave, S_cloud, S_poisoncloud, S_ice, S_pool,
          S_water, S_lava, S_lavawall, S_engroom, S_engrcorr, S_arrow_trap,
@@ -854,8 +856,8 @@ import { defsyms, def_oc_syms, def_monsyms, MAXPCHARS, MAXMCLASSES,
          S_brupstair, S_brdnstair, S_brupladder, S_brdnladder, S_vodoor, S_hodoor, def_r_oc_syms, LOADSYMS_PCHAR_NAMES }
     from './symbols.js';
 import { m_at, vobj_at, covers_objects, object_glyph, trap_glyph,
-         decgfxMapChar, is_utf8_marker, glyph_parts, glyph_to_cmap, rogue_symset,
-         back_to_glyph, native_terrain_glyph, mapDescAt, object_display_type,
+         decgfxMapChar, is_utf8_marker, glyph_parts, showsym_byte, mlet_sym, oc_sym,
+         remembered_cell, mapDescAt, shown_landmark, object_display_type,
          update_topl, Hallucination_u, impossible as pg_impossible_async,
          stairway_at, known_branch_stairs, stairs_go_down, mimic_object_glyph, furniture_mimic_glyph,
          is_cmap_engraving_at, engraving_glyph,
@@ -968,11 +970,6 @@ const DEC_META = {
     S_expl_tc: 0xef, S_expl_ml: 0xf8, S_expl_mr: 0xf8, S_expl_bc: 0xf3,
 };
 
-// cmaps display.js draws as a bare ASCII letter under DECgraphics (see back_to_glyph()).
-const DEC_BARE_CELLS = new Map([[S_pool, '`'], [S_water, '`'], [S_lava, '`'], [S_lavawall, '`'],
-    [S_bars, '|'], [18 /* S_tree */, 'g'], [S_upladder, 'y'], [S_dnladder, 'z'],
-    [S_brupladder, 'y'], [S_brdnladder, 'z']]);
-
 // C ref: symbols.c gs.showsyms[] — falls back to the compiled-in default when
 // init_showsyms() has not run (no SYMBOLS= in the rc).
 function showsym(idx, fallback) {
@@ -980,16 +977,17 @@ function showsym(idx, fallback) {
     // S_room's symbol only with dark_room and color, else SYM_NOTHING's blank.
     if (idx === SYM_OFF_P + S_darkroom)
         return (game.flags?.dark_room ?? true) && game.iflags?.use_color
-            ? showsym(SYM_OFF_P + S_room, defsyms[S_room].sym) : ' ';
+            ? showsym(SYM_OFF_P + S_room, fallback) : ' ';
     if (idx === SYM_UNEXPLORED + SYM_OFF_X) return symOverrideChar('S_unexplored') || ' ';
+    // Monster and object classes compare as drawn.
+    if (idx > SYM_OFF_M && idx < SYM_OFF_W) return mlet_sym({ mcls: idx - SYM_OFF_M }, fallback);
+    if (idx > SYM_OFF_O && idx < SYM_OFF_M) return oc_sym(idx - SYM_OFF_O);
     // dat/symbols DECgraphics remaps these cmap entries to VT100 line-drawing
     // codes; no plain map character can equal them.
     if (idx >= SYM_OFF_P && idx < SYM_OFF_P + MAXPCHARS) {
         const c = idx - SYM_OFF_P;
-        const override = (rogue_symset() ? game.roguesymoverride : game.symoverride)?.[LOADSYMS_PCHAR_NAMES[c]];
-        if (override) return override;
-        const hb = symsetHighByte(LOADSYMS_PCHAR_NAMES[c]);
-        if (hb != null) return String.fromCharCode(hb);
+        const byte = showsym_byte(LOADSYMS_PCHAR_NAMES[c]);
+        if (byte != null) return String.fromCharCode(byte);
         if (useDECgraphics('S_pool') && DEC_REMAPPED.has(c))
             return DEC_META[LOADSYMS_PCHAR_NAMES[c]] != null
                 ? String.fromCharCode(DEC_META[LOADSYMS_PCHAR_NAMES[c]]) : '\u0001';
@@ -999,7 +997,7 @@ function showsym(idx, fallback) {
     }
     /* C ref: do.c goto_level() assign_graphics(ROGUESET): on the Rogue level
        gs.showsyms[] holds symbols.c init_rogue_symbols() -- doorways '+', stairs
-       '%' and drawing.c def_r_oc_syms (armor ']', amulet ',', food ':') -- so
+       '%' and drawing.c def_r_oc_syms (oc_sym()) -- so
        farlook symbol-sharing lists differ there.  (init_symbols() is not run by
        this port, so the table is rebuilt from those definitions.) */
     if (Is_rogue_level(game.u?.uz)) {
@@ -1007,8 +1005,6 @@ function showsym(idx, fallback) {
             const c = idx - SYM_OFF_P;
             if (c === S_vodoor || c === S_hodoor || c === S_ndoor) return '+';
             if (c === S_upstair || c === S_dnstair) return '%';
-        } else if (idx >= SYM_OFF_O && idx < SYM_OFF_O + MAXOCLASSES && def_r_oc_syms[idx - SYM_OFF_O]) {
-            return def_r_oc_syms[idx - SYM_OFF_O];
         }
     }
     const v = gs?.showsyms?.[idx];
@@ -1021,18 +1017,13 @@ const DEC_REMAPPED = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17,
 const CURSES_REMAPPED = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     17, 18, 19, 22, 23, 24, 39, 42, 43, 74, 75, 91, 92, 99, 101]);
 
-// A look-up line starts with the terrain's own symbol, not a landmark's:
-// encglyph() holds only the glyph, and windows.c decode_mixed() passes it to
-// map_glyphinfo() with no map square.
-function glyph_without_landmark(glyph, landmark) {
-    if (!landmark) return glyph;
-    const { x, y } = glyph, loc = game.level.at(x, y);
-    // A gas cloud or the engulfer's inside hides the terrain.
-    if (loc.disp_region || game.u.uswallow
-        || (loc.glyph !== back_to_glyph(x, y) && !(loc.typ === ROOM && glyph.cmap === S_darkroom)))
-        return glyph;
-    const { ch: sym, dec } = native_terrain_glyph(loc, x, y);
-    return { ...glyph, sym, dec };
+// A glyph number as the tagged descriptor below.  display.h: a trap's glyph is in the
+// cmap range, and a corpse or statue is an object whose glyph also names its species.
+function numbered_glyph(number, sym, x, y) {
+    const parts = glyph_parts(number), { cmap, otyp, pm } = parts;
+    const glyph = { ...parts, corpsenm: pm, sym, dec: game.level.at(x, y).disp_decgfx, x, y };
+    if (is_cmap_trap(cmap)) return { ...glyph, kind: 'trap', ttyp: cmap - S_arrow_trap + 1 };
+    return otyp != null ? { ...glyph, kind: 'object' } : glyph;
 }
 // C ref: display.h glyph_at(x,y).  See the banner: a tagged descriptor, not an
 // int.  `kind` is 'monster' | 'object' | 'trap' | 'invisible' | 'warning' |
@@ -1040,28 +1031,6 @@ function glyph_without_landmark(glyph, landmark) {
 export function pg_glyph_at(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return { kind: 'unexplored', x, y };
-    if (loc.disp_reflection != null) {
-        const { kind, otyp, pm } = glyph_parts(loc.disp_reflection);
-        return { kind: kind === 'monster' ? kind : 'object', otyp, corpsenm: pm, sym: loc.disp_ch, x, y };
-    }
-    {
-        const u = game.u;
-        /* display.c:1373 swallowed(): the 3x3 stomach box skips the hero's square. */
-        const k = u?.uswallow ? (y - u.uy) * 3 + x - u.ux + 4 : 4;
-        if (k !== 4 && pg_next2u(x, y))
-            return { kind: 'cmap', sym: loc.disp_ch ?? ' ', cmap: S_sw_tl + k - (k > 4), dec: !!loc.disp_decgfx, x, y };
-        /* C ref: display.c under_water() -- submerged (not on the Plane of Water) the
-           display buffer is cls()ed and only pool/lava/ice squares in the 3x3 around the
-           hero are redrawn (all of them GLYPH_UNEXPLORED while Blind but the hero's own
-           square), so every other spot's glyph_at() is unexplored. */
-        if (u?.uinwater && !u.uswallow && !Is_waterlevel(u.uz)
-            && !pg_iflags().terrainmode && !pg_u_at(x, y)) {
-            const near = Math.max(Math.abs(x - u.ux), Math.abs(y - u.uy)) <= 1;
-            if (!near || !(pg_is_pool(x, y) || pg_is_lava(x, y) || loc.typ === ICE)
-                || Blind())
-                return { kind: 'unexplored', sym: ' ', x, y };
-        }
-    }
     /* C ref: display.c newsym()/show_region() -- a visible gas cloud is drawn with
        show_glyph() over whatever lies there (the hero included), so glyph_at() is
        S_poisoncloud or S_cloud until the square is redrawn (loc.disp_region). */
@@ -1074,11 +1043,15 @@ export function pg_glyph_at(x, y) {
        monster, even on a never-seen spot (lookat names def_warnsyms[]) */
     if (loc.disp_warning && def_warnsyms[Number(sym)])
         return { kind: 'warning', warnindx: Number(sym), sym, x, y };
+    if (loc.disp_glyph != null) return numbered_glyph(loc.disp_glyph, sym, x, y);
+    if (loc.disp_unexplored) return { kind: 'unexplored', sym, x, y };
     if (pg_u_at(x, y) && canspotself())
         return { kind: 'monster', mon: null, isyou: true, sym, x, y };
     /* a hallucinated statue is displayed as a (random) monster glyph; with no
        monster on the square lookat() names it via rndmonnam() */
     if (loc.disp_hstatue && !m_at(x, y)) return { kind: 'monster', mon: null, sym, x, y };
+    // getpos.c getpos_hilitefunc: the '$' key marks valid positions over whatever lies there.
+    if (goodpos_shown(x, y)) return { kind: 'cmap', sym, cmap: S_goodpos, x, y };
     const mon = m_at(x, y);
     // glyph_is_monster(glyph_at()): the glyph drawn there decides, not its letter.
     if (mon && loc.disp_monster)
@@ -1093,74 +1066,7 @@ export function pg_glyph_at(x, y) {
     if (mon && mon.mappearance != null && pg_M_AP_TYPE(mon) === M_AP_FURNITURE
         && furniture_mimic_glyph(mon.mappearance | 0).ch === sym)
         return { kind: 'cmap', sym, cmap: mon.mappearance | 0, dec: !!loc.disp_decgfx, x, y };
-    if (loc.mapped_trap_ttyp)
-        return { kind: 'trap', trap: null, ttyp: loc.mapped_trap_ttyp, sym, x, y };
-    // C ref: pager.c lookat()/object_from_map() — glyph_at() holds the RANDOM
-    // object glyph the last newsym drew while Hallucination (hallucotyp), so the
-    // object is named from that otyp (a fabricated mksobj() stand-in), not from
-    // the real floor object whose class letter happens to match.
-    {
-        const hrem = loc.remembered_glyph;
-        if (Hallucination_u() && hrem?.hallucotyp != null && hrem.ch === sym
-            && !loc.disp_hstatue && vobj_at(x, y) && !covers_objects(loc))
-            return { kind: 'object', obj: null, otyp: hrem.hallucotyp,
-                     corpsenm: hrem.corpsenm, sym, x, y };
-    }
-    const otmp = vobj_at(x, y);
-    if (otmp && !covers_objects(loc)) {
-        const og = object_glyph(otmp);
-        // C ref: pager.c lookat() glyph_at() is the REMEMBERED object glyph; when
-        // it names another object type than the one lying here now (a pile an
-        // unseen monster changed), object_from_map() finds no matching sobj_at()
-        // and mksobj()s a stand-in of the glyph's type.
-        const orem = loc.remembered_glyph;
-        // The remembered type can itself be a hallucination restored from a save.
-        if (og && og.ch === sym && orem?.objotyp
-            && orem.ch === sym && orem.objotyp !== otmp.otyp)
-            return { kind: 'object', obj: null, otyp: remembered_glyph_otyp(orem),
-                     corpsenm: orem.corpsenm, sym, x, y };
-        if (og && og.ch === sym)
-            // C ref: display.h generic_obj_to_glyph() — an undescribed potion/
-            // gem/spellbook is drawn as its class's generic object, whose otyp
-            // (the class number) is never the real object's, so lookat()'s
-            // object_from_map() fabricates a stand-in via mksobj().
-            return { kind: 'object', obj: otmp,
-                     otyp: obj_is_generic(otmp) ? otmp.oclass : otmp.otyp,
-                     corpsenm: otmp.corpsenm, sym, x, y };
-    }
-    const remembered = loc.remembered_glyph;
-    // A glyph remembered while hallucinating is a random object glyph (hallucotyp);
-    // lookat()'s object_from_map() names that otyp once the hallucination ends.
-    if ((remembered?.objotyp || remembered?.hallucotyp) && remembered.ch === sym)
-        return { kind: 'object', obj: null, otyp: remembered.objotyp || remembered.hallucotyp,
-                 corpsenm: remembered.corpsenm, sym, x, y };
-    const tr = t_at(x, y);
-    if (tr && tr.tseen && !covers_objects(loc)) {
-        const tg = trap_glyph(tr);
-        if (tg && tg.ch === sym)
-            return { kind: 'trap', trap: tr, ttyp: tr.ttyp, sym, x, y };
-    }
-    if (!loc.seenv && loc.remembered_glyph == null)
-        return { kind: 'unexplored', sym: ' ', x, y };
-    if (remembered?.nothing) {
-        if (sym === ' ') return { kind: 'nothing', sym, x, y };
-    }
-    if (sym === ' ' && !remembered) return { kind: 'cmap', sym, cmap: S_stone, x, y };
-    // C ref: display.c _map_location — a revealed engraving is drawn with its own
-    // cmap glyph (S_engroom/S_engrcorr) above the bare terrain.
-    if (is_cmap_engraving_at(x, y) && sym === engraving_glyph(loc).ch)
-        return { kind: 'cmap', sym, cmap: loc.typ === CORR ? S_engrcorr : S_engroom, x, y };
-    // A remembered base-element glyph (mkmaze.js setup_waterlevel()/movebubbles())
-    // is the cmap glyph C's glyph_at() returns, whatever the terrain is now.
-    if (remembered?.cmap != null && remembered.ch === sym)
-        return { kind: 'cmap', sym, cmap: remembered.cmap, dec: !!remembered.decgfx, x, y };
-    // The remembered glyph is a wall even if the terrain was since dug out.
-    if (remembered?.wall && remembered.ch === sym && !(IS_WALL(loc.typ) || loc.typ === SDOOR))
-        return { kind: 'cmap', sym, cmap: 1 /* S_vwall; "wall" */, dec: !!loc.disp_decgfx, x, y };
-    // Likewise a remembered iron-bars glyph after dissolve_bars() out of sight.
-    if (remembered?.bars && remembered.ch === sym && loc.typ !== IRONBARS)
-        return { kind: 'cmap', sym, cmap: S_bars, dec: !!loc.disp_decgfx, x, y };
-    return { kind: 'cmap', sym, cmap: cmap_index_for(loc, x, y), dec: !!loc.disp_decgfx, x, y };
+    return numbered_glyph(loc.glyph, sym, x, y);
 }
 // C ref: pager.c do_screen_description() `prefix = encglyph(glyphinfo.glyph)` —
 // putmixed() prints that glyph's ttychar.  A cmap the DECgraphics/curses symset
@@ -1175,9 +1081,10 @@ export function pg_glyph_at(x, y) {
 // leaves in gt.toplines and so in the ^P ring (a byte-valued code point), or null.
 export function glyph_prefix_is_symset_meta(x, y) {
     const g = pg_glyph_at(x, y);
-    const native = glyph_without_landmark(g, g.kind === 'cmap' && mapDescAt(x, y));
-    if (native.kind !== 'cmap') return null;
-    const s = showsym(SYM_OFF_P + native.cmap, '');
+    // Only do_screen_description substitutes a landmark's cmap. This is
+    // still the underlying symbol index used by decode_mixed().
+    if (g.kind !== 'cmap') return null;
+    const s = showsym(SYM_OFF_P + g.cmap, '');
     return s.charCodeAt(0) >= 0x80 ? s : null;
 }
 // C ref: display.c show_glyph() `a11y.glyph_updates` (mention_map) arm: a spot
@@ -1219,80 +1126,6 @@ function pg_glyph_is_statue(g) {
 }
 function pg_glyph_is_body(g) {
     return pg_glyph_is_object(g) && g.otyp === CORPSE;
-}
-
-// The cmap index a cell's terrain draws as — C reads it back out of the glyph;
-// here it comes from levl[][].typ, which is the same thing for every cmap glyph
-// back_to_glyph() can produce.
-function cmap_index_for(loc, x, y) {
-    const t = loc.typ;
-    // The glyph, not the character, records the original door orientation
-    // and the last state of a drawbridge or its span.
-    if (loc.remembered_glyph?.ch === loc.disp_ch) {
-        const cmap = glyph_to_cmap(loc.glyph);
-        if (cmap < MAXPCHARS) return cmap;
-    }
-    if (t === STONE || t === SCORR) return S_stone;
-    if (t === DBWALL) return loc.horizontal ? S_hcdbridge : S_vcdbridge;
-    /* C ref: display.c back_to_glyph() `idx = ptr->seenv ? wall_angle(ptr) : S_stone`:
-       the glyph is the specific wall cmap (corner, tee, ...), whose symset byte differs
-       per entry even though every one explains as "wall". */
-    if (IS_WALL(t) || t === SDOOR) return (loc.seenv && wall_angle(loc)) || 1;
-    if (t === DOOR) {
-        const dm = displayed_doormask(loc);
-        if (dm & (D_CLOSED | D_LOCKED)) return 15;  /* S_vcdoor */
-        if (dm & D_ISOPEN) return 13;               /* S_vodoor */
-        return S_ndoor;
-    }
-    if (t === CORR) return displayed_corr_is_lit(loc) ? S_litcorr : S_corr;
-    // the DISPLAYED glyph: newsym() rewrites a remembered S_room to S_darkroom
-    // only out of sight (and only with dark_room+color for a lit square)
-    if (t === ROOM) return loc.remembered_glyph?.darkroom ? S_darkroom : S_room;
-    // C ref: display.c back_to_glyph() STAIRS/LADDER cases — a *known branch*
-    // staircase/ladder uses the S_br* pair; js/display.js's back_to_glyph()
-    // (used for the rendered glyph) already computes this identically.
-    if (t === STAIRS) {
-        const branch = known_branch_stairs(stairway_at(x, y));
-        const down = stairs_go_down(loc, x, y);
-        return branch ? (down ? S_brdnstair : S_brupstair)
-                      : (down ? S_dnstair : S_upstair);
-    }
-    if (t === LADDER) {
-        const branch = known_branch_stairs(stairway_at(x, y));
-        const down = stairs_go_down(loc, x, y);
-        return branch ? (down ? S_brdnladder : S_brupladder)
-                      : (down ? S_dnladder : S_upladder);
-    }
-    if (t === ICE) return S_ice;
-    if (t === POOL || t === MOAT) return S_pool;
-    if (t === WATER) return S_water;
-    if (t === LAVAPOOL) return S_lava;
-    if (t === LAVAWALL) return S_lavawall;
-    if (t === CLOUD) return S_cloud;
-    if (t === TREE) return 18;                     /* S_tree */
-    if (IS_GRAVE(t)) return S_grave;
-    if (t === ALTAR) return S_altar;
-    // The rest of display.c back_to_glyph()'s switch.  Without them every one
-    // of these squares fell through to the S_room below, so farlook and
-    // #lookaround reported a fountain, sink, throne, iron bars or drawbridge
-    // as "floor of a room".  (js/getpos.js back_to_glyph_cmapidx() is a
-    // complete port of the same switch, but is private to that inert file.)
-    if (t === FOUNTAIN) return S_fountain;
-    if (t === SINK) return S_sink;
-    if (t === THRONE) return S_throne;
-    if (t === IRONBARS) return S_bars;
-    if (t === AIR) return S_air;
-    if (t === DBWALL) return loc.horizontal ? S_hcdbridge : S_vcdbridge;
-    if (t === DRAWBRIDGE_DOWN) return loc.horizontal ? S_hodbridge : S_vodbridge;
-    if (t === DRAWBRIDGE_UP) {
-        switch ((loc.drawbridgemask | 0) & DB_UNDER) {
-        case DB_MOAT: return S_pool;
-        case DB_LAVA: return S_lava;
-        case DB_ICE: return S_ice;
-        default: return S_room;       /* DB_FLOOR, or C's impossible() */
-        }
-    }
-    return S_room;
 }
 
 // C ref: getpos.c coord_desc(x, y, buf, cmode) — js/getpos.js owns the port.
@@ -1481,50 +1314,7 @@ function pg_remembered_glyph(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return { kind: 'unexplored', sym: ' ', x, y };
     if (loc.invisMon) return { kind: 'invisible', sym: DEF_INVISIBLE, x, y };
-    const rg = loc.remembered_glyph;
-    if (!rg) return { kind: 'unexplored', sym: ' ', x, y };
-    if (loc.mapped_trap_ttyp)
-        return { kind: 'trap', trap: null, ttyp: loc.mapped_trap_ttyp, sym: rg.ch, x, y };
-    // C ref: display.c map_object() under Hallucination — the remembered glyph
-    // (levl[x][y].glyph, which mhidden_description reads) is a random object
-    // glyph, whether it came from a floor object or from a mimic posing as one.
-    if (rg.hallucotyp && !rg.objotyp && !loc.disp_hstatue)
-        return { kind: 'object', obj: null, otyp: rg.hallucotyp,
-                 corpsenm: rg.corpsenm, sym: rg.ch, x, y };
-    // C ref: display.c display_monster() M_AP_OBJECT -> map_object(): a seen
-    // mimic posing as an object wrote its fake object's glyph into
-    // levl[x][y].glyph, so the memory decodes to that object type
-    // (glyph_to_obj), not to whatever really lies on the square.
-    const mtmp = m_at(x, y);
-    if (mtmp && mtmp.mappearance != null && pg_M_AP_TYPE(mtmp) === M_AP_OBJECT) {
-        const { otyp, glyph: og } = mimic_object_glyph(mtmp);
-        if (og && og.ch === rg.ch && og.color === rg.color)
-            return { kind: 'object', obj: null, otyp,
-                     corpsenm: mimic_obj_corpsenm(mtmp), sym: rg.ch, x, y };
-    }
-    // C ref: display.c map_object(): levl[x][y].glyph is the object glyph last
-    // mapped there (a pile's top object at the time it was seen), whatever lies
-    // on the square now.  remember_bg() keeps that object type in rg.objotyp; a
-    // gas cloud over the square stops newsym() from refreshing the memory, so the
-    // heuristics below (re-deriving from today's floor pile) can disagree with it.
-    if (rg.objotyp)
-        return { kind: 'object', obj: null, otyp: rg.objotyp,
-                 corpsenm: rg.corpsenm, sym: rg.ch, x, y };
-    const otmp = vobj_at(x, y);
-    if (otmp && !covers_objects(loc)) {
-        const og = object_glyph(otmp);
-        if (og && og.ch === rg.ch && og.color === rg.color)
-            return { kind: 'object', obj: otmp, otyp: otmp.otyp,
-                     corpsenm: otmp.corpsenm, sym: rg.ch, x, y };
-    }
-    const tr = t_at(x, y);
-    if (tr && tr.tseen) {
-        const tg = trap_glyph(tr);
-        if (tg && tg.ch === rg.ch)
-            return { kind: 'trap', trap: tr, ttyp: tr.ttyp, sym: rg.ch, x, y };
-    }
-    if (rg.ch === ' ') return { kind: 'nothing', sym: ' ', x, y };
-    return { kind: 'cmap', sym: rg.ch, cmap: cmap_index_for(loc, x, y), x, y };
+    return numbered_glyph(loc.glyph, loc.remembered_glyph?.ch, x, y);
 }
 
 /* mondata.h hides_under/is_hider/ceiling_hider; dungeon.c surface() */
@@ -1996,29 +1786,25 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
 
     if (looked) {
         glyph = pg_glyph_at(cc.x, cc.y);
-        // An engulfed hero's cls() left every square but the nearest unexplored.
-        if (glyph.kind === 'unexplored' || (u.uswallow && !pg_next2u(cc.x, cc.y)))
-            glyph = { ...glyph, kind: 'unexplored', sym: showsym(SYM_UNEXPLORED + SYM_OFF_X, ' ') };
+        if (pg_glyph_is_unexplored(glyph)) glyph.sym = showsym(SYM_UNEXPLORED + SYM_OFF_X, ' ');
         // API.md §4 map_description: map_glyphinfo() draws a landmark's symbol,
         // and that symbol picks the things it can stand for.
-        const landmark = glyph.kind === 'cmap' && mapDescAt(cc.x, cc.y);
-        if (landmark) need_to_look = true;
-        const native = glyph_without_landmark(glyph, landmark);
-        if (native !== glyph && landmark.glyph)
-            glyph.cmap = game.extensions.symbols[landmark.glyph];
+        let { cmap } = glyph;
         sym = glyph.sym;
-        /* UTF8 U+ glyph customizations don't change gs.showsyms[]. */
-        if (glyph.kind === 'cmap' && is_utf8_marker(sym)) sym = defsyms[glyph.cmap].sym;
-        /* Compare C's ttychar, not the stripped or decoded screen glyph,
-           so a drawing symbol can't match a monster or object class. */
-        if (glyph.kind === 'cmap' && glyph.dec) sym = showsym(SYM_OFF_P + glyph.cmap, sym);
-        if (glyph.kind === 'cmap' && useDECgraphics('S_pool') && DEC_BARE_CELLS.get(glyph.cmap) === sym)
-            sym = showsym(SYM_OFF_P + glyph.cmap, sym);
-        if (glyph.kind === 'cmap') {
-            const hb = symsetHighByte(LOADSYMS_PCHAR_NAMES[glyph.cmap]);
-            if (hb != null) sym = String.fromCharCode(hb);
+        if (glyph.kind === 'cmap' && mapDescAt(cc.x, cc.y)) need_to_look = true;
+        const number = game.level.at(cc.x, cc.y).disp_glyph, landmark = shown_landmark(cc.x, cc.y, number);
+        if (landmark) {
+            if (landmark.glyph) cmap = game.extensions.symbols[landmark.glyph];
+            // The line starts with the terrain's own symbol: encglyph() holds only the glyph, and
+            // windows.c decode_mixed() passes it to map_glyphinfo() with no map square.
+            const { ch, decgfx } = remembered_cell(number, cc.x, cc.y);
+            Object.assign(glyph, { sym: ch, dec: decgfx });
         }
-        glyph = native;
+        /* Compare C's ttychar, not the stripped or decoded screen glyph,
+           so a drawing symbol can't match a monster or object class.
+           UTF8 U+ glyph customizations don't change gs.showsyms[]. */
+        if (cmap != null)
+            sym = showsym(SYM_OFF_P + cmap, is_utf8_marker(sym) ? defsyms[cmap].sym : sym);
         prefix = `${encglyph(glyph)}        `;
     } else {
         prefix = `${sym}        `;

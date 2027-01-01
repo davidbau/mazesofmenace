@@ -30,7 +30,7 @@ import { block_point, recalc_block_point, Blind, cansee } from './vision.js';
 import { set_tin_variety, SPINACH_TIN, RANDOM_TIN, obj_nutrition, eating_glob } from './eat.js';
 import { is_human_flag, is_dwarf_flag } from './monflags_data.js';
 import { maybe_reset_pick } from './lock.js';
-import { base_oc_cost as native_oc_cost } from './objcost_data.js';
+import { base_oc_cost } from './objcost_data.js';
 
 // artifact.js imports this module, and its top level needs `objects` while this one is still evaluating (steal.js reads it at load),
 // so a static import of mk_artifact/nartifact_exist throws a TDZ ReferenceError.  artifact.js installs them on hooks at load.
@@ -1557,7 +1557,8 @@ export function requeue_global_timers() {
 }
 
 function requeue_timers(timers) {
-    timers.sort((a, b) => a.when - b.when || (b.seq ?? 0) - (a.seq ?? 0));
+    // Both timer constructors and Livesnap's importTimers assign queue positions.
+    timers.sort((a, b) => a.when - b.when || b.seq - a.seq);
     for (const t of timers)
         t.seq = next_timer_seq();
 }
@@ -1602,7 +1603,7 @@ export async function run_object_timers() {
     for (const mon of (Array.isArray(game.mydogs) ? game.mydogs : []))
         scan(mon.minvent);
     due.sort((a, b) => a.timer.when - b.timer.when
-        || (b.timer.seq ?? 0) - (a.timer.seq ?? 0));
+        || b.timer.seq - a.timer.seq);
     for (const { obj, timer, level_timer } of due) {
         if (level_timer) {
             /* melt_ice_away may already have cancelled it via spot_stop_timers */
@@ -1937,9 +1938,7 @@ const CLASS_OC_WEIGHT = Object.freeze({
 
 // C ref: shk.c getprice() reads objects[obj->otyp].oc_cost directly; the table is
 // js/objcost_data.js, generated from the recorder's compiled objects[].
-export function base_oc_cost(otyp) {
-    return objects[otyp]?.mod_id ? objects[otyp].oc_cost : native_oc_cost(otyp);
-}
+export { base_oc_cost };
 
 // C ref: objnam.c:98 GemStone(typ) — the gem types whose *name* carries a
 // " stone" suffix ("flint stone", "jade stone").  The seven flashy gems are
@@ -2077,10 +2076,15 @@ export function continue_fobj_stamps(objs) {
 // stamped one.  Callers: dog_goal (the traversal order decides which object's
 // APPORT rn2(8) fires first), see_objects (which hallucinated cell draws its
 // display-rng pick first), the Wizard's item hunt, etc.
-// Stable oldest-first order keeps a split stack just before its parent.
-// Reversing it gives the C links even for equal stamps (mkobj.c splitobj).
+// A split stack has its parent's stamp and comes just before it in the array,
+// after it in the chain (mkobj.c splitobj), so equal stamps are reversed.
 export function fobj(lev = game.level) {
-    return lev?.objects?.slice().sort((a, b) => (a.fobj_seq ?? -1) - (b.fobj_seq ?? -1)).reverse() ?? [];
+    const arr = lev?.objects;
+    if (!arr) return [];
+    const n = arr.length;
+    return arr.map((o, i) => [o.fobj_seq != null ? o.fobj_seq : i - n, o])
+        .reverse()
+        .sort((a, b) => b[0] - a[0]).map((e) => e[1]);
 }
 // C ref: do.c:893 obj_no_longer_held(), reached from place_object() before the
 // object joins the floor chain: an ordinary crysknife reverts to a worm tooth

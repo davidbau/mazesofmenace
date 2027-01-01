@@ -227,10 +227,6 @@ function read_ok(obj) {
 }
 
 
-async function read_extension_scroll(scroll) {
-    if (!await extensionObjectEvent(scroll, 'read'))
-        await pline('You have a strange feeling for a moment, then it passes.');
-}
 // C ref: read.c seffects — apply a scroll (or fake-spellbook) effect.  Magic
 // scrolls exercise Wisdom "just for trying" (rn2(19) via exercise) before the
 // per-type effect.  Returns true if the object was consumed inside seffects.
@@ -238,8 +234,9 @@ export async function seffects(sobj) {
     const otyp = sobj.otyp;
     if (scroll_is_magic(otyp))
         exercise(A_WIS, true);
-    if (objects[otyp]?.mod_id) {   /* a scroll: no spell is cast from a module's book */
-        await read_extension_scroll(sobj);
+    if (objects[otyp]?.mod_id) {   /* a module's scroll, or its book, which is like the novel */
+        if (!await extensionObjectEvent(sobj, 'read'))
+            await pline('You have a strange feeling for a moment, then it passes.');
         return false; // doread consumes a scroll, irrespective of the hook's answer
     }
 
@@ -1899,7 +1896,7 @@ export async function doread() {
 
     if (scroll.oclass === SPBOOK_CLASS) {
         if (objects[otyp]?.mod_id) {
-            await read_extension_scroll(scroll);
+            await seffects(scroll);
             return ECMD_TIME;
         }
         return (await study_book(scroll)) ? ECMD_TIME : ECMD_OK;
@@ -3443,7 +3440,7 @@ export async function create_particular_parse(str, d) {
         d.randmonst = true;
         return true;
     }
-    const custom = game.extensions?.monsters.find(m => m.name.toLowerCase() === bufp.toLowerCase());
+    const custom = game.extensions.monsters.find(m => m.name.toLowerCase() === bufp.toLowerCase());
     if (custom) {
         d.which = custom.pmidx;
     } else {

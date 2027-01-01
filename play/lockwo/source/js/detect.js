@@ -8,8 +8,8 @@ import { body_part } from './polyself.js';
 import { makeplural } from './plural.js';
 import { game } from './gstate.js';
 import { pline, newsym, terrain_background_glyph, show_glyph_cell,
-         snapDisp, applyDisp, cmap_to_glyph, seen_obj_to_glyph, is_litcorr_cell, DARKROOMSYM,
-         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_remembered_cell, remember_glyph,
+         snapDisp, applyDisp, cmap_to_glyph, show_bg_glyph, DARKROOMSYM,
+         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_glyph, remember_glyph,
          object_glyph, corr_glyph_cell, vobj_at, trap_glyph, engraving_glyph, bg_attr, obj_is_piletop, obj_is_generic, Deaf_hero, map_object as display_map_object, You_see, You_feel } from './display.js';
 import { engr_at } from './engrave.js';
 import { visible_region_at } from './region.js';
@@ -27,7 +27,7 @@ import { rnd } from './rng.js';
 // Additional imports used only by the translated block at the end of this file.
 import { m_at, docrt, cls, covers_objects, map_invisible, unmap_object,
          terrain_glyph, see_monsters, update_topl, flush_screen,
-         Hallucination_u, impossible, warning_of, display_nhwindow_message, female_attr,
+         Hallucination_u, impossible, warning_of, display_nhwindow_message, female_attr, pet_attr,
          flash_cell_at, mon_to_glyph_cell } from './display.js';
 import { Blind, cansee, unblock_point, recalc_block_point, do_clear_area_async } from './vision.js';
 import { TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, TER_FULL, SVALL,
@@ -295,10 +295,6 @@ export async function show_map_spot(x, y, cnf) {
                 };
             }
             applyDisp(lev, shown);
-            if (lev.disp_reflection != null) { /* only a mirror's image goes, C has none */
-                lev.disp_reflection = undefined;
-                if (glyph_is_object(oldglyph)) lev.disp_objglyph = oldnum;
-            }
         }
     }
     // C ref: detect.c:1416 — "possibly update #overview".  Magic mapping learns
@@ -761,8 +757,7 @@ function glyph_to_obj(g) { return g?.otyp ?? STRANGE_OBJECT; }
 // C ref: display.c back_to_glyph(x,y) — the bare terrain glyph (js/display.js
 // terrain_glyph is this port's copy).
 function back_to_glyph(x, y) {
-    const loc = game.level?.at(x, y);
-    return loc ? terrain_glyph(loc, x, y) : { ch: ' ', color: NO_COLOR, dec: false };
+    return terrain_background_glyph(game.level.at(x, y), x, y);
 }
 
 // display.c magic_map_background(): choose the glyph before applying
@@ -795,7 +790,7 @@ function magic_map_background(x, y, show) {
             loc.mapped_trap_ttyp = 0;
         }
     }
-    if (show) draw_remembered_cell(x, y, remembered_cell(glyph, x, y));
+    if (show) draw_glyph(x, y, glyph);
     update_lastseentyp(x, y); /* display.c:257 */
 }
 
@@ -812,54 +807,13 @@ export function map_trap(trap, show) {
         loc.invisMon = false; /* levl[x][y].glyph replaced: the remembered 'I' is gone */
     }
     if (show) {
-        show_glyph_cell(x, y, g.ch, g.color, g.dec);
-        loc.disp_trap = true;
+        show_bg_glyph(x, y, g);
     }
 }
 
-// C ref: display.c map_object(obj, show).  The generic-object upgrade and the
-// Hallucination statue split are both reproduced; the hallucinated draws come
-// off the DISPLAY rng (obj_to_glyph(obj, newsym_rn2)).
+// C ref: display.c map_object(obj, show), ported in display.js.
 function map_object(obj, show) {
-    const x = obj.ox, y = obj.oy, loc = game.level?.at(x, y);
-    if (!loc) return;
-    let g;
-    const halluc = Hallucination_u();
-    if (halluc) {
-        // obj_to_glyph -> random_obj_to_glyph / statue_to_glyph on the display
-        // rng (display.js owns that machinery, including the hallucinated
-        // statue's second remembered draw).
-        return display_map_object(obj, show);
-    } else {
-        g = object_glyph(obj);
-        // C ref: display.c map_object: only a generic glyph (obj_is_generic: !dknown
-        // potion/gem/spellbook) seen from close up is observed and re-glyphed.
-        if (obj_is_generic(obj) && cansee(x, y)) {
-            const r = ((game.u?.xray_range ?? 0) > 2) ? game.u.xray_range : 2;
-            if (d_distu(x, y) <= (r * r) * 2 - r) {
-                observe_object(obj);
-                g = object_glyph(obj);
-            }
-        }
-    }
-    if (!g) return;
-    /* C ref: display.h obj_to_glyph() -> obj_is_piletop(): MG_OBJPILE */
-    const pile = obj_is_piletop(obj);
-    if (game.level?.flags?.hero_memory) {
-        loc.invisMon = false; /* levl[x][y].glyph replaced: the remembered 'I' is gone */
-        /* C ref: display.h obj_to_glyph() — a corpse/statue glyph carries its
-           monster type (GLYPH_BODY_OFF + corpsenm), which autodescribe and
-           lookat() read back out of levl[x][y].glyph. */
-        loc.glyph = seen_obj_to_glyph(obj);
-        loc.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec,
-                                 objotyp: obj.otyp, pile, female: !!g.female,
-                                 corpsenm: g.corpsenm };
-        loc.mapped_trap_ttyp = 0;
-    }
-    if (show) {
-        show_glyph_cell(x, y, g.ch, g.color, g.dec, bg_attr({ pile }));
-        loc.disp_objotyp = obj.otyp;
-    }
+    return display_map_object(obj, show);
 }
 
 // ── detect.c ───────────────────────────────────────────────────────────────
@@ -939,7 +893,7 @@ export function map_monst(mtmp, showtail) {
     // MG_FEMALE (inverse for `wizard && iflags.wizmgender`).
     const attr = (data.mlet === ' ')
         ? (game.flags?.use_inverse !== false ? ATR_INVERSE : 0)
-        : (mtmp.mtame && game.flags?.hilite_pet) ? ATR_INVERSE : female_attr(mtmp.female);
+        : (mtmp.mtame && game.flags?.hilite_pet) ? pet_attr() : female_attr(mtmp.female);
     show_glyph_cell(mtmp.mx, mtmp.my, g.ch, g.color, false, attr);
     /* show_glyph() of a monster glyph: the displayed glyph IS a monster, which
        getpos autodescribe (pager.c do_screen_description) reads back */
@@ -1840,7 +1794,7 @@ export function reveal_terrain_getglyph(x, y, swallowed, default_glyph, which_su
         const remembered = loc.invisMon ? { kind: 'invisible', x, y }
             : (game.level?.flags?.hero_memory && loc.remembered_glyph)
                 ? { kind: 'cmap', sym: loc.remembered_glyph.ch,
-                    cell: loc.remembered_glyph }
+                    cell: { ...loc.remembered_glyph, glyph: loc.glyph } }
                 : seenv ? { kind: 'cmap', sym: back_to_glyph(x, y).ch,
                             cell: back_to_glyph(x, y) }
                         : default_glyph;
@@ -1908,7 +1862,7 @@ export function reveal_terrain_getglyph(x, y, swallowed, default_glyph, which_su
             glyph = { kind: 'cmap', sym: defsyms[S_room].sym,
                       cell: { ch: defsyms[S_room].sym, color: defsyms[S_room].color,
                               dec: false } };
-        else if (glyph.cell && is_litcorr_cell(glyph.cell)) {
+        else if (glyph.cell?.glyph === cmap_to_glyph(S_litcorr)) {
             const dark = corr_glyph_cell(false);
             glyph = { kind: 'cmap', sym: dark.ch, cell: dark };
         }

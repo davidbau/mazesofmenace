@@ -13,7 +13,6 @@
 // preserving timeout bits beside any persistent-source flags.
 
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
 import { set_itimeout, incr_itimeout, Levitation_hero, Flying_hero, Fumbling_hero, Stunned_hero, Deaf_hero, Acid_resistance_hero, Stone_resistance_hero, Wwalking_hero, Passes_walls_hero } from './youprop.js';
 import { region_danger as region_danger_hero } from './region.js';
 import { panic as _panic } from './panic.js';
@@ -344,7 +343,6 @@ const P_ACID_RES_T = 7, P_STONE_RES_T = 8; /* prop.h ACID_RES, STONE_RES */
 function timed_uprop(name, key, expire = NO_TIMEOUT_EFFECT) {
     return {
         name,
-        propertyName: key.replace(/^H(?=[A-Z])/, ''),
         get: (u) => (u.uprops?.[key] | 0) & TIMEOUT,
         set: (u, value) => {
             const old = u.uprops?.[key] | 0;
@@ -582,7 +580,6 @@ const TIMED_PROPS = [
     timed_uprop('INVULNERABLE', 'Invulnerable'),
     timed_uprop('ANTIMAGIC', 'HAntimagic'),
     { name: 'STUNNED',
-      propertyName: 'Stun',
       get: (u) => u.uprops?.Stun || 0,
       set: (u, v) => { u.uprops.Stun = v; u.Stunned = v > 0; },
       expire: expire_stun },
@@ -620,7 +617,6 @@ const TIMED_PROPS = [
     timed_uprop('GLIB', 'Glib', expire_glib),
     timed_uprop('SLIMED', 'Slimed', expire_slimed),
     { name: 'HALLUC',
-      propertyName: 'Hallucination',
       get: (u) => u.uprops?.Hallucination || 0,
       set: (u, v) => { u.uprops.Hallucination = v; },
       expire: expire_hallucination },
@@ -732,9 +728,6 @@ const TIMED_PROPS = [
     timed_uprop('FIXED_ABIL', 'HFixed_abil'),
     timed_uprop('LIFESAVED', 'HLifesaved'),
 ];
-// livesnap.js reads each entry's youprop.h name.  An entry that does not give
-// one is named like its prop.h name (CONFUSION is Confusion).
-for (const prop of TIMED_PROPS) prop.propertyName ??= upstart(prop.name.toLowerCase());
 
 
 
@@ -2148,7 +2141,6 @@ export async function do_storms() {
 let timer_base = null;      /* C: gt.timer_base */
 let timer_id = 1;           /* C: svt.timer_id */
 register_process_static(() => { timer_base = null; timer_id = 1; });
-undo_vars(() => [timer_base, timer_id], (v) => [timer_base, timer_id] = v);
 
 function _create_nhwindow(type) { return { type, lines: [] }; }
 function _putstr(win, _attr, str) { if (win) win.lines.push(String(str ?? '')); }
