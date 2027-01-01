@@ -284,7 +284,7 @@ table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
 <article>
 <p>The Teleport Coding Challenge ended at midnight UTC as 2027 began. Congratulations to the winner, Vincent Tjeng (<strong>vtjeng</strong>), whose port finished with a total of 85.04. Congratulations to Owen Lockwood (<strong>lockwo</strong>), second with 82.28 after a race that was close to the end, and to Jon Bell (<strong>jon-bell</strong>), a professor at Northeastern, third with 77.38.</p>
 
-<p>And congratulations to every participant. When the contest began I expected a set of workable ports. What you built was much more interesting than I anticipated: hand-written ports and compiled ones, ports organized around C&rsquo;s own structure and ports organized around new ideas, and each of them could be read as a record of how its authors and their agents worked. Over the months of the contest, coding agents improved immensely, and you could see it in the commit logs.</p>
+<p>And congratulations to every participant. When the contest began I expected a set of workable ports. What you built was much more interesting than I anticipated: hand-written ports and compiled ones, ports organized around C&rsquo;s own structure and ports organized around new ideas, and each of them could be read as a record of how its authors and their agents worked.</p>
 
 <table class="final">
 <tr><th>#</th><th>Team</th><th>Correctness</th><th>Maintainability</th><th>Total</th></tr>
@@ -327,17 +327,19 @@ table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
 
 <h2>The last bug</h2>
 
-<p>The leading ports each missed the same five tests, and they are all the same situation. A dust vortex engulfs the hero, who is blinded inside it. While the hero is inside, Quendor&rsquo;s turbines start up, and the extension reveals the map. The reference draws nothing while the hero is engulfed. The leading ports draw the walls, and the walls are still on the screen after the vortex is destroyed, in front of a hero who is blind. The replay below was recorded from Owen&rsquo;s port; Vincent&rsquo;s and Jon&rsquo;s show the same ten wrong cells. Step through it here; toggle <em>Reference</em> to compare.</p>
+<p>Quendor, the extension every port had to support, includes a Dam level inspired by Zork&rsquo;s Flood Control Dam #3 puzzle. Buttons on its control console put machinery in motion: turbines spin up, and over the following turns the dam gates rise and lower and the water level changes. The extension API has calls for terrain that changes over time like this, and all the top contestants draw those changes correctly, at the moments they are supposed to happen.</p>
+
+<p>What they all got wrong is how this interacts with an engulfing monster. When the hero sets the dam in motion and a dust vortex then engulfs the hero while the gates are moving, the hero should not see the gates or any other change from inside the vortex. The leading ports draw them anyway, and the walls stay on the screen even after the vortex is destroyed, in front of a hero who is blind. The leading ports each missed the same five tests, and all five are this situation. The replay below was recorded from Owen&rsquo;s port; Vincent&rsquo;s and Jon&rsquo;s show the same ten wrong cells. Step through it here; toggle <em>Reference</em> to compare.</p>
 
 <iframe class="replay" src="/assets/raft-ride-undo-animation.html" title="Replay: undo, redo and the engulfing vortex" loading="lazy"></iframe>
 
-<p>The written specification says that revealing the map shows the background, and it does not mention engulfing. A port that follows the words draws the walls. A player who tried it would see it at once: walls floating on a blank screen that the hero cannot see. NetHack never draws the map around the engulf box.</p>
+<p>The written specification does not call this out. It is a bit of common sense that would be clear to a playtester, who would see walls floating on a blank screen that the hero cannot see. An AI tester would notice the problem too. But it is not obvious from reading the code, and it is not obvious from reading the specification.</p>
 
-<p>That is the lesson I take from the end of the contest. Following specifications abstractly is not enough. To build something that works, you have to try the system, notice when something looks wrong, and report it.</p>
+<p>That is the lesson I take from the end of the contest. Following specifications abstractly is not enough. The challenge is to build enough test coverage to notice a hole like this in the first place: to try the system, notice when something looks wrong, and report it.</p>
 
 <h2>What comes next</h2>
 
-<p>The ports in this contest were built largely by agents, and they succeeded. The question is no longer whether agents can do a task like this. It is whether we can understand what they have done, when they have done it. That will be the theme of my next contest, which I will announce in the new year.</p>
+<p>During the course of this contest, AI coding agents have gotten much stronger. The question is no longer whether agents can do a task like this. It is whether we can understand what they have done, when they have done it. That will be the theme of my next contest, which I will announce in the new year.</p>
 
 <p><strong>Participants, please fill in the <a href="https://docs.google.com/forms/d/e/1FAIpQLSdlxSqxwEgttLNoEfkOZmbVcwvgF7GlcZpnsQqA67Izpj7aYw/viewform">participant form</a> with your mailing address.</strong> I have some loot to send to every Phase Two participant, and something special for the top finishers. I am also looking for Best Method candidates. If you have a moment to explain something interesting about your approach, push a short write-up to your repository (a <code>REFLECTION.md</code> at the top level works) and mention it in the form&rsquo;s comments box.</p>
 
