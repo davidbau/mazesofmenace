@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="We reran the final readability measurement for Vincent and Owen. Whitespace made no discernible difference; Owen's last table rewrite cost him on a few questions; luck moved the margin but did not decide it.">
+<meta name="theme-color" content="#f3e9cf">
+<title>Measuring the Finish Again — Mazes of Menace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&display=swap" rel="stylesheet">
+<style>
+:root {
+    --parchment:        #f9f7f1;
+    --parchment-dark:   #f0ece3;
+    --parchment-edge:   #d0c8b8;
+    --ink:              #2b2114;
+    --ink-soft:         #555;
+    --ink-faint:        #888;
+    --accent:           #6b2c2c;
+    --accent-dark:      #4a2020;
+    --rule:             #d0c8b8;
+    --font-serif:       'EB Garamond', 'Adobe Garamond Pro', Garamond, Georgia, serif;
+    --font-mono:        'DejaVu Sans Mono', 'Consolas', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { background: var(--parchment); }
+
+body {
+    color: var(--ink);
+    font-family: var(--font-serif);
+    font-size: 19px;
+    line-height: 1.62;
+    background: var(--parchment);
+    min-height: 100vh;
+    padding: 0;
+}
+
+main {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 4em 1.5em 6em;
+    position: relative;
+}
+
+/* Top nav */
+.topnav {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 1.4em 1.5em 0;
+    font-size: 0.92em;
+    color: var(--ink-faint);
+    font-style: italic;
+}
+.topnav a {
+    color: var(--accent);
+    text-decoration: none;
+}
+.topnav a:hover { text-decoration: underline; }
+
+/* Header */
+header.post-header {
+    text-align: center;
+    margin-bottom: 2.6em;
+    padding-bottom: 1.6em;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+}
+header.post-header::after {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 18px;
+    margin: 0.9em auto -1.7em;
+    background: var(--parchment);
+    /* fleuron-ish ornament: three dots */
+    background-image:
+        radial-gradient(circle at 8px 9px, var(--accent) 2px, transparent 2.5px),
+        radial-gradient(circle at 20px 9px, var(--accent) 2.5px, transparent 3px),
+        radial-gradient(circle at 32px 9px, var(--accent) 2px, transparent 2.5px);
+}
+header.post-header h1 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 2.4em;
+    line-height: 1.15;
+    color: var(--accent-dark);
+    letter-spacing: 0.005em;
+    margin-bottom: 0.45em;
+}
+header.post-header .byline {
+    font-style: italic;
+    color: var(--ink-soft);
+    font-size: 1.02em;
+}
+header.post-header .byline a { color: var(--ink-soft); }
+header.post-header .byline a:hover { color: var(--accent); }
+
+/* Body text */
+article p {
+    margin-bottom: 1.05em;
+    text-align: left;
+    hyphens: auto;
+}
+article p.lead {
+    font-size: 1.08em;
+    color: var(--ink-soft);
+    font-style: italic;
+}
+
+/* Headings */
+article h2 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 1.55em;
+    color: var(--accent-dark);
+    margin: 2.2em 0 0.55em;
+    padding-bottom: 0.18em;
+    border-bottom: 1px solid var(--rule);
+    letter-spacing: 0.01em;
+}
+article h2 small {
+    font-style: italic;
+    font-weight: 400;
+    color: var(--ink-faint);
+    font-size: 0.7em;
+    margin-left: 0.4em;
+}
+
+/* Links */
+article a {
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px dotted rgba(107,44,44,0.45);
+    transition: border-color 0.15s, background 0.15s;
+}
+article a:hover {
+    border-bottom-color: var(--accent);
+    background: rgba(107,44,44,0.06);
+}
+
+/* Emphasis */
+article strong { color: var(--ink); font-weight: 600; }
+article em { font-style: italic; }
+
+/* Blockquote */
+article blockquote {
+    margin: 1.4em 0;
+    padding: 0.8em 1.2em 0.8em 1.4em;
+    border-left: 3px solid var(--accent);
+    background: var(--parchment-dark);
+    color: var(--ink-soft);
+    font-style: italic;
+    font-size: 0.96em;
+}
+article blockquote p { margin-bottom: 0.6em; }
+article blockquote p:last-child { margin-bottom: 0; }
+article blockquote code { font-style: normal; }
+
+/* Inline + block code */
+article code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--accent-dark);
+    background: var(--parchment-dark);
+    padding: 0.05em 0.35em;
+    border-radius: 2px;
+}
+article pre {
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--parchment-dark);
+    border: 1px solid var(--parchment-edge);
+    border-radius: 2px;
+    padding: 1em 1.2em;
+    margin: 1.5em 0 1.7em;
+    overflow-x: auto;
+}
+article pre code {
+    background: transparent;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+}
+article pre b { font-weight: 600; }
+
+/* Lists */
+article ul, article ol {
+    margin: 0.6em 0 1.2em 1.4em;
+    padding-left: 0.4em;
+}
+article li { margin-bottom: 0.35em; }
+article ul li::marker { color: var(--accent); }
+
+/* Figures */
+article figure {
+    margin: 1.6em 0 1.8em;
+    text-align: center;
+}
+article figure img {
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--parchment-edge);
+    box-shadow:
+        0 1px 0 rgba(255,255,255,0.5) inset,
+        0 6px 18px rgba(80, 50, 10, 0.18);
+    background: #fff;
+    border-radius: 2px;
+}
+article figure figcaption {
+    margin-top: 0.7em;
+    font-size: 0.92em;
+    font-style: italic;
+    color: var(--ink-faint);
+}
+
+/* Footer */
+footer.post-footer {
+    margin-top: 4em;
+    padding-top: 1.5em;
+    border-top: 1px solid var(--rule);
+    text-align: center;
+    font-style: italic;
+    color: var(--ink-faint);
+    font-size: 0.95em;
+}
+footer.post-footer a {
+    color: var(--accent);
+    text-decoration: none;
+}
+footer.post-footer a:hover { text-decoration: underline; }
+
+@media (max-width: 600px) {
+    body { font-size: 17px; }
+    header.post-header h1 { font-size: 1.9em; }
+    header.post-header-small h1 { font-size: 1.5em; }
+    main { padding: 2em 1em 4em; }
+}
+
+/* Smaller header for blog-post-scale articles (this one) */
+header.post-header-small {
+    margin-bottom: 1.8em;
+    padding-bottom: 1.0em;
+}
+header.post-header-small h1 {
+    font-size: 1.7em;
+    margin-bottom: 0.3em;
+}
+header.post-header-small::after {
+    margin: 0.6em auto -1.2em;
+}
+
+article figure { margin: 1.6em 0; }
+article figure img { width: 100%; height: auto; display: block; }
+article h3 { font-family: var(--font-serif); font-weight: 600; font-size: 1.2em; color: var(--accent-dark); margin: 1.8em 0 0.4em; }
+.tablewrap { overflow-x: auto; margin: 1.4em 0 1.6em; }
+article table { border-collapse: collapse; font-size: 0.82em; line-height: 1.35; margin: 0 auto; }
+article th, article td { padding: 0.35em 0.7em; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+article th:first-child, article td:first-child { text-align: left; }
+article th { color: var(--accent-dark); font-weight: 600; border-bottom: 2px solid var(--parchment-edge); white-space: normal; }
+article ul.options { list-style: none; margin: 0.4em 0 1em 1em; }
+article ul.options li { margin-bottom: 0.15em; }
+figure { margin: 1.6em 0; }
+figure img { width: 100%; height: auto; display: block; }
+figcaption { font-size: 0.9em; color: var(--ink-soft); font-style: italic; margin-top: 0.5em; }
+.replay { width: 100%; height: 600px; border: 0; background: #14120f; border-radius: 4px; }
+article .participants { margin: 1.4em 0; padding-left: 1em; border-left: 3px solid var(--parchment-edge); font-size: .92em; }
+table.final { border-collapse: collapse; width: 100%; margin: 0.6em 0 1.4em; font-size: 0.95em; }
+table.final th, table.final td { padding: 0.3em 0.6em; border-bottom: 1px solid var(--rule); text-align: right; }
+table.final th:nth-child(2), table.final td:nth-child(2) { text-align: left; }
+article .keyflow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1em; }
+article .keyflow img { border: none; box-shadow: none; background: transparent; }
+article .keyflow figcaption { grid-column: 1 / -1; color: var(--ink-soft); }
+@media (max-width: 710px) {
+    article .keyflow { grid-template-columns: minmax(0, 1fr); row-gap: 0.8em; }
+    article .keyflow img { max-width: 400px; margin: auto; }
+}
+</style>
+<body>
+<nav class="topnav">
+    <a href="/">← Mazes of Menace</a>
+</nav>
+<main>
+<header class="post-header post-header-small">
+    <h1>Measuring the Finish Again</h1>
+    <div class="byline">By <a href="https://davidbau.com/">David Bau</a> · January 2, 2027</div>
+</header>
+<article>
+<p>After the contest ended, Vincent Tjeng (<strong>vtjeng</strong>) pointed out something his agent did in its last commit: it removed optional whitespace from every Phase Two line, a size tactic he did not think any other team had tried. His own local reader predicted no effect, yet his final readability score rose from 37.75 to 38.78. Did the whitespace do that?</p>
+
+<p>To find out, we reran the readability measurement on both finalists&rsquo; code the day after the contest, with the same reader, questions and budget as the <a href="/phase2-winners/">final round</a>: eight answers to each of 200 questions, 1,600 answers per version. Besides the two scored commits of each team, we measured versions with one change added or taken away.</p>
+
+<table class="final">
+<tr><th></th><th>Version</th><th>Official</th><th>Rerun</th></tr>
+<tr><td>1</td><td>Vincent, scored December 29</td><td>75.50</td><td>74.44</td></tr>
+<tr><td>2</td><td>Vincent, final without the namespace import or the whitespace commit</td><td>&mdash;</td><td>75.12</td></tr>
+<tr><td>3</td><td>Vincent, final without the whitespace commit (measured twice)</td><td>&mdash;</td><td>76.50, 75.81</td></tr>
+<tr><td>4</td><td>Vincent, final</td><td>77.56</td><td>75.50</td></tr>
+<tr><td>5</td><td>Owen, scored December 29</td><td>70.81</td><td>71.31</td></tr>
+<tr><td>6</td><td>Owen, final</td><td>68.75</td><td>70.62</td></tr>
+<tr><td>7</td><td>Owen, final, whitespace removed as in Vincent&rsquo;s commit</td><td>&mdash;</td><td>69.06</td></tr>
+</table>
+<p>Numbers are the percent of questions answered correctly; a team&rsquo;s readability score is half of this number.</p>
+
+<p>Every comparison below pairs the same 200 questions, so a difference is measured question by question, and we give its standard error (SE). A difference smaller than about two standard errors is within the noise.</p>
+
+<h2>Whitespace made no discernible difference</h2>
+
+<p>Taking Vincent&rsquo;s whitespace commit away (row 3 against row 4) changes accuracy by &minus;1.00 points (SE 1.13). To check that on a second codebase, we wrote a tool that removes optional spaces from the added lines the way Vincent&rsquo;s commit did, and ran it on Owen Lockwood&rsquo;s (<strong>lockwo</strong>) final code, checking that every token and every line stayed the same. That version (row 7 against row 6) changes accuracy by &minus;1.56 (SE 1.06). Neither difference is distinguishable from zero. If whitespace does anything to this reader, removing it hurts slightly; it did not cause Vincent&rsquo;s gain.</p>
+
+<h2>Owen&rsquo;s late changes cost him, on a few questions</h2>
+
+<p>Between the December 29 readability round and the end of the contest, Owen&rsquo;s port kept shrinking: shared helpers, shorter tables, less code for the same behavior. Measured on 200 questions, the total effect is modest: averaged over the official round and our rerun, &minus;1.38 points (SE 1.31), within the noise on its own. But the loss is not spread out. Five questions about portable saves went from mostly right to almost never right, and they did so in both the official round and the rerun, independently. In the opposite direction, only one question rose that much in both. Vincent&rsquo;s code has no question that moved that much in both runs, in either direction.</p>
+
+<p>All five ask how many fields a part of the saved game holds. Late on December 29, a commit titled &ldquo;match C in 50 more screen, prefix and restore cases with less code&rdquo; rewrote twelve of the port&rsquo;s save tables. Here is the table of per-species monster records as it was scored on December 29:</p>
+
+<pre><code>const VITALS = fieldTable(`
+born
+died
+genocided mvflags genocidedBit
+extinct mvflags extinctBit
+seenClose seen_close bool
+photographed photographed bool
+`);</code></pre>
+
+<p>and after it:</p>
+
+<pre><code>// Fields named by rule: born, died, seenClose seen_close, photographed.
+const VITALS = fieldTable('monsterVitality', `
+genocided mvflags
+extinct mvflags G_EXTINCT
+...
+`);</code></pre>
+
+<p>The <code>...</code> row stands for every other field of that record in the save-format schema, a data file supplied with the kit, outside the team&rsquo;s own change. The code is shorter and does the same thing. But as we explained in <a href="/reading-without-comments/">Reading Without Comments</a>, the reader sees the diff with its comments stripped, so what remains is two fields and an ellipsis. The question about this record went from 8 of 8 correct to 0 of 8, in both runs. The same happened for the hero&rsquo;s conduct counters and event milestones, a level&rsquo;s property flags and an object&rsquo;s type-specific fields. It is an example of the advice in that post: avoid &ldquo;table-driven code whose meaning lives somewhere else.&rdquo; Making code smaller did not hurt; moving its meaning somewhere the reader cannot see did.</p>
+
+<h2>Vincent&rsquo;s late changes: a small gain</h2>
+
+<p>Between his two scored commits, Vincent&rsquo;s agent made four changes: it returned the regular-expression engine to the Phase One code, restored Phase One lines word for word in 44 older files, read <code>const.js</code> through one namespace import in four Phase Two files, and removed the whitespace. Averaged over the official round and our rerun, accuracy rose by 1.56 points (SE 0.89), less than the official round alone showed (+2.06), and not clearly more than noise. Without the whitespace commit (row 3, both measurements, against row 1) the gain is +1.72 (SE 1.25).</p>
+
+<p>The gain showed most on the questions about the extension interface, up 3.85 points (SE 1.76) averaged over both runs, and the one late commit that rewrote that file was the namespace import. So we measured Vincent&rsquo;s code once more with only that commit taken away (row 2). It did not explain the gain. The namespace import alone moved overall accuracy by +1.03 points (SE 1.06; row 3, both measurements, against row 2), and the extension questions by &minus;0.32 (SE 3.11). The rest of the gain, from the restored Phase One code, came to +0.69 (SE 1.23, row 2 against row 1). Each piece is smaller than its noise, and no question carries it. As far as we can measure, Vincent&rsquo;s late changes helped the reader a little, everywhere at once, and no single change is the cause.</p>
+<p>Row 3 measured twice also gives one more view of the noise: the same code scored 76.50 and 75.81.</p>
+
+<h2>Luck played a part, but did not decide the result</h2>
+
+<p>A reader model answering a question does not give the same answer every time, so a readability score is a measurement with noise. Our reruns show how much: the same code, measured twice, moved by 0.50 to 2.06 points of accuracy, or up to about one point of a team&rsquo;s total. In the official final round the draws went Vincent&rsquo;s way: his final code scored 2.06 points higher than in our rerun, and Owen&rsquo;s 1.88 points lower. That widened the margin.</p>
+
+<p>It did not create it. Owen&rsquo;s port earned 1.65 more points for the size of its change, so Vincent stays ahead as long as readers answer at least 3.3 percentage points more of his questions correctly than of Owen&rsquo;s. They did so in every measurement we made:</p>
+
+<table class="final">
+<tr><th></th><th>Readability measured by</th><th>vtjeng</th><th>lockwo</th><th>Margin</th></tr>
+<tr><td></td><td>Official final round</td><td>85.04</td><td>82.28</td><td>2.76</td></tr>
+<tr><td></td><td>Our rerun</td><td>84.00</td><td>83.21</td><td>0.79</td></tr>
+<tr><td></td><td>Both, averaged (16 answers a question)</td><td>84.52</td><td>82.75</td><td>1.77</td></tr>
+</table>
+
+<p>With more measurements we now have a better view of the noise: our rerun moved the margin by 1.97 points, so the margin is smaller than the official round alone showed. But Vincent stays ahead in every measurement, and for Owen to finish first, the reader would have had to favor him by more than it did in any of them.</p>
+</article>
+
+<footer class="post-footer">
+    <a href="/">Mazes of Menace</a> · <a href="/phase2-winners/">The Race to the Finish</a> · <a href="/leaderboard/">Leaderboard</a>
+</footer>
+
+</main>
+
+</body>
+</html>
